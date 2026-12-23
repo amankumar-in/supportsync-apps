@@ -49,8 +49,8 @@ export async function saveProfile(view: View, input: ProfileInput) {
     const had = key === 'phone' ? (before.phone ?? '').replace(/\D/g, '').slice(-10) || null : before[key];
     if (value !== had) { patch[key] = value; changed.add(FIELD_NAMES[key]); }
   }
-  // While a safety hold is on, a phone or email is changed only by staff, who check first that it is the member asking (PORT-036).
-  if (view.member.safety_hold && (patch.phone !== undefined || patch.email !== undefined)) throw badRequest(view.lang === 'es' ? 'Llámenos para cambiar su teléfono o correo electrónico.' : 'Call us to change your phone or email.');
+  // Under a safety hold, a phone number or email is changed only with staff, who can tell that it is the member asking (COMP-145).
+  if (view.member.safety_hold && ('phone' in patch || 'email' in patch)) throw badRequest(view.lang === 'es' ? 'Llame a su equipo de atención para cambiar su teléfono o correo electrónico.' : 'Contact your care team to change your phone number or email.');
   const ctx = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id);
   const reason = 'Changed by the member in the member website';
   let person: EmergencyContact | null = null;

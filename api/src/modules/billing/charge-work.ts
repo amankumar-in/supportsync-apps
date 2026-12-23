@@ -8,6 +8,8 @@ import { now } from '../../lib/clock.js';
 import { addDays } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
+import { tagsSql } from '../../platform/sensitive.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError, mine } from './access.js';
 import { agencyPicklists, getRecord } from '../../platform/engine.js';
@@ -40,7 +42,7 @@ export async function diagnosisChoices(ctx: Ctx, memberId: string, date: string)
   const seeAll = ctx.can('phi.sensitive'); const out = new Map<string, DiagnosisChoice>(); const names = new Map<string, string>();
   const add = (code: unknown, description: string, source: string, fromPlan: boolean, to: string | null) => { const c = String(code ?? '').trim().toUpperCase(); if (c && !out.has(c)) out.set(c, { code: c, description, source, from_plan: fromPlan, to, social: /^Z(5[5-9]|6[0-5])/.test(c) }); };
   const auths = await rows(ctx, 'authorization', `t.member_id = $2 and t.diagnosis_code is not null and t.status in ('approved', 'partial') and (t.start_date is null or t.start_date <= $3) and (t.end_date is null or t.end_date >= $3)`, [memberId, date], 'order by t.start_date desc nulls last');
-  const problems = await rows(ctx, 'diagnosis', `t.member_id = $2 and t.code is not null and coalesce(t.status, 'active') <> 'entered_in_error' and (t.resolved_date is null or t.resolved_date >= $3) and ($4::boolean or t.sensitive is not true)`, [memberId, date, seeAll], 'order by t.is_primary desc nulls last, t.rank asc nulls last, t.created_at');
+  const problems = await rows(ctx, 'diagnosis', `t.member_id = $2 and t.code is not null and coalesce(t.status, 'active') <> 'entered_in_error' and (t.resolved_date is null or t.resolved_date >= $3) and ($4::boolean or t.sensitive is not true) and ${tagsSql('t')}`, [memberId, date, seeAll], 'order by t.is_primary desc nulls last, t.rank asc nulls last, t.created_at');
   const codes = [...new Set([...auths.map((a) => a.diagnosis_code), ...problems.map((p) => p.code)].map((c) => String(c).toUpperCase()))];
   for (const r of await query<{ code: string; description: string }>(`select code, description from ref_icd10_all where code = any($1::text[])`, [codes])) names.set(r.code, r.description);
   // The plan's own words come first in the source, so a code the plan gave is never shown as something staff found.
@@ -55,7 +57,7 @@ defineAction({
   input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), date: day.describe('Date of service.') }),
   run: async (ctx, i) => {
     await getRecord(ctx, 'member', i.member_id);
-    const episodes = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3)`, [i.member_id, i.date], 'order by t.created_at desc'); const episode = episodes.length === 1 ? episodes[0]! : null;
+    const episodes = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [i.member_id, i.date], 'order by t.created_at desc'); const episode = episodes.length === 1 ? episodes[0]! : null;
     const coverages = await query<Row>(`select c.id, c.payer_id, p.name as payer, c.rank, c.member_number_text as member_number from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_date <= $3 and (c.end_date is null or c.end_date >= $3) order by coalesce(c.rank, 1), c.effective_date desc limit 3`, [ctx.agency.id, i.member_id, i.date]);
     const first = episode?.payer_id ? await resolveCoverage(ctx, i.member_id, i.date, String(episode.payer_id)) : null;
     const site = await find(ctx, 'site', episode?.site_id); const staff = (episode?.care_manager_id as string) ?? null;
@@ -178,13 +180,14 @@ defineAction({
   run: async (ctx, i) => {
     const to = i.to ?? today(ctx); const from = i.from ?? addDays(to, -90); if (from > to) throw fieldError('from', 'The first date is after the last.'); const target = billingSettings(ctx).claimTargetDays;
     const forVisits: unknown[] = [ctx.agency.id, from, to]; const openVisits = mine(ctx, 'member', 'e.member_id', forVisits); const forNotes: unknown[] = [ctx.agency.id, from, to]; const openNotes = mine(ctx, 'note', 'n.id', forNotes); const forLate: unknown[] = [ctx.agency.id, from, to, today(ctx), target]; const openLate = mine(ctx, 'service_line', 't.id', forLate);
-    const visits = await query<Row>(`select e.id, agency_day(e.agency_id, e.start_at)::text as date, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff, e.title, n.id as note_id, n.number as note, n.status as note_status, n.billable
+    // Billing is told that a service has no charge, whatever its note holds. The list says nothing of what the note is about.
+    const visits = await openTags('billing', () => query<Row>(`select e.id, agency_day(e.agency_id, e.start_at)::text as date, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff, e.title, n.id as note_id, n.number as note, n.status as note_status, n.billable
         from o_calendar_event e join o_member m on m.id = e.member_id left join "user" u on u.id = e.staff_id left join o_note n on n.id = e.note_id and n.deleted_at is null
        where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.status = 'completed' and coalesce(e.billable, true) and agency_day(e.agency_id, e.start_at) between $2::date and $3::date and (n.id is null or n.status not in ('signed', 'amended'))
-         and not exists (select 1 from o_service_line l where l.agency_id = e.agency_id and l.deleted_at is null and (l.calendar_event_id = e.id or (n.id is not null and l.note_id = n.id))) and ${openVisits} order by e.start_at limit 500`, forVisits);
-    const notes = await query<Row>(`select n.id, n.number, n.service_date::text as date, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id
+         and not exists (select 1 from o_service_line l where l.agency_id = e.agency_id and l.deleted_at is null and (l.calendar_event_id = e.id or (n.id is not null and l.note_id = n.id))) and ${openVisits} order by e.start_at limit 500`, forVisits));
+    const notes = await openTags('billing', () => query<Row>(`select n.id, n.number, n.service_date::text as date, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member, u.name as staff from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id
        where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.superseded_by_id is null and n.error_at is null and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date
-         and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and n.service_line_id is null and ${openNotes} order by n.service_date limit 500`, forNotes);
+         and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and n.service_line_id is null and ${openNotes} order by n.service_date limit 500`, forNotes));
     const late = await query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, p.name as payer, t.charge::float as charge, ($4::date - t.service_date)::int as days from o_service_line t join o_member m on m.id = t.member_id left join o_payer p on p.id = t.payer_id
        where t.agency_id = $1 and t.deleted_at is null and t.claim_id is null and t.status in ('ready', 'encounter_only') and t.service_date between $2::date and $3::date and ($4::date - t.service_date) > $5 and ${openLate} order by t.service_date limit 500`, forLate);
     const { classes, classes_hidden } = await classesWithoutCharge(ctx, from, to);
@@ -259,11 +262,11 @@ defineAction({
     const people = await query<Row>(`select t.rendering_user_id as user_id, u.name, count(*)::int as services, count(*) filter (where t.status = 'held')::int as held, r.reviewed_at, r.by_name as reviewed_by from o_service_line t join "user" u on u.id = t.rendering_user_id left join billing_staff_review r on r.agency_id = t.agency_id and r.user_id = t.rendering_user_id and r.month = $2
       where t.agency_id = $1 and t.deleted_at is null and t.voided_at is null and to_char(t.service_date, 'YYYY-MM') = $2 and ${openPeople} group by 1, 2, r.reviewed_at, r.by_name order by u.name`, forPeople);
     if (!i.user_id) return { month: i.month, people, services: [], review: null };
-    const list = await query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, t.service_code, array_remove(array[t.modifier_1, t.modifier_2, t.modifier_3, t.modifier_4], null) as modifiers, t.units::float as units, t.minutes::float as minutes, t.status, t.is_outreach, t.check_results->'findings' as findings,
+    const list = await openTags('billing', () => query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, t.service_code, array_remove(array[t.modifier_1, t.modifier_2, t.modifier_3, t.modifier_4], null) as modifiers, t.units::float as units, t.minutes::float as minutes, t.status, t.is_outreach, t.check_results->'findings' as findings,
         t.outreach_attempt_id, n.id as note_id, n.number as note, n.status as note_status, n.duration_minutes::float as note_minutes, n.start_time::text as start, n.end_time::text as "end", n.cosign_required, n.cosigned_at, (n.corrects_id is not null or jsonb_array_length(case when jsonb_typeof(n.amendments) = 'array' then n.amendments else '[]'::jsonb end) > 0) as note_corrected,
         e.status as visit_status, (extract(epoch from (e.end_at - e.start_at)) / 60)::float as visit_minutes, count(*) over (partition by t.member_id, t.service_date)::int as same_day
       from o_service_line t join o_member m on m.id = t.member_id left join o_note n on n.id = t.note_id and n.deleted_at is null left join o_calendar_event e on e.id = t.calendar_event_id and e.deleted_at is null
-      where t.agency_id = $1 and t.deleted_at is null and t.voided_at is null and t.rendering_user_id = $3 and to_char(t.service_date, 'YYYY-MM') = $2 and ${openList} order by t.service_date, n.start_time nulls last`, forList);
+      where t.agency_id = $1 and t.deleted_at is null and t.voided_at is null and t.rendering_user_id = $3 and to_char(t.service_date, 'YYYY-MM') = $2 and ${openList} order by t.service_date, n.start_time nulls last`, forList));
     const services = list.map((s) => {
       const signed = ['signed', 'amended'].includes(String(s.note_status)); const missing: string[] = [];
       if (!s.note_id && !s.outreach_attempt_id) missing.push('No note'); else if (s.note_id && !signed) missing.push('Note not signed'); if (s.note_id && s.cosign_required && !s.cosigned_at) missing.push('No co-signature'); if (((s.findings ?? []) as Row[]).some((f) => f.code === 'participation_evidence')) missing.push('No proof of attendance');

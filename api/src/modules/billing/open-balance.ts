@@ -11,7 +11,8 @@ export const WITH_MEMBER = `(coalesce(l.balance, 0) > 0.005 and (l.status = 'mem
 /** One member's money with the payers, counted on charges, so that a claim to the next payer does not count twice. The caller has checked that the person may see the member. */
 export async function payerFigures(ctx: Ctx, memberId: string): Promise<{ billed: number; paid: number; owes: number }> {
   const [r] = await query<{ billed: string; paid: string; owes: string }>(`select coalesce(sum(l.charge) filter (where c.submitted_at is not null and c.status in (${[...SENT, 'closed'].map((s) => `'${s}'`).join(', ')})), 0) as billed,
-    coalesce(sum(l.paid), 0) as paid, coalesce(sum(l.balance) filter (where ${WITH_PAYER}), 0) as owes
-    from o_service_line l left join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null`, [ctx.agency.id, memberId]);
+    coalesce(sum(l.paid - coalesce(own.amount, 0)), 0) as paid, coalesce(sum(l.balance) filter (where ${WITH_PAYER}), 0) as owes
+    from o_service_line l left join o_claim c on c.id = l.claim_id
+    left join lateral (select sum(t.amount) as amount from o_billing_transaction t where t.agency_id = l.agency_id and t.service_line_id = l.id and t.type = 'patient_payment' and t.status = 'posted' and t.deleted_at is null) own on true where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null`, [ctx.agency.id, memberId]);
   return { billed: Number(r?.billed ?? 0), paid: Number(r?.paid ?? 0), owes: Number(r?.owes ?? 0) };
 }

@@ -70,6 +70,24 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const [object, data] of [['task', { subject: 'ZZTEST' }], ['care_team_member', { name: 'ZZTEST', role: 'other', user_id: people.ana!.id, active: true }], ['episode', { program_id: ids.program, care_manager_id: people.ana!.id }]] as const) { const r = await call('ana', 'POST', `/api/o/${object}`, { ...data, member_id: ids.member }); expect(r.s, object).toBe(400); expect(r.b.message ?? r.text).toContain('outside your caseload'); }
     expect((await call('ana', 'POST', '/api/o/task', { subject: 'ZZTEST', member_id: mine })).s).toBe(201); expect((await call('ana', 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
   });
+  it('refuses a member outside the caseload wherever a step saves by itself', async () => {
+    const at = (h: number) => new Date(Date.now() + 5 * 86_400_000 + h * 3_600_000).toISOString(); const time = { start_at: at(0), end_at: at(1) }; const theirs = ids.member!; const reason = { override: { reason: 'ZZTEST' }, override_reason: 'ZZTEST' };
+    const visit = await call('ana', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST own', member_id: mine, staff_id: people.ana!.id, ...time }, ...reason }); expect(visit.s, visit.text.slice(0, 300)).toBe(201);
+    const group = await call('ana', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST group', is_group: true, staff_id: people.ana!.id, roster: [{ member_id: mine }], start_at: at(3), end_at: at(4) }, ...reason }); expect(group.s, group.text.slice(0, 300)).toBe(201);
+    const template = await engine.createRecord(sys, 'document_template', { name: 'ZZTEST letter', kind: 'letter', status: 'active', body: 'Hello {{member.first_name}}' }, { system: true, skipHooks: true }); const v = visit.b.event.id; const g = group.b.event.id;
+    const tries: Array<[string, string, string, unknown]> = [
+      ['booking', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST', member_id: theirs, staff_id: people.ana!.id, ...time }, ...reason }],
+      ['event with others', 'POST', '/api/calendar/events', { event: { kind: 'event', title: 'ZZTEST', member_id: theirs, ...time }, ...reason }],
+      ['new group', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST', is_group: true, roster: [{ member_id: theirs }], start_at: at(5), end_at: at(6) }, ...reason }],
+      ['another member on a visit', 'PATCH', `/api/calendar/events/${v}`, { changes: { member_id: theirs }, ...reason }],
+      ['roster', 'POST', `/api/calendar/events/${g}/roster`, { add: [theirs] }], ['class', 'POST', `/api/calendar/events/${g}/class/register`, { member_ids: [theirs] }],
+      ['letter', 'POST', `/api/documents/templates/${template.id}/generate`, { member_id: theirs }], ['form', 'POST', `/api/documents/templates/${template.id}/drafts`, { member_id: theirs }], ['eligibility', 'POST', '/api/eligibility/checks', { memberId: theirs }], ['signature', 'POST', '/api/esign/requests', { template_id: template.id, member_id: theirs, signers: [{ kind: 'outside', name: 'ZZTEST Someone' }] }],
+    ];
+    const wrong: string[] = []; for (const [name, method, path, body] of tries) { const r = await call('ana', method, path, body); if (r.s < 400 || r.s >= 500 || r.text.includes(MARK) || /Route .* not found/i.test(r.text)) wrong.push(`${name}: ${r.s} ${r.text.slice(0, 200)}`); else if (r.s !== 404 && !/outside your caseload/.test(r.text)) wrong.push(`${name}: refused for another reason: ${r.text.slice(0, 200)}`); }
+    expect(wrong).toEqual([]);
+    expect((await db.query(`select 1 from o_calendar_event where agency_id = $1 and staff_id = $2 and (member_id = $3 or roster::text like '%' || $3::text || '%')`, [agencyId, people.ana!.id, theirs])).length).toBe(0);
+    await db.query(`update o_calendar_event set deleted_at = now() where id = any($1::uuid[])`, [[v, g]]);
+  });
   it('lets the three kinds of work finish with a member outside the caseload', async () => {
     const at = (h: number) => new Date(Date.now() + 3 * 86_400_000 + h * 3_600_000).toISOString();
     const booked = await call('desk', 'POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'ZZTEST visit', member_id: ids.member, staff_id: people.desk!.id, start_at: at(0), end_at: at(1) }, override: { reason: 'ZZTEST' } }); expect(booked.s, booked.text.slice(0, 300)).toBeLessThan(300);
@@ -82,6 +100,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const note = () => call('ana', 'POST', '/api/o/note', { member_id: ids.member, type: 'care_coordination', service_date: at(-73).slice(0, 10) }); expect((await note()).text).toContain('outside your caseload');
     const given = await engine.createRecord(sys, 'task', { subject: 'ZZTEST Call them', member_id: ids.member, assignee_id: people.ana!.id, status: 'open' }, { system: true, skipHooks: true }); const written = await note(); expect(written.s, written.text.slice(0, 300)).toBe(201);
     expect((await call('ana', 'POST', '/api/o/care_team_member', { name: 'ZZTEST', role: 'other', user_id: people.ana!.id, active: true, member_id: ids.member })).text).toContain('outside your caseload'); await db.query(`delete from o_task where id = $1`, [given.id]); await db.query(`delete from o_note where id = $1`, [written.b.id]); // A note she wrote herself names its member to her, as it should.
+    // Each choice stands in the audit trail of the member, once, without a name. The note for given work is not one of them.
+    const used = await db.query<{ user_id: string; summary: string; changes: Record<string, unknown> }>(`select user_id, summary, changes from audit_log where agency_id = $1 and action = 'chosen_outside' and record_id = $2 order by at`, [agencyId, ids.member]);
+    expect(used.map((u) => [u.user_id, Object.keys(u.changes)[0], u.summary])).toEqual([[people.desk!.id, 'calendar_event', 'Chose a member outside the caseload to book an appointment'], [people.ana!.id, 'referral', 'Chose a member outside the caseload to match a referral'],
+      [people.ana!.id, 'document', 'Chose a member outside the caseload to file a document'], [people.rory!.id, 'incident_report', 'Chose a member outside the caseload to file a grievance or an incident']]);
     // None of it opens the member.
     for (const who of ['ana', 'desk']) expect((await call(who, 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
     await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]);

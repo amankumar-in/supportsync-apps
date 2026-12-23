@@ -1,6 +1,5 @@
 // Proof that a stored file is what was stored: check any document or a signed request, and re-check finished copies a few
 // at a time. A mismatch is recorded as a security event that names the document number only.
-import { readFile } from 'node:fs/promises';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -10,9 +9,9 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { getDocument, listVersions, logAccess } from './files.js';
-import { blobPath, sha256Of } from './storage.js';
+import { readStored, sha256Of } from './storage.js';
 
-const matches = (agencyId: string, sha256: string) => readFile(blobPath(agencyId, sha256)).then((data) => sha256Of(data) === sha256, () => false);
+const matches = (agencyId: string, sha256: string) => readStored(agencyId, sha256).then((data) => sha256Of(data) === sha256, () => false);
 
 /** Records a mismatch once per content, names only document numbers, and tells administrators. */
 export async function recordMismatch(agencyId: string, sha256: string, by?: { id: string; name: string }): Promise<void> {

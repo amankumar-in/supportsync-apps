@@ -195,14 +195,14 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
 // ---------- To Do setup ----------
 
 export interface TodoStatus { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
-export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; dailyCapacity?: number; dueDays: DueDays }
+export interface TodoSettings { statuses: TodoStatus[]; memberRequired: string[]; /** Types of task that are completed only with a file or a note on them. */ /** Days past the date before the backup, then the supervisor, is told. Keyed by task type; '*' is every other type. */ escalation: Record<string, { backup?: number; supervisor?: number }>; evidenceTypes: string[]; /** How many days before its end a consent or an authorization shows on My Work. */ consentDays?: number; authDays?: number; /** Whether people may delete tasks and comments that others wrote. */ deleteOthers: boolean; dailyCapacity?: number; dueDays: DueDays }
 
 export function todoSettingsOf(settings: Record<string, unknown>): TodoSettings {
   const raw = (settings.todo ?? {}) as Partial<TodoSettings>;
-  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
+  return { statuses: Array.isArray(raw.statuses) ? raw.statuses : [], memberRequired: Array.isArray(raw.memberRequired) ? raw.memberRequired : [], escalation: raw.escalation && typeof raw.escalation === 'object' ? raw.escalation : {}, consentDays: raw.consentDays, authDays: raw.authDays, evidenceTypes: Array.isArray(raw.evidenceTypes) ? raw.evidenceTypes : [], deleteOthers: raw.deleteOthers === true, dailyCapacity: typeof raw.dailyCapacity === 'number' ? raw.dailyCapacity : 6, dueDays: dueDaysOf(settings.todo) };
 }
 
-export async function saveTodoSettings(ctx: Ctx, input: Omit<TodoSettings, 'dueDays'> & { dueDays?: DueDays }): Promise<TodoSettings> {
+export async function saveTodoSettings(ctx: Ctx, input: Pick<TodoSettings, 'statuses' | 'memberRequired'> & Partial<TodoSettings>): Promise<TodoSettings> {
   const keys = new Set<string>();
   for (const s of input.statuses) {
     if (!/^[a-z][a-z0-9_]{0,39}$/.test(s.key)) throw badRequest(`“${s.label}” needs a short key of lowercase letters, digits and underscores.`);

@@ -7,7 +7,8 @@ const url = process.env.TEST_DATABASE_URL; const NOW = '2026-12-23T18:00:00Z';
 describe.skipIf(!url)('texting', () => {
   let db: typeof import('../../src/db/client.js'); let app: Awaited<ReturnType<typeof import('../../src/app.js')['buildApp']>>; let adapters: typeof import('../../src/modules/messaging/adapters.js'); let svc: typeof import('../../src/modules/messaging/service.js');
   let clock: typeof import('../../src/lib/clock.js'); let textIn: typeof import('../../src/modules/messaging/text-in.js'); let agencyId = ''; let queue = ''; let n = 0; let headers: Record<string, string> = {};
-  const slug = `zztest-texting-${Date.now()}`; const password = 'violet-Harbor-lamp-1!'; const line = String(Date.now()).slice(-6); const MAIN = `+1805${line}1`; const FREE = `+1888${line}2`; const token = 'zztest-token';
+  const slug = `zztest-texting-${Date.now()}`; const password = 'violet-Harbor-lamp-1!'; const line = `5${String(Date.now()).slice(-5)}`; // an exchange never starts with 0 or 1
+  const MAIN = `+1805${line}1`; const FREE = `+1888${line}2`; const token = 'zztest-token';
   const post = async (path: string, payload: unknown) => { const r = await app.inject({ method: 'POST', url: path, headers, payload: payload as object }); return { code: r.statusCode, body: r.body ? r.json() : null }; };
   const act = (name: string, input: unknown) => post(`/api/actions/${name}`, input);
   const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());

@@ -21,13 +21,13 @@ async function reader(view: View): Promise<Ctx> {
   return { ...systemCtxFor(agency), can: (p: string) => p === 'service_line.view' } as Ctx;
 }
 
-/** Which charges this person may see by Episode. A statement, a receipt, a credit or a payment cannot be split, so a helper who is
+/** Which charges this person may see by Episode, and never one that names a restricted diagnosis. A statement, a receipt, a credit or a payment cannot be split, so a helper who is
  *  closed out of any charge gets the visible charges only, and nothing says that something was left out. */
 async function byEpisode(view: View) {
   if (view.self) return { open: () => true, partial: false };
-  const lines = await query<{ id: string; episode_id: string | null }>(`select id, episode_id from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null`, [view.agency.id, view.member.id]);
+  const lines = await query<{ id: string; episode_id: string | null; restricted: boolean }>(`select id, episode_id, coalesce(cardinality(restricted_diagnoses), 0) > 0 or exists (select 1 from billing_origin b where b.line_id = o_service_line.id) as restricted from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
-  const closed = new Set(lines.filter((l) => !rules.see('billing', l.episode_id)).map((l) => l.id));
+  const closed = new Set(lines.filter((l) => l.restricted || !rules.see('billing', l.episode_id)).map((l) => l.id));
   return { open: (id: string) => !closed.has(id), partial: closed.size > 0 };
 }
 

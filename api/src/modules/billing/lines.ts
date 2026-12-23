@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { hasAgreed } from '../casework/engagement.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
 import { addressFor } from '../benefits/service.js';
@@ -16,7 +17,9 @@ import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count, usDays, usMonth } from '../../lib/words.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { tagsSql } from '../../platform/sensitive.js';
+import { inAgency, openTags } from '../../db/scope.js';
+import { keepOrigin } from './restricted.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -516,7 +519,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     filing_deadline: filing.deadline, encounter_only: encounterOnly,
   });
   if (result.status === 'non_billable') { patch.non_billable_reason = result.holdDetail; patch.non_billable_by = null; patch.non_billable_at = now().toISOString(); }
-  patch.restricted_diagnoses = extra.restricted;
+  patch.restricted_diagnoses = extra.restricted; await keepOrigin(ctx.agency.id, lineId, extra.tags);
   // The age of a hold counts from the day the charge first stopped, however often it is checked in between.
   if (status !== 'held') { patch.held_at = null; patch.hold_escalated_at = null; } else if (!line.held_at) patch.held_at = now().toISOString();
   // What a person approved is what they read: a changed code, unit, price or payer needs another look.
@@ -639,7 +642,7 @@ const splitModifiers = (value: unknown): string[] => (typeof value === 'string' 
 /** Whether the member had agreed to the program (accepted, or enrolled) on or before a date. */
 export function agreedBy(episode: Row, date: string): boolean {
   if (episode.enrolled_on && String(episode.enrolled_on).slice(0, 10) <= date) return true;
-  if (episode.engagement_status === 'accepted' && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
+  if (hasAgreed(episode) && (!episode.engagement_status_date || String(episode.engagement_status_date).slice(0, 10) <= date)) return true;
   return !['referral', 'outreach'].includes(String(episode.stage ?? ''));
 }
 
@@ -798,8 +801,8 @@ export async function captureFromOutreach(ctx: Ctx, attemptId: string): Promise<
   if (REACHED.includes(String(attempt.outcome))) {
     const at0 = attempt.attempted_at instanceof Date ? attempt.attempted_at : new Date(String(attempt.attempted_at));
     const day0 = dayIn(ctx.agency.timezone, at0);
-    const notes = await query<{ number: string; start_time: string | null; end_time: string | null }>(`select number, start_time::text as start_time, end_time::text as end_time from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) order by created_at`,
-      [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]);
+    const notes = await openTags('billing', () => query<{ number: string; start_time: string | null; end_time: string | null }>(`select number, start_time::text as start_time, end_time::text as end_time from o_note where agency_id = $1 and deleted_at is null and member_id = $2 and service_date = $3::date and coalesce(type, '') <> 'outreach' and status in ('signed','amended') and ($4::text is null or author_id = $4 or signed_by = $4) order by created_at`,
+      [ctx.agency.id, attempt.member_id, day0, attempt.staff_id ?? null]));
     const note = notes.find((x) => sameContact(clockIn(ctx.agency.timezone, at0), attempt.duration_minutes === null || attempt.duration_minutes === undefined ? null : Number(attempt.duration_minutes), x.start_time, x.end_time));
     if (note) return { created: false, reason: `This contact is billed on note ${note.number} (one encounter, one charge).` };
   }
@@ -896,7 +899,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   if (status === 'unlisted_modifiers') throw badRequest(`${input.service_code} with ${modifiers.length ? `modifiers ${modifiers.join(', ')}` : 'no modifier'} is not a listed combination in the code library.`);
   // With no program or episode chosen, the member's one open episode on the date supplies them, and its payer (BILL-074).
   if (!input.episode_id || !input.program_id) {
-    const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3)`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
+    const open = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('closed', 'discharged', 'declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [input.member_id, input.service_date], 'order by t.created_at desc limit 2');
     const only = open.length === 1 ? open[0]! : null;
     if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.payer_id ?? only.payer_id ?? null };
   }

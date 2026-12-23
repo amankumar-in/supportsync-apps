@@ -619,7 +619,7 @@ export async function reportRoutes(app: FastifyInstance) {
       coalesce(c.row_count, case when s.owner_id = $3 then x.row_count end) as row_count, s.filters, ($2::boolean or s.owner_id = $3) as mine
     from report_run x left join report_schedule s on s.id = x.schedule_id left join report_run_copy c on c.run_id = x.id and c.user_id = $3
    where x.agency_id = $1 and ($2::boolean or s.owner_id = $3 or c.id is not null)`;
-  type Run = { id: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; mine: boolean; file_path: string | null; file_name: string | null; file_format: 'csv' | 'xlsx' | 'pdf' | null };
+  type Run = { id: string; target_kind: 'report' | 'dashboard'; target_id: string; target_name: string | null; mine: boolean; file_path: string | null; file_name: string | null; file_format: 'csv' | 'xlsx' | 'pdf' | null; row_count: number | null };
   const runsOf = (ctx: Ctx, more: string, value: string | null) => query<Run>(`${RUN} and ${more}`, [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, value]);
   const shownRun = ({ file_path: _path, ...run }: Run) => run;
   app.get<{ Querystring: { scheduleId?: string } }>('/api/reports/runs', async (request) => {
@@ -646,7 +646,7 @@ export async function reportRoutes(app: FastifyInstance) {
     try { await stat(run.file_path); } catch { throw notFound('File'); }
     // A copy from last month is closed too when the person's role has changed since.
     const why = await whyNot(ctx, run.target_kind, run.target_id); if (why) throw forbidden(`You can no longer open this file. ${why}.`);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(run.row_count ?? 0), object: 'report_run', recordId: request.params.id, recordLabel: run.target_name, summary: `Downloaded the delivered file "${run.file_name}"`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', CONTENT_TYPES[run.file_format]).header('Content-Disposition', `attachment; filename="${run.file_name ?? `report.${run.file_format}`}"`).send(createReadStream(run.file_path));
   });
 

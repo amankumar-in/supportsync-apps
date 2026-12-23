@@ -4,7 +4,7 @@
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
 import { count, usDay, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -285,7 +285,7 @@ export async function askForAmendment(ctx: Ctx, itemId: string, what: string): P
   if (what.trim().length < 10) throw badRequest('Say what needs to change, in a sentence the note’s author can act on.');
   const line = item.service_line_id ? (await rows(ctx, 'service_line', 't.id = $2', [item.service_line_id]))[0] : (await rows(ctx, 'service_line', 't.claim_id = $2 and t.note_id is not null', [item.claim_id], 'order by t.service_date limit 1'))[0];
   if (!line?.note_id) throw badRequest('This charge did not come from a note, so there is no note to amend.');
-  const [note] = await query<{ id: string; number: string; author_id: string | null; status: string }>(`select id, number, author_id, status from o_note where agency_id = $1 and deleted_at is null and id = $2`, [ctx.agency.id, line.note_id]);
+  const [note] = await openTags('billing', () => query<{ id: string; number: string; author_id: string | null; status: string }>(`select id, number, author_id, status from o_note where agency_id = $1 and deleted_at is null and id = $2`, [ctx.agency.id, line.note_id]));
   if (!note) throw badRequest('The note behind this charge was not found.');
   if (!note.author_id) throw badRequest('The note has no author on record. Ask a supervisor who should amend it.');
   const task = await createTask(ctx, {

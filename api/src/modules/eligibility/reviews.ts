@@ -122,7 +122,7 @@ async function resolve(ctx: Ctx, r: RecordRow, outcome: string, note: string | n
 async function endCoverage(ctx: Ctx, r: RecordRow, on: string): Promise<void> {
   if (!r.coverage_id) throw badRequest('No coverage record is linked to this change.');
   const c = await getRecord(ctx, 'coverage', String(r.coverage_id)); if (day(c.effective_date) && on < day(c.effective_date)!) throw badRequest('End date: enter a day on or after the coverage began.');
-  await updateRecord(ctx, 'coverage', c.id, { end_date: on, ...(on < agencyToday(ctx) ? { status: 'inactive' } : {}) }, { reason: `Coverage change ${String(r.number)}` });
+  await updateRecord(ctx, 'coverage', c.id, { end_date: on, end_reason: c.end_reason ?? `Confirmed from coverage change ${String(r.number)}`, ...(on < agencyToday(ctx) ? { status: 'inactive' } : {}) }, { reason: `Coverage change ${String(r.number)}` });
   await markAuthorizations(ctx, String(r.member_id), String(r.payer_id), on);
 }
 

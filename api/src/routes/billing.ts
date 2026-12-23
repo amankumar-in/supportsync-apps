@@ -16,13 +16,14 @@ import * as papers from '../modules/billing/member-papers.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { openTags } from '../db/scope.js';
 import { payerFigures } from '../modules/billing/open-balance.js';
 import type { Ctx } from '../lib/context.js';
 import { assertCan, requireMember as signedIn } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
-import { withoutDots } from '../modules/billing/restricted.js';
+import { codesHidden, withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
@@ -104,12 +105,12 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
-    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
+    const rows = await openTags('billing', () => query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
       `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
               f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id,
               l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
          from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
-        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]);
+        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]));
     // A fix stays with its owner when the member moves to someone else. The name does not.
     const open = await mineOf(ctx, 'member', [...new Set(rows.map((r) => r.member_id).filter((m): m is string => Boolean(m)))]);
     return { fixes: rows.map((r) => (r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r)) };
@@ -167,7 +168,9 @@ export async function billingRoutes(app: FastifyInstance) {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query); const ctx = await requireMember(request);
     return paper(reply, ctx, await papers.statementPdf(ctx, await stm.buildStatement(ctx, params(request), { message: q.message, withReasons: q.reasons === '1' }), null), 'member', params(request));
   });
-  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill/pdf', async (request, reply) => { const q = z.object({ from: date, to: date }).parse(request.query); const ctx = await requireMember(request); return paper(reply, ctx, await papers.superbillPdf(ctx, await stm.superbill(ctx, params(request), q)), 'member', params(request)); });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill/pdf', async (request, reply) => { const q = z.object({ from: date, to: date }).parse(request.query); const ctx = await requireMember(request); const b = await stm.superbill(ctx, params(request), q);
+    if (await codesHidden(ctx, b.services.map((s) => s.line_id))) throw forbidden('This superbill names a diagnosis from a restricted record. Someone approved for it can print it, or the member can download it on the member website.');
+    return paper(reply, ctx, await papers.superbillPdf(ctx, b), 'member', params(request)); });
   app.get('/api/billing/till', async (request) => {
     const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
     return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });
@@ -740,7 +743,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get<{ Params: { source: string; id: string } }>('/api/billing/payer-files/:source/:id', async (request, reply) => {
     const ctx = await member(request, 'claim.view');
     const f = await payerFile(ctx, z.enum(['batch', 'answer', 'status_out', 'status_in', 'eligibility_out', 'eligibility_in']).parse(request.params.source), id.parse(request.params.id));
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: (f.text.match(/NM1\*(IL|QC)\*/g) ?? []).length, object: f.object, recordId: request.params.id, recordLabel: f.number, summary: `Opened payer file ${f.name} (contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${f.name.replace(/[^\w.-]/g, '_')}"`).header('X-File-SHA256', String(f.sha256 ?? '')).send(f.text);
   });
 
@@ -748,7 +751,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.submit');
     const batch = await get(ctx, 'billing_batch', params(request));
     wholeFile(ctx); if (!batch.file_content) throw badRequest('This batch has no file.');
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: Number(batch.claim_count ?? 0), object: 'billing_batch', recordId: batch.id, recordLabel: String(batch.number), summary: `Downloaded claim file ${batch.file_name} (${count(batch.claim_count, 'claim')}; contains health information)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'text/plain; charset=utf-8').header('Content-Disposition', `attachment; filename="${batch.file_name}"`).header('X-File-SHA256', String(batch.file_sha256)).send(batch.file_content);
   });
 

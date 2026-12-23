@@ -12,6 +12,7 @@ import { requireMember, type Ctx } from '../../lib/context.js';
 import { HttpError } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { wrongEntries } from './signals.js';
 import { registerDdl } from '../../platform/ddl.js';
 
 registerDdl(
@@ -48,6 +49,7 @@ export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string,
     const lock = t!.failed >= TRIES;
     if (lock) await queryAs('sign-in', `update signing_try set locked_until = $2 where user_id = $1`, [ctx.user.id, new Date(now().getTime() + LOCK_MINUTES * 60_000)]);
     if (lock) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: `Signing locked for ${LOCK_MINUTES} minutes after ${TRIES} wrong entries`, ip: ctx.ip, userAgent: ctx.userAgent });
+    if (lock) await wrongEntries(ctx.agency.id, ctx.user.id, TRIES);
     throw fieldError('secret', allowPin && pin ? 'That is not your password or signing PIN.' : 'That is not your password.');
   }
   await queryAs('sign-in', `delete from signing_try where user_id = $1`, [ctx.user.id]); await queryAs('sign-in', `insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [ctx.user.id, sessionId, now()]);

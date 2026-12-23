@@ -64,12 +64,12 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect((await run(ana, 'list_reminder_run', { date: '2027-05-10' })).lines[0].answer).toBe('cancelled');
   });
 
-  it('reminds one date of a series with a link for that date only', async () => {
+  it('reminds one date of a series for that date only', async () => {
     const who = await member('Cedar'); const id = await visit(12, 9, who, { rrule: 'FREQ=WEEKLY;COUNT=3' });
     const [line] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
     expect(line.instance_id).toBe(`${id}_20270519T090000`);
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-19', instance_ids: [line.instance_id] })).sent).toBe(1);
-    const [own] = await db.query<any>(`select confirm_token, rrule from o_calendar_event where series_id = $1`, [id]);
+    const [own] = await db.query<any>(`select rrule from o_calendar_event where series_id = $1`, [id]);
     // Without a written agreement the text stays short: no link, and “1” confirms this date and not the series.
     expect(own.rrule).toBeNull(); const [text] = await outbox(who);
     expect(text.body).toContain('Reply 1 to confirm, 2 to change.'); expect(text.body).not.toContain('http'); expect(text.body.length).toBeLessThan(160);

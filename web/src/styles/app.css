@@ -284,7 +284,9 @@ th:hover > .ls-edge::after { opacity: 1; }
 }
 /* No movement for people who ask for none. A transition with a short duration is not the same: it moved each menu's place while it was measured, and the menu
    never came into view. The library's own motion is off in theme.ts. */
-@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; transition-delay: 0s !important; }
+  /* A notice needs its short transition to leave; a menu must have none, or it is measured on the way and stays outside the screen. */
+  .ant-select-dropdown, .ant-dropdown, .ant-picker-dropdown, .ant-popover, .ant-tooltip, .ant-cascader-dropdown, .ant-tree-select-dropdown { transition: none !important; } }
 
 /* ------------------------------------------------------------------
    The library's parts in our standard. Numbers in tokens.css, colors in theme.ts.
@@ -488,6 +490,10 @@ td .pg-nothing p { margin-inline: auto; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
 .ant-table-wrapper th.ant-table-column-has-sorters .ant-table-column-title::after { position: absolute; margin-inline-start: 4px; font-size: 12px; letter-spacing: 0; color: var(--ant-color-text-quaternary); content: ''; }
+/* In the last column the arrow stands before the title: behind it, it stuck out of the table, and the table put that column away. */
+.ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-sorters { justify-content: flex-end; }
+.ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-title { position: relative; flex: none; }
+.ant-table-wrapper th.ant-table-column-has-sorters:last-child .ant-table-column-title::after { right: 100%; margin-inline: 0 4px; }
 .ant-table-wrapper th.ant-table-column-has-sorters:hover .ant-table-column-title::after { content: '↕'; }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='ascending'] .ant-table-column-title::after { content: '↑'; color: var(--ss-ink); }
 .ant-table-wrapper th.ant-table-column-has-sorters[aria-sort='descending'] .ant-table-column-title::after { content: '↓'; color: var(--ss-ink); }

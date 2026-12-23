@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 20;
+const TEMPLATE_REVISION = 21;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -275,7 +275,7 @@ const overrides: Record<string, Override> = {
     completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.ab133_managed_care', op: 'is_not_empty' }, { field: 'subject.ab133_bh_services', op: 'is_not_empty' }, { field: 'subject.ab133_ji_prerelease', op: 'is_not_empty' }) },
     note: 'The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309). The consent screen starts from them.',
   },
-  c_d2: { branchWhen: { Yes: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }), No: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Answered from the episode’s engagement status (Accepted or Declined).' },
+  c_d2: { branchWhen: { Yes: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }), No: all({ field: 'subject.engagement_status', op: 'in', value: ['declined', 'excluded'] }) }, note: 'Answered from the episode’s engagement status (Enrolled, Declined or Excluded).' },
   b_hold: { role: 'intake', completion: manual, exclusive: true, note: 'Made a step a person answers (resolved or unresolved). The dataset draws only the unresolved path; the "resolved" path back to the eligibility check was added by SupportSync.' },
   b_assign: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.care_manager_id', op: 'is_not_empty' }, { field: 'subject.backup_care_manager_id', op: 'is_not_empty' }) }, onComplete: [{ type: 'update_fields', values: { assigned_on: '{{today}}' }, onlyIf: all({ field: 'subject.assigned_on', op: 'is_empty' }) }], note: 'Completes when the episode has a Lead Care Manager and a backup. The assignment date is filled in if it is empty.' },
   b_src: {
@@ -287,8 +287,8 @@ const overrides: Record<string, Override> = {
   c_plan: { completion: manual, onEnter: [{ type: 'change_stage', stage: 'outreach', onlyIf: all({ field: 'subject.stage', op: 'eq', value: 'referral' }) }], note: 'Moves the episode to the Outreach stage (scope stage model: a case leaves Referral when eligibility is recorded and a Lead Care Manager is assigned).' },
   c_attempt: { deadline: { clock: 'outreach_period' }, completion: { mode: 'record_event', allowManual: false, event: { object: 'outreach_attempt', on: 'created' } }, note: 'Completes when an outreach attempt is logged for the episode.' },
   c_clock: { clock: 'outreach_period' },
-  c_d1: { branchWhen: { Yes: { match: 'any', conditions: [{ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'subject.engagement_status', op: 'in', value: ['accepted', 'declined'] }] }, No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
-  c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'declined' }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
+  c_d1: { branchWhen: { Yes: { match: 'any', conditions: [{ field: 'last_outreach.outcome', op: 'in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'subject.engagement_status', op: 'in', value: ['accepted', 'declined', 'excluded'] }] }, No: all({ field: 'last_outreach.outcome', op: 'not_in', value: ['reached', 'reached_helper', 'booked'] }, { field: 'last_outreach.outcome', op: 'is_not_empty' }) }, note: 'Answered from the outcome of the latest outreach attempt.' },
+  c_decl: { role: 'lead_care_manager', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'in', value: ['declined', 'excluded'] }) }, note: 'Completes when the episode’s engagement is Declined, which a "Declined services" outreach outcome sets.' },
   // The consent can be recorded three ways (the consent screen, the state's PDF form, an electronic signature). Each makes the
   // same consent record, and the case carries its result, so these steps read the case and accept any of the three.
   d_signer: { role: 'intake', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.consent_status', op: 'is_not_empty' }) }, note: 'Completes when the consent or the refusal is recorded (the record names who signed), or when a person answers.' },
@@ -330,7 +330,7 @@ const overrides: Record<string, Override> = {
   // Wired to the records they describe (the case engine keeps the episode fields current, see modules/casework/engine.ts).
   b_ident: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, note: 'Completes when the episode is linked to a member record; matching happens when the referral is converted.' },
   b_elig: { completion: { mode: 'field_value', allowManual: false, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }) }, note: 'Completes only when an eligibility check comes back active for the member; the check is the dated evidence. It cannot be ticked off by hand (a supervisor can override with a reason).' },
-  c_eng: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }) }, note: 'Completes when the episode’s engagement is Accepted.' },
+  c_eng: { completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.engagement_status', op: 'eq', value: 'accepted' }) }, note: 'Completes when the episode’s engagement is Enrolled.' },
   g_draft: { completion: { mode: 'record_event', allowManual: true, event: { object: 'care_plan', on: 'created' } }, note: 'Completes when a care plan is started for the member.' },
   h_contact: { completion: { mode: 'record_event', allowManual: true, event: { object: 'calendar_event', on: 'any', conditions: all({ field: 'status', op: 'eq', value: 'completed' }) } }, note: 'Completes when a visit with the member is marked completed.' },
   h_note: { completion: { mode: 'record_event', allowManual: true, event: { object: 'note', on: 'created' } }, note: 'Completes when a note is started for the contact.' },

@@ -27,7 +27,7 @@
 .ri-grid .ant-form-item:has(textarea) { grid-column: 1 / -1; }
 .ri-missing .ant-input, .ri-missing .ant-select-selector, .ri-missing .ant-picker { border-color: var(--ant-color-warning-border); }
 .ri-chip { margin-left: 6px; font-size: 11px; line-height: 16px; }
-.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
+.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
 .ri-side { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 .ri-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; }
 .ri-card h5.ant-typography { margin: 0 0 8px; }
@@ -38,7 +38,7 @@
 .ri-conflict-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ri-conflict-pair > div { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .ri-raw .ant-descriptions-item-label { width: 45%; font-size: 12px; }
-@media (max-width: 1199px) { @media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
+@media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
 @media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }
 .ri-left { min-width: 0; }
 .ri-files { padding-bottom: 14px; }
@@ -62,3 +62,16 @@
 .ri-replaced strong { text-decoration: line-through; font-weight: 400; }
 .ri-link.ant-btn { padding: 0; height: auto; }
 .ri-side > * { min-width: 0; overflow-x: auto; }
+/* Eligibility checklist and other programs. */
+.ri-criteria { padding-bottom: 14px; }
+.ri-crit { display: grid; gap: 8px; justify-items: start; }
+.ri-crit-sub { padding-left: 24px; }
+.ri-crit-by { padding-left: 24px; }
+.ri-programs { display: grid; gap: 8px; }
+.ri-program-row { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; }
+.ri-program-row > span:first-child { flex: 1 1 260px; min-width: 0; }
+.ri-crit-foot { margin-top: 12px; }
+.ri-original { max-height: 80vh; overflow: auto; }
+.ri-original-image { max-width: 100%; }
+.ri-mail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ri-timing { margin-left: auto; }

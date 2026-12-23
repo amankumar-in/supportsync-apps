@@ -105,6 +105,12 @@ describe.skipIf(!url)('a member’s money', () => {
     await portal.portalStopPlan(view, made.id); expect(await t.read('payment_plan', made.id)).toMatchObject({ status: 'cancelled', end_reason: 'Stopped. By the member on the member website.' }); const other = await owing(100); await expect(portal.portalStopPlan({ ...(view as object), member: other.m } as never, made.id)).rejects.toThrow();
   });
 
+  it('keeps a member’s own money out of the payers’ figures, and money moved to credit and back out of the statement', async () => {
+    const { m, line } = await owing(80); const receipt = await mb.createReceipt(t.ctx, { memberId: m.id, amount: 80, method: 'cash' }); const { payerFigures } = await import('../../src/modules/billing/open-balance.js');
+    expect(await payerFigures(t.ctx, m.id)).toEqual({ billed: 0, paid: 0, owes: 0 }); expect((await mb.tillFor(t.ctx, {})).receipts.find((r) => r.id === receipt.id)?.member).toMatchObject({ id: m.id });
+    await mb.detachPayment(t.ctx, line.id, 30, 'ZZTEST wrong charge'); const { buildStatement } = await import('../../src/modules/billing/statements.js'); expect((await buildStatement(t.ctx, m.id)).payments).toEqual([expect.objectContaining({ amount: 80 })]);
+  });
+
   it('makes a receipt, a statement and a superbill as files, and shows the member only their own', async () => {
     const { m } = await owing(100); const receipt = await mb.createReceipt(t.ctx, { memberId: m.id, amount: 60, method: 'check', reference: 'ZZ77' }); const papers = await import('../../src/modules/billing/member-papers.js'); const stm = await import('../../src/modules/billing/statements.js');
     const isPdf = (p: { bytes: Buffer; name: string }) => { expect(p.bytes.subarray(0, 5).toString()).toBe('%PDF-'); return p.name; };

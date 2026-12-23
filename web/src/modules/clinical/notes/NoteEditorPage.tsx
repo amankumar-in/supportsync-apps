@@ -1,6 +1,7 @@
 // The note as one page (/notes/:id). A draft is written on the paper: goals first, then the words, then the next steps that become tasks at signing. A signed
 // note is the same page, locked, with what was added after signing under it and, for a supervisor, the co-signature. The owner approved its pictures on
 // 2026-12-23. Precedents: Epic NoteWriter (goals first, sign and lock), Google Docs (a page, comments beside it), Notion (values in the text).
+import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -148,11 +149,12 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   ];
   const lock = note.status === 'pending_cosign' ? 'Locked when the author signed it.' : ['signed', 'amended'].includes(note.status) ? `Locked when it was signed on ${formatDateTime(note.signed_at)}. Changes are added below the note.` : null; const title = label('note_type', note.type) || 'Note';
   const signTip = stopped ?? (failed ? 'Save the note first' : !view.can.sign ? 'Only the author can sign this note' : !can('notes.sign') && !cosign.required ? 'Your role cannot sign notes' : undefined);
+  const sensitive = useSensitiveTags('note', { id, memberId: note.member_id, tags: (note as { sensitive_tags?: string[] | null }).sensitive_tags }, !draft);
   const actions = (
     <>
-      <MoreActions items={[
+      {sensitive.dialog}<MoreActions items={[
         ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), { key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }, ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
-        ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
+        ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
       ]}>{draft ? <Button onClick={() => setOpen('reference')}>Reference</Button> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {draft ? (mayEdit || view.can.sign) && <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}

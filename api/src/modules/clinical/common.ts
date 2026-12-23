@@ -1,5 +1,6 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
+import { isOpened } from '../../platform/sensitive.js';
 import { supervisorFor } from '../workforce/supervisor.js';
 import { plainWords, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -23,7 +24,7 @@ export const sysCreate = (ctx: Ctx, object: string, input: Record<string, unknow
 export const signerOf = (ctx: Ctx) => ({ id: ctx.user.id, name: ctx.user.name, credentials: ctx.membership.credentials });
 
 /** Restricted records (42 CFR Part 2, minor consent, safety, county counseling) open only for people with access to sensitive information, and for the person who wrote them (the same rule as the engine's lists). */
-const maySee = (ctx: Ctx, r: Record<string, unknown>) => r.sensitive !== true || ctx.can('phi.sensitive') || (Boolean(r.created_by) && r.created_by === ctx.user.id);
+const maySee = (ctx: Ctx, r: Record<string, unknown>) => r.sensitive !== true || ctx.can('phi.sensitive') || isOpened(r) || (Boolean(r.created_by) && r.created_by === ctx.user.id);
 export function assertMaySee(ctx: Ctx, record: Record<string, unknown>, what = 'record'): void {
   if (!maySee(ctx, record)) throw forbidden(`This ${what} is restricted. Ask a supervisor or the privacy officer if you need it.`);
 }
@@ -37,7 +38,7 @@ export interface TaskInput {
   subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
   type?: string; description?: string | null; source: string; source_key?: string | null;
   /** The organization, contact, lead or opportunity it is about. */
-  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id', string>>;
+  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id' | 'referral_id', string>>;
 }
 /** Creates a task. With a source key, an open task with the same key is reused instead of creating a second one. */
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {

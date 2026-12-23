@@ -6,10 +6,11 @@ import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import type { Ctx } from '../../lib/context.js';
+import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
@@ -252,14 +253,21 @@ async function applyAutoDecline(ctx: Ctx, attendees: Attendee[], start: Date, en
   return attendees.map((a) => (a.user_id && a.rsvp === null && messages.has(a.user_id) ? { ...a, rsvp: 'no' as const, rsvp_note: messages.get(a.user_id), responded_at: now().toISOString() } : a));
 }
 
+/** The members an entry names: the one it is for, others who come along, and those on the roster. */
+const membersOn = (e: { member_id?: unknown; member_ids?: unknown; roster?: unknown }): string[] => [e.member_id, ...(Array.isArray(e.member_ids) ? e.member_ids : []), ...(Array.isArray(e.roster) ? (e.roster as Array<{ member_id?: unknown }>).map((r) => r?.member_id) : [])]
+  .filter((id): id is string => typeof id === 'string' && isUuid(id));
+const logAll = async (ctx: Ctx, members: string[], eventId: string) => { for (const id of members) await logChosen(ctx, id, 'calendar_event', eventId); };
+
 // ---------- Create ----------
 
-export async function createEvent(ctx: Ctx, input: Record<string, unknown>, options: WriteOptions = {}): Promise<ActionResult> {
+/** `known`: members that an earlier step already decided on, such as those of the entry being copied. */
+export async function createEvent(ctx: Ctx, input: Record<string, unknown>, options: WriteOptions = {}, known: string[] = []): Promise<ActionResult> {
   if (!ctx.can('calendar_event.create')) throw forbidden('Your role does not allow you to add calendar entries.');
   const data: Record<string, unknown> = { ...clean(input), ...options.links };
   const kind = String(data.kind ?? 'appointment');
   data.kind = kind;
   assertGroupService(ctx, data.group_service);
+  const chosen = options.links ? [] : await mayPutMembers(ctx, 'calendar_event', membersOn(data).filter((id) => !known.includes(id)));
   // A visit booked on a case belongs to the case's program, so nobody picks it again.
   if (typeof data.episode_id === 'string' && !data.program_id) {
     const [episode] = await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [data.episode_id, ctx.agency.id]);
@@ -345,7 +353,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
 
   const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
   const undo = new UndoLog(ctx);
-  undo.created(saved.id);
+  undo.created(saved.id); await logAll(ctx, chosen, saved.id);
   const row = (await loadEventRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
   const extra: Record<string, unknown> = { warnings };
@@ -569,6 +577,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   if (t.row.kind === 'appointment' && movesIt(t.row, patch) && !ctx.can('scheduling.reschedule')) throw forbidden('Your role does not allow you to move appointments.');
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
+  const chosen = await mayPutMembers(ctx, 'calendar_event', membersOn(patch).filter((m) => !membersOn(t.row).includes(m)));
   let result: { row: EventRow; warnings: ConflictWarning[] };
   const related: string[] = [];
 
@@ -617,6 +626,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
       related.push(t.master.id);
     }
   }
+  await logAll(ctx, chosen, result.row.id);
   const timeChanged = TIME_FIELDS.some((k) => k in patch);
   await tellOthers(ctx, result.row, 'updated', options, timeChanged ? `${ctx.user.name} moved "${result.row.title}"` : `${ctx.user.name} changed "${result.row.title}"`);
   return finish(ctx, undo, timeChanged ? `Moved "${result.row.title}"` : `Changed "${result.row.title}"`, [result.row.id, ...related], { warnings: result.warnings });
@@ -676,7 +686,7 @@ export async function duplicateEvent(ctx: Ctx, id: string, input: { start_at?: s
   if (input.keep_series && t.row.rrule && !occurrence) data.rrule = t.row.rrule;
   data.attendees = (t.row.attendees ?? []).map((a) => ({ ...a, rsvp: null, rsvp_note: undefined, proposed_start: undefined, proposed_end: undefined, responded_at: undefined }));
   if (t.row.roster?.length) data.roster = t.row.roster.filter((e) => e.status !== 'removed').map((e) => ({ member_id: e.member_id, status: e.status }));
-  return createEvent(ctx, data, options);
+  return createEvent(ctx, data, options, membersOn(t.row));
 }
 
 // ---------- Status: confirm, check in, start, complete, no-show, reopen ----------
@@ -996,6 +1006,7 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
   const enrolled = () => roster.filter((e) => e.status === 'enrolled').length;
   const waitlisted: string[] = [];
   const promoted: string[] = [];
+  const chosen = await mayPutMembers(ctx, 'calendar_event', (input.add ?? []).filter((m) => !roster.some((e) => e.member_id === m)), 'add');
   for (const memberId of input.add ?? []) {
     const [member] = await query(`select 1 from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
     if (!member) throw badRequest('Choose a member from the list.');
@@ -1022,7 +1033,7 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
     if (mark.note !== undefined) entry.attendance_note = mark.note?.slice(0, 500) || undefined;
   }
   await undo.touch(row.id);
-  await save(ctx, row.id, { roster });
+  await save(ctx, row.id, { roster }); await logAll(ctx, chosen, row.id);
   // Past the size of a counseling group somebody decides; the person waits meanwhile.
   const left = waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted');
   if (holds?.from === 'rule' && left.length) await (await import('./classes.js')).reviewFullGroup(ctx, row, left.length, holds.limit);

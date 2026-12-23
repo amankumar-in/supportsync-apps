@@ -1456,11 +1456,11 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(pay.startPayment(ctx, { memberId: medi.member.id, amount: 10, source: 'staff' })).rejects.toThrow(/Medi-Cal/);
     const before = await balanceNow();
     expect(before).toBe(65);
-    // A pay link: the page shows the agency and the amount only; a decline posts nothing; an approval posts a card receipt.
+    // A pay link: the page shows the amount only after the member's date of birth; a decline posts nothing; an approval posts a card receipt.
     const link = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
     const token = String(link.transaction.link_token);
     const shown = await pay.publicPayment(token);
-    expect({ agency: shown.agency, amount: shown.amount, status: shown.status, test: shown.test }).toEqual({ agency: ctx.agency.name, amount: 20, status: 'pending', test: true });
+    expect({ agency: shown.agency, amount: shown.amount, status: shown.status, test: shown.test }).toMatchObject({ amount: null, status: 'pending', test: true }); expect(shown.needs_check).toBe(true);
     const declined = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
     expect((await pay.completeLinkPayment(String(declined.transaction.link_token), { ok: false, reason: 'declined' })).status).toBe('failed');
     expect(await balanceNow()).toBe(65);

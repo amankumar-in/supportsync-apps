@@ -1,5 +1,6 @@
 // One saver for a draft note: what is typed on the page and what is chosen around it go to the server together, a moment after the last change, so that
 // they never disagree. What could not be saved stays on the page and says so.
+import { restrictedHeader } from '../../../lib/restricted';
 import type { JSONContent } from '@tiptap/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { API_URL } from '../../../config';
@@ -62,7 +63,7 @@ export function useNoteDraft({ view, tab, on }: { view: NoteView; tab: string; o
   // Leaving the page: the last words go out at once; the browser asks first when something could not be saved.
   useEffect(() => {
     if (!on) return undefined;
-    const send = () => { if (!waiting()) return; void fetch(`${API_URL}/api/clinical/notes/${id}/draft`, { method: 'PATCH', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}) }, body: JSON.stringify({ ...body(), version: latest.current.updated_at, tab: live.current.tab }) }).catch(() => undefined); };
+    const send = () => { if (!waiting()) return; void fetch(`${API_URL}/api/clinical/notes/${id}/draft`, { method: 'PATCH', credentials: 'include', keepalive: true, headers: { 'content-type': 'application/json', ...(activeAgency.get() ? { 'x-agency-id': activeAgency.get()! } : {}), ...restrictedHeader() }, body: JSON.stringify({ ...body(), version: latest.current.updated_at, tab: live.current.tab }) }).catch(() => undefined); };
     const ask = (e: BeforeUnloadEvent) => { if (waiting() || flight.current) e.preventDefault(); };
     window.addEventListener('beforeunload', ask); window.addEventListener('pagehide', send);
     return () => { window.removeEventListener('beforeunload', ask); window.removeEventListener('pagehide', send); window.clearTimeout(timer.current); window.clearTimeout(soon.current); if (waiting()) void save(); };

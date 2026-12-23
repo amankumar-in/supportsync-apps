@@ -145,7 +145,7 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
   const unapplied = round2((credit?.total ?? 0) - (aside?.total ?? 0)); const prior = await priorBalances(ctx.agency.id, memberId);
   return {
     prior_balances: prior, prior_total: round2(prior.reduce((s, p) => s + p.amount, 0)),
-    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
+    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, list_name: `${member.last_name}, ${member.first_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
     settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, refund_pending: round2(aside?.total ?? 0), balance: round2(owes - unapplied), aging,
     lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
     can_take: canTake(ctx),
@@ -167,7 +167,7 @@ export async function memberAccounts(ctx: Ctx) {
     const a = await memberAccount(ctx, member_id);
     if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005 && !a.prior_balances.length) continue;
     const oldest = a.lines.filter((l) => l.owes > 0.005).reduce((m, l) => Math.max(m, l.age_days), 0);
-    accounts.push({ member_id, number: a.member.number, name: a.member.name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, prior_total: a.prior_total, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
+    accounts.push({ member_id, number: a.member.number, name: a.member.list_name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, prior_total: a.prior_total, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
   }
   accounts.sort((x, y) => y.balance - x.balance);
   return { on: true, can_take: canTake(ctx), can_set_up: canSetUp(ctx), accounts, totals: { owes: round2(accounts.reduce((s, a) => s + a.owes, 0)), unapplied: round2(accounts.reduce((s, a) => s + a.unapplied_credit, 0)) } };
@@ -197,7 +197,8 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   if (worked === null && !(amount > 0)) throw badRequest(input.financialClass === 'sliding_fee' ? 'Enter the sliding-fee amount the member is charged.' : 'The charge has no amount. Enter what the member is charged.');
   if (input.financialClass === 'sliding_fee' && line.charge !== null && amount > n(line.charge) + 0.005) throw badRequest('A sliding fee cannot be more than the full charge.');
   const overrides = [...(Array.isArray(line.overrides) ? (line.overrides as Row[]) : []).filter((o) => o.code !== 'manual_price'), { code: 'manual_price', by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: `Billed to the member: ${input.reason.trim()}${found ? ` (${found.number}, full charge ${dollars(n(line.charge))})` : ''}` }];
-  return update(ctx, 'service_line', lineId, { self_pay: true, financial_class: input.financialClass, status: amount > 0.005 ? 'member_bill' : 'paid', charge: amount, balance: round2(amount - n(line.paid) - n(line.adjusted)), expected: amount, hold_reason: null, hold_detail: null, overrides }, `Billed to the member (${CLASS_LABEL[input.financialClass]}): ${input.reason.trim()}`);
+  // What stood in the way of a claim to the payer says nothing about a charge the member pays.
+  return update(ctx, 'service_line', lineId, { self_pay: true, financial_class: input.financialClass, status: amount > 0.005 ? 'member_bill' : 'paid', charge: amount, balance: round2(amount - n(line.paid) - n(line.adjusted)), expected: amount, hold_reason: null, hold_detail: null, overrides, ...(line.check_results ? { check_results: { ...(line.check_results as Row), findings: [] } } : {}) }, `Billed to the member (${CLASS_LABEL[input.financialClass]}): ${input.reason.trim()}`);
 }
 
 /** Puts a self-pay charge back with the payer's charges, when nothing has been paid on it. */
@@ -356,7 +357,7 @@ async function changeReceipt(ctx: Ctx, id: string, patch: ReceiptPatch): Promise
   return Object.keys(data).length ? update(ctx, 'member_receipt', id, data, 'Receipt changed') : receipt;
 }
 
-const onDay = (value: unknown, locale: string) => new Date(`${isoDate(value)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+export const onDay = (value: unknown, locale: string) => new Date(`${isoDate(value)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 /** The same by text or email: an amount, a date and a number, and nothing about health. The agency's name is added when it is sent. */
 const receiptWords = (receipt: Row) => ({
   en: `We received $${n(receipt.amount).toFixed(2)} on ${onDay(receipt.received_on, 'en-US')}. Receipt ${receipt.number}. Thank you.`,
@@ -492,10 +493,12 @@ export async function tillFor(ctx: Ctx, input: { userId?: string | null; day?: s
   // Cash given back to a member that day left the same drawer.
   const given = await rows(ctx, 'member_refund', `t.status = 'sent' and t.method = 'cash' and t.sent_by = $2 and t.sent_on = $3`, [userId, day], 'order by t.number');
   expected.cash = round2(expected.cash - given.reduce((s, r) => s + n(r.amount), 0));
+  // The person who took the money knows whose it was; a name outside their members stays out.
+  const open = await mineOf(ctx, 'member', receipts.map((r) => String(r.member_id))); const names = receipts.length ? await query<{ id: string; name: string }>(`select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, receipts.map((r) => r.member_id).filter((id) => open.has(String(id)))]) : [];
   const [last] = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at desc limit 1');
   const count = last?.status === 'closed' ? last : null;
   const counts = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at asc');
-  return { user_id: userId, can_choose: ctx.can('billing.write_off') || ctx.can('setup.agency'), day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.write_off') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null })), refunds: given.map((r) => ({ id: String(r.id), number: String(r.number), amount: n(r.amount) })), count: count ?? null };
+  return { user_id: userId, can_choose: ctx.can('billing.write_off') || ctx.can('setup.agency'), day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.write_off') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null, member: names.find((m) => m.id === r.member_id) ?? null })), refunds: given.map((r) => ({ id: String(r.id), number: String(r.number), amount: n(r.amount) })), count: count ?? null };
 }
 
 /** Closes the day: the counted money against what the receipts say. A difference must be explained. */

@@ -18,8 +18,10 @@ import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel'
 import { useChat } from '../modules/assistant/useChat';
 import { HelpButton } from '../modules/help/Help';
 import { RecordForm } from '../platform/RecordForm';
+import { useRecord } from '../lib/records';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page } from '../ui/Page';
@@ -123,6 +125,19 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const showAssistant = (on: boolean) => { setAssistant(on); sessionStorage.setItem('supportsync.assistant.open', on ? '1' : '0'); };
   const [concern, setConcern] = useState(false);
   const [createObject, setCreateObject] = useState<string | null>(null);
+  // Q opens a new task from any screen (Asana's quick add). A record on screen is linked to it.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement;
+      if (e.key !== 'q' || e.metaKey || e.ctrlKey || e.altKey || at.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(at.tagName) || at.closest('[role="dialog"], [role="listbox"], [role="menu"]') || !can('task.create')) return;
+      e.preventDefault(); setCreateObject('task');
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [can]);
+  const onScreen = /^\/o\/(member|episode|referral|lead|organization|contact|opportunity)\/([0-9a-f-]{36})/.exec(location.pathname);
+  const linked = createObject === 'task' && onScreen ? { key: `${onScreen[1]}_id`, id: onScreen[2]! } : null;
+  const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
@@ -202,7 +217,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<RunBar />} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}
@@ -241,7 +256,10 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </AppearanceContext.Provider>
       <SigningCheck />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
-      {createObject && <RecordForm object={createObject} open onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
+      {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
+        defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}
+        defaultLabels={linked && linkedRecord ? { [linked.key]: String(linkedRecord._name ?? ''), ...(linked.key === 'episode_id' ? { member_id: String((linkedRecord._labels as Record<string, string> | undefined)?.member_id ?? '') } : {}) } : undefined}
+        onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
     </Frame>
   );
 }

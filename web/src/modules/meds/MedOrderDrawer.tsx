@@ -11,11 +11,12 @@ import { DateInput, LookupInput, PicklistInput, TimeInput } from '../../platform
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Notice } from '../../ui/Page';
+import { RestrictedMatch } from '../security/RestrictedMatch';
 import { problem } from './parts';
 import { nameOf, type MedSettings, type Person } from './types';
 
 interface FormData { settings: MedSettings; prescribers: Person[]; programs: Person[]; in_program: string[]; medications: RecordRow[] }
-interface Warning { kind: string; text: string }
+interface Warning { kind: string; text: string; match_id?: string }
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label, value) => ({ label, value }));
 const COPIED = ['program_id', 'name', 'strength', 'route', 'dose_amount', 'dose_unit', 'units_per_dose', 'instructions', 'indication', 'schedule', 'times', 'repeat', 'weekdays', 'every_days', 'month_day', 'prn_symptoms', 'prn_min_hours', 'prn_max_doses', 'prn_ability', 'prn_stop_when', 'method', 'med_class', 'controlled_schedule', 'two_person', 'check_before', 'hold_when', 'origin', 'prescriber_id', 'prescriber_name', 'prescriber_phone', 'authorization', 'authorization_on', 'authorization_expires', 'sensitive'];
 const NUMBERS = ['dose_amount', 'units_per_dose', 'every_days', 'month_day', 'prn_min_hours', 'prn_max_doses'];
@@ -26,7 +27,7 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
   const v = (Form.useWatch([], form) ?? {}) as Record<string, unknown>; const memberId = (member?.id ?? v.member_id) as string | undefined;
   const q = useQuery({ queryKey: ['meds', 'form', memberId], queryFn: () => api<FormData>(`/api/meds/form${memberId ? `?member_id=${memberId}` : ''}`), placeholderData: (old) => old }); const who = useQuery({ queryKey: ['record', 'member', memberId], queryFn: () => api<{ record: RecordRow }>(`/api/o/member/${memberId}`), enabled: Boolean(memberId) });
   const age = ageFrom(who.data?.record?.date_of_birth); const minor = age !== null && age < 18; const s = q.data?.settings; const schedule = v.schedule as string; const repeat = v.repeat as string; const name = useDeferredValue(String(v.name ?? '').trim());
-  const checks = useQuery({ queryKey: ['meds', 'check', memberId, name, replaces?.id], queryFn: () => api<{ warnings: Warning[] }>('/api/meds/check', { json: { member_id: memberId, name, replaces_id: replaces?.id ?? null } }), enabled: Boolean(memberId && name.length > 2) }); const warnings = checks.data?.warnings ?? [];
+  const checks = useQuery({ queryKey: ['meds', 'check', memberId, name, replaces?.id, v.medication_id], queryFn: () => api<{ warnings: Warning[] }>('/api/meds/check', { json: { member_id: memberId, name, replaces_id: replaces?.id ?? null, medication_id: (v.medication_id as string | undefined) ?? null } }), enabled: Boolean(memberId && name.length > 2) }); const warnings = checks.data?.warnings ?? [];
   const clean = (x: Record<string, unknown>) => ({ ...x, times: ((x.times as Array<string | null> | undefined) ?? []).filter(Boolean) });
   const parts = JSON.stringify(clean(Object.fromEntries(['route', 'dose_amount', 'dose_unit', 'schedule', 'times', 'repeat', 'weekdays', 'every_days', 'month_day', 'start_at', 'end_at', 'prn_symptoms', 'prn_min_hours', 'prn_max_doses'].map((k) => [k, v[k] ?? undefined])))); const ready = Boolean(v.route && v.dose_amount && v.dose_unit && v.schedule && v.start_at);
   const preview = useQuery({ queryKey: ['meds', 'directions', parts], queryFn: () => api<{ text: string | null; problem: string | null }>('/api/meds/directions', { json: JSON.parse(parts) as unknown }), enabled: ready, placeholderData: (old) => old });
@@ -56,7 +57,9 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
             <Form.Item name="indication" label="Reason for the medication" rules={need('Reason for the medication')}><Input maxLength={300} /></Form.Item><Form.Item name="med_class" label="Medication class"><PicklistInput picklist="med_class" /></Form.Item>
             <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="method" label="How it is taken" rules={need('How it is taken')}><PicklistInput picklist="med_method" /></Form.Item>
           </div>
-          {warnings.length > 0 && <><Notice of={warnings.map((w) => ({ tone: 'warn' as const, title: w.text }))} /><Form.Item name="override_reason" label="Reason for continuing" rules={need('Reason for continuing')}><Input maxLength={500} /></Form.Item></>}
+          {checks.isError && <Notice of={[{ tone: 'bad', title: 'This medication could not be compared with the chart. Check the allergies and medications yourself.' }]} />}
+          <p className="md-quiet">Drug interactions, conditions and dose range are not checked here.</p>
+          {warnings.length > 0 && <><Notice of={warnings.map((w) => ({ tone: 'warn' as const, title: w.text, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined }))} /><Form.Item name="override_reason" label="Reason for continuing" rules={need('Reason for continuing')}><Input maxLength={500} /></Form.Item></>}
           <h3 className="md-part">Schedule</h3>
           <Form.Item name="schedule" rules={need('Schedule')}><Choose label="Schedule" options={[{ value: 'scheduled', label: 'Scheduled' }, { value: 'prn', label: 'As needed' }, { value: 'once', label: 'One time' }]} /></Form.Item>
           {schedule === 'scheduled' && <>

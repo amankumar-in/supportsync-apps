@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { openSuggestions } from '../documents/words.js';
 import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
@@ -399,7 +400,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
   // Notes of the team or the whole agency: those this person co-signs, those of the people they supervise, and those of members they may open.
   const open = scope === 'mine' || ctx.role.record_access === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
-  const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)})`;
+  const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)}${orOpened('n')})`;
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,
             n.cosigner_id, cu.name as cosigner_name, n.signed_at, n.returned_at, n.return_comment, n.autosaved_at, n.frozen_at, coalesce(n.sensitive, false) as sensitive, n.encounter_status

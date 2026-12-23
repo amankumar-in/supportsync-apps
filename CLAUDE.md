@@ -103,17 +103,26 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - The database keeps agencies apart by itself: each question runs for one agency, and a table shows only its rows (`docs/setup/database-accounts.md`). `requireMember` names the agency of a request. A job goes through its
   agencies with `inAgency(id, …)`, a page without a sign-in finds its agency with `queryAs('public', …)` and then calls `enterAgency`. Work over all agencies needs a named way (`WAYS` in `db/scope.ts`). "This work names no agency" means one of these is missing.
 - A new table has `agency_id uuid not null references agency(id) on delete cascade`. One that belongs to no agency, or gets it from its parent, is named with the reason in `db/shared-tables.ts`. A lock number stands in `db/locks.ts`. `test/platform/isolation.db.test.ts` checks all of it.
+- **Sensitive tags** (`sensitive_tags` on notes, documents, cases, conversations and chart entries; `platform/sensitive.ts`): nobody opens a tagged record before the privacy officer approved the role or person, and then only with a reason.
+  The database refuses a tagged row to every question that did not open it, and its words and file are encrypted (`db/tags.ts`). Lists, counts and reports therefore need nothing. Work that must reach tagged rows (a charge, a legal hold, a check of
+  medications) runs inside `openTags('<way>', …)` with a way of `TAG_WAYS`, as small as possible, and what it shows a person is neutral or filtered: `tagsSql(alias)` in SQL, `mayOpenTags(ctx, tags)` before opening one, `orOpened(alias)` and `isOpened(row)` beside an older check of `sensitive`.
+  What a wider circle reads runs in `closedTags`. A file is read with `readBlob` or `readStored`, never from its path. On the web a page of a taggable record adds its tag steps with `useSensitiveTags` and a request made by hand sends `restrictedHeader()`. A new table that holds words of such a record is a line in `TAG_CHILDREN` or `TAG_RECORDS`.
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
-  Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
+  Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member and writes the choice in the audit trail; every other save refuses.
+  A step that saves as the system asks first: `mayPutMembers` for an entry in the calendar, `assertSubject` for a letter, form or signature request, `getRecord(ctx, 'member', id)` for the rest.
   A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
 - A file about a member opens with another record only when the person may open the member or the record is part of that member's chart. A task, a lead or an organization the file hangs on is not enough (`memberFileSql` in `documents/files.ts`); code that opens a file through a record passes `via`.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
+- A check never stays silent because something was hidden. A new medication or prescription is compared with everything on the chart by `sameOnChart` (`modules/meds/chart-check.ts`): a match with something restricted
+  is told in neutral words to the person who orders, needs a reason, and is logged. Only that entry opens, for that person and order, in a medical emergency or after the privacy officer approved it (`modules/security/match-access.ts`). A list, date, measure or count that leaves restricted records out says so with `LeftOut` (`web/src/platform/LeftOut.tsx`), always in the same words, and an AI text with `NotRead`.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
   special permission may change sets `writePermission`, and one all staff may read sets `everyoneViews`. Reports obey the same rules.
 - Compliance items (grievance, incident report, privacy incident, records request) are never seen by the staff member they are
   about. Their tasks and notifications give the item number only. A member under a legal hold cannot have records deleted.
 - The member app has scopes (`modules/portal/access.ts`); a new page gets one there, and a helper sees it only when granted. Restricted
   rows go through the same check (`decide`). A lab result shows only after it is shared.
+- What a member of 12 to 17 permitted alone is never told to a parent, guardian or helper, not even that something was left out: `givenAloneSql` (`documents/minor-rules.ts`) finds it, for records packets, the accounting of disclosures
+  and the documents of the member website. A new way in which a helper gets papers, lists or letters asks it too. The papers of a member's own records request are for the member only.
 - What a member does in the member app is recorded with `portalCtx` and no staff author, and shown to them in English and Spanish.
 - A second person approves what one person must not decide alone, and the person who asked cannot approve.
 - Emergency access (`modules/security/emergency-access.ts`) opens one member to one person for 24 hours through `emergencyClause` in `platform/care-access.ts`.
@@ -123,7 +132,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A member's or lawyer's signature is given by that person. Software and staff never sign for them.
 - A field whose restricted parts only its own screen can hide (form answers) is marked `ownScreen`; generic lists, exports and history leave it out. A match or count the person may
   not open is counted, never named (`visibleIds`). Code that deletes a record without the engine calls `refuseHeld` first (`platform/holds.ts`; `heldIds` for many, `heldAbout` for something that is no record). Code that erases for good calls `refuseKept` (`modules/compliance/keeping.ts`), which asks the holds and then the retention schedule.
-- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`.
+- Views of member data and every change are written to the audit trail by the engine; own routes call `audit(…)`. An export of more than one record says how many (`rows`), an opened restricted record says `restricted`:
+  the signals for the privacy officer (`modules/security/signals.ts`) count both. A signal names no member and opens no incident; a person decides.
 
 ## Records from and to other organizations
 - Every format (C-CDA, CCR, FHIR, HL7) is read into and written from one shape, `Summary` in `api/src/modules/health-exchange/model.ts`.

@@ -11,6 +11,7 @@ import { BirthDate } from '../../../platform/BirthDate';
 import { buildTheme } from '../../../theme';
 import { Notice } from '../../../ui/Page';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
+import '../../../styles/pay.css';
 
 type Lang = 'en' | 'es';
 interface Pay { agency: string; amount: number | null; needs_check: boolean; status: string; test: boolean }

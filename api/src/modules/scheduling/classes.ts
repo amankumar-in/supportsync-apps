@@ -14,7 +14,8 @@ import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { logChosen } from '../../platform/lookup-purposes.js';
 import { canManageOthers, isScheduler, publicBaseUrl, schedulingSettings } from './access.js';
 import { readRow, sessionRow } from './actions.js';
 import type { InviteStatus, RosterEntry } from './event-rules.js';
@@ -129,7 +130,7 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
   if (!row.is_group) throw badRequest('This is not a group session.');
   const { limit: capacity } = await capacityOf(ctx, row);
   const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
-  const added: string[] = []; const refused: string[] = [];
+  const added: string[] = []; const refused: string[] = []; const chosen = await mayPutMembers(ctx, 'calendar_event', memberIds.filter((m) => !roster.some((e) => e.member_id === m)), 'member_ids');
   for (const memberId of [...new Set(memberIds)]) {
     const [member] = await query<{ first_name: string | null; last_name: string | null }>(`select first_name, last_name from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
     if (!member) throw badRequest('Choose a member from the list.');
@@ -140,6 +141,7 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
     added.push(memberId);
   }
   if (added.length) await updateRecord(ctx, 'calendar_event', row.id, { roster, is_class: true }, { system: true, reason: `Registered ${added.length} for the class` });
+  for (const m of chosen) if (added.includes(m)) await logChosen(ctx, m, 'calendar_event', row.id);
   let taskId: string | null = null;
   if (refused.length) {
     taskId = await reviewFullGroup(ctx, row, refused.length, capacity);

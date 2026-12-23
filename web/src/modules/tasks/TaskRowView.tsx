@@ -51,27 +51,37 @@ export function useWaiting(): Set<string> {
   return new Set(ids);
 }
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true }: {
+/** For a task with subtasks: how many are done, of how many. */
+function useSubtasks(): Record<string, [number, number]> {
+  return useQuery({ queryKey: ['tasks', 'subtask-counts'], queryFn: () => api<{ counts: Record<string, [number, number]> }>('/api/tasks/subtask-counts'), staleTime: 30_000 }).data?.counts ?? {};
+}
+
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, canComplete = true, onAddBelow, selected, onSelect }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; canComplete?: boolean;
+  /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
+  /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
 }) {
   const { option, personName } = useMeta();
   const done = task.status === 'done';
   const waiting = useWaiting().has(task.id);
+  const subs = useSubtasks()[task.id];
   const overdue = !done && task.due_date && task.due_date < today;
   const labels = (task._labels ?? {}) as Record<string, string | null>;
   const from = sourceLabel(task.source);
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
   return (
-    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}`} {...draggableProps}>
+    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}`} {...draggableProps}>
       {leading}
       {canComplete ? (
         <Tooltip title={task.source === 'workflow' && !done ? 'Complete workflow step' : done ? 'Reopen' : 'Mark complete'}>
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
-      <button type="button" className="tk-main" onClick={() => onOpen(task.id)}>
+      <button type="button" className="tk-main" aria-pressed={selected}
+        onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
@@ -82,6 +92,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
+          {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
         </span>
       </button>

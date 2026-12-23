@@ -5,6 +5,7 @@
 // referral given an outcome; a second person's approval; the plan's discontinuation request with its notice clock;
 // the plan's response, recorded by a named person; and the close itself, which sets the dates, closes the loop,
 // cancels the member's to-dos and leaves the record read-only. Nothing here tells a plan anything or prefills a reason.
+import { notTakingPart } from './engagement.js';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -431,7 +432,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   // What was still asked about the plan's form ends with the case.
   const rest = await query<{ id: string }>(`select t.id from o_task t join o_plan_form f on f.agency_id = t.agency_id and f.episode_id = t.episode_id and f.form_kind = 'discontinuation' and (t.source_key like 'plan_form:' || f.id || ':%' or t.source_key like 'form_hold:' || f.id || ':%') where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled')`, [ctx.agency.id, row.episode_id]);
   for (const t of rest) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The case was closed' }, { system: true, reason: 'The case was closed' });
-  const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', engagement_status: 'loop_closed', engagement_status_date: row.end_date, discontinuation_recommended_on: form.sentOn ?? (row.decided_at ? dayIn(ctx.agency.timezone, new Date(row.decided_at)) : null), ...(row.dhcs_reason?.startsWith('cs') ? { cs_discontinue_code: row.dhcs_reason.slice(2) } : {}), closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${reasonByCode(row.dhcs_reason)?.label ?? ''}` });
+  const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', ...endedWithout(episode, row.end_date), discontinuation_recommended_on: form.sentOn ?? (row.decided_at ? dayIn(ctx.agency.timezone, new Date(row.decided_at)) : null), ...(row.dhcs_reason?.startsWith('cs') ? { cs_discontinue_code: row.dhcs_reason.slice(2) } : {}), closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${reasonByCode(row.dhcs_reason)?.label ?? ''}` });
   if (work.loopOpen && work.referral) {
     const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
   }
@@ -491,4 +492,10 @@ export async function makeGraduationReviews(): Promise<number> {
     made += 1;
   });
   return made;
+}
+
+/** A case that closes without an enrollment keeps the state's word for why, with the day. */
+function endedWithout(episode: Record<string, unknown>, on: string | null): Record<string, unknown> {
+  const why = episode.enrolled_on ? null : notTakingPart(episode);
+  return why && episode.engagement_status !== why ? { engagement_status: why, engagement_status_date: on, engagement_reason: 'Recorded when the case closed' } : {};
 }

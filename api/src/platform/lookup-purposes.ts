@@ -4,7 +4,7 @@
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
 import { audit } from './audit.js';
-import { lookupSearch, type LookupOption } from './engine.js';
+import { getRecord, lookupSearch, visibleIds, type LookupOption } from './engine.js';
 
 interface Purpose {
   /** For the audit log. */
@@ -26,6 +26,16 @@ export const PURPOSE_KEYS = Object.keys(PURPOSES) as [PurposeKey, ...PurposeKey[
 
 const limited = (ctx: Ctx) => ctx.role.record_access !== 'all';
 export const maySaveBeyond = (ctx: Ctx, object: string): boolean => Object.values(PURPOSES).some((p) => p.saves.includes(object) && p.may(ctx));
+/** Writes down that a member from outside the person's caseload was put on a record. Being shown as a possible match is not logged by itself; using it is. */
+export const logChosen = (ctx: Ctx, memberId: string, object: string, recordId: string | null, q: typeof query = query): Promise<void> => audit({
+  agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'chosen_outside', object: 'member', recordId: memberId, ip: ctx.ip, userAgent: ctx.userAgent,
+  summary: `Chose a member outside the caseload ${Object.values(PURPOSES).find((p) => p.saves.includes(object) && p.may(ctx))?.what ?? ''}`.trim(), changes: { [object]: { from: null, to: recordId } },
+}, q);
+/** The member a person chose for one of these kinds of work, when the step saves it itself. Not found for a member they may not choose. */
+export async function chosenMember(ctx: Ctx, memberId: string, object: string, recordId: string): Promise<void> {
+  const beyond = limited(ctx) && maySaveBeyond(ctx, object); await getRecord(ctx, 'member', memberId, { system: beyond });
+  if (beyond && !(await visibleIds(ctx, 'member', [memberId])).has(memberId)) await logChosen(ctx, memberId, object, recordId);
+}
 /** For the forms: which purpose the member field of a record type has for this person. */
 export const purposeFor = (ctx: Ctx, object: string): PurposeKey | undefined => (limited(ctx) ? PURPOSE_KEYS.find((k) => PURPOSES[k].saves.includes(object) && PURPOSES[k].may(ctx)) : undefined);
 /** What the picker tells a person to type. Null when they see all members anyway, or have no such exception. */

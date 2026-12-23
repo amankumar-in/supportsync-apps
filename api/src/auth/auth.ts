@@ -5,13 +5,13 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/a
 import { forgetPasswordExpiry, lockedUntil, lockMessage, passwordProblem, rememberPassword } from './passwords.js';
 import { twoFactor } from 'better-auth/plugins';
 import { passkeyPlugin, passkeyBefore, passkeyAfter } from './passkeys.js';
-import { recordSignIn } from './events.js';
+import { countryOf, recordSignIn } from './events.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db, query } from '../db/client.js';
 import * as schema from '../db/schema/auth.js';
 import { env } from '../env.js';
 
-const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null });
+const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null, country: countryOf(request?.headers.get('cf-ipcountry')) });
 
 // The proof a reset was let through with, until the answer says whether the password was changed.
 const recoveries = new Map<string, { userId: string; id: string; channel: string }>();

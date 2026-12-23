@@ -132,7 +132,7 @@ defineAction({
       const open = i.details && eventAccess(ctx, level, r).see === 'details';
       return { ...toIcsEvent(r, ctx.agency.timezone, { minimal: !open, title: open ? r.title : neutralTitle(r), recurrenceId: master ? r.original_start : null }), ...(master ? { uid: master.ics_uid ?? `${master.id}@supportsync` } : {}) };
     });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')}, ${i.details ? `with details: ${i.reason}` : 'times only'})`, ip: ctx.ip });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', rows: events.length, object: 'calendar_event', summary: `Exported calendar "${calendar.name}" (${count(events.length, 'entry', 'entries')}, ${i.details ? `with details: ${i.reason}` : 'times only'})`, ip: ctx.ip });
     return { file_name: `${calendar.name.replace(/[^\w -]+/g, '').trim() || 'calendar'}.ics`, entries: events.length, ics: buildIcs(events, { name: calendar.name, timeZone: tz, now: now() }) };
   },
 });

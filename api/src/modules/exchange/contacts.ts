@@ -3,6 +3,7 @@
 // ECM interactions are contacts with the member while the member is in ECM. What comes before the start is outreach, and outreach is counted from the
 // outreach attempts, the same records the outreach tracker is made of.
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { NOT_A_CONTACT } from '../clinical/note-rules.js';
 import { firstService } from '../intake/loop.js';
@@ -44,7 +45,8 @@ export async function ecmCases(agencyId: string, episodes: Row[]): Promise<EcmCa
 }
 
 /** The contacts of these cases in a period. `why` is null for those the file counts. */
-export async function contactsOf(agencyId: string, timezone: string, cases: EcmCase[], from: string, to: string): Promise<CountedContact[]> {
+export const contactsOf = (agencyId: string, timezone: string, cases: EcmCase[], from: string, to: string): Promise<CountedContact[]> => openTags('plan and state figures', () => countContacts(agencyId, timezone, cases, from, to));
+async function countContacts(agencyId: string, timezone: string, cases: EcmCase[], from: string, to: string): Promise<CountedContact[]> {
   const of = new Map(cases.flatMap((c) => c.ids.map((id) => [id, c] as const))); const ids = [...of.keys()]; if (!ids.length) return [];
   const notes = await query<Omit<CountedContact, 'why' | 'kind'> & { type: string | null; member_present: boolean | null }>(
     `select id, episode_id, member_id, service_date::text as date, contact_method as method, number, status, billable, type, member_present from o_note

@@ -93,3 +93,8 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Remittances `/billing/remittances` with its tabs, Add remittance (file, text, by hand, roster) | 2026-12-23 | every way opened; entry by hand, file and roster saved on web; web, phone, tablet, dark | |
 | `/billing/remittances/:id` | 2026-12-23 | difference, match, post, deposit, reverse, hold money (web; phone and tablet looked at, dark) | Move takeback not opened by hand |
 | Unapplied money, Payment batches, Bank deposits, Posted payments, Posting rules, each with its item page or panel | 2026-12-23 | every dialog but Return refund (web; phone and tablet looked at, dark) | As biller and administrator |
+| `/billing/member-accounts` (Balances, Statements, Receipts, Card payments, Refunds, Till) with its panels | 2026-12-23 | Make statements, take payment, decide refund, count and close (web; phone and tablet looked at, dark) | Mail file and card refund not opened |
+| `/billing/member-accounts/:id` | 2026-12-23 | Sliding fee, payment, take payment off, refund credit, hold and release, card, plan, payment link (web; phone and tablet looked at, dark) | Transfer credit not opened |
+| `/billing/setup?tab=member` with sliding fee scales | 2026-12-23 | Turned on, saved, scale added and changed (web) | The setup page around it comes with billing setup |
+| `/pay/:token` | 2026-12-23 | Date of birth to paid, English and Spanish (phone) | Decline and closed link not opened |
+| Billing tab of a member, Contracts and rates of a payer, Requests to the plan of an authorization | 2026-12-23 | Looked at on web, phone and tablet, light and dark | The electronic request dialog not opened |

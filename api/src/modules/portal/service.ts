@@ -12,7 +12,8 @@ import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
-import { across, enterAgency, inAgency } from '../../db/scope.js';
+import { across, enterAgency, inAgency, enterTags } from '../../db/scope.js';
+import { TAG_KEYS } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
@@ -244,6 +245,8 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
 export async function requireView(request: FastifyRequest): Promise<View> {
   const view = await across('member-website', () => viewOf(request));
   enterAgency(view.agency.id);
+  // The member reads their own records, tagged or not. A helper, and staff looking at the page, never do.
+  if (view.viewer.kind === 'member') enterTags(view.member.id, TAG_KEYS);
   return view;
 }
 async function viewOf(request: FastifyRequest): Promise<View> {

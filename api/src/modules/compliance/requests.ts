@@ -15,14 +15,14 @@ import { accountingRows, entriesToDecide, keepRefusal, writeDisclosure, type Dis
 import { disclosureCategories, type DisclosureCategory } from '../clinical/rules.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
-import { contactProblem, type ContactFacts } from '../portal/access.js';
+import { ageOn, contactProblem, type ContactFacts } from '../portal/access.js';
 import { displayName, logEvent } from '../portal/service.js';
 import { createEvent } from '../scheduling/actions.js';
 import { agencySetup } from '../workflow/store.js';
 import { count, longDay, phoneText } from '../../lib/words.js';
 import { licenseFor, licenseOf } from './license.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
-import { addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
+import { assertItemsOpen, addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
 import { amendmentSteps } from './amendments.js';
 import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
@@ -36,6 +36,7 @@ export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string |
   if (r.requester === 'representative') {
     const m = await memberOf(ctx, r);
     if (m.safety_hold) return 'A safety hold is on. Nothing is gathered for a representative.';
+    if (m.is_minor_consent) return 'This member consents to their own care. Their records and the list of disclosures do not go to a parent, guardian or other representative.';
     if (!r.contact_id) return 'Choose the representative from the member’s contacts.';
     const c = await getRecord(ctx, 'member_contact', String(r.contact_id), { system: true }).catch(ifMissing(null));
     if (!c || c.member_id !== r.member_id) return 'The representative is not one of this member’s contacts.';
@@ -145,7 +146,7 @@ export const requestSteps: Step[] = [
     asks: async (r, ctx) => (outsider(r) ? [{ ...multi('packet_kinds', 'Kinds of information in this packet', 'disclosure_category', { required: true }), initial: (await packetKinds(ctx, r, await included(ctx, r), (r.packet_kinds as string[] | null) ?? [])).all }] : []),
     run: async (ctx, r, v) => {
       const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
-      const items = await itemsOf(ctx, r.id); const waiting = items.filter((i) => i.asked_by && !i.decided_at);
+      const tags = await assertItemsOpen(ctx, r.id); const items = await itemsOf(ctx, r.id); const waiting = items.filter((i) => i.asked_by && !i.decided_at);
       if (waiting.length) throw badRequest(`A licensed reviewer still has to decide on ${count(waiting.length, 'record')}.`);
       const named = (v.packet_kinds as string[] | null) ?? []; const held = await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), named);
       if (outsider(r)) {
@@ -154,7 +155,7 @@ export const requestSteps: Step[] = [
         const refused = await packetProblem(ctx, r, held.all, true); if (refused) throw badRequest(refused);
       }
       const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)), outsider(r) && r.consent_id && held.all.includes('sud_part2') ? String(r.consent_id) : null);
-      const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), locked: true, lockReason: `Records request ${r.number}`, text: '' });
+      const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), ...(tags.length ? { sensitiveTags: tags, memberId: String(r.member_id) } : {}), locked: true, lockReason: `Records request ${r.number}`, text: '' });
       return { patch: { status: 'ready', packet_kinds: held.all, packet_id: doc.id, packet_sha256: doc.sha256, some_withheld: items.some((i) => i.state === 'withheld') }, note: `${count(packet.items.length, 'record')}, ${count(packet.pages, 'page')}` };
     },
   },
@@ -162,7 +163,7 @@ export const requestSteps: Step[] = [
     key: 'schedule', label: 'Schedule inspection', open: (r, ctx) => r.kind === 'inspect' && r.status === 'ready' && !r.inspection_id && works(r, ctx), asks: () => [datetime('start_at', 'Date and time', { required: true }), user('staff_id', 'Staff', { required: true })],
     run: async (ctx, r, v) => {
       const start = new Date(String(v.start_at));
-      const made = await createEvent(ctx, { kind: 'appointment', title: 'Records inspection', start_at: start.toISOString(), end_at: new Date(start.getTime() + 3600_000).toISOString(), staff_id: v.staff_id, member_id: r.requester === 'member' ? r.member_id : null, location_type: 'office' }) as unknown as { event?: { id: string }; record?: { id: string }; id?: string };
+      const made = await createEvent(ctx, { kind: 'appointment', title: 'Records inspection', start_at: start.toISOString(), end_at: new Date(start.getTime() + 3600_000).toISOString(), staff_id: v.staff_id, member_id: r.requester === 'member' ? r.member_id : null, location_type: 'office' }, {}, r.member_id ? [String(r.member_id)] : []) as unknown as { event?: { id: string }; record?: { id: string }; id?: string };
       return { patch: { inspection_id: made.record?.id ?? made.event?.id ?? made.id } };
     },
   },
@@ -192,9 +193,9 @@ export const requestSteps: Step[] = [
     run: async (ctx, r, v, s) => {
       const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
       const wait = (await undecided(ctx, r, s.accounting_leaves_out_tpo)).length; if (wait) throw badRequest(`The privacy officer still has to decide on ${count(wait, 'entry', 'entries')}.`);
-      const { doc, listed, suspended } = await accountingPdf(ctx, r, s.accounting_leaves_out_tpo);
+      const { doc, listed, suspended, notListed } = await accountingPdf(ctx, r, s.accounting_leaves_out_tpo);
       const shared = await deliver(ctx, r, v, doc.id);
-      return { patch: await finish(ctx, r, String(v.released_on), { packet_id: doc.id, packet_sha256: doc.sha256, delivery: v.delivery, deliver_to: v.deliver_to, fee: 0, ...shared }), note: `${count(listed, 'disclosure')} listed${suspended ? `. ${count(suspended, 'disclosure')} not listed at the request of a law enforcement or oversight agency; send a new accounting when that ends` : ''}` };
+      return { patch: await finish(ctx, r, String(v.released_on), { packet_id: doc.id, packet_sha256: doc.sha256, delivery: v.delivery, deliver_to: v.deliver_to, fee: 0, ...shared }), note: `${count(listed, 'disclosure')} listed${suspended ? `. ${count(suspended, 'disclosure')} not listed at the request of a law enforcement or oversight agency; send a new accounting when that ends` : ''}${notListed ? `. ${count(notListed, 'disclosure')} not listed: ${outsider(r) ? 'the signed release does not cover them' : 'the member permitted them alone as a minor'}` : ''}` };
     },
   },
   ...amendmentSteps,
@@ -299,7 +300,7 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
 
 async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
-  const items = await itemsOf(ctx, r.id);
+  await assertItemsOpen(ctx, r.id); const items = await itemsOf(ctx, r.id);
   const refused = await packetProblem(ctx, r, (await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), (r.packet_kinds as string[] | null) ?? [])).all, true); if (refused) throw badRequest(refused);
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
@@ -312,14 +313,25 @@ async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
 }
 
 const decisionsOf = (r: RecordRow) => (r.accounting_decisions as EntryDecision[] | null) ?? [];
+/** The entries this requester may learn of. What a minor permitted alone is not listed for a representative, and a third party gets only the kinds its release names. Staff are told how many are not listed. */
+async function entriesFor(ctx: Ctx, r: RecordRow, leaveOut: boolean) {
+  const found = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut }); let rows = found.rows;
+  if (r.requester === 'representative') rows = rows.filter((d) => !d.given_alone);
+  if (outsider(r) && r.consent_id) {
+    const kinds = [...new Set(rows.flatMap((d) => d.categories ?? []))] as DisclosureCategory[]; const ok = await covered(ctx, r, kinds); const allowed = new Set<string>(kinds.filter((_k, i) => ok[i]));
+    rows = rows.filter((d) => d.categories?.length && d.categories.every((k) => allowed.has(k)));
+  }
+  return { ...found, rows, notListed: found.rows.length - rows.length };
+}
 /** Entries of this accounting that nobody has decided on yet. */
 async function undecided(ctx: Ctx, r: RecordRow, leaveOut: boolean) {
-  const { rows } = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut }); const done = new Set(decisionsOf(r).map((d) => d.disclosure_id));
-  return entriesToDecide(ctx, rows.filter((d) => !done.has(d.id)), r.requester !== 'member');
+  const { rows } = await entriesFor(ctx, r, leaveOut); const done = new Set(decisionsOf(r).map((d) => d.disclosure_id));
+  const age = r.requester === 'representative' ? ageOn((await memberOf(ctx, r)).date_of_birth as string | null, agencyToday(ctx)) : null;
+  return entriesToDecide(ctx, rows.filter((d) => !done.has(d.id)), r.requester !== 'member', r.requester === 'representative' && (age === null || age < 18));
 }
 async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
   if (!ctx.agency.phone) throw badRequest('Add the agency’s phone number on Agency profile first. The accounting names it.');
-  const found = await accountingRows(ctx, String(r.member_id), { from: r.from_date as string | null, to: r.to_date as string | null, leaveOut: leaveOutTpo }); const { from, to, suspended } = found;
+  const found = await entriesFor(ctx, r, leaveOutTpo); const { from, to, suspended, notListed } = found;
   const left = new Set(decisionsOf(r).filter((d) => !d.list).map((d) => d.disclosure_id)); const rows = found.rows.filter((d) => !left.has(d.id));
   const [kinds, purposes, bases, m, contact] = await Promise.all([picklistOptions(ctx.agency.id, 'disclosure_category'), picklistOptions(ctx.agency.id, 'disclosure_purpose'), picklistOptions(ctx.agency.id, 'disclosure_basis'), memberOf(ctx, r), rightsContact(ctx)]);
   const label = (l: typeof kinds, v: string) => l.find((o) => o.value === v)?.label ?? v;
@@ -327,10 +339,10 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
   const entry = (d: (typeof rows)[number]) => [`## ${at(d.disclosed_at)}: ${d.recipient_name}`, d.recipient_address ? `Address: ${d.recipient_address}` : '', `What was shared: ${d.description}`, `Kind of information: ${(d.categories ?? []).map((k) => label(kinds, k)).join(', ')}`,
     `Why: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}`, d.legal_basis === 'none' ? 'This information was sent without your consent or another legal basis.' : `Legal basis: ${d.basis_detail || label(bases, d.legal_basis)}`].filter(Boolean).join('\n');
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
-  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'We did not share your health information in this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
+  const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'There is nothing to list for this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
   if (contact.includes('[')) throw badRequest('The agency has no phone number on file, and the letter must have one. Add it to the agency profile first.');
   const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
-  return { doc, listed: rows.length, suspended };
+  return { doc, listed: rows.length, suspended, notListed };
 }
 
 /** Staff include or leave out an item, ask for a licensed decision, and the reviewer decides. */

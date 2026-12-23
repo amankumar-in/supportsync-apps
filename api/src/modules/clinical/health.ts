@@ -1,5 +1,6 @@
 // Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation, and
 // hospital stays and the follow-up after them. Prescribing is in modules/rx.
+import { keptItems, type RecItem } from './reconciliation-items.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -70,15 +71,14 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
 }
 
 // ----- Medication reconciliation -----
-interface RecItem { medication_id?: string | null; name: string; dose?: string | null; route?: string | null; frequency?: string | null; prescriber?: string | null; action?: string | null; note?: string | null; new_dose?: string | null; new_frequency?: string | null }
 
 /** Starts a medication review with the member's current list, one line per medication, each waiting for a decision. */
 export async function startReconciliation(ctx: Ctx, input: { memberId: string; transitionEventId?: string | null }) {
   assertCan(ctx, 'medication_reconciliation.create');
   const meds = await listRecords(ctx, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: input.memberId }, { field: 'status', op: 'in', value: ['active', 'on_hold'] }], pageSize: 200 });
   const items: RecItem[] = visibleTo(ctx, meds.records).map((m) => ({ medication_id: m.id, name: String(m.name), dose: m.dose as string | null, route: m.route as string | null, frequency: m.frequency as string | null, prescriber: m.prescriber as string | null, action: null, note: null }));
-  const record = await createRecord(ctx, 'medication_reconciliation', { member_id: input.memberId, transition_event_id: input.transitionEventId ?? null, items });
-  return { reconciliation: record };
+  const record = await createRecord(ctx, 'medication_reconciliation', { member_id: input.memberId, transition_event_id: input.transitionEventId ?? null, items: await keptItems(ctx, input.memberId, items) });
+  return { reconciliation: { ...record, items } };
 }
 
 /** Finishes the review: each decision is applied to the medication list, and anything that needs the prescriber becomes a task. */
@@ -108,7 +108,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   }
   const signer = signerOf(ctx);
   const saved = await sysUpdate(ctx, 'medication_reconciliation', id, {
-    items: input.items, sources: input.sources ?? rec.sources ?? [], discrepancies: input.discrepancies ?? rec.discrepancies ?? null, actions: input.actions ?? rec.actions ?? null,
+    items: await keptItems(ctx, memberId, input.items), sources: input.sources ?? rec.sources ?? [], discrepancies: input.discrepancies ?? rec.discrepancies ?? null, actions: input.actions ?? rec.actions ?? null,
     prescriber_notified: input.prescriberNotified ?? false, prescriber_notified_on: input.prescriberNotified ? today : null, member_has_list: input.memberHasList ?? false,
     completed_at: now().toISOString(), completed_by_name: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}`,
   });
@@ -119,7 +119,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
     const transition = await getRecord(ctx, 'transition_event', String(rec.transition_event_id), { system: true });
     if (!transition.licensed_med_review_on && eventDay(transition) && (await query<{ c: string | null }>(`select staff_classification as c from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, ctx.user.id]))[0]?.c === 'clinical') await sysUpdate(ctx, 'transition_event', transition.id, { licensed_med_review_on: today, licensed_med_review_by: `${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}` });
   }
-  return { reconciliation: saved, needsPrescriber: clarify.length };
+  return { reconciliation: { ...saved, items: input.items }, needsPrescriber: clarify.length };
 }
 
 // ----- Transitions -----

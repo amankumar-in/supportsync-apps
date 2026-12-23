@@ -1,6 +1,7 @@
 // How long a record is kept, and what keeps it: a legal hold first, then the agency's retention schedule. Whatever deletes for good asks here.
 // `keeping` answers for one record, `heldIds` (platform/holds.ts) for a job over many. The periods and their sources stand in the schedule,
 // a health plan's own period on its requirements (`plan_requirement.retention_years`), and the longest of them counts.
+import { openTags } from '../../db/scope.js';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -72,7 +73,8 @@ export async function periodsOf(agencyId: string, rule: RecordRow, payerIds: str
 }
 
 /** Whether a record may be deleted for good today, and if not, what keeps it. */
-export async function keeping(ctx: Ctx, object: string, id: string): Promise<Keeping> {
+export const keeping = (ctx: Ctx, object: string, id: string): Promise<Keeping> => openTags('keeping', () => keptBy(ctx, object, id));
+async function keptBy(ctx: Ctx, object: string, id: string): Promise<Keeping> {
   const holds = (await heldIds(ctx.agency.id, object, [id])).get(id) ?? [];
   if (holds.length) return { ...free, kept: true, why: 'hold', holds, say: sayHeld(ctx, holds) };
   const about = aboutRow(object); const def = getObject(object)!; const has = (k: string) => def.fields.some((f) => f.key === k);

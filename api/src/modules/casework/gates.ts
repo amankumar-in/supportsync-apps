@@ -2,6 +2,7 @@
 // screen or route tries it (a stage bar click, a form, an import, the case engine). Each gate names what is missing
 // in plain words, so the person knows what to do next. The research's decision points: eligible? (p2 b_eligdec),
 // agreed and consent recorded? (p4 c_eng, d_sign or d_nosign), then enrolled (p4 d_enroll). The authorization (p5) follows enrollment.
+import { hasAgreed } from './engagement.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { badRequest } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
@@ -43,7 +44,7 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
   const contract = await serviceOfCase(query, agencyId, episode, on); if (!contract.ok) gap('contract', contract.why!);
   if (rules.type === 'cs' && !String(episode.qualification ?? '').trim()) gap('qualification', 'the evidence that the member qualifies for this service is not recorded');
   if (rules.type === 'ccm' && !episode.exclusion_screened_on) gap('exclusion', 'the check for another care management program is not recorded');
-  if (rules.agreement && episode.engagement_status !== 'accepted') gap('agreement', `the member’s agreement to take part in ${rules.name} is not recorded`);
+  if (rules.agreement && !hasAgreed(episode)) gap('agreement', `the member’s agreement to take part in ${rules.name} is not recorded`);
   // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
   // optional for ECM, but the choice must be on file before services start.
   if (rules.ascmi) {

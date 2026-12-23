@@ -6,17 +6,18 @@ import { addDays, dayIn } from '../lib/agency-date.js';
 import { count, usDay } from '../lib/words.js';
 import { careTeamClause, emergencyClause } from './care-access.js';
 import { query, rehearsing, transaction } from '../db/client.js';
+import { inAgency, openTags, openedTags, scopeNow } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
 import { changesFor, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
 import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
-import { maySaveBeyond } from './lookup-purposes.js';
+import { logChosen, maySaveBeyond } from './lookup-purposes.js';
 import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
@@ -391,8 +392,12 @@ const escapeLike = (value: string) => value.replace(/[\\%_]/g, (c) => `\\${c}`);
 /** Hides restricted rows (see ObjectDef.restrictedField) from people who may not see sensitive information. */
 export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknown) => string }): string | null {
   const parts: string[] = [];
+  // A tagged record is shown only to someone who opened its tags for this request. The database keeps it back by itself (db/tags.ts); this keeps it
+  // out also where work of the product has the tags open and answers a person.
+  const tags = def.fields.some((f) => f.key === 'sensitive_tags'); const opened = tags && !assistantScope() && Boolean(openedTags());
+  if (tags && !opened) parts.push('t.sensitive_tags is null');
   if (def.restrictedField && assistantScope()) parts.push(`t."${def.restrictedField}" is not true`);
-  else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
+  else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)}${opened ? ' or t.sensitive_tags is not null' : ''})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
   if (custom) parts.push(`(${custom})`);
   // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
@@ -458,6 +463,8 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
   if (restricted) where.push(restricted);
   const asked = setSql(object, options, sql, ctx, options.system);
+  // An opening is for one member's record: a list over members stays as it is for everybody.
+  if (!options.system && object.fieldMap.has('sensitive_tags') && openedTags() && !(options.filters ?? []).some((f) => f.field === 'member_id' && f.op === 'eq' && options.match !== 'or')) where.push('t.sensitive_tags is null');
   if (asked) where.push(asked);
   const q = options.q?.trim();
   const out = object.base.outOfUse;
@@ -471,7 +478,10 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
     if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
     for (const word of words) {
       const like = sql.p(`%${escapeLike(word)}%`);
-      where.push(`(${fields.map((f) => `${f} ilike ${like}`).join(' or ')})`);
+      // A date typed the way it is written on a card (03/14/1961) also finds the person born that day (MEMB-002).
+      const born = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(word);
+      const day = born && object.fields.some((f) => f.key === 'date_of_birth' && !f.sensitive) ? [`to_char(t."date_of_birth", 'MM/DD/YYYY') = ${sql.p(`${born[1]!.padStart(2, '0')}/${born[2]!.padStart(2, '0')}/${born[3]}`)}`] : [];
+      where.push(`(${[...fields.map((f) => `${f} ilike ${like}`), ...day].join(' or ')})`);
     }
   }
   return where.join(' and ');
@@ -518,7 +528,10 @@ async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = fal
   const ref = getObject(refKey); if (!ref || !ids.length) return new Map(); const sql = new Sql(); const agency = sql.p(ctx.agency.id); const list = sql.p(ids); let open = 'true';
   if (!system && !AGENCY_WIDE.has(refKey)) open = !ctx.can(`${refKey}.view`) ? 'false' : [refKey === 'member' ? null : accessSql(ctx, sql, ref), restrictedSql(ctx, ref, sql)].filter(Boolean).join(' and ') || 'true';
   const rows = await query<{ id: string; name: string | null; open: boolean }>(`select t.id, (${open}) is true as open, case when (${open}) is true then ${nameExpr(ref)} end as name from ${tableOf(ref)} t where t.agency_id = ${agency} and t.id = any(${list}::uuid[])`, sql.params);
-  return new Map(rows.map((r) => [r.id, r.open ? r.name ?? 'Untitled' : RESTRICTED]));
+  const names = new Map(rows.map((r) => [r.id, r.open ? r.name ?? 'Untitled' : RESTRICTED]));
+  // A tagged record is not in the answer at all. Its link reads like any other this person may not open.
+  if (ref.fields.some((f) => f.key === 'sensitive_tags')) for (const id of ids) if (!names.has(id)) names.set(id, RESTRICTED);
+  return names;
 }
 
 /** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
@@ -651,7 +664,7 @@ export async function getRecord(ctx: Ctx, key: string, id: string, options: { sy
   if (!rows[0]) throw notFound(object.label);
   const [record] = await present(ctx, object, rows, options.system);
   if (options.audit && object.phi) {
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: key, recordId: id, recordLabel: String(record!._name ?? ''), restricted: Boolean(rows[0].sensitive_tags || (object.base.restrictedField && rows[0][object.base.restrictedField])), ip: ctx.ip, userAgent: ctx.userAgent });
   }
   return record!;
 }
@@ -891,7 +904,8 @@ const listeners: Listener[] = [];
 export const onRecordEvent = (listener: Listener) => { listeners.push(listener); };
 async function emit(event: Parameters<Listener>[0]) {
   for (const listener of listeners) {
-    try { await listener(event); } catch (error) { console.error('Record event listener failed', event.object, error); }
+    // What follows by itself counts every record; what the person sees of it goes through the lists, which stay closed.
+    try { await openTags('follow-up', async () => listener(event)); } catch (error) { console.error('Record event listener failed', event.object, error); }
   }
 }
 
@@ -929,20 +943,47 @@ async function sameMember(object: ResolvedObject, columns: Record<string, unknow
 const GIVES_ACCESS = new Set(['care_team_member', 'episode']);
 /** A member can be put on a record only by someone who may open that member, may choose one from outside the caseload for this kind of record, or was given work with them:
  *  an appointment they staff, or an open task somebody else gave them. Otherwise a guessed or old ID would give access. */
-async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<void> {
-  if (ctx.role.record_access === 'all' || maySaveBeyond(ctx, object.key)) return;
-  const member = getObject('member'); if (!member) return;
-  for (const field of object.fields) {
-    const value = field.type === 'lookup' && field.ref === 'member' ? (field.custom ? custom : columns)[field.key] : null; if (!value) continue;
-    const sql = new Sql(); const open = accessSql(ctx, sql, member); const id = sql.p(value);
-    const agency = sql.p(ctx.agency.id); const me = GIVES_ACCESS.has(object.key) ? null : sql.p(ctx.user.id);
-    const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
+export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q: typeof query = query): Promise<string[]> {
+  const member = getObject('member'); if (ctx.role.record_access === 'all' || !member || !ids.length) return [];
+  const sql = new Sql(); const open = accessSql(ctx, sql, member); if (!open) return [];
+  const agency = sql.p(ctx.agency.id); const list = sql.p([...new Set(ids)]); const me = GIVES_ACCESS.has(object) ? null : sql.p(ctx.user.id);
+  const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
       or exists (select 1 from o_task k where k.agency_id = ${agency} and k.deleted_at is null and k.member_id = t.id and k.assignee_id = ${me} and k.created_by is distinct from ${me} and k.completed_at is null)`;
-    if (open && !(await q(`select 1 from o_member t where t.id = ${id} and t.agency_id = ${agency} and (${open} or ${given})`, sql.params)).length) issues.push({ path: field.key, message: `${field.label}: this member is outside your caseload.` });
-  }
+  const near = new Set((await q<{ id: string }>(`select t.id from o_member t where t.agency_id = ${agency} and t.id = any(${list}::uuid[]) and (${open} or ${given})`, sql.params)).map((r) => r.id));
+  return [...new Set(ids)].filter((id) => !near.has(id));
+}
+/** The same check for a step that saves by itself as the system, such as the calendar. Refuses, or answers which members were chosen from outside the caseload, for `logChosen` after the save. */
+export async function mayPutMembers(ctx: Ctx, object: string, ids: string[], field = 'member_id'): Promise<string[]> {
+  const outside = await outsideMembers(ctx, object, ids); if (outside.length && !maySaveBeyond(ctx, object)) throw fieldError(field, 'Member: this member is outside your caseload.');
+  return outside;
 }
 
+async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<string[]> {
+  const fields = object.fields.filter((f) => f.type === 'lookup' && f.ref === 'member' && (f.custom ? custom : columns)[f.key]); const valueOf = (f: FieldDef) => String((f.custom ? custom : columns)[f.key]);
+  const outside = fields.length ? await outsideMembers(ctx, object.key, fields.map(valueOf), q) : [];
+  if (!maySaveBeyond(ctx, object.key)) for (const f of fields) if (outside.includes(valueOf(f))) issues.push({ path: f.key, message: `${f.label}: this member is outside your caseload.` });
+  return outside;
+}
+
+/** What is added inside a tagged case, conversation or record gets its tags by itself. */
+async function inheritedTags(ctx: Ctx, object: ResolvedObject, input: Record<string, unknown>): Promise<string[]> {
+  if (!object.fieldMap.has('sensitive_tags')) return [];
+  const from = object.fields.filter((f) => f.type === 'lookup' && !f.custom && f.ref && isUuid(input[f.key]) && getObject(f.ref)?.fields.some((x) => x.key === 'sensitive_tags')); if (!from.length) return [];
+  const sql = new Sql(); const parts = from.map((f) => `select sensitive_tags as t from ${tableOf(f.ref!)} where agency_id = ${sql.p(ctx.agency.id)}::uuid and id = ${sql.p(input[f.key])}::uuid`);
+  return openTags('inherit', async () => (await query<{ tag: string }>(`select distinct unnest(t) as tag from (${parts.join(' union all ')}) x order by 1`, sql.params)).map((r) => r.tag));
+}
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
+  const tags = await inheritedTags(ctx, await resolveObject(ctx.agency.id, key), input);
+  // A person must have opened the tagged case themself; only the product's own work gets in by the named way.
+  const run = () => (tags.length && options.system ? openTags('inherit', () => write(ctx, key, id, input, options, tags)) : write(ctx, key, id, input, options, tags));
+  // The key that seals belongs to one agency, so work over all agencies saves a tagged record inside its own.
+  return !scopeNow()?.agency && (tags.length || (id && await isTagged(ctx, key, id))) ? inAgency(ctx.agency.id, run) : run();
+}
+async function isTagged(ctx: Ctx, key: string, id: string): Promise<boolean> {
+  const object = await resolveObject(ctx.agency.id, key); if (!object.fieldMap.has('sensitive_tags') || !isUuid(id)) return false;
+  return (await query(`select 1 from ${tableOf(object.base)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, id])).length > 0;
+}
+async function write(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }, tags: string[]): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole, true);
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
@@ -970,6 +1011,8 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     // Defaults apply on create only. A value sent for a field that only the system sets is dropped first, so that the field still gets its default.
     const next: Record<string, unknown> = { ...input };
     if (!options.system) for (const field of object.fields) if (field.readOnly) delete next[field.key];
+    if (tags.length) next.sensitive_tags = [...new Set([...((existing?.sensitive_tags as string[] | null) ?? []), ...tags])];
+    else delete next.sensitive_tags; // Only the tagging step changes them (modules/security/sensitive-records.ts).
     if (!existing) {
       for (const field of object.fields) {
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
@@ -1040,7 +1083,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (wrong) issues.push({ path: f.key, message: `${f.label}: “${wrong.label}” ${wrong.start_date && day < wrong.start_date ? `can be chosen from ${usDay(wrong.start_date)}` : `could be chosen until ${usDay(wrong.end_date!)}`}. Choose another option.` });
       }
     }
-    if (!options.system && !issues.length) await ownMembers(ctx, object, columns, custom, issues, q);
+    const chosen = !options.system && !issues.length ? await ownMembers(ctx, object, columns, custom, issues, q) : [];
     if (columns.member_words !== undefined && assistantScope()) await (await import('../modules/assistant/quotes.js')).refuseSummaries(ctx.agency.id, columns.member_id ?? existing?.member_id, [{ label: object.fieldMap.get('member_words')?.label ?? 'Member’s words', text: columns.member_words }]);
 
     if (issues.length) {
@@ -1078,6 +1121,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
       q,
     );
+    for (const memberId of new Set(chosen)) await logChosen(ctx, memberId, key, saved.id, q);
     // A change of stage is also written to the record's timeline so the history reads as a story.
     if (existing && def.stageField && changes[def.stageField]) {
       const options_ = await picklistOptions(ctx.agency.id, object.fieldMap.get(def.stageField)!.picklist!);
@@ -1147,7 +1191,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
   await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
   const lines = await query<{ changes: Record<string, unknown> | null }>(
-    `select id, at, user_id, user_name, action, summary, changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
+    `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
     [ctx.agency.id, key, id],
   );
   return lines.map((l) => ({ ...l, changes: changesFor(ctx, object, l.changes) }));

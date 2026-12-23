@@ -15,6 +15,7 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import { awaitingOutreach, hasAgreed } from './engagement.js';
 import { ifMissing, logFailure } from '../../lib/errors.js';
 import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
@@ -22,7 +23,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask } from '../clinical/common.js';
+import { closeTask, createTask } from '../clinical/common.js';
 import { NOT_A_CONTACT } from '../clinical/note-rules.js';
 import { isMemberContact } from './standing.js';
 import { dueDatePatch, renewedPlanDue } from './due-dates.js';
@@ -32,6 +33,13 @@ import { attemptCountsSql, outreachMade, outreachMet, outreachRule } from '../pr
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 const NEXT_CONTACT_DAYS = 30;
+/** How many days may pass between contacts: the program's own number for the case's acuity, else 30. */
+async function contactDays(agencyId: string, episode: RecordRow): Promise<number> {
+  const level = String(episode.acuity ?? '');
+  if (!['low', 'normal', 'high', 'urgent'].includes(level) || !episode.program_id) return NEXT_CONTACT_DAYS;
+  const [p] = await query<{ days: number | null }>(`select contact_days_${level} as days from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]);
+  return Number(p?.days) > 0 ? Number(p!.days) : NEXT_CONTACT_DAYS;
+}
 /** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
 const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
 
@@ -71,7 +79,7 @@ async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, 
  * that service date and a person is asked to confirm the date, as the workflow's "Confirm benefit start date" step says.
  */
 async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: string, noteNumber: string) {
-  if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
+  if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || !hasAgreed(episode)) return;
   if (!(await rulesFor(query, ctx.agency.id, episode.program_id)).firstService) return; // the first service sets the date in ECM only
   const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
   try {
@@ -97,7 +105,7 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
 async function retryEnrollment(ctx: Ctx, memberId: string) {
   for (const { id } of await openEpisodes(ctx, memberId)) {
     const episode = await getRecord(ctx, 'episode', id, SYS);
-    if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') continue;
+    if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || !hasAgreed(episode)) continue;
     const first = await firstEcmService(query, ctx.agency.id, id);
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
@@ -124,6 +132,9 @@ async function closeTasks(ctx: Ctx, where: string, params: unknown[], why: strin
   for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { ...SYS, reason: why });
 }
 
+const lastClosedEpisode = async (ctx: Ctx, memberId: string): Promise<string | null> =>
+  (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage = 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]))[0]?.id ?? null;
+
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   const decided = changes.status && ['converted', 'declined', 'closed', 'withdrawn'].includes(String(changes.status.to));
   if (decided) await closeTasks(ctx, `referral_id = $2 and source = 'Plan data files'`, [referral.id], `Done: the referral was ${String(changes.status!.to) === 'converted' ? 'accepted' : String(changes.status!.to)}`);
@@ -133,6 +144,7 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
     const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null);
     const episodeId = open[0]?.id ?? (await createRecord(ctx, 'episode', {
       member_id: referral.member_id, program_id: referral.program_id ?? null, payer_id: referral.payer_id ?? null, referral_id: referral.id, stage: 'referral', engagement_status: 'pending',
+      prior_episode_id: await lastClosedEpisode(ctx, referral.member_id), // a new referral after a closed episode links the two (MEMB-140)
       // The care manager is whoever already leads the member's care; otherwise a supervisor assigns one (the workflow's assignment step).
       // The referral's owner is the person handling intake, not necessarily the care manager.
       care_manager_id: await memberCareManager(ctx, referral.member_id), populations: Array.isArray(referral.populations) ? referral.populations : null,
@@ -192,6 +204,14 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (created && stage === 'referral' && !patch.stage) { const { askForCoverage, outreachGaps } = await import('./care-rules.js'); if ((await outreachGaps(query, ctx.agency.id, { ...episode, ...patch })).includes('check the member’s coverage')) await askForCoverage(ctx, episode); }
   // A new lead: somebody tells the member who it is and how to reach them.
   if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && stage === 'enrolled') await createTask(ctx, { subject: 'Tell the member who their new care manager is', assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
+  // An enrolled case has a backup on record (MEMB-157): somebody is asked to name one.
+  if (changes.stage?.to === 'enrolled' && !episode.backup_care_manager_id) {
+    const to = (episode.supervisor_id as string | null) ?? (episode.care_manager_id as string | null);
+    if (to) await createTask(ctx, { subject: 'Name a backup care manager', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'system', source_key: `episode:${episode.id}:backup` });
+  }
+  if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
+  // A new acuity changes when the next contact is due.
+  if (!created && changes.acuity && episode.last_contact_on) patch.next_contact_due = addDays(day(episode.last_contact_on)!, await contactDays(ctx.agency.id, episode));
   if (created || changes.populations || changes.hard_to_reach) Object.assign(patch, (await outreachState(ctx, episode)).patch);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
@@ -231,7 +251,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
   // A mass mailing, or a contact without consent, does not begin the outreach.
   if (made.n && String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
-  if (made.n && (!episode.engagement_status || episode.engagement_status === 'pending')) patch.engagement_status = 'outreach_initiated';
+  if (made.n && awaitingOutreach(episode)) patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.
@@ -248,7 +268,7 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   if (!signedNow) return;
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
-  const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
+  const due = maxDay(day(episode.next_contact_due), addDays(last, await contactDays(ctx.agency.id, episode)));
   // A contact only with other people (a discharge planner, family), a missed visit and paperwork are not a contact with the member. A visit that was tried still starts the outreach.
   const withMember = isMemberContact(note); const tried = note.member_present !== false && note.contact_method !== 'collateral' && !NOT_A_CONTACT.includes(String(note.type ?? ''));
   const patch = { ...(withMember ? { last_contact_on: last, next_contact_due: due } : {}), ...(tried && String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) };

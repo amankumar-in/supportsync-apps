@@ -1,0 +1,109 @@
+// Records with a sensitive tag: one neutral entry on the member for people approved for at least one of its tags, opening with a reason, the line that stands on
+// every page while they are open, and their list. Precedent: Epic Break-the-Glass (reason first, then the record under a banner that ends it).
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App, Button, Checkbox, Dropdown, Form, Input, Modal, Select, Tag } from 'antd';
+import { useEffect, useState } from 'react';
+import { Link, Navigate, useNavigate, useParams } from 'react-router';
+import { ApiError } from '../../lib/api';
+import { formatClock, formatDate } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { setRestrictedOpening, useRestrictedOpening } from '../../lib/restricted';
+import { DataTable } from '../../platform/DataTable';
+import { recordPath } from '../../platform/FieldValue';
+import { Icon } from '../../ui/Icon';
+import { Head, Page, Side } from '../../ui/Page';
+import { act } from '../cards/data';
+import '../../styles/security.css';
+
+interface Present { present: boolean; idle_minutes?: number; opening?: { id: string; ends_at: string } | null }
+interface Row { object: string; kind: string; id: string; name: string; on: string; tags: string[] }
+const text = (e: unknown, other: string) => (e instanceof ApiError ? e.message : other);
+const pathOf = (memberId: string) => `/restricted/${memberId}`;
+const usePresent = (memberId: string, often = false) => useQuery({ queryKey: ['restricted-present', memberId], queryFn: () => act<Present>('get_restricted_records', { member_id: memberId }), retry: false, refetchInterval: often ? 60_000 : false });
+
+/** Nothing at all for somebody without an approval: not even that there could be something. */
+export function RestrictedEntry({ memberId }: { memberId: string }) {
+  const q = usePresent(memberId); const opened = useRestrictedOpening(); const go = useNavigate(); const [asking, setAsking] = useState(false);
+  if (!q.data?.present) return null;
+  return (
+    <Side title="Restricted records">
+      <Button icon={<Icon name="lock" />} onClick={() => (opened?.memberId === memberId ? go(pathOf(memberId)) : setAsking(true))}>Open restricted records</Button>
+      {asking && <OpenDialog memberId={memberId} idle={q.data.idle_minutes ?? 30} onClose={() => setAsking(false)} />}
+    </Side>
+  );
+}
+
+function OpenDialog({ memberId, idle, onClose }: { memberId: string; idle: number; onClose: () => void }) {
+  const { picklist } = useMeta(); const go = useNavigate(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const open = async () => {
+    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
+    try { const o = await act<{ id: string; ends_at: string }>('open_restricted_records', { member_id: memberId, ...v }); setRestrictedOpening({ id: o.id, memberId, endsAt: o.ends_at }); void client.invalidateQueries(); onClose(); go(pathOf(memberId)); }
+    catch (e) { setError(text(e, 'Not opened. Try again.')); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open title="Open restricted records" okText="Open records" okButtonProps={{ loading: busy }} onOk={() => void open()} onCancel={onClose} width={520} destroyOnHidden>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Form form={form} layout="vertical" requiredMark={false}>
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={(picklist('restricted_open_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        <Form.Item name="details" label="Details" rules={[{ required: true, whitespace: true, min: 10, message: 'Describe the need in at least 10 characters.' }]}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
+        <Alert type="info" showIcon title={`Each opening and each record you read is logged. The records close after ${idle} minutes without use.`} />
+      </Form>
+    </Modal>
+  );
+}
+
+/** Stands on every page while restricted records are open in this tab, and closes them. What was read is dropped from the tab by loading it anew. */
+export function RestrictedBar() {
+  const opened = useRestrictedOpening(); return opened ? <OpenLine id={opened.id} memberId={opened.memberId} endsAt={opened.endsAt} /> : null;
+}
+function OpenLine({ id, memberId, endsAt }: { id: string; memberId: string; endsAt: string }) {
+  const q = usePresent(memberId, true); const [busy, setBusy] = useState(false); const [ended, setEnded] = useState(false); const until = q.data?.opening?.id === id ? q.data.opening.ends_at : endsAt;
+  const gone = Boolean(q.data && q.data.opening?.id !== id && !q.isFetching) || (q.error instanceof ApiError && [403, 404].includes(q.error.status));
+  useEffect(() => { const t = setInterval(() => { if (new Date(until).getTime() <= Date.now()) setEnded(true); }, 5_000); return () => clearInterval(t); }, [until]);
+  useEffect(() => { if (gone || ended) { setRestrictedOpening(null); location.assign(`/o/member/${memberId}`); } }, [gone, ended, memberId]);
+  const close = async () => { setBusy(true); try { await act('close_restricted_records', { opening_id: id }); } finally { setRestrictedOpening(null); location.assign(`/o/member/${memberId}`); } };
+  return (
+    <section className="tk-run" aria-label="Restricted records">
+      <Icon name="lock" /><Link to={pathOf(memberId)}>Restricted records are open until {formatClock(until)}</Link>
+      <span className="tk-run-do"><Button loading={busy} onClick={() => void close()}>Close records</Button></span>
+    </section>
+  );
+}
+
+export function RestrictedRecordsPage() {
+  const { memberId = '' } = useParams(); const opened = useRestrictedOpening(); const { picklist, can } = useMeta(); const [removing, setRemoving] = useState<Row | null>(null);
+  const q = useQuery({ queryKey: ['restricted-list', memberId, opened?.id], queryFn: () => act<{ records: Row[] }>('list_restricted_records', { member_id: memberId }), enabled: opened?.memberId === memberId, retry: false });
+  if (opened?.memberId !== memberId) return <Navigate to={`/o/member/${memberId}`} replace />;
+  const label = (t: string) => picklist('sensitive_tag')?.options.find((o) => o.value === t)?.label ?? t; const officer = can('privacy.grant_sensitive');
+  return (
+    <Page>
+      <Head title="Restricted records" back={{ to: `/o/member/${memberId}`, label: 'Member' }} />
+      {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title={text(q.error, 'The list could not be loaded. Try again.')} />}
+      <DataTable<Row> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} cards={['name', 'kind']} opens={{ to: (r) => recordPath(r.object, r.id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No restricted records' }} columns={[
+        { title: 'Record', key: 'name', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Type', key: 'kind', dataIndex: 'kind' }, { title: 'Date', key: 'on', render: (_, r) => formatDate(r.on) },
+        { title: 'Sensitive tags', key: 'tags', render: (_, r) => r.tags.map((t) => <Tag key={t}>{label(t)}</Tag>) },
+        ...(officer ? [{ title: '', key: 'more', width: 48, render: (_: unknown, r: Row) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'remove', label: 'Remove sensitive tag', onClick: () => setRemoving(r) }] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown> }] : []),
+      ]} />
+      {removing && <RemoveDialog row={removing} label={label} onClose={() => setRemoving(null)} />}
+    </Page>
+  );
+}
+
+function RemoveDialog({ row, label, onClose }: { row: Row; label: (t: string) => string; onClose: () => void }) {
+  const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const save = async () => {
+    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
+    try { await act('remove_sensitive_tags', { object: row.object, record_id: row.id, ...v }); void message.success('Sensitive tag removed'); void client.invalidateQueries({ queryKey: ['restricted-list'] }); onClose(); }
+    catch (e) { setError(text(e, 'Not saved. Try again.')); } finally { setBusy(false); }
+  };
+  return (
+    <Modal open title="Remove sensitive tag" okText="Remove tag" okButtonProps={{ loading: busy, danger: true }} onOk={() => void save()} onCancel={onClose} width={520} destroyOnHidden>
+      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ tags: row.tags.length === 1 ? row.tags : [] }}>
+        <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={row.tags.map((t) => ({ value: t, label: label(t) }))} /></Form.Item>
+        <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
+        <Alert type="info" showIcon title="Without a tag, everybody who may see restricted information on this member can open the record." />
+      </Form>
+    </Modal>
+  );
+}

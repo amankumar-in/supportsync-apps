@@ -568,6 +568,4 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-band-off.ant-btn { margin-top: 30px; }
 .bl-switch { display: flex; align-items: flex-start; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .bl-setup-form { max-width: 640px; }
-.pay-form { display: grid; gap: var(--ss-16); margin-top: var(--ss-24); }
-.calb-intro .pay-amount { color: var(--ant-color-text); font-size: 32px; font-weight: 600; }
 @media (max-width: 767px) { .bl-band { grid-template-columns: 1fr 1fr; } .bl-band-off.ant-btn { margin-top: 0; } }
