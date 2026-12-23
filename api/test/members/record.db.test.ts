@@ -69,4 +69,14 @@ describe.skipIf(!url)('member record', () => {
     expect(onForm).not.toContain('ssn'); expect(onForm).not.toContain('occupation');
     expect(def.fields.map((f) => f.key)).toContain('ssn');
   });
+
+  it('takes an address’s person from Family and helpers, and follows a corrected phone', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Sister' }));
+    const sis = await engine.createRecord(admin, 'member_contact', { member_id: m.id, first_name: 'Zztest', last_name: 'Ana', relationship: 'sibling', phone: '8055550144' });
+    const at = await engine.createRecord(admin, 'member_address', { member_id: m.id, contact_id: sis.id, street: '2 Fictional Way' });
+    expect(at).toMatchObject({ contact_name: 'Zztest Ana', phone: expect.stringContaining('0144') });
+    await engine.updateRecord(admin, 'member_contact', sis.id, { phone: '8055550155' });
+    await expect.poll(async () => String((await engine.getRecord(admin, 'member_address', at.id)).phone)).toContain('0155');
+    await expect(engine.createRecord(admin, 'member_address', { member_id: m.id })).rejects.toThrow('Name the person or place');
+  });
 });
