@@ -190,7 +190,7 @@ const isSummary = (f: Pick<FileRow, 'mime'>, data: Buffer) => f.mime === 'applic
 /** A C-CDA or CCR is kept as it is and also goes to the outside records queue, where a clinician accepts or rejects each entry. Nothing reaches the chart by itself. */
 async function summaryOf(w: W, f: FileRow, memberId: string): Promise<void> {
   if (w.dry || f.mime !== 'application/xml' || !memberId) return; const data = await stagedBytes(w.p.agency_id, f); if (!isSummary(f, data)) return; const { receiveRecord } = await import('../health-exchange/receive.js');
-  await receiveRecord(w.ctx, { data, fileName: f.name, memberId, connection: { id: w.p.id, name: w.p.source_system } }).catch(() => log(w.ctx, w.p.id, 'summary_failed', 'The health summary could not be read', f.name));
+  await receiveRecord(w.ctx, { data, fileName: f.name, memberId, connection: { id: w.p.id, name: w.p.source_system } }).catch(async (e: Error) => { await log(w.ctx, w.p.id, 'summary_failed', e.message, f.name); const { raise } = await import('./files.js'); await raise(w.p.id, `summary:${f.id}`, `The entries of the health summary ${f.name} could not be read`, false); });
 }
 /** The member a health summary names for certain: same ID number, birth date and last name. */
 async function namedBy(w: W, f: FileRow): Promise<string | null> {
@@ -304,7 +304,7 @@ export async function rollBack(ctx: Ctx, projectId: string, runId: string, reaso
 /** The health summary that came with an original leaves the queue too, unless someone already used entries from it. */
 async function takeBackSummary(ctx: Ctx, recordId: string, reason: string): Promise<void> {
   const [x] = await query<{ id: string }>(`select o.id from o_outside_record o join o_legacy_record l on l.sha256 = o.sha256 and l.source_system = o.connection where l.id = $1 and o.agency_id = $2 and o.deleted_at is null and o.status <> 'discarded' limit 1`, [recordId, ctx.agency.id]); if (!x) return;
-  const { discardRecord } = await import('../health-exchange/receive.js'); await discardRecord(ctx, x.id, reason).catch(() => undefined);
+  const { discardRecord } = await import('../health-exchange/receive.js'); await discardRecord(ctx, x.id, reason);
 }
 async function undo(run: Run): Promise<void> {
   const ctx = await systemCtx(run.agency_id); const kept: NonNullable<Run['rollback_result']>['kept'] = []; let removed = 0; let restored = 0; const reason = `Rolled back run ${run.number}: ${run.rollback_reason}`; const { keptBecause } = await import('./kept.js');

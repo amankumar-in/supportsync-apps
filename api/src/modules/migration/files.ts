@@ -14,7 +14,7 @@ import { readTable, type Table } from '../exchange/table.js';
 import { officerFor } from '../compliance/settings.js';
 import { guessFields, isCredential, profile } from '../imports/detect.js';
 import { agencyKey, seal, unseal } from './agency-key.js';
-import { fhirTables } from './fhir-tables.js';
+import { fhirLeftOut, fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
 import { LEFT_OUT, TARGETS, targetFields } from './targets.js';
 import { looksLikeZip, readZip } from './unzip.js';
@@ -30,7 +30,8 @@ export async function stagedBytes(agencyId: string, f: Pick<FileRow, 'id' | 'sha
   try { data = unseal(await agencyKey(agencyId), await readFile(place(agencyId, f.id))); } catch { throw new HttpError(409, 'integrity', 'This file can no longer be read from staging. Upload it again.'); }
   if (sha256Of(data) !== f.sha256) throw new HttpError(409, 'integrity', 'This file no longer matches its fingerprint. Stop and tell the privacy approver.'); return data;
 }
-export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch(() => undefined);
+/** A copy counts as destroyed only when it is gone. */
+export const destroyStaged = (agencyId: string, id: string) => unlink(place(agencyId, id)).catch((e: NodeJS.ErrnoException) => { if (e.code !== 'ENOENT') throw e; });
 
 /** Tables are read again for every step of a run, so the last few stay in memory. They are never written anywhere in the clear. */
 const recent = new Map<string, Table>();
@@ -66,9 +67,9 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
     if (!r) why = 'The file could not be checked for viruses. Upload it again.'; else if (!r.clean) { why = 'The file did not pass the virus check.'; await warnPrivacy(ctx, p, `A file did not pass the virus check: ${name}`); } else scan = 'clean';
   }
   if (!why && data) try {
-    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch(() => null) : t; if (x?.rows.length) sheets.push(describe(x, name)); } if (!sheets.length) why = 'The file has no rows.'; }
+    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch((e: Error) => e) : t; if (x instanceof Error) sheets.push({ kind: 'unreadable', sheet: s, problem: `The sheet “${s}” could not be read.` }); else if (x.rows.length) sheets.push(describe(x, name)); } if (!sheets.length) why = 'The file has no rows.'; }
     else if (type === 'xls') why = 'Old Excel files (.xls) cannot be read. Save the file as .xlsx and upload it again.';
-    else if (type === 'ndjson' || (type === 'json' && /"resourceType"/.test(data.subarray(0, 4000).toString('utf8')))) { for (const t of fhirTables(name, data)) sheets.push({ ...describe(t), mime: 'application/fhir+ndjson' }); if (!sheets.length) why = 'The file has no health records of a type that can be imported.'; }
+    else if (type === 'ndjson' || (type === 'json' && /"resourceType"/.test(data.subarray(0, 4000).toString('utf8')))) { for (const t of fhirTables(name, data)) sheets.push({ ...describe(t), mime: 'application/fhir+ndjson' }); for (const [kind, n] of Object.entries(fhirLeftOut(data))) await raise(p.id, `fhir:${sha}:${kind}`, `${n} ${kind} ${n === 1 ? 'record' : 'records'} in ${name}: not imported`, true); if (!sheets.length) why = 'The file has no health records of a type that can be imported.'; }
     else if (DOCS[type]) sheets.push(await describeDocument(data, type)); else why = `Files of the type .${type || '?'} cannot be imported.`;
   } catch (e) { why = e instanceof HttpError ? e.message : 'The file could not be read.'; }
   if (why) { sheets.length = 0; sheets.push({ kind: 'unreadable', problem: why, category: folder ? 'attachments' : null }); out.unreadable++; } else out.added++;

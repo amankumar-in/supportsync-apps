@@ -8,11 +8,11 @@ export const CLASS_LABEL: Record<string, string> = { medicare_cost_sharing: 'Med
 
 export interface MemberBillingSettings { processor: 'none' | 'test'; on: boolean; classes: string[]; statementCycleDays: number; minimumBalance: number; messages: Record<Bucket, string>; defaultMessage: string; paymentOptions: string }
 export interface SettingsView { settings: MemberBillingSettings; classes: string[]; buckets: Bucket[]; can_edit: boolean }
-export interface AccountRow { member_id: string; number: string; name: string; owes: number; unapplied_credit: number; balance: number; oldest_days: number; bucket: Bucket; charges: number; statement_hold: boolean }
+export interface AccountRow { member_id: string; number: string; name: string; owes: number; unapplied_credit: number; balance: number; prior_total: number; oldest_days: number; bucket: Bucket; charges: number; statement_hold: boolean }
 export interface Accounts { on: boolean; can_take: boolean; can_set_up: boolean; accounts: AccountRow[]; totals: { owes: number; unapplied: number } }
 export interface OwedLine { id: string; number: string; service_date: string; code: string | null; charge: number; share: number; paid_by_member: number; owes: number; self_pay: boolean; financial_class: string | null; age_days: number; bucket: Bucket; blocked: string | null }
 export interface Account {
-  member: { id: string; number: string; name: string; statement_hold: boolean; statement_hold_reason: string | null }; settings: { on: boolean }; owes: number; unapplied_credit: number; balance: number; aging: Record<Bucket, number>;
+  member: { id: string; number: string; name: string; statement_hold: boolean; statement_hold_reason: string | null }; settings: { on: boolean }; prior_balances: Array<{ id: string; number: string; amount: number; service_date: string | null; reference: string | null; source_system: string | null }>; prior_total: number; owes: number; unapplied_credit: number; balance: number; aging: Record<Bucket, number>;
   lines: OwedLine[]; not_billable: Array<{ id: string; number: string; service_date: string; amount: number; why: string }>; can_take: boolean;
 }
 export interface Receipt {

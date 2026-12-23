@@ -10,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { TransferCreditButton } from './chargeExtras';
 import { billingPost, useBilling, useBillingRefresh } from './data';
-import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type Accounts, type Receipt, type Receipts, type Till } from './memberData';
+import { BUCKETS, BUCKET_LABEL, CLASS_LABEL, type Account, type AccountRow, type Accounts, type Receipt, type Receipts, type Till } from './memberData';
 import { CardSection, PaymentLogTab } from './MemberCards';
 import { PaymentModal, ReceiptDrawer } from './MemberPayment';
 import { printUrl, StatementsTab } from './MemberStatements';
@@ -63,6 +63,7 @@ function AccountsTab({ data, onOpen }: { data: Accounts; onOpen: (memberId: stri
           columns={[
             { title: 'Member', render: (_, a) => <><Link to={`${paths.memberAccounts}?tab=accounts&member=${a.member_id}`} className="ss-row-link">{a.name}</Link> <Typography.Text type="secondary">{a.number}</Typography.Text>{a.statement_hold && <Tag variant="filled" className="bl-tag-gap">Statements held</Tag>}</>, sorter: (x, y) => x.name.localeCompare(y.name) },
             { title: 'Amount due', align: 'right', render: (_, a) => <Money value={a.owes} strong />, sorter: (x, y) => x.owes - y.owes, defaultSortOrder: 'descend' },
+            ...(rows.some((r) => r.prior_total) ? [{ title: 'Prior system balance', key: 'prior', align: 'right' as const, render: (_: unknown, a: AccountRow) => (a.prior_total ? <Money value={a.prior_total} /> : '') }] : []),
             { title: 'Unapplied credit', align: 'right', render: (_, a) => (a.unapplied_credit ? <Money value={a.unapplied_credit} /> : '') },
             { title: 'Charges', align: 'right', dataIndex: 'charges' },
             { title: 'Oldest charge', render: (_, a) => (a.charges ? `${count(a.oldest_days, 'day')} (${BUCKET_LABEL[a.bucket]})` : ''), sorter: (x, y) => x.oldest_days - y.oldest_days },
@@ -108,6 +109,10 @@ function AccountDrawer({ memberId, onClose, onPay }: { memberId: string | null; 
             {a.member.statement_hold && <Alert type="warning" showIcon title="Statements held" description={a.member.statement_hold_reason ?? undefined} />}
             <SuperbillDates open={bill} onClose={() => setBill(false)} memberId={a.member.id} />
             <ReasonModal request={reason} onClose={() => setReason(null)} />
+            {a.prior_balances.length > 0 && <section aria-label="Prior system balance">
+              <Typography.Title level={5}>Prior system balance</Typography.Title>
+              <DataTable<Account['prior_balances'][number]> rowKey="id" size="small" pagination={false} opens={{ to: (p) => `/o/legacy_open_item/${p.id}` }} dataSource={a.prior_balances} columns={[{ title: 'Entry', render: (_, p) => <strong>Opening balance from {p.source_system ?? 'the prior system'}</strong> }, { title: 'Reference', render: (_, p) => p.reference ?? p.number }, { title: 'Date', render: (_, p) => formatDate(p.service_date) }, { title: 'Amount', align: 'right', render: (_, p) => <Money value={p.amount} /> }]} />
+            </section>}
             <section aria-label="Charges">
               <Typography.Title level={5}>Open charges</Typography.Title>
               {a.lines.length ? (

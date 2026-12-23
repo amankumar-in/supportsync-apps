@@ -46,7 +46,7 @@ export const OUTCOME_KEYS = Object.keys(OUTCOME);
 /** Modules a change of package takes away. */
 export const lostModules = (before: Entitlements | null | undefined, after: Entitlements): string[] => MODULE_CATALOG.filter((m) => m.scope === 'tenant' && !m.neverGated && (!before || before.modules[m.key]?.on) && !after.modules[m.key]?.on).map((m) => m.key);
 /** Whether the agency has any record of a module, bought or not: then its records stay readable. */
-export async function hasRecords(agencyId: string, module: string): Promise<boolean> { for (const o of allObjects()) if (moduleOfObject(o.key) === module && (await query(`select 1 from ${tableOf(o)} where agency_id = $1 and deleted_at is null and coalesce(created_by, '') not in ('system', 'system-automation') limit 1`, [agencyId])).length) return true; return false; }
+export async function hasRecords(agencyId: string, module: string): Promise<boolean> { for (const o of allObjects()) if (moduleOfObject(o.key) === module && (await query(`select 1 from ${tableOf(o)} t where agency_id = $1 and deleted_at is null and (coalesce(created_by, '') not in ('system', 'system-automation') or exists (select 1 from mig_record m where m.agency_id = $1 and m.record_id = t.id)) limit 1`, [agencyId])).length) return true; return false; }
 
 /** Once an hour: a module that ended is closed properly, one time, and its open work goes to the administrators. */
 export async function runEndings(agencyId?: string): Promise<number> {
