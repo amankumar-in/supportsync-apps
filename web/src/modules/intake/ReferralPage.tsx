@@ -25,6 +25,7 @@ import { DataTable } from '../../platform/DataTable';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
 import { Criteria } from './Criteria';
+import { ProgramCriteria } from './ProgramCriteria';
 import { Original } from './Original';
 import '../../styles/intake.css';
 
@@ -232,6 +233,7 @@ export function ReferralPage() {
           )}
         </Form>
         {r.direction !== 'out' && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
+        {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
         {step === null && can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">
             <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>

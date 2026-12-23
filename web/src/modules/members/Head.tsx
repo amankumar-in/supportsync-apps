@@ -56,6 +56,7 @@ function About({ member }: { member: RecordRow }) {
       {allergies && (allergies.list.length > 0
         ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
+      {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
       {Boolean(member.safety_hold) && <Tooltip title={String(member.safety_notes ?? 'No messages are sent to this member.')}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Tooltip>}
       {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}

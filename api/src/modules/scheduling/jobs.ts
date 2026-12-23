@@ -131,7 +131,7 @@ export async function markNoReply(agency: AgencyRow, at: Date = now()): Promise<
       and exists (select 1 from outbox_message o where o.agency_id = e.agency_id and o.related_event_id = e.id and o.member_id = e.member_id and o.kind in ('member_reminder', 'member_confirm') and o.status = 'delivered' and coalesce(o.sent_at, o.created_at) < e.start_at) returning e.id`, [agency.id, at, new Date(at.getTime() - 3 * 86_400_000)])).length;
 }
 
-async function activeAgencies(): Promise<AgencyRow[]> {
+export async function activeAgencies(): Promise<AgencyRow[]> {
   return query<AgencyRow>(`select * from agency where status in ('active', 'read_only')`);
 }
 
@@ -171,6 +171,7 @@ export function startSchedulingJobs(log: { error: (o: object, m: string) => void
     try { await onOneServer(lock, work); } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
   };
   setInterval(guarded('calendar every minute', () => runMinuteJobs()), 60_000).unref();
+  setInterval(guarded('safety check-ins', async () => { await (await import('./safety.js')).alertOverdueCheckins(); }), 60_000).unref();
   setInterval(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
   setInterval(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000).unref();
   setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();

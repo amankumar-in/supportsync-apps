@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { SafetyCheckIn } from './SafetyCheckIn';
 import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined,
@@ -258,6 +259,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       </div>
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
+
+      {isAppointment && event.can_edit && event.id && <SafetyCheckIn eventId={event.id} />}
 
       {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">

@@ -16,7 +16,7 @@ const PLAIN = new Set(['form_key', 'form_name', 'language', 'signature_request_i
   'linked_object', 'linked_id', 'external_address', 'merged_into_id', 'mime', 'extension', 'sha256', 'current_version_id', 'source', 'signature_status', 'trashed_from_folder', 'consent_status', 'series_id', 'network_ref', 'source_system', 'external_id']);
 /** Which columns of a tagged record are sealed: all its texts, lists of words and JSON. Dates, numbers, links and choices are not. */
 export function sealedColumns(def: ObjectDef): SealedColumns {
-  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
+  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !f.sql && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
   return { text: of('text', 'textarea', 'richtext', 'email', 'phone', 'url'), json: [...of('json'), 'custom'], lists: of('tags') };
 }
 
@@ -87,6 +87,7 @@ async function makeTables(): Promise<void> {
       deleted_at timestamptz
     )`);
     for (const field of def.fields) {
+      if (field.sql) continue; // worked out when read
       await query(`alter table ${table} add column if not exists "${field.key}" ${sqlType(field)}`);
       if (field.type === 'lookup') {
         await query(`create index if not exists ${table}_${field.key}_idx on ${table} (agency_id, "${field.key}")`);
