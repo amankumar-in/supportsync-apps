@@ -13,6 +13,7 @@ import { Count, Head, MoreActions, Nothing, Page, Section, Status } from '../../
 import { act } from '../cards/data';
 import { saveSettings, useAll, useBillingRefresh, useSettings } from './data';
 import { ReasonInput } from './RemitManual';
+import { SecondPerson } from './SecondPerson';
 import { count, errorText, FormDialog, LoadError, NoAccess, paths, ReasonModal, required, type ReasonRequest } from './shared';
 
 type Action = 'contractual' | 'case_rate' | 'member' | 'denial';
@@ -41,7 +42,7 @@ export function PostingRulesPage() {
         ]} />
       )}
       <ReasonModal request={reason} onClose={() => setReason(null)} />
-      {adding && <FormDialog<{ payer_id?: string | null; reason: string; action: Action; note: string }> title="New posting rule" ok="Ask for approval" about="It is used after a second person approves it." onClose={() => setAdding(false)} onSave={(v) => run('ask_posting_rule', { payer_id: v.payer_id ?? null, reason: v.reason, action: v.action, note: v.note.trim() }, 'Rule sent for approval')}>
+      {adding && <FormDialog<{ payer_id?: string | null; reason: string; action: Action; note: string }> title="New posting rule" ok="Ask for approval" about="It is used after a second person approves it." onClose={() => setAdding(false)} onSave={(v) => run('ask_posting_rule', { payer_id: v.payer_id ?? null, reason: v.reason, action: v.action, note: v.note.trim() }, 'Rule sent for approval')}><SecondPerson step="setup_change" />
         <Form.Item name="reason" label="Reason code" rules={[required('Reason code')]}><CodeField /></Form.Item><Form.Item name="payer_id" label="Payer" extra="Left empty, the rule is for every payer."><LookupInput object="payer" /></Form.Item>
         <Form.Item name="action" label="Posted as" rules={[required('Posted as')]}><Select placeholder="Select" options={ACTIONS} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} /></Form.Item>
         <Form.Item name="note" label="Source" extra="Where the payer says so: a contract, a letter or a remittance." rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>

@@ -11,6 +11,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { createSecondaryClaim, recomputeClaim } from './claims.js';
 import { whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postEntry, recomputeLine, refreshRemittance } from './posting.js';
+import { deciderOf, needSecond } from './second-person.js';
 import { get, isoDate, logBilling, n, round2, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const money = (v: number) => `$${v.toFixed(2)}`; const PERMISSION = ['billing.post'];
@@ -94,9 +95,8 @@ defineAction({
   name: 'request_payer_refund', title: 'Ask to refund a payer', effect: 'change', permission: PERMISSION, description: 'Asks a second person to approve sending unapplied money back to the payer. The money is set aside until they decide.',
   input: z.object({ credit_id: z.uuid().describe('The credit.'), amount: AMOUNT.describe('Amount.'), reason: REASON.describe('Why it goes back.') }),
   run: async (ctx, i) => {
-    const c = await credit(ctx, i.credit_id); await take(ctx, c, i.amount); const id = await move(ctx, c, { kind: 'refund', amount: i.amount, reason: i.reason, status: 'requested' });
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'billing.post' = any(r.permissions) order by (r.key = 'billing_supervisor') desc, (r.key = 'agency_admin') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]);
-    await createTask(ctx, { subject: `Decide the refund of ${money(i.amount)} from ${c.number}`, assignee_id: who?.user_id ?? null, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `credit:${id}:refund` }); return { id };
+    const c = await credit(ctx, i.credit_id); await needSecond(ctx, 'payer_refund'); await take(ctx, c, i.amount); const id = await move(ctx, c, { kind: 'refund', amount: i.amount, reason: i.reason, status: 'requested' });
+    await createTask(ctx, { subject: `Decide the refund of ${money(i.amount)} from ${c.number}`, assignee_id: await deciderOf(ctx, 'payer_refund'), due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `credit:${id}:refund` }); return { id };
   },
 });
 async function refund(ctx: Ctx, id: string, status: string): Promise<Row> { const [m] = await query<Row>(`select *, amount::float as amount from payer_credit_move where agency_id = $1 and id = $2 and kind = 'refund'`, [ctx.agency.id, id]); if (!m) throw notFound('Refund'); if (m.status !== status) throw conflict(status === 'requested' ? 'This refund was already decided.' : 'This refund is not approved, or it was already recorded.'); return m; }

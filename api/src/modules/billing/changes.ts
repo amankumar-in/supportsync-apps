@@ -10,6 +10,7 @@ import { usDay } from '../../lib/words.js';
 import { PROTECTED, protectedChanges } from '../../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { needSecond } from './second-person.js';
 import { billingSettings, create, EXCEPTION_OFF, get, isoDate, logBilling, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
@@ -63,6 +64,7 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
     const ends = values.effective_to !== undefined ? values.effective_to : record?.effective_to;
     if (ends && effective > String(ends).slice(0, 10)) throw badRequest(`The change takes effect on ${usDay(effective)}, after this rate ends on ${usDay(String(ends).slice(0, 10))}. Add a new rate for the later period instead, or move the end date.`);
   }
+  await needSecond(ctx, 'setup_change');
   const before: Row = {};
   if (record) for (const k of Object.keys(values)) before[k] = record[k] ?? null;
   // The contract a rate belongs to, so that the contract's page can say what waits there.
@@ -130,6 +132,7 @@ export async function pendingCount(ctx: Ctx): Promise<number> {
 export async function requestSinglePersonException(ctx: Ctx, reason: string) {
   const current = billingSettings(ctx).singlePersonException;
   if (current.status === 'on') throw badRequest('The single-person exception is already on.');
+  await needSecond(ctx, 'exception');
   return saveBillingSettings(ctx, { singlePersonException: { ...EXCEPTION_OFF, status: 'requested', reason: reason.trim().slice(0, 500), requestedBy: ctx.user.id, requestedByName: ctx.user.name, requestedAt: now().toISOString() } });
 }
 

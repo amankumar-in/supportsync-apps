@@ -13,6 +13,7 @@ import { Choose } from '../../ui/Choose';
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
+import { SecondPerson, useSecondPerson } from './SecondPerson';
 import { count, FormDialog, LoadError, money, Money, NoAccess, paths, ReasonField, required } from './shared';
 import type { Charge, Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -75,13 +76,13 @@ export function UnappliedItemPage() {
 
 type Ask = 'apply' | 'transfer' | 'refund' | 'decide' | 'sent';
 function Item({ c, edit, me }: { c: Credit; edit: boolean; me: string }) {
-  const step = useStep(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const refund = openRefund(c); const alone = useAlone(); const mine = refund?.by_id === me && !alone;
+  const step = useStep(); const [ask, setAsk] = useState<Ask | null>(null); const close = () => setAsk(null); const refund = openRefund(c); const alone = useAlone(); const mine = refund?.by_id === me && !alone; const nobody = useSecondPerson('payer_refund', Boolean(mine) && refund?.status === 'requested');
   const main = !edit ? null : refund?.status === 'approved' ? <Button type="primary" onClick={() => setAsk('sent')}>Record refund</Button> : refund && !mine ? <Button type="primary" onClick={() => setAsk('decide')}>Decide refund</Button> : has(c) ? <Button type="primary" onClick={() => setAsk('apply')}>Apply to charge</Button> : null;
   const more = edit ? [...(has(c) && refund && !(refund.status === 'requested' && mine) ? [{ key: 'a', label: 'Apply to charge', onClick: () => setAsk('apply') }] : []), ...(has(c) ? [{ key: 't', label: 'Move to another payer', onClick: () => setAsk('transfer') }, { key: 'r', label: 'Request refund', onClick: () => setAsk('refund') }] : []), ...(refund?.status === 'requested' && mine ? [{ key: 'w', label: 'Withdraw refund request', onClick: () => setAsk('decide') }] : [])] : [];
   return (
     <Page>
       <Head tab="Unapplied money" back={BACK} title={c.number} status={refund ? <RefundTag move={refund} /> : has(c) ? <Status tone="warn">Open</Status> : <Status tone="good">Done</Status>} about={has(c) ? `${money(c.left_amount)} of ${money(c.amount)} from ${c.payer} is on no charge` : `${money(c.amount)} from ${c.payer}`} actions={<>{more.length > 0 && <MoreActions items={more} />}{main}</>} />
-      <Notice of={[refund?.status === 'requested' && { tone: 'info', title: mine ? `Your refund of ${money(refund.amount)} waits for a second person` : `${refund.by} asks for a refund of ${money(refund.amount)}`, why: mine ? 'Someone else who posts payments approves it.' : refund.reason }, refund?.status === 'approved' && { tone: 'info', title: `The refund of ${money(refund.amount)} is approved`, why: 'Your agency sends the money. Then record how it was sent.' }]} />
+      <Notice of={[nobody, refund?.status === 'requested' && { tone: 'info', title: mine ? `Your refund of ${money(refund.amount)} waits for a second person` : `${refund.by} asks for a refund of ${money(refund.amount)}`, why: mine ? 'Someone else who posts payments approves it.' : refund.reason }, refund?.status === 'approved' && { tone: 'info', title: `The refund of ${money(refund.amount)} is approved`, why: 'Your agency sends the money. Then record how it was sent.' }]} />
       <Columns side={<Side title="Money"><Facts items={[['Not applied', <Money key="l" value={c.left_amount} strong />], ['Received', `${money(c.amount)}, ${formatDate(c.received_on)}`], ['Why', KIND[c.kind] ?? c.kind], ['Check or transfer', c.reference ?? 'No number'], c.remittance_id && ['Remittance', <Link key="r" to={paths.remittance(c.remittance_id)}>{c.remittance}</Link>], ['Held by', c.created_by_name]]} /></Side>}>
         <Section title="Comment"><p className="ss-longtext">{c.comment}</p></Section>
         <Section title="Where it went">
@@ -94,7 +95,7 @@ function Item({ c, edit, me }: { c: Credit; edit: boolean; me: string }) {
       </Columns>
       {ask === 'apply' && <FormDialog<Record<string, unknown>> title="Apply to a charge" ok="Apply" onClose={close} onSave={(v) => step('apply_payer_credit', { credit_id: c.id, ...v }, 'Posted to the charge')}><ChargeField payerId={c.payer_id} /><Amount max={c.left_amount} /><ReasonField /></FormDialog>}
       {ask === 'transfer' && <FormDialog<Record<string, unknown>> title="Move to another payer" ok="Move" initial={{ amount: c.left_amount }} onClose={close} onSave={(v) => step('transfer_payer_credit', { credit_id: c.id, ...v }, 'Moved to the other payer')}><Form.Item name="to_payer_id" label="Payer" rules={[required('Payer')]}><LookupInput object="payer" /></Form.Item><Amount max={c.left_amount} /><ReasonField /></FormDialog>}
-      {ask === 'refund' && <FormDialog<Record<string, unknown>> title="Request refund" ok="Request refund" about="A second person approves it before the money goes back." initial={{ amount: c.left_amount }} onClose={close} onSave={(v) => step('request_payer_refund', { credit_id: c.id, ...v }, 'Refund requested')}><Amount max={c.left_amount} /><ReasonField /></FormDialog>}
+      {ask === 'refund' && <FormDialog<Record<string, unknown>> title="Request refund" ok="Request refund" about="A second person approves it before the money goes back." initial={{ amount: c.left_amount }} onClose={close} onSave={(v) => step('request_payer_refund', { credit_id: c.id, ...v }, 'Refund requested')}><SecondPerson step="payer_refund" /><Amount max={c.left_amount} /><ReasonField /></FormDialog>}
       {ask === 'decide' && refund && (mine
         ? <FormDialog<{ note: string }> title="Withdraw refund request" ok="Withdraw" about={`${money(refund.amount)} goes back to unapplied money.`} onClose={close} onSave={(v) => step('decide_payer_refund', { refund_id: refund.id, approve: false, note: v.note.trim() }, 'Refund request withdrawn')}><ReasonField name="note" /></FormDialog>
         : <FormDialog<{ decision: string; note?: string }> title={`Refund of ${money(refund.amount)}`} ok="Save decision" about={`${refund.by}: ${refund.reason}`} onClose={close} onSave={(v) => step('decide_payer_refund', { refund_id: refund.id, approve: v.decision === 'yes', note: v.note?.trim() || null }, v.decision === 'yes' ? 'Refund approved' : 'Refund returned')}>

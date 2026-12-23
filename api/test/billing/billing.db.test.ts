@@ -112,6 +112,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const adminId = await person('Avery Admin', 'agency_admin');
     adminEmail = `avery.admin@${slug}.test`;
     const billerId = await person('Blake Biller', 'billing_specialist');
+    await person('Drew Decider', 'agency_admin'); // Somebody else who may decide what takes two people.
     clinicianId = await person('Riley Clinician', 'clinician');
     chwId = await person('Casey Caremanager', 'care_manager');
     await db.query(`update o_staff_profile set npi = '1245319599', staff_classification = 'clinical', taxonomy_code = '101YM0800X' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
