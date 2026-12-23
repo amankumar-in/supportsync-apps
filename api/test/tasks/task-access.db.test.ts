@@ -174,4 +174,20 @@ describe.skipIf(!url)('task access and links', () => {
     const next = await engine.createRecord(admin, 'task', { subject: 'Zztest next', member_id: m.id, assignee_id: ana.user.id, source: 'Note', source_key: `note_step:${step}` }, { system: true });
     expect(await runAction(ana, 'get_step_note', { task_id: next.id })).toEqual({ note_id: note.id });
   });
+  it('counts an estimate as its share of the day, and shows who is off', async () => {
+    const { workloadByDay } = service; const { offOn } = await import('../../src/modules/tasks/away.js');
+    const lee = ben.user.id;
+    await db.query(`update o_task set deleted_at = now() where agency_id = $1 and assignee_id = $2`, [admin.agency.id, lee]);
+    await engine.createRecord(admin, 'task', { subject: 'Zztest long visit write-up', assignee_id: lee, due_date: '2027-03-09', estimate_minutes: 360 });
+    await engine.createRecord(admin, 'task', { subject: 'Zztest quick call', assignee_id: lee, due_date: '2027-03-09' });
+    const calendar = await engine.createRecord(admin, 'calendar', { name: 'ZZTEST Ben', owner_id: lee }, { system: true, skipHooks: true });
+    await engine.createRecord(admin, 'calendar_event', { kind: 'out_of_office', calendar_id: calendar.id, staff_id: lee, title: 'ZZTEST leave', all_day: true, start_at: '2027-03-10T08:00:00Z', end_at: '2027-03-11T08:00:00Z', approval_status: 'approved' }, { system: true, skipHooks: true });
+    const [mine] = await workloadByDay(admin.agency.id, '2027-03-09', '2027-03-11', '2027-03-01', [lee], { capacity: 6, timezone: LA });
+    // Six of eight hours, and one task of the six a day.
+    expect(mine!.days['2027-03-09']).toMatchObject({ tasks: 2, minutes: 360, load: 0.92, off: null });
+    expect(mine!.days['2027-03-10']).toMatchObject({ tasks: 0, off: 'day' });
+    expect(mine!.days['2027-03-11']).toBeUndefined();
+    expect(await offOn(admin.agency.id, LA, '2027-03-10', [lee, ana.user.id])).toEqual([lee]);
+    expect(await offOn(admin.agency.id, LA, '2027-03-09', [lee])).toEqual([]);
+  });
 });

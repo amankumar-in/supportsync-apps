@@ -1,4 +1,5 @@
 // Copy a task (Asana "Duplicate task"): choose what comes along, and who gets a copy. Several people each get their own.
+import { useOff } from './taskUtils';
 import { App, Checkbox, Form, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -11,7 +12,8 @@ export function CopyTask({ task, onClose, onCopied }: { task: TaskRow; onClose: 
   const { message } = App.useApp();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }));
+  const off = useOff();
+  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.name) }));
   const chosen = (Form.useWatch('assignee_ids', form) as string[] | undefined)?.length ?? 0;
   const submit = async () => {
     const values = await form.validateFields();

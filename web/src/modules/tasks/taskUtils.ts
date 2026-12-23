@@ -1,5 +1,8 @@
 // Small helpers for the task list: due-date groups, ordering, where a task came from,
 // and the repeat rules (the same format the server reads, see api/src/modules/tasks/recurrence.ts).
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+import { agencyToday } from '../../lib/format';
 import type { RecordRow } from '../../lib/types';
 
 export interface TaskRow extends RecordRow {
@@ -108,3 +111,12 @@ export function describeRepeat(text: string | null | undefined): string {
 }
 export const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export const WEEKDAY_NAMES = NAMES;
+
+/** Names a person in an assignee picker with "Off" when they are away that day, so that work is not given to them. */
+export function useOff(on?: string | null) {
+  const today = agencyToday();
+  const day = on ?? today;
+  const { data } = useQuery({ queryKey: ['tasks', 'away', day], queryFn: () => api<{ off: string[] }>(`/api/tasks/away?on=${day}`), staleTime: 60_000 });
+  const away = new Set(data?.off);
+  return (id: string, label: string) => (away.has(id) ? `${label} · Off ${day === today ? 'today' : 'that day'}` : label);
+}

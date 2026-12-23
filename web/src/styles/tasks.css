@@ -219,6 +219,19 @@
 .tk-wl-cell.is-over .tk-wl-bar { background: var(--ant-color-error); }
 .tk-wl-cell.is-over .tk-wl-n { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-wl-n { margin-top: 6px; }
+.tk-wl-offword { font-size: 12px; color: var(--ant-color-text-secondary); margin-inline-end: 4px; }
+.tk-wl-cell.is-off { background: var(--ant-color-fill-tertiary); }
+/* A phone has no room for a week beside the names: a list of people, one opened at a time. */
+.tk-wl-block { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.tk-wl-block:last-child { border-bottom: 0; }
+.tk-wl-line, .tk-wl-day { display: flex; width: 100%; border: 0; background: none; font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; }
+.tk-wl-line { flex-direction: column; gap: 4px; padding: 10px 12px; }
+.tk-wl-name, .tk-wl-sums { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-wl-sums { gap: 12px; color: var(--ant-color-text-secondary); font-size: 13px; }
+.tk-wl-days { display: flex; flex-direction: column; align-items: flex-start; padding: 0 12px 8px; }
+.tk-wl-day { justify-content: space-between; gap: 12px; min-height: 36px; align-items: center; border-top: 1px solid var(--ant-color-border-secondary); }
+.tk-wl-day:disabled { cursor: default; color: var(--ant-color-text-secondary); }
+.tk-wl-day.is-over { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-queue-sort.ant-select { margin-inline-start: auto; min-width: 130px; }
 .tk-age.ant-tag { margin: 0; }
 .tk-cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }

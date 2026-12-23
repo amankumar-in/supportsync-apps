@@ -22,7 +22,7 @@ import { TaskDrawer } from './TaskDrawer';
 import { searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
 import { TaskRowView, useTaskActions } from './TaskRowView';
-import { compareTasks, type TaskRow } from './taskUtils';
+import { compareTasks, type TaskRow, useOff } from './taskUtils';
 import '../../styles/tasks.css';
 
 interface Queue { id: string; name: string; description: string | null; color: string | null; open: number; member: boolean; memberCount: number }
@@ -176,9 +176,10 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
     const failed = results.filter((r) => r.status === 'rejected').length;
     if (failed) void message.warning(`${ids.length - failed} sent, ${failed} could not be changed.`); else void message.success(done);
   };
+  const off = useOff();
   const people = meta.people.filter((p) => p.status === 'active');
   const choices = [
-    { label: 'People', options: people.map((p) => ({ value: `u:${p.id}`, label: p.name })) },
+    { label: 'People', options: people.map((p) => ({ value: `u:${p.id}`, label: off(p.id, p.name) })) },
     ...(queues.length ? [{ label: 'Team queues', options: queues.map((q) => ({ value: `q:${q.id}`, label: q.name })) }] : []),
   ];
   const assign = (value: string) => {
@@ -221,6 +222,7 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
   const { meta, personName } = useMeta();
   const actions = useTaskActions(onOpen);
   const today = agencyToday();
+  const off = useOff();
   const people = meta.people.filter((p) => p.status === 'active');
   const list = useQuery({ queryKey: ['records', 'task', 'person', personId, day], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: personId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }, ...(day ? [{ field: 'due_date', op: 'eq' as const, value: day }] : [])], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 500 }) });
   if (list.error) return <Failed what="Tasks could not be loaded" retry={() => void list.refetch()} />;
@@ -231,7 +233,7 @@ function PersonList({ personId, day, openId, onOpen }: { personId: string; day: 
     <div className="tk-list">
       {rows.map((t) => (
         <TaskRowView key={t.id} task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions}
-          trailing={<Select size="small" className="tk-assignee" value={t.assignee_id} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.id, label: p.name }))}
+          trailing={<Select size="small" className="tk-assignee" value={t.assignee_id} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.id, label: off(p.id, p.name) }))}
             onChange={(v) => { const before = t.assignee_id; void actions.patch(t, { assignee_id: v }).then(() => actions.undoable(`Assigned to ${personName(v)}`, () => void actions.patch(t, { assignee_id: before }, 'Assignment restored'))); }} aria-label={`Assigned to: ${t.subject}`} popupMatchSelectWidth={220} />} />
       ))}
     </div>

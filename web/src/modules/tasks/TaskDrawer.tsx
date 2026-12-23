@@ -19,7 +19,7 @@ import { phoneNotes } from '../../lib/phone-note';
 import { recordPath } from '../../platform/FieldValue';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
-import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget } from './taskUtils';
+import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
@@ -45,6 +45,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const client = useQueryClient();
   const tz = meta.agency.timezone;
   const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId) });
+  const off = useOff(task.data?.due_date ?? null);
   const t = task.data;
   const subtasks = useQuery({ queryKey: ['records', 'task', 'subtasks', taskId], queryFn: () => listRecords('task', { filters: [{ field: 'parent_task_id', op: 'eq', value: taskId }], sort: [{ field: 'created_at', dir: 'asc' }], pageSize: 100 }), enabled: Boolean(taskId) });
   const activity = useQuery({ queryKey: ['activity', 'task', taskId], queryFn: () => api<{ entries: ActivityEntry[] }>(`/api/o/task/${taskId}/activity`), enabled: Boolean(taskId) });
@@ -70,7 +71,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const [checklist, setChecklistState] = useState<ChecklistItem[]>([]);
   useEffect(() => { if (t) { setSubject(t.subject ?? ''); setDescription(t.description ?? ''); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
   const editable = can('task.edit');
-  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.title ? `${p.name} · ${p.title}` : p.name }));
+  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.title ? `${p.name} · ${p.title}` : p.name) }));
 
   const save = async (values: Record<string, unknown>, done?: string) => {
     if (!t) return;

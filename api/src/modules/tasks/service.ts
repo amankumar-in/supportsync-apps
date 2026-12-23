@@ -1,7 +1,8 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
-import { dayIn as dayInZone } from '../../lib/agency-date.js';
+import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
+import { daysOff } from './away.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -188,17 +189,27 @@ export async function taskCounts(agencyId: string, today: string, userIds?: stri
  * their estimated minutes, plus what is overdue and undated, against the person's daily capacity (agency setting, in
  * tasks per day; Asana lets each person set their own, which comes later).
  */
-export async function workloadByDay(agencyId: string, from: string, to: string, today: string, userIds?: string[]) {
-  const rows = await query<{ user_id: string; day: string | null; tasks: number; minutes: number }>(
-    `select t.assignee_id as user_id, to_char(t.due_date, 'YYYY-MM-DD') as day, count(*)::int as tasks, coalesce(sum(t.estimate_minutes), 0)::int as minutes
+export async function workloadByDay(agencyId: string, from: string, to: string, today: string, userIds: string[] | undefined, by: { capacity: number; timezone: string }) {
+  const rows = await query<{ user_id: string; day: string | null; tasks: number; minutes: number; estimated: number }>(
+    `select t.assignee_id as user_id, to_char(t.due_date, 'YYYY-MM-DD') as day, count(*)::int as tasks, coalesce(sum(t.estimate_minutes), 0)::int as minutes, count(*) filter (where t.estimate_minutes > 0)::int as estimated
        from o_task t where t.agency_id = $1 and t.deleted_at is null and t.status in ('open','in_progress','waiting') and t.assignee_id is not null
         and (t.due_date between $2::date and $3::date or t.due_date < $4::date or t.due_date is null) ${userIds ? 'and t.assignee_id = any($5::text[])' : ''}
       group by 1, 2`, userIds ? [agencyId, from, to, today, userIds] : [agencyId, from, to, today]);
   const people = await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' ${userIds ? 'and user_id = any($2::text[])' : ''}`, userIds ? [agencyId, userIds] : [agencyId]);
+  const { off, holidays, dayHours } = await daysOff(agencyId, by.timezone, from, to, people.map((p) => p.user_id));
+  const dates: string[] = []; for (let d = from; d <= to; d = addDays(d, 1)) dates.push(d);
   return people.map((p) => {
     const mine = rows.filter((r) => r.user_id === p.user_id);
-    const days: Record<string, { tasks: number; minutes: number }> = {};
-    for (const r of mine) if (r.day && r.day >= from && r.day <= to) days[r.day] = { tasks: r.tasks, minutes: r.minutes };
+    const days: Record<string, { tasks: number; minutes: number; load: number; off: 'day' | 'part' | 'holiday' | null }> = {};
+    for (const date of dates) {
+      const r = mine.find((x) => x.day === date); const away = off.get(p.user_id)?.get(date);
+      const status = holidays.has(date) ? 'holiday' as const : away?.full ? 'day' as const : away ? 'part' as const : null;
+      if (!r && !status) continue;
+      // A task with an estimate takes its share of the working day; one without counts as one of the agency's number per day.
+      const work = r ? r.minutes / (dayHours * 60) + (r.tasks - r.estimated) / by.capacity : 0;
+      const share = status === 'part' ? Math.max(0.1, 1 - away!.hours / dayHours) : 1;
+      days[date] = { tasks: r?.tasks ?? 0, minutes: r?.minutes ?? 0, load: Math.round((work / share) * 100) / 100, off: status };
+    }
     return {
       user_id: p.user_id, days,
       overdue: mine.filter((r) => r.day && r.day < today).reduce((n, r) => n + r.tasks, 0),

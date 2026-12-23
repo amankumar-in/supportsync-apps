@@ -7,6 +7,7 @@ import { forbidden, notFound } from '../lib/errors.js';
 import '../modules/tasks/actions.js';
 import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
+import { offOn } from '../modules/tasks/away.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, supervises, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
 let timer: NodeJS.Timeout | null = null;
@@ -120,6 +121,15 @@ export async function taskRoutes(app: FastifyInstance) {
     const days = Math.min(Math.max(Number((request.query as { days?: string }).days ?? 7) || 7, 1), 28);
     const to = new Date(new Date(`${from}T12:00:00Z`).getTime() + (days - 1) * 86_400_000).toISOString().slice(0, 10);
     const capacity = Number(((ctx.agency.settings.todo ?? {}) as { dailyCapacity?: number }).dailyCapacity ?? 6) || 6;
-    return { today, from, to, capacity, people: await taskCounts(ctx.agency.id, today, ids), byDay: await workloadByDay(ctx.agency.id, from, to, today, ids) };
+    return { today, from, to, capacity, people: await taskCounts(ctx.agency.id, today, ids), byDay: await workloadByDay(ctx.agency.id, from, to, today, ids, { capacity, timezone: ctx.agency.timezone }) };
+  });
+
+  /** Who is off on a day, so that work is not given to them. Never the kind of leave. */
+  app.get<{ Querystring: { on?: string } }>('/api/tasks/away', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'task.view');
+    const day = /^\d{4}-\d{2}-\d{2}$/.test(String(request.query.on ?? '')) ? String(request.query.on) : dayIn(now(), ctx.agency.timezone);
+    const people = (await (await import('../db/client.js')).query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((r) => r.user_id);
+    return { on: day, off: await offOn(ctx.agency.id, ctx.agency.timezone, day, people) };
   });
 }

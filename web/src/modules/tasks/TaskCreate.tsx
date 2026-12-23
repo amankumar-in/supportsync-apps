@@ -1,6 +1,7 @@
 // New task, the way the benchmark EHR composes a To Do (M-217): start from a template or a standard subject, pick the
 // category, the agency's own status, a person or a team queue, and the member it is about. Asana's "start from a task
 // template" (TASK-074). A task put in a queue waits there unassigned.
+import { useOff } from './taskUtils';
 import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Drawer, Form, Input, Select, Space } from 'antd';
 import { DatePicker } from '../../platform/pickers';
@@ -30,7 +31,9 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const queue = Form.useWatch('queue_id', form) as string | undefined;
   const memberRequired = Boolean(category && setup.data?.memberRequired.includes(category));
   const subjects = (picklist('task_subject')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.label }));
-  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }));
+  const dueDay = Form.useWatch('due', form) as dayjs.Dayjs | undefined;
+  const off = useOff(dueDay ? dueDay.format('YYYY-MM-DD') : null);
+  const people = meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: off(p.id, p.name) }));
 
   const applyTemplate = (id: string | undefined) => {
     const t = (templates.data?.records ?? []).find((r) => r.id === id) as unknown as Template | undefined;
