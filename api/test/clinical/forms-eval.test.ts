@@ -20,7 +20,7 @@ describe('standard forms are valid definitions', () => {
     }
   });
   it('ships the nine note templates the scope names, and the medical and psychiatric visit notes', () => {
-    expect(noteTemplates.map((t) => t.definition.key).sort()).toEqual(['note_birp', 'note_care_coordination', 'note_collateral', 'note_crisis', 'note_dap', 'note_group', 'note_medical_visit', 'note_outreach', 'note_progress', 'note_psychiatric_visit', 'note_soap']);
+    expect(noteTemplates.map((t) => t.definition.key).sort()).toEqual(['note_birp', 'note_care_coordination', 'note_collateral', 'note_crisis', 'note_dap', 'note_discharge', 'note_girp', 'note_group', 'note_intake', 'note_medical_visit', 'note_medication', 'note_missed', 'note_outreach', 'note_pie', 'note_progress', 'note_psychiatric_evaluation', 'note_psychiatric_visit', 'note_soap', 'note_supervision']);
   });
   it('only the two instruments that need permission ship without wording', () => {
     const pending = standardInstruments.filter((f) => pendingWording(f.definition).length && f.definition.license?.status !== 'not_recorded').map((f) => f.definition.key);

@@ -1,6 +1,7 @@
 // Consents: the ledger, the ASCMI form choice, revocation, the may-share check used before any
 // disclosure, the disclosure log and reminders before a consent ends.
 import { verbalAccepted } from '../consents/verbal.js';
+import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan, personId } from '../../lib/context.js';
@@ -140,7 +141,7 @@ export async function canDiscloseMany(ctx: Ctx, request: Omit<DiscloseRequest, '
 export async function logDisclosure(ctx: Ctx, input: {
   memberId: string; episodeId?: string | null; recipientName: string; recipientOrganizationId?: string | null; careTeamMemberId?: string | null; outOfState?: boolean;
   purpose: string; purposeDetail?: string | null; categories: DisclosureCategory[]; description: string; route?: string | null; documentRef?: string | null; referralOutId?: string | null;
-  requiredByLaw?: string | null;
+  requiredByLaw?: string | null; recipientState?: string | null; files?: DisclosureFile[]; /** The notice of 42 CFR 2.32 went with substance use treatment records. */ part2Notice?: boolean; /** Where it was tried, for the list of refused tries. */ place?: string; at?: Date | null;
 }): Promise<{ disclosure: RecordRow; decisions: ShareDecision[] }> {
   assertCan(ctx, 'disclosure.create');
   if (!input.categories.length) throw badRequest('Choose the kinds of information shared.');
@@ -152,19 +153,20 @@ export async function logDisclosure(ctx: Ctx, input: {
     if (blocked.some((d) => d.next === 'offer_consent')) {
       await createTask(ctx, { subject: 'Offer the member a consent form: information could not be shared', member_id: input.memberId, episode_id: input.episodeId ?? null, type: 'signature_needed', source: 'Sharing check', source_key: `consent_offer:${input.memberId}` });
     }
+    await keepRefusal(ctx, { memberId: input.memberId, recipientName: input.recipientName, categories: blocked.map((d) => d.category), purpose: input.purpose, reason: blocked.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), place: input.place ?? 'Disclosure log' });
     const error = forbidden(`This cannot be shared. ${blocked.map((d) => d.reason).join(' ')} Leave that information out, or get the member’s consent first.`);
     (error as unknown as { fields?: unknown }).fields = blocked.map((d) => ({ path: d.category, message: d.reason }));
     throw error;
   }
   const bases = [...new Set(check.decisions.map((d) => d.basis))];
   const basis = lawful ? 'required_by_law' : bases.includes('ascmi_permission') ? 'ascmi_permission' : bases.includes('release_of_information') ? 'release_of_information' : bases.includes('ab133') ? 'ab133' : 'treatment_payment_operations';
-  const disclosure = await createRecord(ctx, 'disclosure', sys({
-    member_id: input.memberId, episode_id: input.episodeId ?? null, recipient_name: input.recipientName, recipient_organization_id: input.recipientOrganizationId ?? null, care_team_member_id: input.careTeamMemberId ?? null,
-    out_of_state: input.outOfState ?? false, purpose: input.purpose, purpose_detail: input.purposeDetail ?? null, categories: input.categories, description: input.description, route: input.route ?? null,
-    legal_basis: basis, consent_id: check.decisions.find((d) => d.consent_id)?.consent_id ?? null,
-    basis_detail: lawful ? `Required by law: ${input.requiredByLaw!.trim()}` : check.decisions.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '),
-    check_result: check.decisions, document_ref: input.documentRef ?? null, referral_out_id: input.referralOutId ?? null, disclosed_by: personId(ctx),
-  }), { system: true });
+  const consentId = check.decisions.find((d) => d.category === 'sud_part2' && d.consent_id)?.consent_id ?? check.decisions.find((d) => d.consent_id)?.consent_id ?? null;
+  if (!lawful) needPart2Notice(input.categories, consentId, input.part2Notice);
+  const disclosure = await writeDisclosure(ctx, {
+    memberId: input.memberId, episodeId: input.episodeId, recipientName: input.recipientName, recipientOrganizationId: input.recipientOrganizationId, careTeamMemberId: input.careTeamMemberId, recipientState: input.recipientState, outOfState: input.outOfState,
+    purpose: input.purpose, purposeDetail: input.purposeDetail, categories: input.categories, description: input.description, route: input.route, documentRef: input.documentRef, files: input.files, referralOutId: input.referralOutId, legalBasis: basis, consentId,
+    basisDetail: lawful ? `Required by law: ${input.requiredByLaw!.trim()}` : check.decisions.map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' '), checkResult: check.decisions, part2Notice: !lawful && input.categories.includes('sud_part2') && input.part2Notice === true, by: personId(ctx), at: input.at,
+  });
   return { disclosure, decisions: check.decisions };
 }
 
@@ -173,10 +175,11 @@ export async function disclosureAccounting(ctx: Ctx, memberId: string, from?: st
   assertCan(ctx, 'disclosure.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<Row>(
-    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.legal_basis, d.basis_detail, u.name as disclosed_by_name, d.correction
+    `select d.id, d.number, d.disclosed_at, d.recipient_name, d.recipient_state, d.recipient_address, d.purpose, d.purpose_detail, d.categories, d.description, d.route, d.files, d.legal_basis, d.consent_id, d.basis_detail, d.part2_notice, d.voided, u.name as disclosed_by_name, d.correction, d.suspended_until::text as suspended_until,
+            (select x.number from o_disclosure x where x.id = d.corrects_id) as corrects, (select x.number from o_disclosure x where x.agency_id = d.agency_id and x.corrects_id = d.id and x.deleted_at is null limit 1) as corrected_by
        from o_disclosure d left join "user" u on u.id = d.disclosed_by
-      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ($3::date is null or d.disclosed_at >= $3::date) and ($4::date is null or d.disclosed_at < ($4::date + 1))
-      order by d.disclosed_at desc`, [ctx.agency.id, memberId, from ?? null, to ?? null]);
+      where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and ($3::date is null or agency_day($1, d.disclosed_at) >= $3::date) and ($4::date is null or agency_day($1, d.disclosed_at) <= $4::date)
+      order by d.disclosed_at desc, d.created_at desc`, [ctx.agency.id, memberId, from ?? null, to ?? null]);
   return { memberId, from: from ?? null, to: to ?? null, disclosures: rows };
 }
 

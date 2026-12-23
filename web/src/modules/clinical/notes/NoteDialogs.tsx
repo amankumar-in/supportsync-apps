@@ -5,12 +5,12 @@ import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { PicklistInput } from '../../../platform/FieldInput';
 import { useChart } from '../api';
-import type { Attached, NoteRow } from './data';
+import type { Attached, NoteRow, NoteView } from './data';
 import { BillingSection } from './EditorParts';
 
-export function BillingModal({ note, set, onClose }: { note: NoteRow; set: (patch: Partial<NoteRow>) => void; onClose: () => void }) {
+export function BillingModal({ view, note, set, onClose }: { view: NoteView; note: NoteRow; set: (patch: Partial<NoteRow>) => void; onClose: () => void }) {
   const [now, setNow] = useState<Partial<NoteRow>>({}); const save = () => { if (Object.keys(now).length) set(now); onClose(); };
-  return <Modal open title="Billing" okText="Save" width={640} onCancel={onClose} onOk={save}><BillingSection note={{ ...note, ...now } as NoteRow} set={(p) => setNow((was) => ({ ...was, ...p }))} marks={{}} /></Modal>;
+  return <Modal open title="Billing" okText="Save" width={640} onCancel={onClose} onOk={save}><BillingSection note={{ ...note, ...now } as NoteRow} set={(p) => setNow((was) => ({ ...was, ...p }))} marks={{}} codes={view.rules.codes} units={view.rules.units} />{(now.billable ?? note.billable) === false && (view.rules.fundingSources?.length ?? 0) > 0 && <Form layout="vertical" className="ss-gap-top"><Form.Item label="Funding source" htmlFor="nt-funding" extra="For grant reports, because no plan pays for this service."><Select id="nt-funding" allowClear options={view.rules.fundingSources!.map((f) => ({ value: f.id, label: f.name }))} value={(now.funding_source_id !== undefined ? now.funding_source_id : note.funding_source_id) ?? undefined} onChange={(v) => setNow((was) => ({ ...was, funding_source_id: v ?? null }))} /></Form.Item></Form>}</Modal>;
 }
 export function PrivacyModal({ note, set, onClose }: { note: NoteRow; set: (patch: Partial<NoteRow>) => void; onClose: () => void }) {
   const [form] = Form.useForm(); const on = Form.useWatch('sensitive', form) ?? note.sensitive === true;

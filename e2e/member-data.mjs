@@ -73,6 +73,9 @@ await them.call('POST', '/api/portal/messages', { body: 'Here is the letter.', t
 const at = (hours, minutes = 0) => new Date(Date.now() + hours * 3_600_000 + minutes * 60_000).toISOString();
 const visit = (event) => staff.call('POST', '/api/calendar/events', { event: { kind: 'appointment', title: 'Visit', member_id: id, ...event }, override_reason: 'Fictional walk-through' });
 await visit({ start_at: at(0, 40), end_at: at(1, 10), location_type: 'site' });
+// One with a kind and an address, so that directions, the calendar file and "a sooner time" show.
+const kind = (await staff.call('POST', '/api/o/appointment_type', { name: `ZZTEST check-in ${Date.now()}`, duration_minutes: 30 })).id;
+await visit({ appointment_type_id: kind, start_at: at(24 * 12), end_at: at(24 * 12 + 1), location_type: 'site', address: '100 Example Street, Santa Maria, CA 93454' });
 await visit({ start_at: at(50), end_at: at(51), location_type: 'telehealth' });
 await visit({ start_at: at(24 * 6), end_at: at(24 * 6 + 1), location_type: 'member_home' });
 await visit({ start_at: at(-24 * 9), end_at: at(-24 * 9 + 1), location_type: 'phone' });

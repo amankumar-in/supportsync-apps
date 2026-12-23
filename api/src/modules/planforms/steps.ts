@@ -43,7 +43,7 @@ export async function readBackProblem(ctx: Ctx, r: RecordRow, values: Values, by
 const LEDGER: Record<Via, string> = { portal: 'portal', secure_email: 'secure_email', fax: 'fax', mail: 'mail', phone: 'other', in_person: 'hand' };
 const wayWords: Record<Via, string> = { portal: 'the provider portal', secure_email: 'secure email', fax: 'fax', mail: 'mail', phone: 'phone', in_person: 'hand' };
 /** Puts the send on the one list of everything that left the agency. The list refuses the same file to the same place twice, and a file the plan rejected. */
-export async function ledger(ctx: Ctx, r: RecordRow, s: Pick<Subject, 'payer'>, i: { via: Via; reference?: string | null; at: Date; proofId?: string | null; portalUser?: string | null; categories?: DisclosureCategory[] }): Promise<void> {
+export async function ledger(ctx: Ctx, r: RecordRow, s: Pick<Subject, 'payer'>, i: { via: Via; reference?: string | null; at: Date; proofId?: string | null; portalUser?: string | null; categories?: DisclosureCategory[]; part2Notice?: boolean }): Promise<void> {
   i = { ...i, portalUser: i.portalUser ?? (i.via === 'portal' ? ctx.user.name : null) }; const payer = s.payer; const plan = String(payer?.name ?? 'the plan'); const route = payer ? await routeOf(ctx, String(payer.id)) : null; const other = r.route_exception as { via?: string; by_name?: string } | null;
   if (!practice(ctx)) {
     if (!route) throw conflict(`No way of sending forms to ${plan} is approved. Billing setup, Routes, Plan forms: record the plan’s confirmation and have it approved.`);
@@ -53,7 +53,7 @@ export async function ledger(ctx: Ctx, r: RecordRow, s: Pick<Subject, 'payer'>, 
   if (i.proofId) await getDocument(ctx, i.proofId, { viaRecord: true }); if (!r.final_document_id) throw conflict('The final copy is missing.');
   // Whoever may record that a plan's form was sent may log its disclosure with it: the one is not possible without the other.
   const acting: Ctx = { ...ctx, can: (p) => ['disclosure.create', 'document_send.create'].includes(p) || ctx.can(p) };
-  await sendOutside(acting, { documentId: String(r.final_document_id), recipient: plan, detail: route?.via === i.via ? route.destination : null, route: LEDGER[i.via], purpose: 'care_coordination', categories: [...new Set<DisclosureCategory>(['general_medical', ...(i.categories ?? [])])], sentAt: i.at, note: `${String(r.number)}. Sent by a person${i.portalUser ? `: ${i.portalUser}` : ''}. SupportSync did not send it.` });
+  await sendOutside(acting, { documentId: String(r.final_document_id), recipient: plan, detail: route?.via === i.via ? route.destination : null, route: LEDGER[i.via], purpose: 'care_coordination', categories: [...new Set<DisclosureCategory>(['general_medical', ...(i.categories ?? [])])], part2Notice: i.part2Notice, sentAt: i.at, note: `${String(r.number)}. Sent by a person${i.portalUser ? `: ${i.portalUser}` : ''}. SupportSync did not send it.` });
 }
 const sendOf = async (ctx: Ctx, r: RecordRow) => (await query<{ id: string }>(`select id from o_document_send where agency_id = $1 and document_id = $2 and deleted_at is null order by sent_at desc limit 1`, [ctx.agency.id, r.final_document_id ?? null]))[0]?.id ?? null;
 /** One open task says what comes next with the plan, and moves with it. A plan whose times nobody knows is asked once. */

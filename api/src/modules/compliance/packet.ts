@@ -10,6 +10,7 @@ import { badRequest, ifMissing } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
+import { part2Page } from './disclosures.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
 import { categoryOf } from '../health-exchange/sensitivity.js';
 import { appMessages } from '../messaging/member-app.js';
@@ -185,7 +186,7 @@ export const WITHHELD_NOTICE = 'Some records were not included. You can ask why 
 export interface Packet { data: Uint8Array; mime: string; extension: 'pdf' | 'zip'; pages: number; items: Item[]; separate: string[] }
 
 /** Builds the packet from the included items only. What was left out is told to a member; for a representative nothing says that more exists. */
-export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string): Promise<Packet> {
+export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, part2ConsentId: string | null = null): Promise<Packet> {
   const all = await itemsOf(ctx, r.id); const items = all.filter((i) => i.state === 'included');
   if (!items.length) throw badRequest('No records are included. Include at least one record first.');
   const labels = await labelsFor(ctx); const sections = labels.get('records_section') ?? new Map<string, string>();
@@ -207,6 +208,8 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string): P
   const listed = [...new Set(items.map((i) => i.section))].map((s) => `## ${sections.get(s) ?? s}\n${items.filter((i) => i.section === s).map((i) => `- ${plain(i.label)}${i.item_date ? `, ${day(i.item_date)}` : ''}${separate.includes(i.label) ? ' (separate file)' : ''}`).join('\n')}`).join('\n');
   await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
   marks.push({ title: 'Contents', page: 0, level: 0 });
+  // Substance use treatment records leave with the federal notice and the scope of the consent (42 CFR 2.32).
+  if (part2ConsentId) { marks.push({ title: 'Notice to the recipient', page: doc.getPageCount(), level: 0 }); await append(await part2Page(ctx, String(r.member_id), part2ConsentId)); }
   let section = '';
   for (const { item, bytes } of bodies) {
     if (!bytes) continue;

@@ -1,8 +1,10 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { sharedRecords } from '../modules/portal/shared.js';
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
+import { earlierTime, openOffers, takeOffer } from '../modules/portal/waitlist.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -108,6 +110,8 @@ export async function portalRoutes(app: FastifyInstance) {
     } finally { await discard(received); }
   });
 
+  // Signed notes of the types the agency shares, and the safety and crisis plans the member agreed to see (modules/portal/shared.ts).
+  app.get('/api/portal/shared', async (request) => sharedRecords(await portal.requireView(request)));
   // The same file in pieces: a dropped connection sends only what is missing.
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: UPLOAD_PIECE + 1024 }, (_request, body, done) => done(null, body));
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,
@@ -152,7 +156,9 @@ export async function portalRoutes(app: FastifyInstance) {
     const { front, back, fields } = await receiveCard(request, view.agency.id);
     return sendCard(view, { front, back }, z.string().trim().max(500).optional().parse(fields.note) || null);
   });
-  app.get('/api/portal/appointments', async (request) => wired.listAppointments(await portal.requireView(request)));
+  app.get('/api/portal/appointments', async (request) => { const view = await portal.requireView(request); const list = await wired.listAppointments(view); return { ...list, offers: list.available ? await openOffers(view) : [] }; });
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/offers/:id/accept', async (request) => takeOffer(await portal.requireView(request), z.string().uuid().parse(request.params.id)));
+  app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/earlier', async (request) => earlierTime(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/confirm', async (request) => wired.confirmAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/arrive', async (request) => wired.arriveAtAppointment(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post('/api/portal/appointment-requests', async (request) => { const body = z.object({ reason: z.string().max(500).nullable().optional(), when: z.string().max(300).nullable().optional() }).parse(request.body ?? {}); return wired.requestAppointment(await portal.requireView(request), { reason: body.reason ?? null, when: body.when ?? null }); });
@@ -187,6 +193,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/portal/sign/:id/online', async (request) => wired.signOnlineAgain(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/call-me', async (request) => wired.callMeAboutSign(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/open', async (request) => wired.openForm(await portal.requireView(request), id.parse(request.params).id));

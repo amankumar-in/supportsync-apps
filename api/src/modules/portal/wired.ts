@@ -40,7 +40,7 @@ async function staffNames(agencyId: string, ids: Array<string | null | undefined
 
 export interface PortalAppointment {
   id: string; start: string; end: string; time_zone: string; with_name: string | null; with_role: string | null; kind_name: string | null;
-  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
+  how: string | null; where: string | null; /** A time staff proposed for the member's request, waiting for their answer. */ offered: boolean; /** The same visit can be booked again from here. */ again: boolean; /** An earlier time: not asked for, asked for, or not possible for this one. */ earlier: 'can' | 'waiting' | null; /** A video visit opens ten minutes before its start. */ join_soon: boolean; video_link: string | null; /** True when the visit runs in this product and can be joined from here. */ video_here: boolean; response: 'confirmed' | 'declined' | 'no_reply'; waiting_for_approval: boolean; past: boolean;
   can_confirm: boolean; can_ask: boolean; /** "I'm here": an in-person visit today, from an hour before it starts until it ends. */ can_check_in: boolean; arrived: boolean;
   /** A video or phone visit whose consent the member can sign now. */ sign_first: VisitConsent | null;
 }
@@ -63,6 +63,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
     const typeName = new Map(types.map((t) => [t.id, t.name])); const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
+    const waiting = await (await import('./waitlist.js')).waitingTypes(view);
     const rules = await episodeRules(view);
     const all = instances
       .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status) && rules.see('appointments', i.row.episode_id))
@@ -82,6 +83,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
+          earlier: !past && oneOff && row.appointment_type_id ? (waiting.has(row.appointment_type_id) ? 'waiting' : 'can') : null,
           again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
           can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
@@ -259,6 +261,19 @@ export async function openToSign(view: View, signerId: string) {
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
   return { path: `/my/sign/${token}` };
+}
+
+/** The signer had asked for paper and now wants to sign on the screen after all. The paper task is closed with the choice. */
+export async function signOnlineAgain(view: View, id: string) {
+  noPreview(view);
+  await assertAllowed(view, { scope: 'todos' }, 'sign');
+  const line = (await signerLines(view)).find((l) => l.id === id);
+  if (!line) throw neutral();
+  await query(`update sig_signer set wants_paper_at = null where id = $1 and agency_id = $2`, [line.id, view.agency.id]);
+  const { closeTask } = await import('../clinical/common.js');
+  await closeTask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip), `sign_paper:${line.request_id}`);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_online_again', detail: { request: line.request_id, signer: line.id } });
+  return { ok: true };
 }
 
 // ---------- Forms to fill (clinical module) ----------

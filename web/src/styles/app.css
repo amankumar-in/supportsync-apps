@@ -236,7 +236,7 @@ th.ls-own, td.ls-own { min-width: 9rem; }
 @media (max-width: 991px) {
   .ss-setup { grid-template-columns: minmax(0, 1fr); }
   .ss-setup-nav { position: static; }
-  .ss-list-search { flex: 1 1 200px; width: auto; }
+  .ss-list-search { flex: 1 1 140px; width: auto; }
   .ss-option-row { grid-template-columns: 28px minmax(0, 1fr) 90px 32px; }
   .ss-option-row .ss-hide-mobile { display: none; }
 }
@@ -296,6 +296,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ss-line); }
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: 40px; }
 .ant-table-wrapper .ant-table-container { border-radius: 0; }
+/* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
+:is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
 .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 
@@ -517,6 +519,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 .ss-card-title { display: none; }
 .ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
+/* The card already carries the member's name as its title. */
+.ss-stack .ss-card-repeat { display: none; }
 .ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
 /* A row of a record list shows the name and the first facts; the full record is one tap away. */
 .ss-list .ss-stack tbody > tr > td[data-place='value']:nth-child(n+9) { display: none; }

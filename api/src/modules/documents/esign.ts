@@ -6,6 +6,8 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { completedListeners, declinedListeners } from './sign-events.js';
+export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
@@ -1222,11 +1224,6 @@ async function afterSignature(agencyId: string, requestId: string, signerId: str
 }
 
 /** Everyone has signed: draw the marks on the pages, add the certificate, keep the result unchangeable and file it with the member. */
-const completedListeners: Array<(ctx: Ctx, request: RequestRow) => Promise<void>> = [];
-/** Other parts of the product hear when every signer has signed. The context is the person who made the request. */
-const declinedListeners: Array<(ctx: Ctx, request: RequestRow, signer: SignerRow, reason: string) => Promise<void>> = [];
-export const onRequestDeclined = (listener: (typeof declinedListeners)[number]) => { declinedListeners.push(listener); };
-export const onRequestCompleted = (listener: (ctx: Ctx, request: RequestRow) => Promise<void>) => { completedListeners.push(listener); };
 
 async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const system = await systemCtx(agency.id, request.created_by);
