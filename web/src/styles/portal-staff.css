@@ -38,3 +38,5 @@
 .ps-change { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); padding-bottom: var(--ss-12); border-bottom: var(--ss-1) solid var(--ant-color-border-secondary); }
 .ps-why { margin-bottom: var(--ss-12); color: var(--ant-color-warning-text); }
 .ps-why summary { cursor: pointer; }
+.ps-review-file { display: block; max-width: 100%; margin: 0 auto var(--ss-12); }
+.ps-review-pdf { width: 100%; height: 50vh; border: 1px solid var(--ant-color-border); margin-bottom: var(--ss-12); }

@@ -7,7 +7,7 @@ import { formatPhone } from '../lib/format';
 import { papi, type Choice, type Profile } from './api';
 import { longDate, usePortal } from './context';
 import { Loading, Trouble } from './pages';
-import { Card } from './parts';
+import { BackLink, Card } from './parts';
 import { say } from './say';
 
 const HOME = ['street', 'unit', 'city', 'state', 'zip'] as const;
@@ -40,7 +40,7 @@ export function ProfilePage() {
   };
   return (
     <>
-      <Button type="link" className="pt-back" onClick={() => navigate(-1)}>{t.back}</Button>
+      <BackLink to="/my/settings" label={t.backSettings} />
       <h1 className="pt-hello">{t.profile}</h1>
       {problem && <Alert type="error" showIcon title={problem} role="alert" />}
       {p.checking.length > 0 && <Alert type="info" showIcon title={t.weCheck} />}

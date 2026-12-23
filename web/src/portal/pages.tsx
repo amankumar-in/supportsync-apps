@@ -5,7 +5,7 @@ import { App, Button, Input, Progress, Radio, Select, Skeleton, Switch, Tag } fr
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useChoices } from './booking';
-import { Card } from './parts';
+import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { say } from './say';
 import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Doc, type Helper, type Me, type Message, type Prefs } from './api';
@@ -356,7 +356,7 @@ export function BillsPage() {
   if (open) {
     return (
       <>
-        <Button type="link" className="pt-back" onClick={() => setOpen(null)}>{t.back}</Button>
+        <BackLink label={t.backBills} onClick={() => setOpen(null)} />
         {one.isLoading ? <Loading /> : one.error || !one.data ? <Trouble error={one.error} retry={() => void one.refetch()} /> : (
           <Card title={`${one.data.number} · ${longDate(one.data.date, lang)}`}>
             <p className="pt-bill-total"><span>{t.amountDue}</span><strong>{dollars(one.data.amount_due)}</strong></p>

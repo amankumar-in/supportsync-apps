@@ -49,10 +49,10 @@ const todo = (body) => staff.call('POST', `/api/members/${id}/portal/todos`, bod
 for (const old of (await staff.call('GET', `/api/members/${id}/portal`)).todos) {
   if (['open', 'returned', 'call_requested', 'reported'].includes(old.status)) await staff.call('POST', `/api/members/${id}/portal/todos/${old.id}/action`, { action: 'cancel', reason: 'Fictional walk-through: start again' });
 }
-await todo({ kind: 'answer', title: 'Best day for a home visit', question: 'Which day next week works for a home visit?', due_on: due(3) });
-await todo({ kind: 'confirm', title: 'Check your address', question: 'Do you still live at 100 Sample Street, Santa Maria?' });
+await todo({ kind: 'answer', title: 'Best day for a home visit', question: 'Which day works best for a home visit?', due_on: due(3) });
+await todo({ kind: 'confirm', title: 'Check your address', question: 'Is the home address we have for you still right?' });
 await todo({ kind: 'upload', title: 'Send a photo of your new ID', detail: 'A photo of the front is enough.', due_on: due(10) });
-await todo({ kind: 'review', title: 'Read how we keep your information', detail: 'We share what your care needs with your health plan and the people you allow. You can ask us about it at any time.' });
+await todo({ kind: 'review', title: 'Read our privacy notice', detail: 'Ask us for a copy, and ask us anything about it.' });
 await todo({ kind: 'rsvp', title: 'Cooking class on Friday', question: 'Will you come to the cooking class on Friday at 10 AM?', due_on: due(2) });
 const back = (await todo({ kind: 'answer', title: 'Your pharmacy', question: 'Which pharmacy do you use?' })).id;
 await them.call('POST', `/api/portal/todos/${back}/respond`, { text: 'The one near my house.' });

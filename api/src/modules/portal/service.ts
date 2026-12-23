@@ -20,7 +20,9 @@ import {
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
 import { sendToPerson } from '../messaging/send.js';
+import { readUpload } from './wired.js';
 import { pendingChange } from './changes.js';
+import { STANDARD_TODOS, standardSpanish } from './standard-todos.js';
 import { addressOf, addressState, loadPerson } from '../messaging/people.js';
 import { itemWords, langOf } from '../messaging/rules.js';
 import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
@@ -726,11 +728,11 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
         past: mine.filter((g) => g.revoked_at).map((g) => ({ id: g.id, revoked_at: g.revoked_at, revoked_by_name: g.revoked_by_name, revoked_reason: g.revoked_reason })),
       };
     }),
-    todos, threads, todo_templates: templates, todo_templates_only: settings.todo_templates_only,
+    todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
     episodes: await query<{ id: string; label: string }>(`select e.id, concat_ws(' · ', e.number, p.name) as label from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' order by e.created_at desc`, [ctx.agency.id, memberId]),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
     change: await pendingChange(ctx.agency.id, memberId),
-    todo_notice: await noticePreview(ctx, memberId, account?.status === 'active' && account.lang === 'es' ? 'spanish' : member.written_language),
+    todo_notice: await noticePreview(ctx, memberId, member.written_language),
     settings: { ...settings, not_confirmed: ['invite_hours', 'assisted_minutes', 'min_member_age'] },
   };
 }
@@ -893,19 +895,22 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
   // A step of an approved care plan keeps the plan's own words.
   if (portalSettings(ctx.agency).todo_templates_only && !input.source_key) {
-    if (!input.template_id) throw badRequest('Choose a template. Your agency sends to-dos from templates only.');
+    const standard = standardSpanish(input.kind, { title, question, detail });
+    if (!input.template_id && !standard) throw badRequest('Choose a template. Your agency sends to-dos from templates only.');
+    if (!input.template_id) { /* a standard to-do, unchanged */ } else {
     const [template] = await query<{ subject: string | null }>(`select subject from o_message_template where agency_id = $1 and id = $2 and channel = 'todo' and deleted_at is null and coalesce(active, true)`, [ctx.agency.id, input.template_id]);
     if (!template || template.subject?.trim() !== title) throw badRequest('Keep the template’s title. You can add a short note under it.');
     if ((detail?.length ?? 0) > 300 && input.kind !== 'review') throw badRequest('Keep the note under 300 characters.');
+    }
   }
   const fact = (TODO_FACTS as readonly string[]).includes(input.fact ?? '') ? input.fact as TodoFact : null;
   if (fact && input.kind !== 'confirm') throw badRequest('Only a to-do that asks the member to confirm can show what is on file.');
   if (fact && !(await verifiedFact(ctx.agency.id, memberId, fact))) throw badRequest(`The member’s ${fact === 'phone' ? 'phone number' : 'email'} is not confirmed, so it cannot be shown to them. Ask them what it is instead.`);
   if (input.episode_id && !(await query(`select 1 from o_episode where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null`, [ctx.agency.id, input.episode_id, memberId])).length) throw badRequest('Choose an Episode of this member.');
-  const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : null;
+  const spanish = input.template_id ? await spanishOfTodo(ctx, input.template_id, { kind: input.kind, title, question, detail }) : input.in_spanish ? { title: input.in_spanish.title, question, detail } : standardSpanish(input.kind, { title, question, detail });
   const at = now();
   const [row] = await query<{ id: string }>(`insert into portal_todo (agency_id, member_id, kind, title, detail, question, due_on, only_member, created_by, created_by_name, created_at, updated_at, spanish, episode_id, fact, source_key) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12,$13,$14,$15) returning id`,
-    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), input.only_member === true || member.is_minor_consent, ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
+    [ctx.agency.id, memberId, input.kind, title, detail, question, dateOrNull(input.due_on), member.is_minor_consent || (input.only_member ?? Boolean(input.episode_id)), ctx.user.id, ctx.user.name, at, spanish && JSON.stringify(spanish), input.episode_id ?? null, fact, input.source_key ?? null]);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
@@ -913,6 +918,14 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
     description: 'The member does not use the member website. Ask by phone or in person, then record the answer on the to-do.',
   });
   return { ok: true, id: row!.id, notice: await tellAboutTodo(ctx, memberId, row!.id, 'new') };
+}
+
+export async function staffTodoFile(ctx: Ctx, todoId: string): Promise<{ mime: string; data: Buffer }> {
+  const [todo] = await query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and id = $2`, [ctx.agency.id, todoId]);
+  const file = todo?.response?.file;
+  if (!todo || !file) throw notFound('File');
+  await logEvent({ agencyId: ctx.agency.id, memberId: todo.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_file_opened', detail: { id: todo.id } });
+  return { mime: file.mime, data: await readUpload(ctx.agency.id, file.sha256) };
 }
 
 type Verified = (ctx: Ctx, todoId: string) => Promise<void>;

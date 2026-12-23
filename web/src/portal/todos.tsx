@@ -12,7 +12,7 @@ import { formatPhone } from '../lib/format';
 import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
-import { Card } from './parts';
+import { BackLink, Card } from './parts';
 import { smallerPhoto } from './photo';
 import { say } from './say';
 
@@ -96,7 +96,7 @@ export function HomePage({ me }: { me: Me }) {
 
 function Back() {
   const { t } = usePortal();
-  return <Link to="/my" className="pt-back-link"><Icon name="back" size={20} /> {t.backHome}</Link>;
+  return <BackLink to="/my" label={t.backHome} />;
 }
 
 /** Said after something was sent, and read out by a screen reader (PORT-081). */
