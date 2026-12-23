@@ -51,6 +51,8 @@ export interface FormRendererProps {
   attachTo?: { object: string; id: string };
   /** Keys of fields that were carried forward or prefilled, with the words to show under them. */
   marks?: Record<string, ReactNode>; /** Why a question has no answer, by field. */ openWords?: Map<string, string>;
+  /** Reading: the words of a long answer with their form, where they have one. */
+  words?: (key: string) => ReactNode | undefined;
   /** Staff forms: “Write with AI” on long answers. */
   ai?: { place: Place; recordId?: string | null; memberId?: string | null; around?: () => Record<string, string> };
 }
@@ -361,7 +363,7 @@ const stripLabel = (message: string, label: string) => {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
-export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo }: FormRendererProps) {
+export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, words }: FormRendererProps) {
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const local = useFormEvaluation(given ? undefined : def, answers, { ctx, today, lang });
@@ -404,7 +406,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
     else if (field.type === 'score') body = <div id={id}><ScoreDisplay evaluation={evaluation} scoreKey={field.score} lang={lang} /></div>;
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
-    else if (locked) body = <div id={id} className="cl-ff-read"><ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} /></div>;
+    else if (locked) body = <div id={id} className="cl-ff-read">{words?.(field.key) ?? <ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} />}</div>;
     else body = <FieldControl field={field} value={answers[field.key]} onChange={(v) => set(field.key, v)} id={id} c={c} labelledBy={`${id}-l`} />;
     const head = (
         <label className="cl-ff-label" id={`${id}-l`} htmlFor={['short_text', 'long_text', 'number', 'date', 'time', 'dropdown', 'email', 'phone', 'lookup'].includes(field.type) && !locked ? id : undefined}>

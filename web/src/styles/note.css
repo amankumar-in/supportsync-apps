@@ -1,0 +1,74 @@
+/* The note as one page (modules/clinical/notes). The paper is in document.css; chips, facts, signatures and side lines are the care plan's (careplan.css). */
+.nt { --nt-who: 136px; --nt-due: 120px; }
+.nt-title .pl-chip { padding-inline: 0; }
+.nt .pl-letter dd > .pl-chip { margin-inline-start: calc(-1 * var(--ss-4)); }
+.nt-late { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: calc(-1 * var(--ss-16)) 0 var(--ss-24); color: var(--ant-color-text-secondary); }
+.nt-hint { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.dc-slot .nt-hint { margin-top: var(--ss-4); }
+.nt-mark { color: var(--ss-warn); font-size: var(--ss-text-small); }
+.nt-need { display: flex; align-items: center; gap: var(--ss-4); margin: var(--ss-4) 0; color: var(--ss-bad); font-size: var(--ss-text-small); }
+.nt-question { margin: var(--ss-16) 0 var(--ss-4); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.dc-slot .nt-ai .ai-write-head { align-items: end; }
+.dc-slot .nt-ai h2 { margin-bottom: 0; }
+.dc-slot .nt-ai { margin-bottom: var(--ss-8); }
+.dc-slot.is-fields { margin-top: var(--ss-8); }
+.dc.is-parts .dc-words > .dc-slot.is-question + .dc-part, .dc.is-parts .dc-words > .dc-slot:is(.is-text, .is-words) + .dc-part { margin-top: 0; }
+
+/* Goals and next steps read as tables. */
+.nt-row { display: grid; grid-template-columns: minmax(0, 1fr) var(--nt-who) var(--nt-due) var(--pl-more); gap: 0 var(--ss-12); align-items: start; padding: var(--ss-8) 0; line-height: 24px; }
+.nt-row.is-head { padding: 0 0 var(--ss-4); border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-weight: 500; }
+.nt-line, .nt-row.is-idea { border-bottom: 1px solid var(--ss-line); }
+.nt-what { min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
+.nt-cell { min-width: 0; }
+.nt-cell .pl-chip { margin-inline-start: calc(-1 * var(--ss-4)); }
+textarea.nt-what.ant-input, textarea.nt-say.ant-input { padding: 0; background: none; line-height: 24px; }
+textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box-shadow: 0 0 0 4px var(--ss-surface-sunken); background: var(--ss-surface-sunken); }
+.nt-line > :is(.nt-under, .cl-pre, .nt-say) { margin-top: calc(-1 * var(--ss-4)); margin-bottom: var(--ss-8); }
+.nt-under { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.nt-under .pl-chip { margin-inline-start: calc(-1 * var(--ss-4)); }
+.is-idea { cursor: pointer; }
+.is-idea ins { justify-self: start; }
+.nt-file { display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
+.nt-file a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.nt-first { margin-top: var(--ss-8); }
+.nt-amended article { padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); }
+.nt-amended article span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+
+/* What opens from a value on the page */
+.nt-pop { width: min(20rem, calc(100vw - 64px)); }
+.nt-checks.ant-checkbox-group { display: grid; gap: var(--ss-8); max-height: 50vh; overflow-y: auto; }
+.nt-times, .nt-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ss-8) var(--ss-12); }
+.nt-times > p, .nt-who > label:first-child { grid-column: 1 / -1; margin: 0; }
+.nt-who > label:first-child { display: flex; align-items: center; gap: var(--ss-8); }
+.nt-menu .ant-dropdown-menu, .nt-menu.ant-dropdown-menu { max-width: min(32rem, calc(100vw - 32px)); max-height: 60vh; overflow-y: auto; }
+.nt-menu .ant-dropdown-menu-title-content { white-space: normal; }
+.nt-phrases { position: fixed; inset: var(--nt-y, 0) auto auto var(--nt-x, 0); z-index: 1100; width: min(24rem, calc(100vw - 24px)); margin: 0; padding: var(--ss-4); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); list-style: none; }
+.nt-phrases li { display: grid; padding: var(--ss-8); border-radius: 4px; cursor: pointer; }
+.nt-phrases li:is(:hover, [aria-selected='true']) { background: var(--ss-selected); }
+.nt-phrases span { overflow: hidden; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-overflow: ellipsis; white-space: nowrap; }
+
+/* A note to read: the preview before signing, an earlier version, the printed page */
+.nt-read section { margin-top: var(--ss-24); }
+.nt-read :is(h2, h3) { margin: 0 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.nt-read p { margin: 0; }
+.nt-read .dc-read { min-height: 0; font-size: var(--ss-text-body); }
+.nt-list { margin: 0; padding: 0; list-style: none; }
+.nt-list li { padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.nt-list b { display: block; font-weight: 500; }
+.nt-list span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.nt-preview { max-height: 45vh; margin: var(--ss-12) 0 var(--ss-16); padding: var(--ss-16) var(--ss-24); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); overflow-y: auto; }
+.nt-why { display: flex; gap: var(--ss-12); margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-info-bg); }
+.nt-why > .ss-icon { flex: none; margin-top: 2px; color: var(--ss-info); }
+.nt-why div { display: grid; }
+.nt-sign-form { margin-top: var(--ss-12); }
+.nt-sign .ant-checkbox-wrapper { display: flex; margin-top: var(--ss-8); }
+@media (max-width: 900px) { .nt { --nt-who: 116px; --nt-due: 104px; } }
+@media (max-width: 600px) {
+  .nt-row.is-head { display: none; }
+  .nt-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-16); position: relative; padding-inline-end: 36px; color: var(--ant-color-text-secondary); }
+  .nt-row > .nt-what { flex: 1 0 100%; font-weight: 500; }
+  .nt-cell { flex: none; max-width: 100%; white-space: nowrap; }
+  .nt-menu .ant-dropdown-menu, .nt-menu.ant-dropdown-menu { max-height: 40vh; }
+  .nt-row > .pl-more { position: absolute; inset: var(--ss-8) 0 auto auto; }
+  .nt-preview { padding: var(--ss-12); }
+}
