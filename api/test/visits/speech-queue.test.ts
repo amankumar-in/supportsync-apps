@@ -39,7 +39,7 @@ describe('speech work collected by the service', () => {
     expect(second).toMatchObject({ kind: 'final', mime: 'audio/webm' });
     speech.finishJob(second.id, { segments: [{ start: 2.2, end: 3, text: 'Line.' }], text: 'Line.' });
     expect((await live)?.text).toBe('Hi.');
-    expect(await final).toEqual([{ at: 2, speaker: '', text: 'Line.' }]);
+    expect(await final).toMatchObject([{ at: 2, end: 3, speaker: '', text: 'Line.' }]);
   });
 
   it('gives the work again when the collector never received it, and skips a collector whose connection dropped', async () => {

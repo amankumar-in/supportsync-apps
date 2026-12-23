@@ -5,6 +5,7 @@ import { ListBullets, ListNumbers, Quotes, ArrowBendDoubleUpLeft, ArrowBendUpRig
   CheckCircle, CheckSquare, ClipboardText, Clock, ClockCountdown, ClockCounterClockwise, Columns, Copy, CurrencyCircleDollar, Database, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, FileText, FirstAidKit, Flag, FloppyDisk, FolderSimple, FunnelSimple, GearSix, Globe,
   Handshake, Heartbeat, House, HouseLine, IdentificationCard, Info, Kanban, LinkSimple, List, Lock, MagnifyingGlass, MapPin, Microphone, Moon, Notepad, Palette, Paperclip, PaperPlaneTilt, PencilSimple, Phone, Pill, Plugs, Plus, Printer, PushPin, Question, Repeat, ShareNetwork, ShieldCheck,
   SidebarSimple, Signature, SignOut, SlidersHorizontal, Sparkle, SquaresFour, Star, Stethoscope, Storefront, Syringe, Table, Tag, Translate, Trash, Tray, TreeStructure, UploadSimple, User, UserPlus, Users, UsersThree, VideoCamera, Warning, WarningCircle, X, XCircle,
+  ChalkboardSimple, ClosedCaptioning, CornersOut, HandPalm, LockOpen, MicrophoneSlash, Pause, PhoneDisconnect, Play, Quotes, Record, Screencast, Smiley, SpeakerHigh, Stop, ThumbsDown, ThumbsUp, VideoCameraSlash, Waveform,
 } from '@phosphor-icons/react';
 
 const DRAWINGS = {
@@ -13,7 +14,8 @@ const DRAWINGS = {
   down: CaretDown, up: CaretUp, left: CaretLeft, right: CaretRight, back: ArrowLeft, next: ArrowRight, rise: ArrowUp, fall: ArrowDown, more: DotsThree, close: X, check: Check, swap: ArrowsLeftRight, sort: ArrowsDownUp, list: ListBullets, numbers: ListNumbers, quote: Quotes,
   edit: PencilSimple, trash: Trash, copy: Copy, save: FloppyDisk, undo: ArrowUUpLeft, refresh: ArrowClockwise, sync: ArrowsClockwise, repeat: Repeat, download: DownloadSimple, upload: UploadSimple, export: Export, print: Printer, filter: FunnelSimple, columns: Columns, table: Table, board: Kanban, link: LinkSimple, attach: Paperclip, send: PaperPlaneTilt, reply: ArrowBendUpLeft, replyAll: ArrowBendDoubleUpLeft, forward: ArrowBendUpRight, pin: PushPin, view: Eye, hide: EyeSlash, lock: Lock, mic: Microphone, translate: Translate, addPerson: UserPlus,
   late: ClockCountdown, clock: Clock, history: ClockCounterClockwise, warning: Warning, error: WarningCircle, ok: CheckCircle, info: Info, failed: XCircle, flag: Flag, star: Star, tag: Tag, shield: ShieldCheck,
-  phone: Phone, camera: Camera, video: VideoCamera, chat: ChatCircle, mail: EnvelopeSimple, visit: HouseLine, group: Users, place: MapPin, car: Car, arrived: CalendarCheck, noShow: CalendarX, signature: Signature, note: Notepad, assessment: ClipboardText, file: FileText, pill: Pill, vitals: Heartbeat, vaccine: Syringe, firstAid: FirstAidKit,
+  phone: Phone, video: VideoCamera, chat: ChatCircle, mail: EnvelopeSimple, visit: HouseLine, group: Users, place: MapPin, car: Car, arrived: CalendarCheck, noShow: CalendarX, signature: Signature, note: Notepad, assessment: ClipboardText, file: FileText, pill: Pill, vitals: Heartbeat, vaccine: Syringe, firstAid: FirstAidKit,
+  micOff: MicrophoneSlash, videoOff: VideoCameraSlash, hand: HandPalm, screen: Screencast, record: Record, pause: Pause, stop: Stop, play: Play, captions: ClosedCaptioning, smile: Smiley, full: CornersOut, camera: Camera, speaker: SpeakerHigh, hangUp: PhoneDisconnect, whiteboard: ChalkboardSimple, unlock: LockOpen, quote: Quotes, sound: Waveform, good: ThumbsUp, notGood: ThumbsDown,
 } as const;
 export type IconName = keyof typeof DRAWINGS;
 

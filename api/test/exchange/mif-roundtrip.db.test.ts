@@ -147,7 +147,7 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
   let almaEpisode: RecordRow;
   it('intake work joins the case when it opens: the plan’s authorization and the eligibility answer', async () => {
     const alma = await member('Alma');
-    await engine.createRecord(intake, 'eligibility_check', { member_id: alma.id, payer_id: payer.id, service_date: '2026-12-15', status: 'complete', active: true, run_at: '2026-12-15T18:00:00Z', method: 'manual' }, { system: true });
+    await engine.createRecord(intake, 'eligibility_check', { member_id: alma.id, payer_id: payer.id, service_date: '2026-12-15', status: 'active', active: true, run_at: '2026-12-15T18:00:00Z', method: 'manual' }, { system: true });
     const [ref] = await recordsOf('o_referral', alma.id);
     await engine.updateRecord(intake, 'referral', ref!.id, { status: 'converted' }, { system: true });
     const [episode] = await recordsOf('o_episode', alma.id);

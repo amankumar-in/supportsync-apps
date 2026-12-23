@@ -74,6 +74,10 @@ defineObject({
     text('eligibility_endpoint', 'Eligibility endpoint', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),
     text('eligibility_credential_key', 'Eligibility credential name', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),
     num('eligibility_recheck_days', 'Eligibility recheck interval (days)', { min: 1, max: 365 }),
+    // How this payer wants to be asked (its companion guide), and what happens when the connection does not answer.
+    bool('eligibility_test_mode', 'Eligibility: test messages only', { default: false, help: 'A test check verifies no coverage.' }), pick('eligibility_transport_next', 'New eligibility check method', 'eligibility_transport', {}), date('eligibility_transport_from', 'New method from'), pick('eligibility_fallback', 'Method when there is no connection', 'eligibility_transport', { help: 'Used only when the first connection fails or times out, never after a refusal.' }), num('eligibility_alert_after', 'Tell an administrator after failures in a row', { default: 5, min: 1, max: 50 }),
+    pick('eligibility_search', 'Details needed to find a member', 'eligibility_search', { default: 'any' }), text('eligibility_provider_npi', 'NPI sent with eligibility checks', { format: 'npi', help: 'Empty: the billing provider’s NPI.' }), text('eligibility_provider_number', 'Provider number issued by the payer', { maxLength: 50 }), text('eligibility_service_types', 'Service types asked about', { maxLength: 60, help: 'Codes with commas. Empty: the agency’s own list.' }),
+    num('eligibility_days_back', 'Oldest date asked about (days back)', { min: 0, max: 3650 }), num('eligibility_days_ahead', 'Latest date asked about (days ahead)', { min: 0, max: 730 }), bool('eligibility_no_dependents', 'Every member has an ID of their own', { default: false }), text('eligibility_rules_source', 'Source of the eligibility rules', { maxLength: 200 }),
     pick('claim_route', 'Claim submission method', 'claim_route'), pick('coding_edits', 'National coding edits (NCCI)', 'coding_edits', { default: 'not_confirmed', help: 'CMS lets a managed care plan choose whether it uses them.' }), bool('edi_test_mode', 'Test files only', { default: false, help: 'Test files only. Never counts as a claim sent for payment.' }), pick('correction_method', 'Correction method', 'correction_method', { default: 'not_confirmed' }), num('timely_filing_days', 'Timely filing limit (days)', { }), text('change_source', 'Change source', { help: 'Required when you change a field that decides what is billed or paid. Name the document and page.' }),
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
@@ -87,6 +91,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
   sections: [
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
+    { key: 'eligibility', label: 'Eligibility rules', columns: 2, collapsed: true, fields: ['eligibility_test_mode', 'eligibility_transport_next', 'eligibility_transport_from', 'eligibility_fallback', 'eligibility_alert_after', 'eligibility_search', 'eligibility_provider_npi', 'eligibility_provider_number', 'eligibility_service_types', 'eligibility_days_back', 'eligibility_days_ahead', 'eligibility_no_dependents', 'eligibility_rules_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
     { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_copy', 'form_copy_ref', 'form_copy_note', 'form_esign', 'form_esign_ref', 'form_ack_days', 'form_answer_days', 'form_days_ref', 'status_route', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
   ],
@@ -264,12 +269,12 @@ defineObject({
     num('rank', 'Payer order', { default: 1, min: 1, max: 5 }),
     date('effective_date', 'Effective date', { }), date('end_date', 'End date'),
     text('aid_code', 'Medi-Cal aid code'), pick('county', 'County of responsibility', 'county_ca'), money('share_of_cost', 'Share of cost'),
-    bool('other_health_coverage', 'Other health coverage'), bool('medicare_dual', 'Medicare dual eligible'),
+    bool('other_health_coverage', 'Other health coverage'), text('ohc_code', 'Other health coverage code', { maxLength: 4 }), bool('medicare_dual', 'Medicare dual eligible'),
     text('subscriber_name', 'Subscriber', { help: 'First name, then last name, as on the insurance card. Leave empty when the member is the subscriber.' }), pick('subscriber_relationship', 'Relationship to subscriber', 'relationship'), date('subscriber_date_of_birth', 'Subscriber date of birth'), pick('subscriber_sex', 'Subscriber sex', 'sex_at_birth'), phone('subscriber_phone', 'Subscriber phone'), text('subscriber_address', 'Subscriber address'),
     // What the member owes and what a payer confirmed, each with its source and date in `payer_facts` (eligibility/service.ts).
     bool('no_copay', 'No copay'), money('copay', 'Copay', { min: 0 }), money('deductible', 'Deductible', { min: 0 }), num('coinsurance_pct', 'Coinsurance (%)', { min: 0, max: 100 }), date('card_issue_date', 'Medi-Cal card issue date'), text('managed_care_plan', 'Managed care plan'),
     date('state_verified_on', 'State eligibility verified', { readOnly: true }), date('plan_verified_on', 'Plan enrollment verified', { readOnly: true }), json('payer_facts', 'Values from the payer', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
-    date('part_a_start', 'Part A start'), date('part_a_end', 'Part A end'), date('part_b_start', 'Part B start'), date('part_b_end', 'Part B end'), text('advantage_plan', 'Medicare Advantage plan'), text('advantage_contract', 'Advantage contract number'), text('part_d_plan', 'Part D plan'), date('qmb_from', 'QMB from'), date('qmb_to', 'QMB to'), bool('medicare_secondary', 'Another payer is primary to Medicare'),
+    date('part_a_start', 'Part A start'), date('part_a_end', 'Part A end'), date('part_b_start', 'Part B start'), date('part_b_end', 'Part B end'), text('advantage_plan', 'Medicare Advantage plan'), text('advantage_contract', 'Advantage contract number'), text('part_d_plan', 'Part D plan'), date('qmb_from', 'QMB from'), date('qmb_to', 'QMB to'), bool('medicare_secondary', 'Another payer is primary to Medicare'), json('msp_answers', 'Medicare Secondary Payer answers', { readOnly: true }), date('msp_answered_on', 'Medicare Secondary Payer questions answered', { readOnly: true }),
     date('last_verified_on', 'Last verified date', { readOnly: true }), text('last_verified_result', 'Last verification result', { readOnly: true }), ref('last_check_id', 'Last eligibility check', 'eligibility_check', { readOnly: true }),
     text('rx_bin', 'Rx BIN', { maxLength: 6 }), text('rx_pcn', 'Rx PCN', { maxLength: 20 }), text('rx_group', 'Rx group', { maxLength: 20 }),
     ref('card_front_id', 'Card front', 'document', { readOnly: true }), ref('card_back_id', 'Card back', 'document', { readOnly: true }), date('card_taken_on', 'Card photo date', { readOnly: true }),
@@ -277,7 +282,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Coverage', columns: 2, fields: ['member_id', 'payer_id', 'plan_name', 'member_number_text', 'group_number', 'rank', 'effective_date', 'end_date', 'status'] },
-    { key: 'medi_cal', label: 'Medi-Cal details', columns: 2, fields: ['aid_code', 'county', 'managed_care_plan', 'card_issue_date', 'share_of_cost', 'other_health_coverage', 'medicare_dual', 'state_verified_on', 'plan_verified_on'] },
+    { key: 'medi_cal', label: 'Medi-Cal details', columns: 2, fields: ['aid_code', 'county', 'managed_care_plan', 'card_issue_date', 'share_of_cost', 'other_health_coverage', 'ohc_code', 'medicare_dual', 'state_verified_on', 'plan_verified_on'] },
     { key: 'medicare', label: 'Medicare details', columns: 2, collapsed: true, fields: ['part_a_start', 'part_a_end', 'part_b_start', 'part_b_end', 'advantage_plan', 'advantage_contract', 'part_d_plan', 'medicare_secondary', 'qmb_from', 'qmb_to'] },
     { key: 'cost', label: 'Member cost', columns: 2, collapsed: true, fields: ['no_copay', 'copay', 'deductible', 'coinsurance_pct'] },
     { key: 'subscriber', label: 'Subscriber', columns: 2, collapsed: true, fields: ['subscriber_name', 'subscriber_relationship', 'subscriber_date_of_birth', 'subscriber_sex', 'subscriber_phone', 'subscriber_address'] },
@@ -293,28 +298,32 @@ defineObject({
       const start = (next.effective_date ?? existing?.effective_date) as string | undefined;
       const end = (next.end_date === undefined ? existing?.end_date : next.end_date) as string | null | undefined;
       if (start && end && end < start) throw badRequest('Coverage cannot end before it starts.');
+      // A value a person typed says so, beside the ones a payer confirmed.
+      if (!ctx.system) { const typed = ['copay', 'deductible', 'coinsurance_pct', 'aid_code', 'county', 'share_of_cost', 'managed_care_plan', 'ohc_code', 'card_issue_date'].filter((k) => next[k] !== undefined && next[k] !== null && next[k] !== '' && String(next[k]) !== String(existing?.[k] ?? '')); if (typed.length) { const [d] = await ctx.query<{ on: string }>(`select to_char(agency_day($1::uuid, $2::timestamptz), 'YYYY-MM-DD') as "on"`, [ctx.agencyId, now().toISOString()]); next.payer_facts = { ...((existing?.payer_facts as Record<string, unknown> | null) ?? {}), ...Object.fromEntries(typed.map((k) => [k, { value: String(next[k]), source: `Entered by ${ctx.userName}`, on: d!.on, check_id: null }])) }; } }
+    },
+    beforeDelete: async (ctx, existing) => {
+      const [used] = await ctx.query<{ what: string }>(`select 'an eligibility check' as what from o_eligibility_check where coverage_id = $1 and deleted_at is null union all select 'a claim' from o_claim where coverage_id = $1 and deleted_at is null union all select 'an authorization' from o_authorization where coverage_id = $1 and deleted_at is null union all select 'a charge' from o_service_line where coverage_id = $1 and deleted_at is null limit 1`, [existing.id]);
+      if (used) throw badRequest(`This coverage is used by ${used.what} and cannot be deleted. Stop using it instead.`);
     },
   },
 });
 
 defineObject({
-  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
+  key: 'eligibility_check', label: 'Eligibility check', plural: 'Eligibility checks', addOnly: true, noClone: true, group: 'billing', icon: 'file-search', numberPrefix: 'ELG', phi: true, route: '/eligibility',
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
-  // About a member, or about a lead who may become one: then it goes along when the lead is converted.
-  hooks: { beforeSave: (_ctx, next, existing) => { if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.'); } },
   fields: [
     ref('member_id', 'Member', 'member'), ref('lead_id', 'Lead', 'lead', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
-    date('service_date', 'Date of service', { required: true }), text('service_type', 'Service type code', { default: '30' }),
-    text('status', 'Result', { readOnly: true }), text('method', 'Check method', { readOnly: true }),
+    date('service_date', 'Date of service', { required: true }), date('service_date_to', 'Last date asked about', { readOnly: true }), text('service_type', 'Service type code', { default: '30' }),
+    pick('status', 'Result', 'eligibility_result', { readOnly: true }), pick('method', 'Check method', 'eligibility_method', { readOnly: true }),
     bool('active', 'Coverage active', { readOnly: true }), text('plan_name', 'Plan', { readOnly: true }), date('coverage_start', 'Coverage start', { readOnly: true }), date('coverage_end', 'Coverage end', { readOnly: true }),
     text('aid_code', 'Aid code', { readOnly: true }), text('county_code', 'County code', { readOnly: true }), money('share_of_cost', 'Share of cost', { readOnly: true }),
     text('pcp', 'Primary care provider', { readOnly: true }), text('other_coverage', 'Other coverage', { readOnly: true }),
     text('trace_number', 'Trace number', { readOnly: true }), text('reject_reason', 'Rejection reason', { readOnly: true }),
     area('request_x12', '270 request', { readOnly: true }), area('response_x12', '271 response', { readOnly: true }),
     { key: 'benefits', label: 'Benefit details', type: 'json', readOnly: true },
-    user('run_by', 'Run by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note'),
-    text('evidence_reference', 'Evidence reference', { }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
+    user('run_by', 'Run by', { readOnly: true }), datetime('run_at', 'Run date', { readOnly: true }), text('evidence_note', 'Evidence note', { readOnly: true }),
+    text('evidence_reference', 'Evidence reference', { readOnly: true }), ref('evidence_document_id', 'Evidence file', 'document', { readOnly: true }), ref('corrects_id', 'Corrects', 'eligibility_check', { readOnly: true }), text('correction_reason', 'Reason for the correction', { readOnly: true }), ref('replaced_by_id', 'Corrected by', 'eligibility_check', { readOnly: true }), text('headline', 'Summary', { readOnly: true }), text('managed_care_plan', 'Managed care plan', { readOnly: true }),
     bool('medicare', 'Medicare', { readOnly: true }), bool('test_check', 'Test check', { readOnly: true }), bool('has_changes', 'Changed', { readOnly: true }), text('change_summary', 'Changes', { readOnly: true }),
     { key: 'changes', label: 'Changes', type: 'json', readOnly: true }, { key: 'parsed', label: 'Response details', type: 'json', readOnly: true }, { key: 'summary', label: 'Response summary', type: 'json', readOnly: true },
     ref('previous_check_id', 'Previous check', 'eligibility_check', { readOnly: true }), ref('batch_id', 'Batch', 'eligibility_batch', { readOnly: true }), ref('task_id', 'Follow-up task', 'task', { readOnly: true }),
@@ -326,7 +335,16 @@ defineObject({
     { key: 'result', label: 'Result', columns: 2, fields: ['status', 'headline', 'active', 'plan_name', 'managed_care_plan', 'coverage_start', 'coverage_end', 'aid_code', 'county_code', 'share_of_cost', 'pcp', 'other_coverage', 'medicare', 'has_changes', 'change_summary', 'previous_check_id', 'task_id', 'trace_number', 'reject_reason', 'reject_fix', 'evidence_note', 'evidence_reference'] },
     { key: 'raw', label: 'Messages', columns: 1, collapsed: true, fields: ['request_x12', 'response_x12'] },
   ],
-  listColumns: ['number', 'member_id', 'payer_id', 'service_date', 'status', 'active', 'plan_name', 'run_by', 'run_at'],
+  listColumns: ['member_id', 'payer_id', 'status', 'service_date', 'run_at', 'run_by'], defaultSort: { field: 'run_at', dir: 'desc' },
+  hooks: {
+    // A check is evidence: it is added, never changed or removed. A wrong one recorded by hand gets a correction beside it.
+    // It is about a member, or about a lead who may become one: then it goes along when the lead is converted.
+    beforeSave: (ctx, next, existing) => {
+      if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.');
+      if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.');
+    },
+    beforeDelete: () => { throw badRequest('A check is kept as evidence and cannot be deleted.'); },
+  },
 });
 
 defineObject({
@@ -562,7 +580,7 @@ defineObject({
     text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
     num('units_requested', 'Units requested', { min: 0 }), num('units_authorized', 'Units approved', { min: 0 }), num('units_used_prior', 'Prior units used', { min: 0 }), num('units_used', 'Units used', { readOnly: true, default: 0 }), text('unit_type', 'Unit'), money('amount_authorized', 'Amount approved', { min: 0 }), num('max_per_day', 'Maximum units per day', { min: 0 }), num('max_per_week', 'Maximum units per week', { min: 0 }), num('max_per_month', 'Maximum units per month', { min: 0 }), text('approved_provider', 'Approved provider'), ref('coverage_id', 'Coverage', 'coverage'),
-    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
+    pick('evidence_source', 'Evidence source', 'auth_evidence'), ref('evidence_document_id', 'Plan’s notice', 'document'), text('evidence_reference', 'Evidence reference', { maxLength: 200 }), num('alert_percent', 'Warn at units used (%)', { min: 1, max: 100, help: 'Empty: the agency’s own setting.' }), num('alert_units_left', 'Warn at units left', { min: 0 }), date('withdrawn_on', 'Withdrawn on', { readOnly: true }), text('withdrawn_reason', 'Reason withdrawn', { readOnly: true }), text('appeal_kind', 'Appeal', { readOnly: true }), date('appeal_due', 'Appeal due', { readOnly: true }), date('appeal_recorded_on', 'Appeal recorded', { readOnly: true }), date('expiry_resent_on', 'Reminder sent again', { readOnly: true }), date('units_alerted_on', 'Units warning sent', { readOnly: true }), json('proposal', 'From plan file', { readOnly: true }), json('proposal_dismissed', 'Dismissed from plan file', { readOnly: true }), bool('imported_unverified', 'Imported, not verified', { readOnly: true }),
     date('renewal_due', 'Renewal due date'), text('submitted_via', 'Submission method'), text('denial_reason', 'Denial reason', { visibleWhen: { field: 'status', in: ['denied', 'partial'] } }),
     bool('expedited', 'Expedited', { }), date('decision_due', 'Decision due', { readOnly: true }), text('request_reference', 'Confirmation number'), ref('request_proof_id', 'Proof of submission', 'document', { readOnly: true }), ref('info_reply_proof_id', 'Proof of reply', 'document', { readOnly: true }),
     area('info_requested', 'Information requested', { }), date('info_requested_on', 'Information request date'), date('info_due', 'Reply due date'), date('info_replied_on', 'Reply date'), text('info_reply_reference', 'Reply confirmation number'),
@@ -574,8 +592,8 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Authorization', columns: 3, fields: ['number', 'member_id', 'episode_id', 'payer_id', 'program_id', 'type', 'status', 'plan_reference'] },
-    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'approved_provider', 'coverage_id'] },
-    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'coverage_ended_on', 'notes'] },
+    { key: 'service', label: 'Service', columns: 3, fields: ['service_code', 'modifiers', 'diagnosis_code', 'units_authorized', 'units_used_prior', 'units_used', 'unit_type', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'approved_provider', 'coverage_id', 'alert_percent', 'alert_units_left'] },
+    { key: 'dates', label: 'Dates', columns: 3, fields: ['requested_on', 'expedited', 'decision_due', 'decision_on', 'start_date', 'end_date', 'renewal_due', 'submitted_via', 'request_reference', 'denial_reason', 'evidence_source', 'evidence_document_id', 'evidence_reference', 'coverage_ended_on', 'notes'] },
     { key: 'info', label: 'Information request', columns: 3, collapsed: true, fields: ['info_requested', 'info_requested_on', 'info_due', 'info_replied_on', 'info_reply_reference'] },
   ],
   related: [{ object: 'calendar_event', field: 'authorization_id', label: 'Appointments' }, { object: 'note', field: 'authorization_id' }, { object: 'plan_form', field: 'authorization_id', label: 'Plan forms' }, { object: 'service_line', field: 'authorization_id', label: 'Charges' }],
@@ -585,6 +603,8 @@ defineObject({
       // The assessment and care plan deadlines run from the plan's decision date, so it is asked for and never assumed.
       const decided = (r: Record<string, unknown> | null | undefined) => ['approved', 'partial', 'denied'].includes(String(r?.status ?? ''));
       if (!ctx.system && decided(next) && !decided(existing) && !(next.decision_on ?? existing?.decision_on)) throw badRequest('Enter the date of the plan’s decision.');
+      // An approval says where it was seen, and has the plan's number or its notice behind it (ELIG-164).
+      const now_ = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]); if (!ctx.system && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && (!now_('evidence_source') || !(now_('plan_reference') || now_('evidence_document_id')))) throw badRequest('Enter the evidence source, and the plan’s number or its notice.');
       await fillAuthorization(ctx, next, existing);
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
@@ -602,6 +622,10 @@ defineObject({
         const before = Number(existing?.units_used_prior ?? 0);
         next.units_used = Math.round((Number(existing?.units_used ?? 0) - before + prior) * 100) / 100;
       }
+    },
+    beforeDelete: async (ctx, existing) => {
+      const [used] = await ctx.query(`select 1 from o_service_line where authorization_id = $1 and deleted_at is null union all select 1 from o_note where authorization_id = $1 and deleted_at is null union all select 1 from o_plan_form where authorization_id = $1 and deleted_at is null limit 1`, [existing.id]);
+      if (used || String(existing.status) !== 'draft') throw badRequest('This authorization cannot be deleted. Withdraw it with a reason instead.');
     },
   },
 });
@@ -651,6 +675,7 @@ defineObject({
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
     ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
+    { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
     { key: 'goal_links', label: 'Care plan goals', type: 'json' },
     text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     bool('cosign_requested', 'Co-signature requested'), bool('cosign_required', 'Co-signature required', { readOnly: true }), text('cosign_reason', 'Co-signature reason', { readOnly: true }),
