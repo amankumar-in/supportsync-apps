@@ -12,7 +12,7 @@ export interface SignerInput { key?: string; kind: SignerKind; name: string; ema
 export interface Signer extends SignerInput {
   role: Role; not_sent: string | null; attached: Array<{ key: string; name: string; document_id: string }> | null; meaning: string | null;
   id: string; position: number; status: 'waiting' | 'sent' | 'viewed' | 'signed' | 'declined'; language: 'en' | 'es'; identity_check: string; identity_verified_at: string | null; explained_at: string | null; wants_paper_at: string | null;
-  staff_explain_needed: boolean; check_tries: number; consent_at: string | null; viewed_at: string | null; signed_at: string | null; method: string | null; method_label: string | null; in_person: boolean; ip: string | null;
+  staff_explain_needed: boolean; check_tries: number; consent_at: string | null; viewed_at: string | null; signed_at: string | null; method: string | null; method_label: string | null; in_person: boolean; /** Signed on their own phone during a video visit. */ visit?: boolean; ip: string | null;
   decline_reason: string | null; verbal: { by_name: string; witness: string; recording_reference: string | null; note: string | null } | null; last_notified_at: string | null; has_link: boolean; link_expires_at: string | null; active: boolean; locked: boolean;
 }
 export interface PlacedField { id: string; signer_id: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value?: string | null; choice?: string | null; name?: string | null; props?: FieldProps | null }
@@ -28,17 +28,17 @@ export interface SignRequest {
 export interface RequestDetail {
   request: SignRequest; document: { id: string; name: string; sha256: string; pages: Array<{ width: number; height: number }> } | null; signers: Signer[]; fields: PlacedField[];
   questions: Array<{ id: string; signer_id: string; question: string; asked_at: string; answer: string | null; answered_name: string | null; answered_at: string | null }>; authority: { why: string; short: string } | null; offers: Array<{ field_id: string; target: string; label: string; value: string; current: string }>;
-  paper_only: string[]; /** Who can no longer open their link, and why. */ stopped?: Array<{ signer_id: string; why: string }>;
+  paper_only: string[]; /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null }; /** Who can no longer open their link, and why. */ stopped?: Array<{ signer_id: string; why: string }>;
   events: Array<{ at: string; kind: string; label: string; who: string; hash: string; detail: string | null }>;
-  settings: { verbal_consent_allowed: boolean; signing_expiry_days: number; reminder_days: number };
+  settings: { signing_expiry_days: number; reminder_days: number };
 }
 export interface LinkResult { signer_id: string; url: string | null; delivered: boolean; refused?: string; name?: string }
 export interface InboxRow {
   id: string; number: string; title: string; status: string; progress: string | null; member_id: string | null; sent_at: string | null; expires_at: string | null; completed_at: string | null; owner_id: string | null;
-  signer_id?: string; my_turn?: boolean; waiting_on?: string[]; signers?: Array<{ name: string; status: string; kind: string; position: number; staff_explain_needed: boolean }> | null;
+  /** The member it is about, or null. */ member_name?: string | null; signer_id?: string; my_turn?: boolean; waiting_on?: string[]; signers?: Array<{ name: string; status: string; kind: string; position: number; staff_explain_needed: boolean }> | null;
 }
 export interface Inbox { mine: InboxRow[]; waiting: InboxRow[]; drafts: InboxRow[]; completed: InboxRow[]; closed: InboxRow[] }
-export interface SigningSettings { verbal_consent_allowed: boolean; verbal_consent_reference: string; signing_expiry_days: number; reminder_days: number; first_reminder_days: number; expiry_warning_days: number; require_meaning: boolean; disclosure_approval: string }
+export interface SigningSettings { signing_expiry_days: number; reminder_days: number; first_reminder_days: number; expiry_warning_days: number; require_meaning: boolean; disclosure_approval: string }
 
 export const KIND_LABEL: Record<SignerKind, string> = { member: 'Member', helper: 'Helper', staff: 'Staff', outside: 'Outside party' };
 export const SIGNER_STATUS: Record<string, { label: string; color: string }> = {

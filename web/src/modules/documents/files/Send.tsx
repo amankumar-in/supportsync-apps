@@ -1,11 +1,15 @@
 // Recording a document that leaves the agency, or faxing it. A member's document needs its recipient, purpose, and the
 // kinds of information in it: the sharing check runs and the disclosure is logged.
-import { App, Button, Form, Input, Modal, Select } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { Link } from 'react-router';
+import { ApiError } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
+import { Notice } from '../../../ui/Page';
 import { LookupInput } from '../../../platform/FieldInput';
+import { useWrongDisclosure } from '../../compliance/useWrongDisclosure';
 import { Part2Notice } from '../../clinical/consents/Part2Notice';
 import { act, errorText, type DocumentRow } from '../api';
 import { useOverview, useRefreshDocuments } from './data';
@@ -19,10 +23,11 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
   const refresh = useRefreshDocuments();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<string | null>(null); const [refused, setRefused] = useState(false); const wrong = useWrongDisclosure();
   const member = Boolean(doc.member_id);
   const off = mode === 'fax' && fax && !fax.connected;
   const before = useQuery({ queryKey: ['records', 'document_send', 'of', doc.id], enabled: can('document_send.view') && !off, queryFn: () => listRecords('document_send', { filters: [{ field: 'document_id', op: 'eq', value: doc.id }], pageSize: 1 }) });
+  const corrections = useQuery({ queryKey: ['document', 'corrections', doc.id], enabled: mode === 'record' && can('document_send.create'), queryFn: () => act<{ corrections: Array<{ number: string; document_id: string | null }> }>('get_document_corrections', { document_id: doc.id }) });
   const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
 
   const payer = Form.useWatch('payer_id', form) as string | undefined;
@@ -30,17 +35,21 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
     setBusy(true); setProblem(null);
     try {
       const body = Object.fromEntries(Object.entries({ document_id: doc.id, ...values }).filter(([, v]) => v !== undefined && v !== ''));
-      const result = await act<{ number: string; notice: string | null }>(mode === 'fax' ? 'fax_document' : 'send_document_outside', body);
+      const result = await act<{ number: string; notice: string | null; without_basis?: string | null }>(mode === 'fax' ? 'fax_document' : 'send_document_outside', body);
       void message.success(`${mode === 'fax' ? 'Fax sent' : 'Send recorded'}: ${result.number}`);
-      await refresh(); onClose();
-    } catch (error) { setProblem(errorText(error)); }
+      await refresh();
+      if (result.without_basis) { wrong.ask({ number: result.without_basis, memberId: doc.member_id, mistake: values.purpose === 'mistake' }, onClose); return; }
+      onClose();
+    } catch (error) { setProblem(errorText(error)); setRefused(mode === 'record' && error instanceof ApiError && error.status === 403 && member); }
     finally { setBusy(false); }
   };
+  if (wrong.panel) return wrong.panel(onClose);
   return (
     <Modal open title={mode === 'fax' ? 'Send by fax' : 'Record a send'} width={640} onCancel={onClose} destroyOnHidden
       footer={off ? [<Button key="c" onClick={onClose}>Close</Button>, <Button key="r" type="primary" onClick={onRecord}>Record a send</Button>] : [<Button key="c" onClick={onClose}>Cancel</Button>, <Button key="s" type="primary" loading={busy} onClick={() => form.submit()}>{mode === 'fax' ? 'Send fax' : 'Record send'}</Button>]}>
       {off ? <p>Fax is not connected. Send it from your fax machine and record it here.</p> : (
         <Form form={form} layout="vertical" onFinish={(v) => void save(v as Record<string, unknown>)}>
+          <Notice of={(corrections.data?.corrections ?? []).map((c) => ({ tone: 'warn' as const, title: 'A correction goes with this record', why: <>Send {c.document_id ? <Link to={`/documents?doc=${c.document_id}`} target="_blank">Correction {c.number}</Link> : `Correction ${c.number}`} together with it.</> }))} />
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
           <Form.Item name="recipient" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
           {mode === 'fax' ? (
@@ -62,6 +71,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
               <Form.Item name="required_by_law" label="Required by law" extra="The law or order, only when no consent applies."><Input maxLength={300} /></Form.Item>
             </>
           )}
+          {refused && <Form.Item name="already_sent" valuePropName="checked"><Checkbox>The document was already sent</Checkbox></Form.Item>}
           {(before.data?.total ?? 0) > 0 && <Form.Item name="retry_reason" label="Reason for sending again"><Input maxLength={500} /></Form.Item>}
         </Form>
       )}

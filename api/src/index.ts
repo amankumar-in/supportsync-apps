@@ -7,9 +7,6 @@ import { syncObjectTables } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { runStartSteps } from './startup.js';
 
-// It has a table of its own, so it must be loaded before the tables are made.
-import './modules/platform-console/catalog-sync.js';
-
 await runMigrations();
 const app = await buildApp({ logger: true });
 await syncObjectTables();

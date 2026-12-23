@@ -32,10 +32,12 @@ export function memberReach(member: Fields, use: ContactUse): MemberReach {
   if (use === 'screen') return { address: home ?? addressFrom(member, 'mailing_'), phone, phoneAlt };
   const hold = member.safety_hold === true;
   const mailing = addressFrom(member, 'mailing_');
+  // An envelope needs a street or box and a place: a city alone is no address.
+  const whole = (a: PostalAddress | null) => (a && a.street && (a.city || a.zip) ? a : null); const homeMail = member.confidential_address === true ? null : home;
   // A confidential home address is never given. An envelope still goes to the mailing address when there is one.
-  const address = hold ? null : use === 'mail' ? mailing ?? (member.confidential_address === true ? null : home)
+  const address = hold ? null : use === 'mail' ? whole(mailing) ?? whole(homeMail)
     : use === 'print' && mailing && member.confidential_address === true ? mailing : member.confidential_address === true ? null : home;
-  const addressWhy = address ? undefined : hold ? SAFETY_HOLD_WHY : member.confidential_address === true ? CONFIDENTIAL_ADDRESS_WHY : member.no_fixed_address === true ? 'No fixed address.' : undefined;
+  const addressWhy = address ? undefined : hold ? SAFETY_HOLD_WHY : member.confidential_address === true ? CONFIDENTIAL_ADDRESS_WHY : member.no_fixed_address === true ? 'No fixed address.' : use === 'mail' && (mailing ?? homeMail) ? 'The mailing address on file has no street.' : undefined;
   const hidePhone = hold || member.confidential_phone === true;
   return {
     address, addressWhy,

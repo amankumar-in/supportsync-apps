@@ -1,0 +1,39 @@
+// Everything about a member that leaves the agency stands in the disclosure log (45 CFR 164.528). This looks at the code itself: a file that opens a door to the
+// outside, or that hands a file about a member to somebody outside, writes its entry through the one writer, or stands here with the reason why it need not.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : e.name.endsWith('.ts') ? [join(d, e.name)] : []));
+const code = new Map(files('src').filter((f) => !/[\\/](scripts|objects)[\\/]/.test(f)).map((f) => [relative('src', f).replaceAll('\\', '/'), readFileSync(f, 'utf8').replace(/^\s*(\/\/|\*|\/\*).*$/gm, '')]));
+const WRITER = /\b(writeDisclosure|logDisclosure|sendOutside)\(/;
+
+/** What a way out looks like in the code. */
+const DOORS: Array<[string, RegExp]> = [
+  ['opens a connection', /\bbeforeLeaving\(|\breachesOutside\(|\bSftpClient\(|\bfetch\(|fetchImpl[^:\w]*= fetch/], ['asks whether a payer or registry may get it', /\bsendGate\(/], ['faxes', /\bfaxAdapter\(/],
+  ['queues a message', /\bqueueOutbox\(/], ['answers another system', /application\/fhir\+json|fhir-api\.js/], ['records a send', /createRecord\([^,]+, 'document_send'/],
+];
+/** The rule in the words of the law: payment, treatment and operations with a plan have records of their own (the claim, the request, the file); what the person gets is not a disclosure to others. */
+const PAYMENT = 'Payment with the member’s own plan: the claim, the check or the file is itself the record of what was sent. 45 CFR 164.528(a)(1)(i)';
+const NOTHING = 'No fact about a member’s care leaves: a time, a link or a code';
+const WHY: Record<string, string> = {
+  'modules/billing/claims.ts': PAYMENT, 'modules/billing/batch-work.ts': PAYMENT, 'modules/eligibility/service.ts': PAYMENT, 'modules/edi/adapter.ts': PAYMENT, 'modules/exchange/sftp.ts': PAYMENT, 'modules/exchange/outbound.ts': PAYMENT,
+  'modules/messaging/sender.ts': 'Carries what other places queued; a file about a member is never attached', 'modules/messaging/adapters.ts': 'As sender.ts', 'modules/workflow/messages.ts': NOTHING, 'modules/workflow/actions.ts': 'A web call of the agency’s own workflow; its data are checked for member facts there',
+  'modules/assistant/provider.ts': 'The AI provider works for the agency; fictional records only without an agreement', 'modules/visits/speech.ts': 'Our own speech server',
+  'modules/billing/statements.ts': 'A statement goes to the member', 'modules/documents/fax.ts': 'The fax service; documents/sharing.ts sends with it and writes the entry', 'modules/documents/http-esign.ts': 'Only asks whether fax is connected', 'modules/documents/http-files.ts': 'Only asks whether fax is connected',
+  'modules/export/bulk-fhir.ts': 'Every member goes through `everything` in fhir-api.ts, which writes the entry', 'routes/fhir.ts': 'Only passes on to fhir-api.ts and bulk-fhir.ts', 'modules/health-exchange/receive.ts': 'Takes records in',
+  'modules/planforms/blanks.ts': 'Looks up a plan’s public form', 'modules/planforms/library/watch.ts': 'Looks up a plan’s public form', 'modules/platform-console/outside.ts': 'The check itself', 'modules/platform-console/send-gate.ts': 'The check itself',
+  'modules/platform-console/health.ts': 'Tells Operators about the system', 'modules/platform-console/onboarding/projects.ts': 'Staff only', 'modules/platform-console/tenants/provision.ts': 'Staff only',
+  'modules/planforms/methods.ts': 'Only says which way a plan takes; the send is in planforms/steps.ts',
+  'modules/scheduling/guests.ts': NOTHING, 'modules/scheduling/classes.ts': NOTHING, 'modules/scheduling/notify.ts': NOTHING, 'modules/scheduling/requests.ts': NOTHING, 'modules/scheduling/jobs.ts': NOTHING, 'modules/scheduling/tables.ts': NOTHING, 'modules/scheduling/booking.ts': NOTHING, 'modules/scheduling/booking-verify.ts': NOTHING,
+  'modules/rx/network.ts': 'A prescription goes to the pharmacy for treatment and stands in the prescription’s own history; no network is connected',
+  'modules/visits/share.ts': NOTHING, 'routes/portal.ts': NOTHING, 'modules/documents/esign.ts': 'A link to sign: the signer is the member, their helper or staff',
+};
+describe('what leaves the agency about a member', () => {
+  const found = [...code].flatMap(([f, text]) => { const how = DOORS.filter(([, re]) => re.test(text)).map(([n]) => n); return how.length ? [{ f, how, writes: WRITER.test(text) }] : []; });
+  it('is written to the disclosure log, or the reason why not is known', () => {
+    expect(found.filter((x) => !x.writes && !WHY[x.f]).map((x) => `${x.f}: ${x.how.join(', ')}`)).toEqual([]);
+  });
+  it('has no reason left for a file that is gone', () => { expect(Object.keys(WHY).filter((f) => !found.some((x) => x.f === f))).toEqual([]); });
+  it('has one writer', () => { expect([...code].filter(([f, t]) => f !== 'modules/compliance/disclosures.ts' && /(createRecord|sysCreate)\([^)]*?'disclosure'|insert into o_disclosure\b/.test(t)).map(([f]) => f)).toEqual([]); });
+});

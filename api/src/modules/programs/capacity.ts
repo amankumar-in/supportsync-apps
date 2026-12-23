@@ -6,7 +6,8 @@ import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
 import type { HookContext } from '../../platform/types.js';
-import { caseloads, isActive, loadStaff } from '../workforce/service.js';
+import { isActive, loadStaff } from '../workforce/service.js';
+import { caseCounts } from '../workforce/caseloads.js';
 
 type Q = HookContext['query'];
 /** A member holds a place from enrollment until the case is closed. Referral and outreach are on their way in. */
@@ -50,13 +51,13 @@ export async function programCapacity(ctx: Ctx, programId: string) {
        union all select null, null, null, c.active, c.pending, c.site_active, c.site_pending from c where c.site_id is null and c.active + c.pending > 0
        order by 2 nulls last`, [a, programId]),
     query<{ user_id: string | null; n: number }>(`select e.care_manager_id as user_id, count(*)::int as n from o_episode e where e.agency_id = $1 and e.program_id = $2 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' group by 1`, [a, programId]),
-    loadStaff(a), caseloads(a),
+    loadStaff(a), caseCounts(a),
     query<{ id: string }>(`select e.id from o_episode e where e.agency_id = $1 and e.program_id = $2 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' and e.care_manager_id is null order by e.created_at limit 500`, [a, programId]),
   ]);
   const named = Array.isArray(program.staff_ids) ? (program.staff_ids as string[]) : []; const target = num(program.caseload_target); const leads = new Map(led.map((l) => [l.user_id, l.n]));
   const people = staff.filter((s) => leads.has(s.user_id) || (isActive(s) && (named.includes(s.user_id) || s.program_ids.includes(programId)))).map((s) => {
     // A person's own limit comes first, then the program's target.
-    const limit = s.caseload_capacity ?? target; const all = loads.get(s.user_id) ?? 0;
+    const limit = s.caseload_capacity ?? target; const all = loads.get(s.user_id)?.led ?? 0;
     return { user_id: s.user_id, name: s.name, title: s.job_title ?? null, active: isActive(s), here: leads.get(s.user_id) ?? 0, all, limit, own_limit: s.caseload_capacity !== null, open: limit === null ? null : limit - all };
   }).sort((x, y) => (x.open ?? Infinity) - (y.open ?? Infinity) || x.name.localeCompare(y.name));
   return {

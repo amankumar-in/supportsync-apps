@@ -50,7 +50,7 @@ describe.skipIf(!url)('signature requests', () => {
   });
 
   const box = (signer: number, type: string, y: number, more: Record<string, unknown> = {}) => ({ signer, type, page: 1, x: 0.1, y, w: 0.3, h: 0.04, ...more });
-  const helperOf = async (m: any, data: Record<string, unknown>) => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_verified_on: '2026-01-05', ...data }); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
+  const helperOf = async (m: any, data: Record<string, unknown>) => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_basis: 'Conservator', authority_verified_on: '2026-01-05', ...data }); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
 
   describe('taking electronic consent back through staff', () => {
     it('logs who, how and when, and sends later documents to paper', async () => {
@@ -135,6 +135,8 @@ describe.skipIf(!url)('signature requests', () => {
     it('keeps an adult’s signature their own unless somebody has a checked, current authority', async () => {
       const m = await person();
       await expect(tryHelper(m, { authority_basis: 'Conservator' })).resolves.toBeTruthy();
+      await expect(tryHelper(m, { authority_basis: 'Power of attorney for health care', authority_covers: 'health_care' })).resolves.toBeTruthy();
+      await expect(tryHelper(m, { authority_basis: 'Parent' })).rejects.toThrow('does not let them sign for an adult');
       await expect(tryHelper(m, { authority_basis: 'Family friend' })).rejects.toThrow('does not let them sign for an adult');
       await expect(tryHelper(m, { authority_basis: 'Conservator', valid_until: '2025-01-01' })).rejects.toThrow('expired');
       await expect(tryHelper(m, { authority_basis: 'Conservator', authority_verified_on: null })).rejects.toThrow('not been checked');
@@ -209,19 +211,31 @@ describe.skipIf(!url)('signature requests', () => {
       await after.answerQuestion(ana, r.id, q.id, 'We file your copy.'); await expect(after.answerQuestion(ana, r.id, q.id, 'Again')).rejects.toThrow('already answered');
       expect(((await esign.publicState(token)) as any).questions).toMatchObject([{ answer: 'We file your copy.' }]);
     });
-    it('turns two wrong answers into a task for the sender', async () => {
+    it('asks no question: the summary is read, then they sign, and staff can note that they explained it', async () => {
+      // A template from before the question was taken out still carries one.
       const t = await template({ kind: 'signable', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 });
       // Wording that no lawyer approved goes to nobody at a real agency, also not to a person outside who is no member.
       await expect(esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] })).rejects.toThrow('no lawyer approval on record');
       await engine.updateRecord(ana, 'document_template', t.id as string, { lawyer_approval: 'ZZTEST letter of 2027-01-04' } as never, { system: true });
       const r = await esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] }); await esign.sendRequest(ana, r.id);
       const token = await open(r.id, 'Wren Unsure'); await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 't');
-      await esign.publicExplain(token, 'No', ''); expect(await esign.publicExplain(token, 'No', '')).toMatchObject({ staff_explain_needed: true });
-      expect(await db.query(`select 1 from o_task where source_key like $1`, [`sign_explain:${r.id}:%`])).toHaveLength(1);
+      expect(await esign.publicState(token)).toMatchObject({ step: 'explain', explanation: { summary: 'S', what_it_means: 'M', question: null, options: [] } });
+      expect(await esign.publicExplain(token, '', '')).toEqual({ ok: true });
+      expect(await esign.publicState(token)).toMatchObject({ step: 'sign' });
+      const [signer] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      await esign.staffExplained(ana, r.id, signer.id, 'went over it', 'phone');
+      // A request sent while a question was still asked is signed without answering it, also by someone the old rule had stopped.
+      await db.query(`update o_signature_request set require_explanation = true, explanation = explanation || '{"question":"Q?","options":["Yes","No"],"answer":"Yes"}' where id = $1`, [r.id]);
+      await db.query(`update sig_signer set explained_at = null, staff_explain_needed = true where id = $1`, [signer.id]);
+      expect(await esign.publicState(token)).toMatchObject({ step: 'explain', explanation: { question: null } });
+      await esign.publicDocument(token, '', 't');
+      expect((await esign.publicSign(token, { method: 'tap', values: {} } as any, '', 't')).completed).toBe(true);
+      expect(await db.query(`select 1 from o_task where source_key like $1`, [`sign_explain:${r.id}:%`])).toHaveLength(0);
     });
     it('refuses an incomplete document to sign, and a release in small type', async () => {
       await expect(template({ kind: 'signable' })).rejects.toThrow('Summary');
-      await expect(template({ kind: 'signable', category: 'release', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 })).rejects.toThrow('at least 14');
+      await expect(template({ kind: 'signable', category: 'release', summary: 'S', what_it_means: 'M', font_size: 12 })).rejects.toThrow('at least 14');
+      await expect(template({ kind: 'signable', summary: 'S', what_it_means: 'M', font_size: 12 })).resolves.toBeTruthy();
     });
     it('places a staff member’s saved signature only after their password', async () => {
       const after = await import('../../src/modules/documents/sign-after.js');
@@ -237,7 +251,7 @@ describe.skipIf(!url)('signature requests', () => {
       const out = await after.sendMany(ana, { template_id: t.id as string, member_ids: [a.id as string, b.id as string], people: [{ name: 'Lee Outside', email: 'lee@example.test' }] });
       expect(out).toMatchObject({ total: 3, sent: 2 }); expect(new Set(out.results.map((x) => x.request_id)).size).toBe(3); expect(out.results.find((x) => x.problem)!.problem).toContain('not agreed');
       const report = await after.signingReport(ana, {}); expect(report.total.sent).toBeGreaterThanOrEqual(3); expect(report.by_sender.map((x) => x.name)).toContain('Ana Ortiz');
-      expect(await after.signingReportCsv(ana, {})).toContain('"Request","Title"');
+      expect(await after.signingReportCsv(ana, {})).toContain('"Request","Name","Title"');
     });
     it('offers an open link only for a template that uses nothing from a record', async () => {
       const after = await import('../../src/modules/documents/sign-after.js');
@@ -311,12 +325,185 @@ describe.skipIf(!url)('signature requests', () => {
         await stops(made, why);
       }
     });
-    it('when their access on the member website ends', async () => {
-      const made = await both();
-      await db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','conservator_or_court','2026-01-01',null,'zz','ZZTEST',now(),now())`, [agencyId, made.m.id, made.helper.contact_id]);
-      await opens(made);
-      await db.query(`update portal_grant set revoked_at = now() + interval '1 second' where contact_id = $1`, [made.helper.contact_id]);
-      await stops(made, /access/);
+  });
+
+  describe('authority to sign, not website access (PORT-114, 115)', () => {
+    const scanOf = async (m: any, r: { id: string }) => {
+      const { PDFDocument } = await import('@cantoo/pdf-lib'); const pdf = await PDFDocument.create(); pdf.addPage(); pdf.setTitle(r.id);
+      const files = await import('../../src/modules/documents/files.js');
+      return { signed_on: files.todayIn('America/Los_Angeles'), scan_id: (await files.createDocumentFromBuffer(ana, Buffer.from(await pdf.save()), { name: 'scan.pdf', mime: 'application/pdf', memberId: m.id })).id };
+    };
+    const child = () => person({ date_of_birth: '2018-02-01', ok_email: true });
+    /** A parent who may be sent messages: a private link goes by email, like any message to them. */
+    const parentOf = async (m: any, data: Record<string, unknown> = {}) => { const email = `parent${++serial}@example.test`; const h = await helperOf(m, { authority_basis: 'Parent', email, may_receive_messages: true, ...data }); await confirm('member_contact', h.contact_id, email); return { ...h, email }; };
+    const asked = async (m: any, helper: any) => { const r = await draft(m, [helper]); await esign.sendRequest(ana, r.id, { quiet: true }); const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]); return { r, signer: s.id as string }; };
+    /** The private link as the helper receives it: in the message. */
+    const byMessage = async (made: { r: { id: string }; signer: string }) => { await esign.issueLink(ana, made.r.id, made.signer); const [sent] = await db.query<any>(`select body from outbox_message where related_id = $1 and body like '%/sign/%' order by created_at desc limit 1`, [made.r.id]); return String(sent.body).match(/\/sign\/([A-Za-z0-9_-]+)/)![1]!; };
+    const noAccess = async (m: any) => expect(await db.query(`select 1 from portal_grant where member_id = $1`, [m.id])).toHaveLength(0);
+
+    it('a parent without website access signs on paper, in person and by link', async () => {
+      const m = await child(); await noAccess(m);
+      const paper = await asked(m, await parentOf(m)); await esign.recordPaper(ana, paper.r.id, paper.signer, await scanOf(m, paper.r));
+      expect((await esign.requestDetail(ana, paper.r.id)).request.status).toBe('completed');
+      for (const inPerson of [true, false]) {
+        const helper = await parentOf(m); const made = await asked(m, helper);
+        const token = inPerson ? (await esign.startInPerson(ana, made.r.id, made.signer)).token : await byMessage(made);
+        await read(token); await esign.publicSign(token, { method: 'tap', values: {} } as any, '', 'x');
+        expect((await esign.requestDetail(ana, made.r.id)).request.status).toBe('completed');
+      }
+      await noAccess(m);
+    });
+
+    it('authority that ended before sending is refused, and one not checked says so', async () => {
+      const m = await child();
+      await expect(asked(m, await parentOf(m, { valid_until: '2020-01-01' }))).rejects.toThrow(/expired/);
+      await expect(asked(m, await parentOf(m, { authority_verified_on: null }))).rejects.toThrow(/not been checked/);
+      await expect(asked(m, await parentOf(m, { authority_basis: null }))).rejects.toThrow(/not recorded/);
+    });
+
+    it('authority that ended after sending stops the link, the in-person session and paper', async () => {
+      const m = await child(); const helper = await parentOf(m); const made = await asked(m, helper);
+      const link = await byMessage(made);
+      await db.query(`update o_member_contact set valid_until = '2020-01-01' where id = $1`, [helper.contact_id]);
+      expect(await esign.publicState(link)).toMatchObject({ step: 'problem', problem: 'call' });
+      await expect(esign.startInPerson(ana, made.r.id, made.signer)).rejects.toThrow(/authority/);
+      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/authority/);
+      // A session that was already open on the staff device.
+      const other = await parentOf(m); const second = await asked(m, other); const here = (await esign.startInPerson(ana, second.r.id, second.signer)).token; await read(here);
+      await db.query(`update o_member_contact set revoked_on = '2020-01-01' where id = $1`, [other.contact_id]);
+      await expect(esign.publicSign(here, { method: 'tap', values: {} } as any, '', 'x')).rejects.toThrow(/cannot be opened here/);
+    });
+
+    it('a power of attorney signs for care only when it covers care', async () => {
+      const m = await person({ ok_email: true });
+      const agent = (covers: string | null, basis = 'Power of attorney') => helperOf(m, { authority_basis: basis, ...(covers ? { authority_covers: covers } : {}), may_receive_messages: true });
+      await expect(asked(m, await agent('money'))).rejects.toThrow(/money only/);
+      await expect(asked(m, await agent(null))).rejects.toThrow(/Record what the power of attorney covers/);
+      await expect(asked(m, await agent('health_care'))).resolves.toBeTruthy();
+      await expect(asked(m, await agent(null, 'Health care agent'))).resolves.toBeTruthy();
+      const helper = await agent('both'); const made = await asked(m, helper);
+      const here = (await esign.startInPerson(ana, made.r.id, made.signer)).token; await read(here);
+      await db.query(`update o_member_contact set authority_covers = 'money' where id = $1`, [helper.contact_id]);
+      expect(await esign.publicState(here)).toMatchObject({ step: 'problem', problem: 'call' });
+      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/money only/);
+    });
+
+    it('a safety hold set before refuses to send, and set after stops every way', async () => {
+      const held = await child(); await db.query(`update o_member set safety_hold = true where id = $1`, [held.id]);
+      await expect(asked(held, await parentOf(held))).rejects.toThrow(/[Ss]afety hold/);
+      const m = await child(); const made = await asked(m, await parentOf(m));
+      const link = await byMessage(made);
+      await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]);
+      expect(await esign.publicState(link)).toMatchObject({ problem: 'call' });
+      await expect(esign.startInPerson(ana, made.r.id, made.signer)).rejects.toThrow(/safety hold/);
+      await expect(esign.recordPaper(ana, made.r.id, made.signer, await scanOf(m, made.r))).rejects.toThrow(/safety hold/);
+    });
+
+    it('the person agrees to electronic records on a staff device themselves; staff cannot do it for them (PORT-103)', async () => {
+      const app = await (await import('../../src/app.js')).buildApp();
+      try {
+        const adult = await person({ ok_email: true }); const kid = await child(); const parent = await parentOf(kid);
+        for (const [m, signer, name] of [[adult, signerOf(adult), `${adult.first_name} ${adult.last_name}`], [kid, parent, parent.name]] as const) {
+          const r = await draft(m, [signer as any]); await esign.sendRequest(ana, r.id, { quiet: true });
+          const token = await open(r.id, name);
+          const at = `/api/public/sign/${token}`;
+          expect((await app.inject({ method: 'GET', url: `${at}/sample` })).statusCode).toBe(200);
+          expect((await app.inject({ method: 'POST', url: `${at}/consent`, payload: { agree: true } })).statusCode).toBe(200);
+          const [e] = await db.query<any>(`select body from sig_event where request_id = $1 and kind = 'consented'`, [r.id]);
+          expect(JSON.stringify(e.body)).toContain('staff_device');
+          await expect(engine.createRecord(ana, 'consent', { member_id: m.id, type: 'electronic_records', signers: ['member'], method: 'electronic', signed_on: '2026-12-01' })).rejects.toThrow(/Only the person/);
+        }
+      } finally { await app.close(); }
+    }, 60_000);
+  });
+
+  describe('signing on their own phone during a video visit', () => {
+    const visitFor = async (memberId: string, more: { started?: boolean; ended?: boolean; agency?: string } = {}) => (await db.query<any>(`insert into video_visit (agency_id, event_id, room, member_id, started_at, ended_at) values ($1, gen_random_uuid(), gen_random_uuid()::text, $2, $3, $4) returning id`, [more.agency ?? agencyId, memberId, more.started === false ? null : new Date(), more.ended ? new Date() : null]))[0].id as string;
+    const sent = async () => { const m = await person({ ok_email: true }); const r = await draft(m); await esign.sendRequest(ana, r.id, { quiet: true }); const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]); return { m, r, signer: s.id as string }; };
+
+    it('starts at the document after the agreement, locks no device, and is recorded as a video visit', async () => {
+      const { m, r, signer } = await sent(); await db.query(`update o_signature_request set identity_check = 'code' where id = $1`, [r.id]); await db.query(`update sig_signer set identity_check = 'code' where id = $1`, [signer]);
+      const token = (await esign.startInPerson(ana, r.id, signer, await visitFor(m.id))).token;
+      const first = await esign.publicState(token); expect(first).toMatchObject({ step: 'consent', in_person: false }); expect((first as { host?: unknown }).host ?? null).toBeNull();
+      await read(token); await esign.publicSign(token, { method: 'tap', values: {} } as any, '', 'x');
+      // The same page goes on to the closing words and the copy.
+      expect(await esign.publicState(token)).toMatchObject({ step: 'done', can_download: true });
+      const detail = await esign.requestDetail(ana, r.id);
+      expect(detail.signers[0]).toMatchObject({ visit: true, in_person: false, method_label: expect.any(String) });
+      const words = JSON.stringify(detail.events); expect(words).toContain('Signing started during a video visit'); expect(words).toContain('during a video visit'); expect(words).not.toMatch(/in person|In-person/);
+    });
+
+    it('needs a visit with this member, of this agency, that is under way', async () => {
+      const { m, r, signer } = await sent(); const other = await person();
+      for (const [visit, why] of [[await visitFor(m.id, { started: false }), /not under way/], [await visitFor(m.id, { ended: true }), /not under way/], [await visitFor(other.id), /not with this member/], [await visitFor(m.id, { agency: (await db.query<any>(`select id from agency where id <> $1 limit 1`, [agencyId]))[0]?.id ?? '00000000-0000-0000-0000-000000000000' }), /not with this member/]] as const) {
+        await expect(esign.startInPerson(ana, r.id, signer, visit)).rejects.toThrow(why);
+      }
+    });
+
+    it('ends with the visit or at its own expiry, and a safety hold or ended authority stops it', async () => {
+      const one = await sent(); const visit = await visitFor(one.m.id); const token = (await esign.startInPerson(ana, one.r.id, one.signer, visit)).token;
+      expect(await esign.publicState(token)).not.toMatchObject({ step: 'problem' });
+      await db.query(`update video_visit set ended_at = now() where id = $1`, [visit]);
+      expect(await esign.publicState(token)).toMatchObject({ problem: 'expired' }); await expect(esign.publicSample(token, '')).rejects.toThrow(/expired/);
+      const two = await sent(); const late = (await esign.startInPerson(ana, two.r.id, two.signer, await visitFor(two.m.id))).token;
+      await db.query(`update sig_signer set token_expires_at = now() - interval '1 minute' where id = $1`, [two.signer]);
+      expect(await esign.publicState(late)).toMatchObject({ problem: 'expired' });
+      const m = await person({ date_of_birth: '2018-02-01' }); const helper = await helperOf(m, { authority_basis: 'Parent' });
+      const r = await draft(m, [helper as any]); await esign.sendRequest(ana, r.id, { quiet: true }); const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      const kin = (await esign.startInPerson(ana, r.id, s.id, await visitFor(m.id))).token;
+      await db.query(`update o_member set safety_hold = true where id = $1`, [m.id]);
+      expect(await esign.publicState(kin)).toMatchObject({ problem: 'call' });
+      await db.query(`update o_member set safety_hold = false where id = $1`, [m.id]); await db.query(`update o_member_contact set valid_until = '2020-01-01' where id = $1`, [helper.contact_id]);
+      expect(await esign.publicState(kin)).toMatchObject({ problem: 'call' });
+      await expect(esign.startInPerson(ana, r.id, s.id, await visitFor(m.id))).rejects.toThrow(/authority|expired/);
+    });
+  });
+
+  describe('a paper signature (PORT-120)', () => {
+    it('keeps the scan openable by the signer and shows it to the member', async () => {
+      const m = await person({ ok_email: true }); const r = await draft(m); await esign.sendRequest(ana, r.id, { quiet: true });
+      const token = await open(r.id, `${m.first_name} ${m.last_name}`);
+      const { PDFDocument } = await import('@cantoo/pdf-lib'); const pdf = await PDFDocument.create(); pdf.addPage(); pdf.setTitle(r.id);
+      const files = await import('../../src/modules/documents/files.js');
+      const scan = await files.createDocumentFromBuffer(ana, Buffer.from(await pdf.save()), { name: 'scan.pdf', mime: 'application/pdf', memberId: m.id });
+      const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      await esign.recordPaper(ana, r.id, s.id, { signed_on: files.todayIn('America/Los_Angeles'), scan_id: scan.id });
+      expect(await esign.publicState(token)).toMatchObject({ step: 'done', scan: true });
+      expect((await esign.publicScan(token, '')).bytes.length).toBeGreaterThan(100);
+      expect(await db.query(`select 1 from portal_share where member_id = $1 and ref_id = $2`, [m.id, scan.id])).toHaveLength(1);
+      await expect(esign.publicSign(token, { method: 'tap', values: {} } as any, '', 'x')).rejects.toThrow(/already signed/);
+    });
+  });
+
+  describe('a child under 12 and Part 2 records (PORT-116)', () => {
+    it('asks the child and the parent, each at once, when the state’s form releases them', async () => {
+      const child = await person({ date_of_birth: `${new Date().getFullYear() - 8}-01-01` });
+      const request = { payload: { form_key: 'ascmi_ab133' } };
+      const today = '2026-12-23';
+      expect(esign.needsBoth(request, child, today)).toBe(true);
+      expect(esign.needsBoth(request, { ...child, date_of_birth: '2012-01-01' }, today)).toBe(false);
+      expect(esign.needsBoth({ payload: { form_key: 'other' } }, child, today)).toBe(false);
+      expect(await esign.signerProblem(ana, child.id, { kind: 'member', role: 'signer', contact_id: null }, true)).toBeNull();
+      expect(await esign.signerProblem(ana, child.id, { kind: 'member', role: 'signer', contact_id: null })).toMatch(/under 18/);
+    });
+  });
+
+  describe('back from paper to the screen (PORT-118)', () => {
+    it('is the signer’s own change of mind, with the task closed and the history kept', async () => {
+      const m = await person({ ok_email: true }); const r = await draft(m); await esign.sendRequest(ana, r.id, { quiet: true });
+      const token = await open(r.id, `${m.first_name} ${m.last_name}`); await esign.publicAsk(token, 'paper', 'en', '');
+      const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      const task = () => db.query<any>(`select status from o_task where source_key = $1`, [`sign_paper:${r.id}`]);
+      expect((await task())[0].status).toBe('open');
+      const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+      await esign.backToScreen(agency, s.id, '');
+      expect((await task())[0].status).not.toBe('open');
+      expect((await db.query<any>(`select wants_paper_at from sig_signer where id = $1`, [s.id]))[0].wants_paper_at).toBeNull();
+      expect((await esign.requestDetail(ana, r.id)).events.map((e) => e.label)).toContain('Chose to sign on a screen after all');
+      await db.query(`update o_signature_request set expires_at = now() - interval '1 minute' where id = $1`, [r.id]);
+      await expect(esign.backToScreen(agency, s.id, '')).rejects.toThrow(/no longer waiting/);
+      const { withdrawAgreement, recordAgreement } = await import('../../src/modules/consents/agreement.js'); await recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' }); await withdrawAgreement(ctx, m.id, 'ZZTEST');
+      await expect(esign.backToScreen(agency, s.id, '')).rejects.toMatchObject({ code: 'paper_only' });
     });
   });
 

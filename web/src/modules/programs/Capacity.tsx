@@ -28,7 +28,7 @@ export function Capacity({ record }: { record: RecordRow }) {
     <>
       <Notice of={[p.open !== null && p.open < 1 && { tone: 'warn', title: p.open < 0 ? `The program is ${-p.open} over its capacity.` : 'The program is full.', why: 'Staff see a warning when they enroll another member.' }, d.unassigned.length > 0 && { tone: 'warn', title: `${cases(d.unassigned.length)} without a care manager.`, action: <Link to="/o/episode" state={{ list: { name: 'Cases without a care manager', ids: d.unassigned } }}>Show cases</Link> }]} />
       <Section title="Program" extra={d.can_edit && <Button size="small" onClick={() => setAsk({ what: 'program' })}>Set capacity</Button>}>
-        <Facts items={[['Active', p.active], ['In referral or outreach', p.pending], ['Reserved', p.reserved], ['Capacity', p.capacity ?? 'Not set'], ['Open places', <Open key="o" n={p.open} />]]} />
+        <Facts items={[['Active', p.active], ['In referral or outreach', p.pending], ['Reserved', p.reserved], ['Capacity', p.capacity ?? 'Not set'], (p.open === null || p.open > 0) && ['Open places', <Open key="o" n={p.open} />]]} />
       </Section>
       <Section title="Sites">
         <DataTable<SiteRow> rowKey={(r) => r.id ?? 'none'} dataSource={d.sites} pagination={false} opens={d.can_edit_site ? { run: (site) => setAsk({ what: 'site', site }), when: (r) => r.id !== null } : null} cards={['active', 'open']} locale={{ emptyText: <Nothing title="No sites" /> }} columns={[
@@ -39,11 +39,10 @@ export function Capacity({ record }: { record: RecordRow }) {
         ]} />
       </Section>
       <Section title="Staff" count={d.people.length}>
-        <DataTable<Person> rowKey="user_id" dataSource={d.people} pagination={d.people.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} cards={['all', 'open']} locale={{ emptyText: <Nothing title="No staff in this program" /> }} columns={[
+        <DataTable<Person> rowKey="user_id" dataSource={d.people} pagination={d.people.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} cards={['all']} locale={{ emptyText: <Nothing title="No staff in this program" /> }} columns={[
           { title: 'Name', key: 'name', render: (_, r) => <><b>{r.name}</b><small className="pr-sub">{r.active ? r.title : 'No longer active'}</small></> },
           ...(phone ? [] : [{ title: 'Cases here', key: 'here', align: 'right' as const, render: (_: unknown, r: Person) => r.here }]),
-          { title: 'All open cases', key: 'all', align: 'right', render: (_, r) => `${r.all}${r.limit === null ? '' : ` of ${r.limit}`}` },
-          { title: 'Room for', key: 'open', align: 'right', render: (_, r) => <Open n={r.open} /> },
+          { title: 'All open cases', key: 'all', align: 'right', render: (_, r) => <>{r.open !== null && r.open < 1 && <><Open n={r.open} /> </>}{r.all}{r.limit !== null && ` of ${r.limit}`}</> },
         ]} />
       </Section>
       {ask && <SetCapacity ask={ask} program={record} places={p} target={d.caseload_target} onClose={() => setAsk(null)} />}

@@ -11,8 +11,8 @@ import { buildApp } from '../src/app.js';
 describe('what reloads the page', () => {
   let changes = 0; beforeAll(async () => { await buildApp({ logger: false }); /* Loads every action. */ vi.stubGlobal('window', { dispatchEvent: () => { changes += 1; return true; } }); }, 60_000);
   const reloads = (path: string, method = 'POST') => { changes = 0; announceChange(path, method); return changes > 0; };
-  it('the server says of every reading action, and of the question who is writing, that nothing changed', () => {
-    const all = allActions(); expect(all.filter((a) => a.effect === 'read').length).toBeGreaterThan(50); expect(all.filter((a) => onlyAsks(a.name) !== (a.effect === 'read' || ['hold_pen', 'release_pen'].includes(a.name))).map((a) => a.name)).toEqual([]);
+  it('the server says of every reading action, and of what a page asks by itself, that nothing changed', () => {
+    const all = allActions(); expect(all.filter((a) => a.effect === 'read').length).toBeGreaterThan(50); expect(all.filter((a) => onlyAsks(a.name) !== (a.effect === 'read' || ['hold_pen', 'release_pen', 'remember_record'].includes(a.name))).map((a) => a.name)).toEqual([]);
     const read = (f: string) => readFileSync(join(import.meta.dirname, f), 'utf8'); expect(read('../src/routes/actions.ts')).toContain("reply.header('x-unchanged', '1')"); expect(read('../src/app.ts')).toMatch(/exposedHeaders: \[[^\]]*'x-unchanged'/); expect(read('../../web/src/lib/api.ts')).toContain("!response.headers.get('x-unchanged')");
   });
   it('every other action reloads, whatever its name', () => { expect(allActions().filter((a) => !reloads(`/api/actions/${a.name}`)).map((a) => a.name)).toEqual([]); });

@@ -1,6 +1,8 @@
 // Routes and actions of forms beyond the builder and a single response: packets, assignments, time points, responses, the library, PDFs, and
 // filling in through a private link or the member website.
+import { env } from '../../env.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import { fileFor, staffFile } from './embedded.js';
 import { lookupRoutes } from './lookup.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -117,8 +119,12 @@ function limit(request: FastifyRequest, max: number) {
   if (++t.n > max) throw new HttpError(429, 'too_many', 'Too many tries. Wait a while and try again.');
 }
 
+/** A PDF shown inside the page that asked for it. */
+const inline = (reply: FastifyReply, file: { name: string; bytes: Buffer }) => reply.removeHeader('x-frame-options').header('content-security-policy', `frame-ancestors 'self' ${env.WEB_ORIGINS.join(' ')}`).header('content-type', 'application/pdf').header('content-disposition', `inline; filename="${file.name.replace(/[^\w. -]/g, '_')}"`).header('cache-control', 'private, no-store').send(file.bytes);
+
 export async function formsRoutes(app: FastifyInstance) {
   lookupRoutes(app);
+  app.get('/api/forms/documents/:id', async (r, reply) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return inline(reply, await staffFile(ctx, idParam(r))); });
   app.get('/api/forms/settings', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'form_definition.view'); return settingsNow(ctx.agency.id); });
   app.get('/api/forms/packets', async (r) => {
     const ctx = await requireMember(r); assertCan(ctx, 'form_packet.view');
@@ -136,7 +142,7 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/:id/grid', async (r) => scheduleGrid(await requireMember(r), idParam(r), z.object({ memberId: uuid.optional(), programId: uuid.optional() }).parse(r.query)));
   app.get('/api/forms/:id/responses', async (r) => formResults(await requireMember(r), idParam(r), resultsQuery.parse(r.query)));
   app.get('/api/forms/:id/summary', async (r) => formSummary(await requireMember(r), idParam(r), resultsQuery.parse(r.query)));
-  app.get('/api/forms/:id/export', async (r, reply) => send(reply, await exportResults(await requireMember(r), idParam(r), resultsQuery.extend({ format: z.enum(['csv', 'xlsx']), values: z.enum(['labels', 'codes']).default('labels') }).parse(r.query))));
+  app.get('/api/forms/:id/export', async (r, reply) => send(reply, await exportResults(await requireMember(r), idParam(r), resultsQuery.extend({ format: z.enum(['csv', 'xlsx', 'pdf']), values: z.enum(['labels', 'codes']).default('labels') }).parse(r.query))));
   app.get('/api/forms/:id/questions-file', async (r, reply) => send(reply, await exportDictionary(await requireMember(r), idParam(r), z.object({ format: z.enum(['csv', 'xlsx']).default('csv') }).parse(r.query).format)));
   app.post('/api/forms/questions-file', async (r) => { const ctx = await requireMember(r); assertCan(ctx, 'forms.build'); return oneFile(r, async (name, received) => readDictionary(await (await import('node:fs/promises')).readFile(received.tmpPath), name)); });
   app.get('/api/forms/:id/blank-pdf', async (r, reply) => send(reply, await blankPdf(await requireMember(r), idParam(r), z.object({ lang: z.enum(['en', 'es']).default('en') }).parse(r.query).lang)));
@@ -181,6 +187,8 @@ export async function formsRoutes(app: FastifyInstance) {
     return saveFor(row, def, body.answers, body.submit, 'link', { known: Boolean(link && link.identity_check !== 'none'), confirmed: body.confirmed });
   });
   app.post('/api/public/forms/:token/identity', async (r) => { limit(r, 30); return proveIdentity(tokenOf(r), z.object({ date_of_birth: z.string().max(10).optional(), code: z.string().max(12).optional() }).parse(r.body)); });
+  const fieldOf = (r: FastifyRequest) => z.string().max(60).parse((r.params as { field: string }).field);
+  app.get('/api/public/forms/:token/pdf/:field', async (r, reply) => { limit(r, 120); const token = tokenOf(r); await gate(token, proofOf(r) ?? z.object({ proof: z.string().max(80).optional() }).parse(r.query).proof); const { row, def } = await byToken(token); return inline(reply, await fileFor(row.agency_id, def, fieldOf(r))); });
   app.post('/api/public/forms/:token/files/:field', async (r) => {
     limit(r, 60);
     const { row, def } = await byToken(await gated(r));
@@ -200,6 +208,7 @@ export async function formsRoutes(app: FastifyInstance) {
     const { row, def } = await memberRow(view, idParam(r));
     return saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: true, confirmed: body.confirmed });
   });
+  app.get('/api/portal/forms/:id/pdf/:field', async (r, reply) => { const view = await requireView(r); memberMay(view, false); const { def } = await memberRow(view, idParam(r)); return inline(reply, await fileFor(view.agency.id, def, fieldOf(r))); });
   app.post('/api/portal/forms/:id/files/:field', async (r) => {
     const view = await requireView(r); memberMay(view, true);
     const { row, def } = await memberRow(view, idParam(r));

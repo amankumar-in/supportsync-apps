@@ -205,6 +205,15 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   }
 }
 
+/** A no ends the calls and visits still to make and the member's open to-dos for this case, without saying why to them; a wish to hear about other programs becomes a task (MEMB-210, 212). */
+async function afterDecline(ctx: Ctx, episode: RecordRow, attempt: RecordRow) {
+  const tasks = await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and deleted_at is null and type in ('outreach_attempt', 'call') and status not in ('done', 'cancelled')`, [ctx.agency.id, episode.id]);
+  for (const t of tasks) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member declined' }, { system: true, reason: 'The member declined' });
+  await query(`update portal_todo set status = 'cancelled', cancel_reason = 'No longer needed', updated_at = $3 where agency_id = $1 and episode_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.id, now()]);
+  const lead = (episode.care_manager_id as string | null) ?? (attempt.staff_id as string | null) ?? ctx.user.id;
+  if (attempt.wants_other_programs === true) await createTask(ctx, { subject: 'Offer other programs, and start a referral out if wanted', assignee_id: lead, due_date: addDays(todayIn(ctx), 7), member_id: String(attempt.member_id), episode_id: String(episode.id), source: 'outreach_attempt', source_key: `decline:${String(episode.id)}:other-programs` });
+}
+
 export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const episode = await episodeFor(ctx, attempt);
   if (!episode) return;
@@ -217,12 +226,15 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const { made, patch: standing } = await outreachState(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
+  // A correction may take back the very contact the case shows as its last one. What is on file then says which day it is.
+  if (attempt.corrects_id) { const wrong = await getRecord(ctx, 'outreach_attempt', String(attempt.corrects_id), SYS); if (agencyDay(ctx, wrong.attempted_at) === day(episode.last_contact_on)) patch.last_contact_on = await (await import('./next-step.js')).lastContact(ctx, { ...episode, last_contact_on: null }); }
   if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.
   const said = String(attempt.comment ?? '').trim();
+  if (attempt.outcome === 'declined') await afterDecline(ctx, episode, attempt);
   if (attempt.outcome === 'declined' && said && !attempt.corrects_id && ['referral', 'outreach'].includes(String(episode.stage ?? 'referral'))) await (await import('./care-rules.js')).closeAfterDecline(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), said);
 }
 

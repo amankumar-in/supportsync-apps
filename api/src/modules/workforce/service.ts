@@ -8,16 +8,18 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, readsStaffPrivate, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
 import { readableDay,
-  addDays, addMonths, blocksAccess, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
+  addDays, addMonths, neededFirst, buildOrgTree, credentialState, currentCompletion, dayOf, daysBetween, expiryStatus, matchLeie, matrixCell, nextDue, normalizeLeadDays, parseLeie,
   requirementApplies, requirementStatus, supervisionWeeks, weekStart, type CredentialState, type MatrixCell, type OrgNode, type RequirementLike,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
+import { caseCounts } from './caseloads.js';
+import { affectedBy, followCalendar, placeRequest, requestOf } from './time-off.js';
 import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
 
@@ -59,18 +61,11 @@ export async function loadStaff(agencyId: string): Promise<StaffRow[]> {
 /** Current staff, including people who were added and have not signed in yet: they are screened and trained before day one. */
 export const isActive = (p: StaffRow) => p.account_status !== 'deactivated' && p.status !== 'former';
 
-/** Open cases each person leads: the same count Supervision and Caseloads show. */
-export async function caseloads(agencyId: string): Promise<Map<string, number>> {
-  if (!getObject('episode')) return new Map();
-  const rows = await query<{ id: string; n: number }>(`select care_manager_id as id, count(*)::int as n from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, 'referral') <> 'closed' and care_manager_id is not null group by 1`, [agencyId]);
-  return new Map(rows.map((r) => [r.id, r.n]));
-}
-
 export async function directory(ctx: Ctx) {
-  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseloads(ctx.agency.id)]);
+  const [staff, loads] = await Promise.all([loadStaff(ctx.agency.id), caseCounts(ctx.agency.id)]);
   const names = new Map(staff.map((s) => [s.user_id, s.name]));
   return {
-    people: staff.map((s) => ({ ...s, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id) ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
+    people: staff.map((s) => ({ ...s, last_sign_in: ctx.can('workforce.manage') ? s.last_sign_in : undefined, caqh_id: undefined, supervisor_name: s.supervisor_id ? names.get(s.supervisor_id) ?? null : null, caseload: loads.get(s.user_id)?.led ?? 0, caseload_backup: loads.get(s.user_id)?.backup ?? 0, direct_reports: staff.filter((o) => o.supervisor_id === s.user_id && isActive(o)).length })),
   };
 }
 
@@ -300,13 +295,13 @@ export async function trainingMatrix(ctx: Ctx, filters: { role?: string | null; 
       const reqs = data.requirements.filter((r) => r.course_id === course.id && r.label !== 'ce' && requirementApplies(r, scopeOf(p)));
       const assignment = data.assignments.find((a) => a.user_id === p.user_id && a.course_id === course.id && ['assigned', 'in_progress'].includes(String(a.status)));
       const cell = matrixCell(reqs, mine, course.id, dayOf(assignment?.due_date), data.today);
-      cells[course.id] = { ...cell, blocking: reqs.some(blocksAccess) };
+      cells[course.id] = { ...cell, blocking: reqs.some(neededFirst) };
       totals[cell.status] = (totals[cell.status] ?? 0) + 1;
       if (reqs.some((r) => requirementStatus(r) === 'confirmed')) { required += 1; if (cell.status === 'complete') done += 1; }
     }
     return { user_id: p.user_id, name: p.name, title: p.job_title, role: p.role_name, role_key: p.role_key, cells, required, done, percent: required ? Math.round((done / required) * 100) : null };
   });
-  return { today: data.today, courses, rows, totals, canManage: manage, gateOn: data.settings.trainingGateOn };
+  return { today: data.today, courses, rows, totals, canManage: manage };
 }
 
 export async function myTraining(ctx: Ctx, userId: string) {
@@ -322,7 +317,7 @@ export async function myTraining(ctx: Ctx, userId: string) {
     const req = reqs.find((r) => r.id === a.requirement_id) ?? reqs[0];
     const cell = matrixCell(reqs.length ? reqs : [], mine, String(a.course_id), dayOf(a.due_date), data.today);
     const due = dayOf(a.due_date);
-    const blocking = reqs.some(blocksAccess);
+    const blocking = reqs.some(neededFirst);
     const status = reqs.length ? cell.status : due && due < data.today ? 'overdue' : 'due';
     const group = cell.status === 'pending_verification' ? 'pending' : blocking ? 'blocking' : status === 'overdue' ? 'overdue' : status === 'to_confirm' || status === 'recommended' || (a.label !== 'required' && !reqs.some((r) => requirementStatus(r) === 'confirmed')) ? 'recommended' : due && daysBetween(data.today, due) <= 30 ? 'due_soon' : String(a.status) === 'in_progress' ? 'in_progress' : 'assigned';
     return {
@@ -569,7 +564,7 @@ export async function supervisionOverview(ctx: Ctx) {
     `select user_id, coalesce(sum(hours), 0)::float as total, coalesce(sum(hours) filter (where category = any($3::text[])), 0)::float as supervision from o_supervision_hours where agency_id = $1 and deleted_at is null and user_id = any($2::text[]) and status = 'approved' group by 1`,
     [ctx.agency.id, superviseeIds, settings.supervisionCategories]) : [];
   const pendingReview = getObject('review_item') && superviseeIds.length ? await query<{ requested_by: string; n: number; oldest: Date | null }>(`select requested_by, count(*)::int as n, min(requested_at) as oldest from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and requested_by = any($2::text[]) group by 1`, [ctx.agency.id, superviseeIds]) : [];
-  const loads = await caseloads(ctx.agency.id);
+  const loads = await caseCounts(ctx.agency.id);
   const cards = superviseeIds.map((id) => {
     const person = byId.get(id);
     const mine = assignments.filter((a) => a.supervisee_id === id);
@@ -591,7 +586,7 @@ export async function supervisionOverview(ctx: Ctx) {
       supervisors: current.map((a) => ({ id: String(a.id), user_id: a.supervisor_id, name: byId.get(String(a.supervisor_id))?.name ?? '', primary: a.is_primary !== false, start_date: dayOf(a.start_date), end_date: dayOf(a.end_date) })),
       assignment_id: String(main.id), placement_end: end, required_supervision_hours: minHours, required_total_hours: main.required_total_hours == null ? null : Number(main.required_total_hours),
       approved_total: total?.total ?? 0, approved_supervision: total?.supervision ?? 0, weeks: weeks.slice(0, 8), awaiting_cosign: review?.n ?? 0, oldest_waiting: review?.oldest ? review.oldest.toISOString() : null,
-      members_assigned: loads.get(id) ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
+      members_assigned: loads.get(id)?.led ?? 0, flags, restrictions: person?.role_key === 'trainee' ? TRAINEE_RESTRICTIONS : [],
     };
   });
   const supervisors = staff.filter((s) => s.can_supervise && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, supervisees: assignments.filter((a) => a.supervisor_id === s.user_id && (!a.end_date || dayOf(a.end_date)! >= today)).length }));
@@ -658,92 +653,53 @@ export async function timeOffOverview(ctx: Ctx) {
   const rows = await query<Record<string, unknown>>(
     `select r.*, u.name as person, d.name as decided_by_name, m.supervisor_user_id from o_time_off_request r join "user" u on u.id = r.user_id left join "user" d on d.id = r.decided_by left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id
       where r.agency_id = $1 and r.deleted_at is null and r.end_date >= $2 order by r.start_date asc`, [ctx.agency.id, addDays(today, -180)]);
+  // Why somebody is off is for them, for whoever decides, and for staff managers, HR and payroll. Everyone else reads the dates.
+  const why = (r: Record<string, unknown>) => readsStaffPrivate(ctx) || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id || (all && r.status === 'pending');
   const shape = (r: Record<string, unknown>) => ({
-    id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: r.type, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: r.reason ?? null,
-    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: r.decision_note ?? null, on_calendar: Boolean(r.calendar_event_id), days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
+    id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: why(r) ? r.type : null, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: why(r) ? r.reason ?? null : null,
+    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: why(r) ? r.decision_note ?? null : null, on_calendar: Boolean(r.calendar_event_id), event_id: (r.calendar_event_id as string | null) ?? null, days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
     can_decide: r.status === 'pending' && r.user_id !== ctx.user.id && (all || r.supervisor_user_id === ctx.user.id),
   });
   const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);
+  // Colleagues of the same supervisor who are off, or have asked to be, on these days.
+  const alsoOff = (v: { id: string; user_id: string; start_date: string; end_date: string }) => { const boss = rows.find((r) => String(r.id) === v.id)?.supervisor_user_id; if (!boss) return []; return rows.filter((r) => r.user_id !== v.user_id && r.supervisor_user_id === boss && ['approved', 'pending'].includes(String(r.status)) && dayOf(r.start_date)! <= v.end_date && dayOf(r.end_date)! >= v.start_date).map((r) => ({ id: String(r.id), person: String(r.person), start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, pending: r.status === 'pending' })); };
   const year = today.slice(0, 4);
   const taken: Record<string, number> = {};
   for (const r of visible.filter((v) => v.user_id === ctx.user.id && v.status === 'approved' && v.start_date.startsWith(year))) taken[String(r.type)] = (taken[String(r.type)] ?? 0) + r.days;
   return {
-    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: visible.filter((v) => v.can_decide),
+    today, needsApproval: settings.timeOffNeedsApproval, mine: visible.filter((v) => v.user_id === ctx.user.id), toDecide: await Promise.all(visible.filter((v) => v.can_decide).map(async (v) => ({ ...v, appointments: (v.event_id ? await affectedBy(ctx, v.event_id) : []).map((e) => ({ id: String(e.instance_id ?? e.id), at: String(e.start_at), title: String(e.title ?? 'Appointment') })), also_off: alsoOff(v) }))),
     upcoming: visible.filter((v) => v.status === 'approved' && v.end_date >= today), all: all ? visible : [], takenThisYear: taken,
   };
 }
 
-async function placeOnCalendar(ctx: Ctx, request: Record<string, unknown>): Promise<string | null> {
-  if (!getObject('calendar_event')) return null;
-  try {
-    const { createEvent } = await import('../scheduling/actions.js');
-    const { systemCtxFor } = await import('../workflow/store.js');
-    const start = dayOf(request.start_date)!; const end = dayOf(request.end_date)!;
-    const partDay = request.hours != null && start === end;
-    const startAt = zoned(start, partDay ? '09:00' : '00:00', ctx.agency.timezone);
-    const endAt = partDay ? new Date(startAt.getTime() + Number(request.hours) * 3_600_000) : zoned(addDays(end, 1), '00:00', ctx.agency.timezone);
-    // Written as the system so the entry is "approved" on arrival: the decision was just made here, by the approver named on the request.
-    const result = await createEvent({ ...systemCtxFor(ctx.agency), user: ctx.user }, {
-      kind: 'out_of_office', staff_id: request.user_id, title: 'Time off', time_off_type: request.type, all_day: !partDay, start_date: start, end_date: end, start_at: startAt.toISOString(), end_at: endAt.toISOString(),
-      approval_status: 'approved', approved_by: ctx.user.id,
-    });
-    const id = result.event?.id ? String(result.event.id) : null;
-    if (id) await query(`update o_calendar_event set approval_status = 'approved', approved_by = $3 where id = $1 and agency_id = $2`, [id, ctx.agency.id, ctx.user.id]);
-    return id;
-  } catch (error) {
-    console.error('Time off could not be placed on the calendar', error);
-    return null;
-  }
-}
-
-/** The instant a wall-clock time happens in a time zone. */
-function zoned(day: string, time: string, timezone: string): Date {
-  const guess = new Date(`${day}T${time}:00Z`);
-  try {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(guess).map((p) => [p.type, p.value]));
-    const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-    return new Date(guess.getTime() - (shown - guess.getTime()));
-  } catch { return guess; }
-}
-
+/** Asks for time off. It stands on the person's calendar from now on, waiting where the agency wants a decision; time-off.ts keeps the request in line with that entry. */
 export async function requestTimeOff(ctx: Ctx, input: { type: string; startDate: string; endDate: string; hours?: number | null; reason?: string | null; userId?: string | null }) {
-  const settings = await loadWorkforceSettings(ctx.agency.id);
   const userId = input.userId ?? ctx.user.id;
   if (userId !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to enter time off for another staff member.');
-  const clash = await query(`select 1 from o_time_off_request where agency_id = $1 and user_id = $2 and deleted_at is null and status in ('pending', 'approved') and start_date <= $4 and end_date >= $3`, [ctx.agency.id, userId, input.startDate, input.endDate]);
-  if (clash.length) throw badRequest('A time off request already covers some of these days.');
-  const saved = await createRecord(ctx, 'time_off_request', own({ user_id: userId, type: input.type, start_date: input.startDate, end_date: input.endDate, hours: input.hours ?? null, reason: input.reason ?? null, status: 'pending' }), SYS);
-  const selfApproved = !settings.timeOffNeedsApproval || userId !== ctx.user.id;
-  if (selfApproved) return finishTimeOff(ctx, saved, true, userId !== ctx.user.id ? 'Entered by a manager' : 'No approval needed');
-  const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
-  await tell(ctx.agency.id, m?.supervisor_user_id, 'Time off request pending your decision', `${ctx.user.name}: ${input.startDate} to ${input.endDate}`, '/workforce/time-off');
-  return saved;
+  if (input.endDate < input.startDate) throw badRequest('End date must be on or after the start date.');
+  const eventId = await placeRequest(ctx, { user_id: userId, type: input.type, start_date: input.startDate, end_date: input.endDate, hours: input.hours });
+  const saved = (await requestOf(ctx.agency.id, eventId))!; const note = saved.status !== 'approved' ? null : userId !== ctx.user.id ? 'Entered by a manager' : 'No approval needed';
+  return updateRecord(ctx, 'time_off_request', saved.id, own({ reason: input.reason ?? null, ...(note ? { decision_note: note } : {}) }), SYS);
 }
-
-async function finishTimeOff(ctx: Ctx, request: Record<string, unknown>, approve: boolean, note: string | null) {
-  const eventId = approve ? await placeOnCalendar(ctx, request) : null;
-  return updateRecord(ctx, 'time_off_request', String(request.id), own({ status: approve ? 'approved' : 'declined', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: note, calendar_event_id: eventId }), SYS);
-}
+const timeOffRow = async (ctx: Ctx, id: string) => { const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]); if (!row) throw notFound('Time off request'); return row; };
 
 export async function decideTimeOffRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }) {
-  const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]);
-  if (!row) throw notFound('Time off request');
+  const row = await timeOffRow(ctx, id);
   if (row.status !== 'pending') throw badRequest('This request is no longer pending.');
   if (row.user_id === ctx.user.id) throw badRequest('You can’t decide your own request. Another staff member must decide it.');
   if (!(ctx.can('workforce.manage') || ctx.can('scheduling.manage_others') || row.supervisor_user_id === ctx.user.id)) throw forbidden('Only the staff member’s supervisor or a staff manager can decide time off.');
-  if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
-  const saved = await finishTimeOff(ctx, row, input.approve, input.note ?? null);
-  await tell(ctx.agency.id, String(row.user_id), input.approve ? 'Your time off was approved' : 'Your time off was denied', [`${dayOf(row.start_date)} to ${dayOf(row.end_date)}`, input.note].filter(Boolean).join(' · '), '/workforce/time-off');
-  return saved;
+  if (!row.calendar_event_id) throw badRequest('This request has no calendar entry. Cancel it and ask again.');
+  const { decideTimeOff } = await import('../scheduling/actions.js'); const { affected } = await decideTimeOff(ctx, String(row.calendar_event_id), input) as { affected?: unknown[] };
+  return { ...(await timeOffRow(ctx, id)), affected: affected ?? [] };
 }
 
 export async function cancelTimeOff(ctx: Ctx, id: string) {
-  const [row] = await query<Record<string, unknown>>(`select * from o_time_off_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
-  if (!row) throw notFound('Time off request');
+  const row = await timeOffRow(ctx, id);
   if (row.user_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden();
   if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request can no longer be canceled.');
-  if (row.calendar_event_id) await query(`update o_calendar_event set deleted_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
-  return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled', calendar_event_id: null }), SYS);
+  if (!row.calendar_event_id) return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled' }), SYS);
+  await query(`update o_calendar_event set deleted_at = $3, updated_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
+  await followCalendar(ctx, [String(row.calendar_event_id)]); return timeOffRow(ctx, id);
 }
 
 // ---------- Onboarding and offboarding ----------
@@ -860,7 +816,7 @@ export async function productivity(ctx: Ctx) {
     outreach_attempts: { available: Boolean(getObject('outreach_attempt')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_outreach_attempt where agency_id = $1 and deleted_at is null and attempted_at >= $2::date and attempted_at < $3::date and staff_id is not null group by 1`, from) },
     appointments_completed: { available: Boolean(getObject('calendar_event')), run: (from) => counts(`select staff_id as id, count(*)::int as n from o_calendar_event where agency_id = $1 and deleted_at is null and kind = 'appointment' and completed_at >= $2::date and completed_at < $3::date and staff_id is not null group by 1`, from) },
     documented_hours: { available: Boolean(getObject('note')), run: (from) => counts(`select author_id as id, round(coalesce(sum(duration_minutes), 0) / 60.0, 1) as n from o_note where agency_id = $1 and deleted_at is null and status not in ('superseded', 'entered_in_error', 'closed_unsigned') and service_date >= $2::date and service_date < $3::date and author_id is not null group by 1`, from) },
-    caseload: { available: Boolean(getObject('member')), run: async () => caseloads(a) },
+    caseload: { available: Boolean(getObject('member')), run: async () => new Map([...(await caseCounts(a))].map(([id, c]) => [id, c.led])) },
   };
   const cache = new Map<string, Map<string, number>>();
   const rows: Array<{ target_id: string; user_id: string; name: string; role: string; metric: string; period: string; target: number; actual: number | null; percent: number | null; from: string; personal: boolean }> = [];
@@ -898,7 +854,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
     credentialViews(ctx.agency.id, settings, userId),
     query<Record<string, unknown>>(`select e.id, e.number, e.status, e.effective_date, e.end_date, e.recredentialing_due, e.revalidation_due, e.provider_number, p.name as payer from o_payer_enrollment e left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.user_id = $2 and e.deleted_at is null order by p.name`, [ctx.agency.id, userId]),
     query<Record<string, unknown>>(`select distinct on (list) id, list, checked_on, result from o_exclusion_screening where agency_id = $1 and user_id = $2 and deleted_at is null order by list, checked_on desc, created_at desc`, [ctx.agency.id, userId]),
-    caseloads(ctx.agency.id), credentialGate(ctx.agency.id, userId, 'schedule'), credentialGate(ctx.agency.id, userId, 'sign'), trainingGate(ctx.agency.id, userId),
+    caseCounts(ctx.agency.id), credentialGate(ctx.agency.id, userId, 'schedule'), credentialGate(ctx.agency.id, userId, 'sign'), trainingGate(ctx.agency.id, userId),
     hr ? query<Record<string, unknown>>(`select id, name, relationship, phone, phone_alt, email, is_primary, personal_phone, personal_email, notes from o_staff_emergency_contact where agency_id = $1 and user_id = $2 and deleted_at is null order by is_primary desc nulls last, created_at`, [ctx.agency.id, userId]) : Promise.resolve(null),
     query<Record<string, unknown>>(`select c.id, c.number, c.date, c.type, c.summary, c.shared_with_staff, c.author_id, u.name as author from o_staff_checkin c left join "user" u on u.id = c.author_id where c.agency_id = $1 and c.user_id = $2 and c.deleted_at is null order by c.date desc limit 20`, [ctx.agency.id, userId]),
     query<Record<string, unknown>>(`select s.id, s.supervisor_id, s.supervisee_id, s.supervisee_type, s.start_date, s.end_date, s.is_primary, u.name as supervisor, v.name as supervisee from o_supervision_assignment s left join "user" u on u.id = s.supervisor_id left join "user" v on v.id = s.supervisee_id where s.agency_id = $1 and (s.supervisee_id = $2 or s.supervisor_id = $2) and s.deleted_at is null order by s.start_date desc`, [ctx.agency.id, userId]),
@@ -908,7 +864,7 @@ export async function staffProfile(ctx: Ctx, userId: string) {
   const caqhDue = person.caqh_next_due ?? (person.caqh_last_attested && settings.caqhAttestationDays ? addDays(person.caqh_last_attested, settings.caqhAttestationDays) : null);
   return {
     today, self, canManage: manage, canSeeHr: hr, canCredential: ctx.can('credentialing.manage'),
-    person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId) ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
+    person: { ...person, last_sign_in: manage ? person.last_sign_in : null, supervisor_name: person.supervisor_id ? names.get(person.supervisor_id) ?? null : null, caseload: loads.get(userId)?.led ?? 0, caseload_backup: loads.get(userId)?.backup ?? 0, caqh_due: caqhDue, caqh_status: expiryStatus(caqhDue, today, settings.reminderDays), recredential_status: expiryStatus(person.recredential_due, today, settings.reminderDays) },
     reports: staff.filter((s) => s.supervisor_id === userId && isActive(s)).map((s) => ({ user_id: s.user_id, name: s.name, title: s.job_title })),
     credentials: creds,
     enrollments: enrollments.map((e) => ({ ...e, effective_date: dayOf(e.effective_date), end_date: dayOf(e.end_date), recredentialing_due: dayOf(e.recredentialing_due), revalidation_due: dayOf(e.revalidation_due) })),

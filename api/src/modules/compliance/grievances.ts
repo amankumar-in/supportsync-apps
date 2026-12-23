@@ -1,4 +1,5 @@
 // Grievances and appeals: received, acknowledged, reviewed by someone who is not involved, resolved, told, closed.
+import { longDay } from '../../lib/words.js';
 import { phoneText } from '../../lib/words.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { badRequest } from '../../lib/errors.js';
@@ -23,7 +24,6 @@ async function salutation(ctx: Ctx, r: RecordRow): Promise<string> {
 }
 const ackDraft = async (ctx: Ctx, r: RecordRow) => `Dear ${await salutation(ctx, r)},\n\nWe received your ${r.kind === 'appeal' ? 'appeal' : 'grievance'} on ${longDay(r.received_on)}. Its number is ${r.number}.\n\nA person who was not involved will review it. We will write to you with the result.${r.resolution_due ? ` You will hear from us by ${longDay(r.resolution_due)}.` : ''}\n\nYou can call us${ctx.agency.phone ? ` at ${phoneText(ctx.agency.phone)}` : ''} if you have questions or more to tell us. Filing a ${r.kind === 'appeal' ? 'appeal' : 'grievance'} does not change your services.`;
 const resolvedDraft = async (ctx: Ctx, r: RecordRow, s: ComplianceSettings) => `Dear ${await salutation(ctx, r)},\n\nWe finished our review of your ${r.kind === 'appeal' ? 'appeal' : 'grievance'} ${r.number}, received ${longDay(r.received_on)}.\n\n## Our decision\n${r.resolution ?? ''}\n\n${s.plan_escalation_text ? `## If you do not agree\n${s.plan_escalation_text}\n\n` : ''}You can call us${ctx.agency.phone ? ` at ${phoneText(ctx.agency.phone)}` : ''} with any questions.`;
-export const longDay = (v: unknown) => (v ? new Date(`${String(v).slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 
 export const grievanceSteps: Step[] = [
   {

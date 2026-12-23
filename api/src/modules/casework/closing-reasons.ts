@@ -30,3 +30,14 @@ export const reasonsOf = (programType: string | null | undefined): { list: Closi
 /** The program's own code for something the product knows, such as a death. */
 export const codeFor = (programType: string | null | undefined, means: Means): string | null => reasonsOf(programType).list.find((r) => r.means === means)?.code ?? null;
 export const reasonByCode = (code: unknown): ClosingReason | undefined => [...ECM_REASONS, ...CS_REASONS, ...OTHER_REASONS].find((r) => r.code === String(code));
+
+/** What has to be on file when services ended before anybody could give notice. The notice itself goes to the member from the plan or the state, and 42 CFR 431.213 binds whoever sends it. It lifts the ten days for a confirmed death (a),
+ *  an institution where the member is no longer eligible (c), mail returned with no forwarding address (d), Medicaid accepted elsewhere (e) and the member's own signed statement (b). A lost Medi-Cal and a switched plan are not in it. */
+export interface EndedFact { ask: string; /** One of these is known, or none is. */ known?: string[]; none?: string; rule: string | null }
+export const ENDED_FACTS: Partial<Record<Means, EndedFact>> = {
+  deceased: { ask: 'What confirms the death, and its date', rule: '42 CFR 431.213(a)' },
+  incarcerated: { ask: 'Name of the facility, and the date of entry', rule: '42 CFR 431.213(c)' },
+  moved: { ask: 'Date, and where this is written', known: ['Accepted for Medicaid in another place', 'Mail returned with no forwarding address', 'Signed statement of the member'], none: 'How staff learned of the move, and the date of the last contact', rule: '42 CFR 431.213(b), (d) and (e)' },
+  coverage_lost: { ask: 'Date coverage ended, and how staff learned of it', rule: null },
+  plan_changed: { ask: 'Name of the new health plan, its start date, and how staff learned of it', rule: null },
+};

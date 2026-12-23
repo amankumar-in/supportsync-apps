@@ -21,7 +21,9 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key));
   const chosen = startable.find((f) => f.id === chosenFormId);
   const submit = async () => {
-    const v = await form.validateFields();
+    // A missing answer is shown under its box; there is nothing more to do.
+    const v = await form.validateFields().catch(() => null);
+    if (!v) return;
     setBusy(true);
     try {
       const view = await cPost<ResponseView>('/responses', { formId: v.formId, memberId: v.memberId ?? memberId, episodeId: v.episodeId, language: v.language, fillSource: v.fillSource });
@@ -42,7 +44,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
         {chosen && (chosen.wording_pending || (chosen.license_confirm_needed && !chosen.license_confirmed_at)) && <Typography.Paragraph type="warning">An administrator must confirm the form license before use.</Typography.Paragraph>}
         {chosen?.description && <Typography.Paragraph type="secondary">{chosen.description}</Typography.Paragraph>}
         <Form.Item name="episodeId" label="Episode">
-          <Select allowClear placeholder="No episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
+          <Select allowClear disabled={!chosenMember} loading={Boolean(chosenMember) && episodes.isLoading} placeholder={!chosenMember ? 'Choose a member first' : episodes.data && !episodes.data.length ? 'No episodes' : 'No episode'} notFoundContent="No episodes" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
         </Form.Item>
         {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" required label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
         <Form.Item name="fillSource" required label="Completed by">

@@ -24,7 +24,7 @@ describe.skipIf(!url)('setup history', () => {
   it('numbers each change and leaves out a save that changed nothing', async () => {
     await change({ a: 1, b: 2 }); await change({ b: 2, a: 1 }); await change({ a: 5, b: 2 });
     const { entries } = await at.act(admin, 'list_setup_changes', { kind: 'zz_thing' });
-    expect(entries.map((e: any) => [e.number, e.before?.a ?? null, e.after.a, e.user_name])).toEqual([[2, 1, 5, 'Avery Admin'], [1, null, 1, 'Avery Admin']]);
+    expect(entries.map((e: any) => [e.number, e.lines[0].from, e.lines[0].to, e.user_name])).toEqual([[2, '1', '5', 'Avery Admin'], [1, null, '1', 'Avery Admin']]);
   });
   it('cannot be rewritten', async () => { await expect(at.db.query(`update setup_change set label = 'x' where agency_id = $1`, [at.agency.id])).rejects.toThrow(/cannot be changed/); });
   it('puts an earlier version back as a new change, and only for who may change it', async () => {

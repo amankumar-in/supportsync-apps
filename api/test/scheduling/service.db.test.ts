@@ -137,7 +137,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const codes = async (event: Record<string, unknown>) => (await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', member_id: memberId, ...event }).catch((e) => e)).warnings?.map((w: { code: string }) => w.code);
     expect(await codes({ start_at: at(2, 18), end_at: at(2, 19) })).toEqual(['outside_working_hours']);
     expect(await codes({ start_at: at(19, 10), end_at: at(19, 11) })).toEqual(['holiday']);
-    const off = await actions.createEvent(ana, { kind: 'out_of_office', all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', time_off_type: 'vacation' });
+    const free = { ...ana, agency: { ...ana.agency, settings: { ...ana.agency.settings, workforce: { timeOffNeedsApproval: false } } } };
+    const off = await actions.createEvent(free, { kind: 'out_of_office', all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', time_off_type: 'vacation' });
     expect(off.event).toMatchObject({ all_day: true, start_date: '2027-03-25', end_date: '2027-03-26', approval_status: 'not_needed', title: 'Out of office' });
     expect(await codes({ start_at: at(25, 10), end_at: at(25, 11) })).toEqual(['time_off']);
     await actions.deleteEvent(ana, String(off.event!.id));
@@ -611,7 +612,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('time off: waits for the supervisor when the agency asks for approval, and lists the appointments in the way', async () => {
-    await db.query(`update agency set settings = jsonb_set(settings, '{scheduling}', '{"time_off_needs_approval": true}') where id = $1`, [ana.agency.id]);
+    await db.query(`update agency set settings = jsonb_set(settings, '{workforce}', '{"timeOffNeedsApproval": true}') where id = $1`, [ana.agency.id]);
     const [fresh] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [ana.agency.id]);
     const anaNow = { ...ana, agency: fresh! }; const adminNow = { ...admin, agency: fresh! };
     const off = await actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-24', end_date: '2027-03-24', time_off_type: 'personal' });
@@ -624,7 +625,29 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(decided.event).toMatchObject({ approval_status: 'approved', approved_by: admin.user.id });
     expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toHaveLength(1);
     expect((await queries.pendingRequests(adminNow)).time_off).toHaveLength(0);
+    // One record: the request on Staff > Time off follows the entry, through the decision, another day, a deletion and undo.
+    const request = async () => (await db.query<{ status: string; type: string; day: string; note: string | null; by: string | null }>(`select status, type, start_date::text as day, decision_note as note, decided_by as by from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ana.agency.id, off.event!.id]))[0];
+    expect(await request()).toMatchObject({ status: 'approved', type: 'personal', day: '2027-03-24', note: 'Enjoy', by: admin.user.id });
+    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-23', end_date: '2027-03-24' })).rejects.toThrow(/already covers/);
+    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/does not repeat/);
+    const moved = await actions.updateEvent(anaNow, String(off.event!.id), { start_date: '2027-03-31', end_date: '2027-03-31', all_day: true }); expect(moved.event).toMatchObject({ approval_status: 'pending' }); expect(await request()).toMatchObject({ status: 'pending', day: '2027-03-31', note: null });
+    const gone = await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await request()).toMatchObject({ status: 'cancelled' }); await actions.undoAction(anaNow, String(gone.undo_id)); expect(await request()).toMatchObject({ status: 'pending' });
     await actions.deleteEvent(anaNow, String(off.event!.id));
+  });
+
+  it('a sick day blocks bookings at once, and the appointments on it become the supervisor’s task', async () => {
+    await db.query(`update agency set settings = jsonb_set(settings, '{workforce}', '{"timeOffNeedsApproval": true}') where id = $1`, [ana.agency.id]); const [fresh] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [ana.agency.id]); const anaNow = { ...ana, agency: fresh! };
+    const off = await actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-24', end_date: '2027-03-24', time_off_type: 'sick' }); expect(off.event).toMatchObject({ approval_status: 'pending' });
+    expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toHaveLength(1);
+    const task = async () => (await db.query<{ subject: string; status: string }>(`select subject, status from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ana.agency.id, `time_off:${off.event!.id}:visits`]))[0];
+    // Why somebody is off is for them, their supervisor and staff managers: colleagues read only that they are off, whichever way they ask.
+    const { getRecord, listRecords } = await import('../../src/platform/engine.js'); const id = String(off.event!.id); await db.query(`update o_calendar set shares = $3::jsonb where agency_id = $1 and id = $2`, [ana.agency.id, off.event!.calendar_id, JSON.stringify([{ user_id: ben.user.id, level: 'details' }])]);
+    const seen = async (who: Ctx) => (await range(who, at(24, 0), at(25, 0), { calendarIds: [String(off.event!.calendar_id)] })).events.find((e) => e.id === id) as Record<string, unknown> | undefined;
+    expect((await seen(anaNow))!.time_off_type).toBe('sick'); const forBen = await seen(ben); expect(forBen).toBeTruthy(); expect(JSON.stringify(forBen)).not.toMatch(/sick/i);
+    const wide = { ...ben, role: { ...ben.role, record_access: 'all' as const } }; expect((await getRecord(wide, 'calendar_event', id)).time_off_type).toBeNull(); expect((await getRecord(admin, 'calendar_event', id)).time_off_type).toBe('sick');
+    await expect(listRecords(ben, 'calendar_event', { filters: [{ field: 'time_off_type', op: 'eq', value: 'sick' }] })).rejects.toThrow(/cannot filter/); expect((await listRecords(ben, 'time_off_request', {})).total).toBe(0);
+    expect(await task()).toMatchObject({ status: 'open', subject: expect.stringMatching(/^Reschedule an appointment: .+ is off$/) });
+    await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await task()).toMatchObject({ status: 'done' });
   });
 
   it('waitlist offer: the first member to accept gets the slot and the next one is told it is filled', async () => {

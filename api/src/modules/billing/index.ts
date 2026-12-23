@@ -6,6 +6,7 @@ import { onRecordEvent } from '../../platform/engine.js';
 import { onBillingRecordEvent } from './lines.js';
 import './agency-checks.js';
 import './claim-hand.js';
+import './batch-work.js';
 import './claim-record.js';
 import './claim-attachments.js';
 import './claim-invoice.js';

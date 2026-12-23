@@ -2,6 +2,7 @@
 // the health record (problems, medications, allergies, vitals, immunizations, hospital stays, labs),
 // consents and the disclosure log, referrals out, group sessions and supervision.
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
+import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
@@ -127,7 +128,7 @@ list('disclosure_category', 'Information category', [
   c('sud_other', 'Substance use information not under Part 2'), c('housing', 'Housing information'), c('idd', 'Intellectual and developmental disability information'), c('hiv', 'HIV test results'),
   c('genetic', 'Genetic test results'), c('criminal_legal', 'Criminal legal information'), c('minor_consent_service', 'Service a minor consented to'), c('reproductive_health', 'Reproductive health'), c('gender_affirming_care', 'Gender-affirming care'),
 ], true);
-list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('other', 'Other')]);
+list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('mistake', 'Sent by mistake'), c('other', 'Other')]);
 list('disclosure_basis', 'Legal basis', [c('ascmi_permission', 'ASCMI permission'), c('ab133', 'AB 133 (no extra consent needed)'), c('treatment_payment_operations', 'Treatment, payment, operations'), c('release_of_information', 'Signed release'), c('required_by_law', 'Required by law'), c('member_request', 'Member’s own request'), c('none', 'None')], true);
 list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
 
@@ -869,6 +870,15 @@ defineObject({
       const { timezone, settings } = await agencyFacts(ctx);
       const today = dayIn(timezone, now());
       const signedOn = toDay(value('signed_on'));
+      // A recorded verbal consent: only where the member's plan takes it, the form allows it, and with a staff witness or a
+      // recording. A verbal agreement to a telehealth visit, noted in the chart, is not one of these.
+      const spoken = value('method') === 'verbal' && !String(type).startsWith('telehealth') && Boolean(signedOn) && !existing?.signed_on && !isSystemWrite(next);
+      const plan = spoken ? await verbalAccepted({ agency: { id: ctx.agencyId } }, memberId) : { ok: false, why: null };
+      if (spoken) {
+        if (!plan.ok) throw badRequest(plan.why!);
+        if (value('template_id') && (await ctx.query<{ verbal_allowed: boolean | null }>(`select verbal_allowed from o_document_template where id = $1 and agency_id = $2`, [value('template_id'), ctx.agencyId]))[0]?.verbal_allowed === false) throw badRequest('This form does not allow a verbal consent.');
+        await staffWitness(ctx.agencyId, value<string>('witness'), value<string>('recording_ref'), ctx.userName);
+      }
       const declined = value<boolean>('declined') === true;
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');
       if (existing?.signed_on && !isSystemWrite(next)) {
@@ -887,16 +897,17 @@ defineObject({
             type, choices: (value('choices') ?? {}) as Record<string, string>, contact_choice: String(value('contact_choice') ?? ''), contact_phone: value<string>('contact_phone'),
             signers: (value('signers') ?? []) as string[], determined_by: value<string>('determined_by'), method: String(value('method') ?? ''), signed_on: signedOn, date_of_birth: dob,
             legal_rep_authority: value<boolean>('legal_rep_authority') === true, criteria: (value('criteria') ?? undefined) as { managed_care?: unknown } | undefined,
-          }, settings);
+          }, { verbalConsentAccepted: plan.ok || isSystemWrite(next) });
           if (!value('criteria')) problems.push('Answer the three AB 133 questions so the right form is used.');
           problems.push(...await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId));
           if (problems.length) throw badRequest(problems.join(' '));
         }
       } else if (signedOn && !existing?.signed_on && !declined) {
         if (!value('method')) throw badRequest('Choose how it was signed.');
-        const proof = type === 'electronic_records' && isSystemWrite(next) ? [] : await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId);
+        // Agreeing to electronic records is each person's own act, on their own signing page or in the member website (PORT-103).
+        if (type === 'electronic_records' && !isSystemWrite(next)) throw badRequest('Only the person can agree to electronic records, on their own signing page or in the member website.');
+        const proof = type === 'electronic_records' ? [] : await signatureProof(ctx, String(value('method') ?? ''), value<string>('signature_request_id'), value<string>('document_id'), memberId);
         if (proof.length) throw badRequest(proof.join(' '));
-        if (value('method') === 'verbal' && !settings.verbalConsentAccepted) throw badRequest('A recorded verbal consent can be used only after the agency records that its plans accept it.');
         if (type === 'release_of_information') {
           if (!((value('categories') ?? []) as string[]).length) throw badRequest('Choose the kinds of information this release covers.');
           if (!value('recipient_name') && !value('recipient_organization_id')) throw badRequest('Name who may receive the information.');
@@ -975,14 +986,15 @@ defineObject({
     { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'recipient_state', 'recipient_address', 'care_team_member_id', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'disclosed_at', 'disclosed_by', 'document_ref', 'files', 'referral_out_id'] },
     { key: 'basis', label: 'Legal basis', columns: 2, fields: ['legal_basis', 'consent_id', 'basis_detail', 'part2_notice'] },
   ],
-  listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'recipient_state', 'purpose', 'categories', 'route', 'legal_basis', 'disclosed_by'],
+  listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'purpose', 'categories', 'legal_basis', 'disclosed_by'],
   defaultSort: { field: 'disclosed_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       if (existing && !isSystemWrite(next)) throw badRequest('Entries of the disclosure log cannot be changed. Correct the entry instead.');
       // Every entry comes through writeDisclosure (modules/compliance/disclosures.ts), after the check of its own path.
       if (!existing && !isSystemWrite(next)) throw badRequest('Log a disclosure from the member’s record, so that the sharing check runs first.');
-      if (!existing && next.legal_basis === 'none') throw badRequest('Information cannot be shared without a legal basis.');
+      // One without a legal basis is only what already happened, and says why (logDisclosure, `happened`).
+      if (!existing && next.legal_basis === 'none' && !next.basis_detail) throw badRequest('Information cannot be shared without a legal basis.');
     },
     beforeDelete: () => { throw badRequest('Entries of the disclosure log are kept and cannot be deleted. Correct the entry instead.'); },
   },

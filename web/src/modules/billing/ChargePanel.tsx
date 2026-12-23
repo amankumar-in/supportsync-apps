@@ -12,6 +12,7 @@ import { useRecord } from '../../lib/records';
 import { Choose } from '../../ui/Choose';
 import { Facts, Fold, Folds, MoreActions, Notice, Section } from '../../ui/Page';
 import { act } from '../cards/data';
+import { Service } from './Service';
 import { ChargeFunding } from './ChargeFunding';
 import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
@@ -48,7 +49,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   const run = async (work: () => Promise<unknown>, done?: string) => { setBusy(true); try { await work(); if (done) message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const shown = [...blocking(charge), ...(open ? warningsOf(charge) : [])];
   const situations = shown.map((f) => findingSituation(charge, f, {
-    canCorrect, onCorrect, onAccept: open && canEdit && mayDecide && f.code !== 'possible_overlap' ? (x) => { setFinding(x); setAsk('accept'); } : undefined,
+    canCorrect, onCorrect, onAccept: (open || (canCorrect && f.code === 'units_changed')) && canEdit && mayDecide && f.code !== 'possible_overlap' ? (x) => { setFinding(x); setAsk('accept'); } : undefined,
     other: f.code === 'possible_overlap' && open && (mayDecide || can('notes.cosign')) ? <Button size="small" onClick={() => setAsk('overlap')}>Decide</Button> : f.code === 'sensitive_disclosure' && can('phi.sensitive') ? <Button size="small" onClick={() => setAsk('disclosure')}>Record basis</Button>
       : f.code === 'manual_hold' && open && canEdit ? <Button size="small" onClick={() => setAsk('release')}>Release</Button> : f.code === 'ndc_missing' && open && canEdit ? <Button size="small" onClick={() => setAsk('drug')}>Add drug</Button> : undefined,
   }));
@@ -73,7 +74,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
     <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">Charge {charge.number}<PickTag list="line_status" value={charge.status} /></span>} extra={<MoreActions items={items} />}
       footer={main || canCorrect ? <div className="ss-drawer-footer">{canCorrect && <Button onClick={() => onCorrect(null)}>Correct</Button>}{main}</div> : null}>
       <div className="bl-charge-head">
-        <div><h2><span className="bl-code">{codeText(charge) || 'No code'}</span>{charge.charge_label ? ` ${charge.charge_label}` : ''}</h2>
+        <div><h2>{codeText(charge) || !charge.charge_label ? <Service row={charge} inline /> : charge.charge_label}</h2>
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>
         <Money value={charge.charge} strong />
       </div>
@@ -123,7 +124,7 @@ function SameDay({ charge }: { charge: Charge }) {
   return (
     <Section title="Services this day" count={list.length}>
       <DataTable<DayService> size="small" rowKey="id" dataSource={list} pagination={false} cards={['Time', 'Staff', 'Status']} opens={{ to: (s) => `${paths.charges}?tab=all&charge=${s.id}`, when: (s) => s.id !== charge.id }} columns={[
-        { title: 'Charge', render: (_, s) => <b>{s.id === charge.id ? 'This charge' : s.number}</b> }, { title: 'Time', render: (_, s) => times(s) }, { title: 'Code', render: (_, s) => <span className="bl-code">{[s.service_code, ...s.modifiers].filter(Boolean).join(' ')}</span> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Staff', dataIndex: 'staff' }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
+        { title: 'Charge', render: (_, s) => <b>{s.id === charge.id ? 'This charge' : s.number}</b> }, { title: 'Time', render: (_, s) => times(s) }, { title: 'Code', render: (_, s) => <Service row={s} short /> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Staff', dataIndex: 'staff' }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
       ]} />
     </Section>
   );
@@ -136,7 +137,7 @@ function OverlapDialog({ charge, onClose }: { charge: Charge; onClose: () => voi
       onSave={async (v) => { await act('resolve_overlap', { charge_id: charge.id, outcome: v.outcome, other_id: v.outcome === 'all_valid' ? null : v.other_id, reason: v.reason.trim() }); message.success('Decision saved'); refresh(); }}>
       {(form) => (
         <>
-          <ul className="bl-plain-list bl-form-lines">{list.map((s) => <li key={s.id}><b>{s.id === charge.id ? 'This charge' : s.number}</b> {times(s)}, <span className="bl-code">{[s.service_code, ...s.modifiers].filter(Boolean).join(' ')}</span>, {s.staff ?? 'no staff'}</li>)}</ul>
+          <ul className="bl-plain-list bl-form-lines">{list.map((s) => <li key={s.id}><b>{s.id === charge.id ? 'This charge' : s.number}</b> {times(s)}, <Service row={s} short inline />, {s.staff ?? 'no staff'}</li>)}</ul>
           <Form.Item name="outcome" label="What the review found" rules={[{ required: true, message: 'Choose what the review found.' }]}><Choose options={[{ value: 'all_valid', label: 'All services are valid', note: 'Each one can be billed.' }, { value: 'not_billable', label: 'One is not billable', note: 'It leaves billing and stays in the record.' }, { value: 'correct_time', label: 'A time is wrong', note: 'The writer of the note gets a task to correct it.' }]} /></Form.Item>
           <Form.Item noStyle dependencies={['outcome']}>{() => (['not_billable', 'correct_time'].includes(String(form.getFieldValue('outcome'))) ? <Form.Item name="other_id" label="Which one" rules={[{ required: true, message: 'Choose the service.' }]}><Choose options={list.map((s) => ({ value: s.id, label: s.id === charge.id ? `This charge, ${times(s)}` : `${s.number}, ${times(s)}` }))} /></Form.Item> : null)}</Form.Item>
           <ReasonField />

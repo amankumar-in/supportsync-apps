@@ -1,7 +1,7 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
-import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -9,10 +9,11 @@ import { useMeta } from '../../../lib/meta';
 import { Loading, errorText } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Status } from '../../../ui/Page';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
-  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; trainingGateOn: boolean; caqhAttestationDays: number | null; recredentialMonths: number | null;
+  reminderDays: number[]; credentialRules: Record<string, Rule>; trainingReminderDays: number[]; pendingCertificateGraceDays: number; caqhAttestationDays: number | null; recredentialMonths: number | null;
   screeningEveryDays: number; screeningLists: string[]; supervisionCategories: string[]; minSupervisionHoursPerWeek: number | null; maxWorkHoursPerWeek: number | null; timeOffNeedsApproval: boolean;
   confirmations: Record<string, { by: string; byName: string; at: string; source: string }>;
 }
@@ -48,9 +49,9 @@ function Body({ data }: { data: Data }) {
   const status = (key: string, set = true): ReactNode => {
     if (!(key in confirmable)) return null;
     const c = s.confirmations[key];
-    if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Tag color="green" variant="filled">Confirmed by {c.byName} · {formatDate(c.at)}</Tag></Tooltip>;
+    if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Status tone="good">Confirmed by {c.byName} · {formatDate(c.at)}</Status></Tooltip>;
     if (!set) return <Typography.Text type="secondary">Not set</Typography.Text>;
-    return <span className="wf-setting-status"><Tag color="orange" variant="filled">Not confirmed</Tag>{canEdit && <Button size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
+    return <span className="wf-setting-status"><Status tone="warn">Not confirmed</Status>{canEdit && <Button size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
   };
   const row = (label: string, control: ReactNode, confirmKey?: string, set = true) => (
     <div className="wf-setting"><span className="wf-setting-label">{label}</span><span className="wf-setting-control">{control}</span><span className="wf-setting-confirm">{confirmKey ? status(confirmKey, set) : null}</span></div>
@@ -70,7 +71,7 @@ function Body({ data }: { data: Data }) {
         {row('Exclusion lists', <Select mode="multiple" aria-label="Exclusion lists" disabled={!canEdit} value={s.screeningLists} options={options('wf_screening_list')} onChange={(v) => void patch({ screeningLists: v })} />)}
       </Card>
       <Card size="small" title="Expired credential rule" extra={status('credentialRules')}>
-        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} scroll={{ x: 'max-content' }} columns={[
+        <DataTable opens={null} size="small" rowKey="value" pagination={false} dataSource={types} cards={[]} scroll={{ x: 'max-content' }} columns={[
           { title: 'Credential type', dataIndex: 'label' },
           { title: 'When expired', key: 'r', render: (_, t) => <Select aria-label={`${t.label} rule`} className="wf-rule-select" disabled={!canEdit} value={s.credentialRules[t.value] ?? 'warn'} options={RULES} onChange={(v: Rule) => { const next = { ...s.credentialRules }; if (v === 'warn') delete next[t.value]; else next[t.value] = v; void patch({ credentialRules: next }); }} /> },
         ]} />
@@ -78,7 +79,6 @@ function Body({ data }: { data: Data }) {
       <Card size="small" title="Training">
         {row('Reminder days before due date', <Select mode="tags" aria-label="Reminder days before due date" disabled={!canEdit} value={s.trainingReminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('trainingReminderDays', v)} />, 'trainingReminderDays')}
         {row('Grace period for pending certificates (days)', number('Grace period for pending certificates (days)', 'pendingCertificateGraceDays', s.pendingCertificateGraceDays, { min: 0, max: 365 }), 'pendingCertificateGraceDays')}
-        {row('Block member access for incomplete required training', <Switch aria-label="Block member access for incomplete required training" disabled={!canEdit} checked={s.trainingGateOn} onChange={(v) => void patch({ trainingGateOn: v })} />)}
       </Card>
       <Card size="small" title="Supervision and time off">
         {row('Hour categories that count as supervision', <Select mode="multiple" aria-label="Hour categories that count as supervision" disabled={!canEdit} value={s.supervisionCategories} options={options('wf_hours_category')} onChange={(v) => void patch({ supervisionCategories: v })} />)}

@@ -42,7 +42,7 @@ export function ObjectSetup() {
   if (!d || !fields.data) return <Page><Skeleton active /></Page>;
   const reload = () => Promise.all([type.refetch(), fields.refetch()]);
   return <Page>
-    <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<Link to={`/o/${object}`}><Button>Open list</Button></Link>} />
+    <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<><Link to={`/setup/history?q=${encodeURIComponent(d.standard.label)}`}><Button>History</Button></Link><Link to={`/o/${object}`}><Button>Open list</Button></Link></>} />
     <Tabs activeKey={tab} destroyOnHidden onChange={(key) => { if (!dirty) go(key); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDirty(false); go(key); } }); }} items={[
       { key: 'fields', label: 'Fields', children: <FieldsTab object={object} /> },
       { key: 'layout', label: d.draft ? 'Page layout (draft)' : 'Page layout', children: <LayoutTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },

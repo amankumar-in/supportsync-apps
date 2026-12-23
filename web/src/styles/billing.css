@@ -528,10 +528,10 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-charge-head h2 .bl-code { font-size: inherit; }
 .bl-charge-head p { margin: var(--ss-4) 0 0; }
 .bl-needs { display: block; min-width: 16rem; max-width: 26rem; white-space: normal; }
-.bl-more-filters { display: grid; gap: var(--ss-12); width: 260px; }
+.bl-more-filters { display: grid; gap: var(--ss-12); width: 34ch; }
 .bl-more-filters .ant-select, .bl-more-filters .ant-picker { width: 100%; }
 .bl-more-filters { max-height: 65dvh; overflow-y: auto; }
-@media (min-width: 768px) { .bl-more-filters:has(> :nth-child(7)) { width: 540px; grid-template-columns: 1fr 1fr; } }
+@media (min-width: 768px) { .bl-more-filters:has(> :nth-child(7)) { width: 70ch; grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) {
   .bl-form-row, .bl-form-row.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bl-form-row:not(.is-four) { grid-template-columns: minmax(0, 1fr); }
@@ -593,6 +593,23 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-columns .ant-form-item:has(+ .ant-form-item:not(.ant-form-item-hidden)) { width: calc(50% - 30px); }
 .bl-columns .ant-form-item:not(.ant-form-item-hidden) + .ant-form-item { width: calc(50% - 30px); }
 .bl-under { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.bl-cell-item.ant-form-item { margin: 0; min-width: 180px; }
-.bl-copy-mark { position: absolute; top: 5.2in; left: 0; right: 0; text-align: center; font: 700 30pt/1 Arial, Helvetica, sans-serif; color: rgb(0 0 0 / 16%); transform: rotate(-24deg); pointer-events: none; }
+.bl-under.bl-two { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ss-stack .bl-under.bl-two { overflow: visible; -webkit-line-clamp: none; }
+.bl-cell-item.ant-form-item { margin: 0; min-width: 24ch; }
+.bl-copy-mark { position: absolute; top: 5.2in; left: 0; right: 0; text-align: center; font: 700 30pt/1 Arial, Helvetica, sans-serif; color: black; opacity: 0.16; transform: rotate(-24deg); pointer-events: none; }
 @media print { .bl-print-page > .pg-head { display: none !important; } }
+
+/* Payer files. */
+.bl-file { margin: 0; font-family: var(--ant-font-family-code); font-size: var(--ss-text-small); line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ss-ink); }
+.bl-attention { color: var(--ss-bad); }
+.bl-drop-zone.ant-upload-wrapper .ant-upload-drag { padding: var(--ss-16); }
+.bl-files { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
+.bl-files li { display: grid; gap: var(--ss-4); justify-items: start; }
+.bl-files button { border: 0; padding: 0; background: none; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; text-align: start; }
+.bl-files button:hover { text-decoration: underline; }
+.ant-drawer-body > .pg-section:first-child { margin-top: 0; }
+.bl-file-name { display: inline-block; min-width: 22ch; overflow-wrap: anywhere; }
+/* On a phone the second line of a value stands beside it, not indented below. */
+.ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }

@@ -20,7 +20,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   const { data, error, refetch } = useQuery({ queryKey: ['signing-settings'], queryFn: () => api<SigningSettings>('/api/esign/settings') });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const verbal = Form.useWatch('verbal_consent_allowed', form);
   const save = async () => {
     setBusy(true); setProblem(null);
     try { await api('/api/esign/settings', { method: 'PUT', json: await form.validateFields() }); await client.invalidateQueries({ queryKey: ['signing-settings'] }); message.success('Settings saved'); onClose(); }
@@ -38,8 +37,6 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {days('Days before the first reminder', 'first_reminder_days', 0, 60)}
             {days('Days between reminders', 'reminder_days', 0, 30)}
           </div>
-          <Form.Item name="verbal_consent_allowed" valuePropName="checked"><Checkbox>Allow verbal consent</Checkbox></Form.Item>
-          <Form.Item label="Plan’s written acceptance" name="verbal_consent_reference" rules={verbal ? [{ required: true, whitespace: true, message: 'Plan’s written acceptance is required.' }] : []} extra="The email or letter, with its date."><Input maxLength={300} /></Form.Item>
           <Form.Item name="require_meaning" valuePropName="checked"><Checkbox>Staff state the meaning of their signature</Checkbox></Form.Item>
           <Form.Item label="Lawyer approval of the electronic records notice" name="disclosure_approval" extra={data.disclosure_approval ? undefined : 'Until this is filled in, the shipped wording is a template for your lawyer.'}><Input maxLength={300} placeholder="Name and date" /></Form.Item>
         </Form>

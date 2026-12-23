@@ -1,8 +1,7 @@
 // Staff › Supervision. Follows the supervision hours logs used for BBS licensure tracking (a weekly log with totals by
 // category, signed off by the supervisor of record) and Workday time approval (a manager approves or returns a
 // submitted week).
-import { PlusOutlined, LeftOutlined, RightOutlined } from '@ant-design/icons';
-import { Alert, Badge, Button, Form, Input, Modal, Popconfirm, Progress, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Badge, Button, Form, Input, Modal, Popconfirm, Progress, Space, Tabs, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -16,6 +15,9 @@ import { RecordsCard } from '../../billing/RecordsCard';
 import { Loading, addDays, useActions, usePick, useRefreshOnSave, weekStart } from './helpers';
 import { PersonCell, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { toneOf } from '../../../ui/tone';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Card {
   user_id: string; name: string; role: string | null; supervisee_type: string | null; supervisors: Array<{ id: string; user_id: string; name: string; primary: boolean; start_date: string | null; end_date: string | null }>;
@@ -26,7 +28,7 @@ interface Entry { id: string; date: string; category: string | null; hours: numb
 
 const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', submitted: 'blue', returned: 'orange', draft: undefined };
 const round = (n: number) => Math.round(n * 100) / 100;
-const weekLabel = (monday: string) => `${formatDate(monday)} – ${formatDate(addDays(monday, 6))}`;
+const weekLabel = (monday: string) => `${formatDate(monday)} to ${formatDate(addDays(monday, 6))}`;
 
 export function SupervisionPage() {
   const [params, setParams] = useSearchParams();
@@ -93,7 +95,7 @@ function HoursLog({ userId, overview, self }: { userId: string; overview: Overvi
           { title: 'Hours', dataIndex: 'hours', align: 'right' },
           { title: 'Supervisor', dataIndex: 'supervisor', responsive: ['md'] },
           { title: 'Format', key: 'f', responsive: ['lg'], render: (_, e) => pick('supervision_format', e.format) },
-          { title: 'Status', key: 's', render: (_, e) => <Tag color={STATUS_COLOR[e.status ?? 'draft']} variant="filled">{pick('wf_hours_status', e.status ?? 'draft')}</Tag> },
+          { title: 'Status', key: 's', render: (_, e) => <Status tone={toneOf(STATUS_COLOR[e.status ?? 'draft'])}>{pick('wf_hours_status', e.status ?? 'draft')}</Status> },
           { title: 'Notes', key: 'n', responsive: ['lg'], render: (_, e) => (e.return_note ? <Typography.Text type="danger">Returned: {e.return_note}</Typography.Text> : e.notes ?? '') },
           ...(self ? [{ title: '', key: 'a', align: 'right' as const, render: (_: unknown, e: Entry) => (editable(e) ? (
             <Space size={4}>
@@ -104,15 +106,15 @@ function HoursLog({ userId, overview, self }: { userId: string; overview: Overvi
         ];
         return (
           <div className="wf-stack">
-            {!self && <Alert type="info" showIcon title={<span>Hours for <strong>{card?.name ?? 'this person'}</strong>. <Link to="/workforce/supervision">Back to my hours</Link></span>} />}
+            {!self && <Notice of={[{ tone: 'info', title: <span>Hours for <strong>{card?.name ?? 'this person'}</strong>. <Link to="/workforce/supervision">Back to my hours</Link></span> }]} />}
             <div className="wf-filters">
-              <Button aria-label="Previous week" icon={<LeftOutlined />} onClick={() => setWeek(addDays(week, -7))} />
+              <Button aria-label="Previous week" icon={<Icon name="left" />} onClick={() => setWeek(addDays(week, -7))} />
               <Typography.Text strong>{weekLabel(week)}</Typography.Text>
-              <Button aria-label="Next week" icon={<RightOutlined />} onClick={() => setWeek(addDays(week, 7))} />
+              <Button aria-label="Next week" icon={<Icon name="right" />} onClick={() => setWeek(addDays(week, 7))} />
               {week !== weekStart(today) && <Button type="link" onClick={() => setWeek(weekStart(today))}>This week</Button>}
-              {state && <Tag color={STATUS_COLOR[state]} variant="filled">{pick('wf_hours_status', state)}</Tag>}
+              {state && <Status tone={toneOf(STATUS_COLOR[state])}>{pick('wf_hours_status', state)}</Status>}
               <span className="wf-spacer" />
-              {canAdd && <Button icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add hours</Button>}
+              {canAdd && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add hours</Button>}
               {canAdd && <Button type="primary" disabled={!open.length} onClick={() => void act.save(() => api('/api/workforce/supervision/hours/submit', { json: { week } }), 'Week submitted for approval').then((ok) => ok && refresh())}>Submit week</Button>}
             </div>
             <section className="wf-figures" aria-label="Week totals">
@@ -121,13 +123,13 @@ function HoursLog({ userId, overview, self }: { userId: string; overview: Overvi
               {[...byCategory.entries()].map(([cat, hours]) => <div className="wf-figure" key={cat}><span className="wf-figure-value">{hours}</span><span className="wf-figure-label">{pick('wf_hours_category', cat)}</span></div>)}
             </section>
             {minimum != null && <Progress percent={Math.min(100, Math.round((supervision / (minimum || 1)) * 100))} size="small" status={supervision >= minimum ? 'success' : 'normal'} format={() => `${supervision} of ${minimum}`} />}
-            <DataTable<Entry> opens={{ run: (e) => void api<RecordRow>(`/api/o/supervision_hours/${e.id}`).then(setEditing).catch((x) => act.fail(x)), when: editable }} rowKey="id" size="small" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} scroll={{ x: 'max-content' }} />
+            <DataTable<Entry> opens={{ run: (e) => void api<RecordRow>(`/api/o/supervision_hours/${e.id}`).then(setEditing).catch((x) => act.fail(x)), when: editable }} rowKey="id" size="small" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} cards={[]} scroll={{ x: 'max-content' }} />
             <section aria-label="All weeks">
               <Typography.Title level={5}>All weeks</Typography.Title>
-              <DataTable opens={{ run: (w) => setWeek(w.week) }} size="small" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours logged' }} scroll={{ x: 'max-content' }}
+              <DataTable opens={{ run: (w) => setWeek(w.week) }} size="small" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours logged' }} cards={[]} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Week', key: 'w', render: (_, w) => weekLabel(w.week) }, { title: 'Total hours', dataIndex: 'total', align: 'right' }, { title: 'Supervision hours', dataIndex: 'supervision', align: 'right' },
-                  { title: 'Status', key: 's', render: (_, w) => <Tag color={STATUS_COLOR[w.status]} variant="filled">{pick('wf_hours_status', w.status)}</Tag> },
+                  { title: 'Status', key: 's', render: (_, w) => <Status tone={toneOf(STATUS_COLOR[w.status])}>{pick('wf_hours_status', w.status)}</Status> },
                 ]} />
             </section>
             <RecordForm object="supervision_hours" open={adding || Boolean(editing)} record={editing ?? undefined} defaults={{ user_id: userId, date: weekStart(today) === week ? today : week }} onClose={() => { setAdding(false); setEditing(null); }} onSaved={refresh} title={editing ? 'Edit hours' : 'Add hours'} />
@@ -163,7 +165,7 @@ function ApproveTab({ rows, loading, error }: { rows: RecordRow[]; loading: bool
   if (error) return <Loading query={{ error }}>{() => null}</Loading>;
   return (
     <div className="wf-stack">
-      <DataTable opens={{ to: (w) => `/workforce/supervision?person=${w.userId}` }} rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No pending weeks' }} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (w) => `/workforce/supervision?person=${w.userId}` }} rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No pending weeks' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Supervisee', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, w) => <Link to={`/workforce/supervision?person=${w.userId}`} className="ss-row-link">{w.name}</Link> },
           { title: 'Week', key: 'w', defaultSortOrder: 'ascend', sorter: (a, b) => a.week.localeCompare(b.week), render: (_, w) => weekLabel(w.week) },
@@ -179,7 +181,7 @@ function ApproveTab({ rows, loading, error }: { rows: RecordRow[]; loading: bool
       <Modal open={Boolean(returning)} title="Return week" okText="Return" onCancel={() => setReturning(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(returning!.userId, returning!.week, false, v.note)) setReturning(null); }).catch(() => null)}>
         <Typography.Paragraph>{returning?.name} · {returning ? weekLabel(returning.week) : ''}</Typography.Paragraph>
-        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments is required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
+        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
       </Modal>
     </div>
   );
@@ -198,10 +200,10 @@ function SuperviseesTab({ cards }: { cards: Card[] }) {
     { title: 'Approved supervision', key: 'as', responsive: ['lg'], align: 'right', render: (_, c) => c.approved_supervision },
     { title: 'Placement ends', key: 'e', responsive: ['lg'], render: (_, c) => formatDate(c.placement_end) },
     { title: 'Caseload', key: 'cl', render: (_, c) => <Link to={`/workforce/staff/${c.user_id}`}>{c.members_assigned} {c.members_assigned === 1 ? 'member' : 'members'}</Link> },
-    { title: 'Flags', key: 'f', render: (_, c) => (c.flags.length ? <Space size={4} wrap>{c.flags.map((f) => <Tooltip key={f.text} title={f.rule}><Tag color="orange" variant="filled">{f.text}</Tag></Tooltip>)}</Space> : '') },
+    { title: 'Flags', key: 'f', render: (_, c) => (c.flags.length ? <Space size={4} wrap>{c.flags.map((f) => <Tooltip key={f.text} title={f.rule}><Status tone="warn">{f.text}</Status></Tooltip>)}</Space> : '') },
     { title: 'Hours', key: 'l', render: (_, c) => <Link to={`/workforce/supervision?person=${c.user_id}`}>Open log</Link> },
   ];
-  return <DataTable<Card> opens={{ to: (c) => `/workforce/staff/${c.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={cards} pagination={false} locale={{ emptyText: 'No supervisees' }} scroll={{ x: 'max-content' }} />;
+  return <DataTable<Card> opens={{ to: (c) => `/workforce/staff/${c.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={cards} pagination={false} locale={{ emptyText: 'No supervisees' }} cards={[]} scroll={{ x: 'max-content' }} />;
 }
 
 // ---------- Supervisors of record ----------

@@ -3,7 +3,7 @@ import { SignatureOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Select, Spin, Tag, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import type { ListResult } from '../../../lib/types';
@@ -88,6 +88,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>
                       <span>{s.name} <Tag variant="filled">{KIND_LABEL[s.kind]}</Tag></span>
                       <br /><Typography.Text type={s.blocked ? 'warning' : 'secondary'}>{s.blocked ?? [s.relationship, s.note].filter(Boolean).join(' · ')}</Typography.Text>
+                      {s.blocked && s.contact_id && <><br /><Link to={`/o/member_contact/${s.contact_id}`} onClick={() => setOpen(false)}>Open their record</Link></>}
                     </Checkbox>
                   ))}
                 </Checkbox.Group>

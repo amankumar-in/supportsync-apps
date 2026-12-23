@@ -16,7 +16,7 @@ import * as staffTime from '../modules/time/staff-time.js';
 import '../modules/time/tables.js';
 import { runTimeJobs } from '../modules/time/work.js';
 
-const uuid = z.uuid(); const day = z.iso.date(); const at = z.iso.datetime({ offset: true }); const person = z.string().min(1).max(80); const words = (n: number) => z.string().trim().min(1).max(n); const maybe = (n: number) => z.string().trim().max(n).nullish(); const place = maybe(60);
+const uuid = z.uuid(); const day = z.iso.date(); const at = z.iso.datetime({ offset: true }); const person = z.string().min(1).max(80); const words = (n: number) => z.string().trim().min(1).max(n); const maybe = (n: number) => z.string().trim().max(n).nullish(); 
 const id = (request: { params: unknown }) => uuid.parse((request.params as { id: string }).id);
 const csv = (reply: FastifyReply, name: string, text: string) => reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${name}"`).header('cache-control', 'no-store').send(text);
 const period = z.object({ from: day, to: day, user_id: person.optional(), site_id: uuid.optional(), format: z.enum(['csv']).optional() });
@@ -31,7 +31,7 @@ export async function timeRoutes(app: FastifyInstance) {
   });
   // The clock
   app.get('/api/time/clock', async (request) => entries.clockState(await requireMember(request)));
-  app.post('/api/time/clock', async (request) => { const b = z.object({ action: z.enum(['in', 'meal_start', 'meal_end', 'out']), place, comment: maybe(500) }).strict().parse(request.body); return entries.punch(await requireMember(request), b.action, b); });
+  app.post('/api/time/clock', async (request) => { const b = z.object({ action: z.enum(['in', 'out']), comment: maybe(500) }).strict().parse(request.body); return entries.punch(await requireMember(request), b.action, b); });
   app.post('/api/time/clock/finish', async (request) => entries.finishShift(await requireMember(request), z.object({ end_at: at, reason: words(500) }).strict().parse(request.body)));
   // Cards
   app.get('/api/time/card', async (request) => { const ctx = await requireMember(request); const q = z.object({ user: person.optional(), period: day.optional() }).parse(request.query); return cards.openCard(ctx, q.user ?? ctx.user.id, q.period); });
@@ -47,7 +47,7 @@ export async function timeRoutes(app: FastifyInstance) {
   app.post('/api/time/card/return', async (request) => { const b = z.object({ period: day, user_id: person, note: words(500) }).strict().parse(request.body); await cards.returnCard(await requireMember(request), b.user_id, b.period, b.note); return { ok: true }; });
   app.post('/api/time/card/meal', async (request) => { await cards.decideMeal(await requireMember(request), z.object({ user_id: person, day, premium: z.boolean(), note: maybe(500) }).strict().parse(request.body)); return { ok: true }; });
   // Entries and corrections
-  app.post('/api/time/entries', async (request) => entries.changeTime(await requireMember(request), z.object({ action: z.enum(['add', 'change', 'void']), entry_id: uuid.nullish(), user_id: person, day, kind: z.enum(['work', 'meal']).optional(), start_at: at.nullish(), end_at: at.nullish(), place, reason: words(500) }).strict().parse(request.body)));
+  app.post('/api/time/entries', async (request) => entries.changeTime(await requireMember(request), z.object({ action: z.enum(['add', 'change', 'void']), entry_id: uuid.nullish(), user_id: person, day, kind: z.enum(['work', 'meal']).optional(), start_at: at.nullish(), end_at: at.nullish(), reason: words(500) }).strict().parse(request.body)));
   app.post('/api/time/entries/:id/comments', async (request) => { await entries.comment(await requireMember(request), id(request), z.object({ text: words(500) }).strict().parse(request.body).text); return { ok: true }; });
   app.post('/api/time/requests/:id/decide', async (request) => { await entries.decideRequest(await requireMember(request), id(request), z.object({ approve: z.boolean(), note: maybe(500) }).strict().parse(request.body)); return { ok: true }; });
   app.post('/api/time/requests/:id/withdraw', async (request) => { await entries.withdrawRequest(await requireMember(request), id(request)); return { ok: true }; });
@@ -86,7 +86,7 @@ export async function timeRoutes(app: FastifyInstance) {
     return { settings: await set.timeSettings(ctx.agency.id), confirmable: set.CONFIRMABLE, kinds: await reports.payKinds(ctx), people: staff.map((s) => ({ name: s.name, title: s.title, supervisor_id: s.supervisor_id, ...setup.get(s.user_id)! })) };
   });
   app.patch('/api/time/settings', async (request) => set.saveTimeSettings(await requireMember(request), z.object({
-    on: z.boolean(), period: z.enum(['weekly', 'biweekly', 'semimonthly', 'monthly']), period_start: day.nullable(), week_start: z.number().int().min(0).max(6), overtime: z.enum(['california', 'federal', 'none']), meals: z.enum(['california', 'none']), prompt: z.boolean(), max_hours: z.number().int().min(8).max(24), staff_edit: z.boolean(),
+    on: z.boolean(), period: z.enum(['weekly', 'biweekly', 'semimonthly', 'monthly']), period_start: day.nullable(), week_start: z.number().int().min(0).max(6), overtime: z.enum(['california', 'federal', 'none']), meals: z.enum(['california', 'none']), max_hours: z.number().int().min(8).max(24), staff_edit: z.boolean(),
     day_hours: z.number().min(1).max(24), holidays: z.boolean(), late_minutes: z.number().int().min(0).max(240).nullable(), codes: z.record(z.string().max(80), z.string().trim().max(40)), export_layout: z.enum(['by_kind', 'by_person']), expenses: z.boolean(), mileage: z.array(z.object({ from: day, rate: z.number().positive().max(10) })).max(50), confirm: z.object({ key: z.string().max(40), source: z.string().trim().min(3).max(300) }),
   }).partial().strict().parse(request.body)));
   app.put('/api/time/people', async (request) => { const b = z.object({ user_ids: z.array(person).min(1).max(500), clock: z.boolean().optional(), exempt: z.boolean().optional(), payroll_id: z.string().trim().max(40).nullish(), waiver_first_on: day.nullish(), waiver_second_on: day.nullish() }).strict().parse(request.body); const { user_ids, ...patch } = b; await set.savePeople(await requireMember(request), user_ids, Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))); return { ok: true }; });

@@ -11,7 +11,7 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { LookupInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
+import { Count, Head, MoreActions, Nothing, Page } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
 import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
@@ -37,7 +37,7 @@ export function SigningInboxPage() {
   const all: InboxRow[] = data ? [...new Map([...data.waiting, ...data.drafts, ...data.completed, ...data.closed, ...data.mine].map((r) => [r.id, r])).values()] : [];
   const rows: Record<Tab, InboxRow[]> = { mine: data?.mine ?? [], waiting: data?.waiting ?? [], drafts: data?.drafts ?? [], completed: data?.completed ?? [], all };
   const q = search.trim().toLowerCase();
-  const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!q || `${r.number} ${r.title} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
+  const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!q || `${r.number} ${r.title} ${r.member_name ?? ''} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
   const asked = params.get('tab') as Tab | null;
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
@@ -48,8 +48,10 @@ export function SigningInboxPage() {
     catch (e) { message.error(errorText(e)); } finally { setOpening(null); }
   };
 
-  const name: TableColumnsType<InboxRow>[number] = { title: 'Signature request', key: 'title', render: (_, r) => <div className="sg-name"><b>{r.title}</b><small>{r.number}</small></div> };
-  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}{r.signers?.some((s) => s.staff_explain_needed) && <> <Status tone="warn">Needs explanation</Status></>}</> };
+  // Whose it is comes first, then what it is.
+  const whose = (r: InboxRow) => r.member_name || (r.signers ?? []).map((s) => s.name).join(', ') || r.title;
+  const name: TableColumnsType<InboxRow>[number] = { title: 'Name', key: 'title', render: (_, r) => <div className="sg-name"><b>{whose(r)}</b><small>{r.title} · {r.number}</small></div> };
+  const people: TableColumnsType<InboxRow>[number] = { title: 'Waiting for', key: 'waiting', render: (_, r) => <>{(r.waiting_on ?? []).join(', ')}</> };
   const when = (title: string, key: 'sent_at' | 'expires_at' | 'completed_at'): TableColumnsType<InboxRow>[number] => ({ title, dataIndex: key, render: (v: string | null) => (v ? formatDate(v) : '') });
   const status: TableColumnsType<InboxRow>[number] = { title: 'Status', dataIndex: 'status', render: (v: string) => <RequestStatus value={v} /> };
   const owner: TableColumnsType<InboxRow>[number] = { title: 'Sent by', dataIndex: 'owner_id', render: (v: string | null) => (v ? personName(v) : '') };
@@ -66,8 +68,8 @@ export function SigningInboxPage() {
   // On a phone a row is the name, its status and one quiet line. An end date is said only when it is close.
   const near = (r: InboxRow) => (r.expires_at && ['sent', 'viewed', 'partly_signed'].includes(r.status) && dayjs(r.expires_at).diff(agencyToday(), 'day') <= 7 ? `Expires ${formatDate(r.expires_at)}` : null);
   const line: TableColumnsType<InboxRow>[number] = {
-    title: 'Signature request', key: 'title', render: (_, r) => (
-      <div className="sg-name"><b>{r.title}</b><span className="sg-line"><RequestStatus value={r.status} /><small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
+    title: 'Name', key: 'title', render: (_, r) => (
+      <div className="sg-name"><b>{whose(r)}</b><small>{r.title}</small><span className="sg-line"><RequestStatus value={r.status} /><small>{[r.waiting_on?.length && `Waiting for ${r.waiting_on.join(', ')}`, r.sent_at && formatDate(r.completed_at ?? r.sent_at), near(r)].filter(Boolean).join(' · ') || r.number}</small></span></div>
     ),
   };
   return (

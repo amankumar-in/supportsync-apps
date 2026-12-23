@@ -21,6 +21,8 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | My billing fixes `/billing/fixes` | 2026-12-23 | nothing opens on it; looked at on web and phone | |
 | Claims `/billing/claims` with its tabs, filter, check results and rebilling panel | 2026-12-23 | looked at by hand on web, tablet and phone | |
 | Claim `/billing/claims/:id` with its tabs and dialogs | 2026-12-23 | paper and website claim walked to the payer's answer on web; tablet and phone looked at | the UB-04 section and the attachment dialogs not yet looked at |
+| Batches `/billing/batches` with its tabs, batch `/billing/batches/:id` with its menu, dialogs and file panel | 2026-12-23 | every dialog opened on web; an answer imported to the end; web, tablet, phone, light and dark | A batch that goes by a connection was walked to the refusal only: no connection sends from a demo |
+| Payer files `/billing/files`, a file, Import acknowledgment | 2026-12-23 | looked at on web, tablet and phone, light and dark | |
 | Print claims `/billing/claims/print` | 2026-12-23 | looked at on web and phone | |
 | `/plan-forms/:id` (completed on the screen) | 2026-12-23 | 1 menu, 9 dialogs by a walk from draft to rejection | `e2e/open-all.mjs` opens only what the state offers; the dialogs were opened one by one |
 | `/plan-forms/for`, the list of plan forms on a case and a referral | 2026-12-23 | 1 menu, 1 folded list | |
@@ -35,12 +37,14 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | Every question kind to a typed signature; offline and back; files; wrong dates, expired, closed, already sent; hand-over list and return (web, phone, dark) | Access code not used; recording audio only as a file |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | Signed in, opened, carried answers marked, sent (phone; web and dark earlier) | |
 | Member, Care, Assessments | 2026-12-23 | Assigned by hand, by booking and by time point; three groups (web light, phone dark) | |
-
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/reports/schedules` (Schedules, Run history), `/reports/runs/:id`, the Schedule panel on a report and a dashboard | 2026-12-23 | Set up, run and opened from start to end on web; list looked at on phone in dark | |
 | `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
 | `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
 | `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
 | `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |
+| Form dialogs: new, clone, import, questions import, assign, packet, form settings, start; side-by-side canvas and builder menu | 2026-12-23 | Opened on web and phone (scratchpad/shots/forms_final.png) | |
+| `/compliance/records/:id`: copies, inspection, correction, accounting, third party; the member website’s Request my records | 2026-12-23 | Every step dialog, letter editor, menu, item menu, reviewer’s Withhold, Files, History (web light, phone dark; member website in English and Spanish on a phone) | The list `/compliance?tab=records` gets its new frame with the compliance home |
 | `/compliance/disclosures` (Disclosures, Refused), one entry (`/o/disclosure/:id`), Member > Documents > Consents and disclosures: the disclosures part | 2026-12-23 | Log disclosure, discard question, Correct entry, Leave out of accounting, Request accounting, menu (web light, phone dark) | The consent parts of the member tab are the consents area’s |
 | `/notes` (My drafts, To co-sign, All notes, By author, To code, Psychotherapy) | 2026-12-23 | Menus, Filter, favorite picks, drop-downs, psychotherapy and coding panels (web, phone; dark by hand) | Release printing not opened |
 | `/notes/new`, quick note | 2026-12-23 | Menu, drop-downs, calendar (web, phone) | Dark not looked at |
@@ -52,4 +56,17 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
+| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR (web, phone) | Print view looked at in light only |
+| `/setup/forms` and the form builder | 2026-12-23 | Menus, new form, form settings, question library, import, publish, field panels, all six tabs (web, phone) | Scoring, Logic, and Versions seen with no rules or one version |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
+| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
+| Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
+| `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/workforce/time` (My time card, Team, Staff time, Reports, Payroll files) | 2026-12-23 | Walked by hand: a day, add hours, add a row; web, phone, dark | The clock is one button, also on a phone |
+| `/workforce/time-off` with its five tabs | 2026-12-23 | Walked by hand: request, decide; web, phone, dark | |
+| `/admin/time-cards` (General, Staff) | 2026-12-23 | Web, phone | The other three tabs restyled, not looked at |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |
+| `/o/episode/:id`, Program tab | 2026-12-23 | ECM, Community Supports and asthma cases; custody and release, transfer, delivery, remediation and amendment dialogs (web, tablet, phone; light, phone dark) | Reentry program case seen only through its custody parts |
+| `/closing/:episode` | 2026-12-23 | From the decision to the closed case with a second person approving; discussion, reasons, handoff, reassign, short notice, plan's response, amendment (web, tablet, phone; light, phone dark) | Walked to the end with the plan's Form E, short notice, and a made-up answer; closed on its end date |
+| Setup history `/setup/history` | 2026-12-23 | List, filters, a change, compare, undo, export (web); list and a change (phone) | |
+| Picklists `/setup/lists`, `/setup/lists/:key` | 2026-12-23 | Add, change with color and start date, drag, delete, locked list, history (web); both pages (phone, dark) | Deactivate by hand in the browser (tested on the server) |

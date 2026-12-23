@@ -4,9 +4,9 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import {
-  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicSignedCopy, publicState,
+  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicScan, publicSignedCopy, publicState,
   documentSettings, placeHelp, recordVerbal, remind, requestDetail, saveSetup, sendRequest, SIGNER_ROLES, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
 } from './esign.js';
 import { lockHandedOver, unlockRoute } from './handover.js';
@@ -104,15 +104,16 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/esign/requests/:id/my-link', async (request) => myLink(await requireMember(request), request.params.id));
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/link', async (request) => issueLink(await requireMember(request), request.params.id, request.params.signer));
-  app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/in-person', async (request) => startInPerson(await requireMember(request), request.params.id, request.params.signer));
+  app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/in-person', async (request) => startInPerson(await requireMember(request), request.params.id, request.params.signer, z.object({ visit_id: z.string().uuid().nullable().optional() }).parse(request.body ?? {}).visit_id ?? null));
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/explained', async (request) => {
     const ctx = await requireMember(request);
-    await staffExplained(ctx, request.params.id, request.params.signer, z.object({ note: z.string().max(1000) }).parse(request.body).note);
+    const body = z.object({ note: z.string().max(1000), way: z.enum(['in_person', 'phone']).optional() }).parse(request.body);
+    await staffExplained(ctx, request.params.id, request.params.signer, body.note, body.way);
     return requestDetail(ctx, request.params.id);
   });
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/verbal', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ witness: z.string().max(160), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
+    const body = z.object({ witness: z.string().max(160).nullable().optional(), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
     await recordVerbal(ctx, request.params.id, request.params.signer, body);
     return requestDetail(ctx, request.params.id);
   });
@@ -143,7 +144,7 @@ export async function esignRoutes(app: FastifyInstance) {
   app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return documentSettings(ctx.agency); });
   app.put('/api/esign/settings', async (request) => {
     const body = z.object({
-      verbal_consent_allowed: z.boolean(), verbal_consent_reference: z.string().max(300), signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
+      signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
       expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300),
     }).partial().parse(request.body);
     return saveSigningSettings(await requireMember(request), body);
@@ -213,7 +214,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/explain', async (request) => {
     throttle(request);
-    return publicExplain(request.params.token, z.object({ answer: z.string().max(300) }).parse(request.body).answer, request.ip);
+    return publicExplain(request.params.token, z.object({ answer: z.string().max(300).optional() }).parse(request.body ?? {}).answer ?? '', request.ip);
   });
   app.get<{ Params: { token: string } }>('/api/public/sign/:token/document', async (request, reply) => {
     throttle(request);
@@ -228,6 +229,11 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/decline', async (request) => {
     throttle(request);
     return publicDecline(request.params.token, z.object({ reason: z.string().max(1000) }).parse(request.body).reason, request.ip);
+  });
+  app.get<{ Params: { token: string } }>('/api/public/sign/:token/scan', async (request, reply) => {
+    throttle(request);
+    const file = await publicScan(request.params.token, request.ip);
+    return reply.header('content-type', file.mime).header('content-disposition', `attachment; filename="${file.name.replace(/[^\w .-]/g, '')}"`).header('cache-control', 'no-store').send(file.bytes);
   });
   app.get<{ Params: { token: string } }>('/api/public/sign/:token/copy', async (request, reply) => {
     throttle(request);
@@ -250,7 +256,7 @@ export async function esignRoutes(app: FastifyInstance) {
     if (request.query.member) add('s.member_id = ?', request.query.member);
     if (request.query.q?.trim()) add(`(s.destination ilike ? or s.number ilike $${params.length + 1} or s.ack_reference ilike $${params.length + 1} or d.name ilike $${params.length + 1})`, `%${request.query.q.trim()}%`);
     where.push(mayName(ctx, (v) => { params.push(v); return `$${params.length}`; }));
-    if (ctx.role.record_access !== 'all') add('(s.owner_id = ? or s.sent_by = $' + (params.length + 1) + ')', ctx.user.id);
+    const p = (v: unknown) => `$${params.push(v)}`; where.push(`(s.sent_by = ${p(ctx.user.id)} or ${openSql(ctx, 'document_send', 's.id', p)})`);
     const sends = await query(
       `select s.id, s.number, s.document_id, d.name as document_name, d.version as current_version, s.document_version, s.file_sha256, s.member_id, s.destination, s.destination_detail, s.route, s.status, s.sent_by, s.sent_at,
               s.ack_reference, s.ack_date, s.ack_recorded_by, s.outcome_reason, s.retry_of_id, s.retry_reason, s.note

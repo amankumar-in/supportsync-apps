@@ -2,7 +2,7 @@
 // template may rename, reorder and add columns but never drop one. A county's invoice follows the format of its signed contract; the units
 // of its classes, and which go on it, are read from the county referral (claim-county.ts). Every cell of the workbook is text, so that a number starting with zero stays whole.
 import { z } from 'zod';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';

@@ -60,7 +60,7 @@ const STYLES: Array<[LineKind, string]> = [['text', 'Text'], ['h1', 'Heading'], 
 const TESTS: Array<{ value: Test; label: string }> = [{ value: 'filled', label: 'is filled' }, { value: 'empty', label: 'is empty' }, { value: 'is', label: 'is' }, { value: 'not', label: 'is not' }];
 type Asking = { at: number | null; kind: 'field'; path: string; filters: string; fallback: string } | { at: number | null; kind: 'if'; condition: Condition } | { at: number; kind: 'raw'; code: string };
 
-/** Works inside a Form.Item (value, onChange) and by itself. */
+/** Works inside a Form.Item (value, onChange) and by itself. A letter that is already filled in passes no groups: then only its words and headings can be changed. */
 export function MergeEditor({ value = '', onChange, groups, label, disabled, id }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string }) {
   const [ask, setAsk] = useState<Asking | null>(null); const last = useRef(value); const told = useRef(onChange); useEffect(() => { told.current = onChange; });
   const editor = useEditor({
@@ -98,12 +98,12 @@ export function MergeEditor({ value = '', onChange, groups, label, disabled, id 
         {!disabled && (
           <div className="dc-bar" role="toolbar" aria-label="Formatting">
             <Dropdown trigger={['click']} menu={{ items: STYLES.map(([kind, l]) => ({ key: kind, label: l, onClick: () => editor.chain().focus().updateAttributes('line', { kind, indent: '' }).run() })) }}><button type="button" className="dc-tool dc-style">{STYLES.find(([k]) => k === s.kind)?.[1] ?? 'Page break'}<Icon name="down" size={12} /></button></Dropdown>
-            <button type="button" className="dc-tool dc-style" onClick={() => setAsk({ at: null, kind: 'field', path: '', filters: '', fallback: '' })}><Icon name="plus" />Field</button>
+            {groups.length > 0 && <><button type="button" className="dc-tool dc-style" onClick={() => setAsk({ at: null, kind: 'field', path: '', filters: '', fallback: '' })}><Icon name="plus" />Field</button>
             <Dropdown trigger={['click']} menu={{ items: [
               { key: 'if', label: 'Condition', onClick: () => setAsk({ at: null, kind: 'if', condition: { path: '', test: 'filled', value: '' } }) },
               ...(lists.length ? [{ key: 'list', label: 'List', children: lists.map((g) => ({ key: g.key, label: nameOf(g.key, groups), onClick: () => surround(`#each ${g.key}`, '/each', true) })) }] : []),
               { key: 'break', label: 'Page break', onClick: () => editor.chain().focus().insertContent([{ type: 'line', attrs: { kind: 'break', indent: '' } }, { type: 'line' }]).run() },
-            ] }}><button type="button" className="dc-tool dc-style"><Icon name="plus" />Insert</button></Dropdown>
+            ] }}><button type="button" className="dc-tool dc-style"><Icon name="plus" />Insert</button></Dropdown></>}
             {(['undo', 'redo'] as const).map((k) => <Tooltip key={k} title={k === 'undo' ? 'Undo' : 'Redo'}><button type="button" className="dc-tool" aria-label={k === 'undo' ? 'Undo' : 'Redo'} disabled={!s[k]} onMouseDown={(e) => e.preventDefault()} onClick={() => editor.chain().focus()[k]().run()}><Icon name={k === 'undo' ? 'undo' : 'refresh'} /></button></Tooltip>)}
           </div>
         )}

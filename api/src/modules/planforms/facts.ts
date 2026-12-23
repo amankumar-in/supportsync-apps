@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { powerProblem } from '../documents/who-signs.js';
 import { contactProblem } from '../portal/access.js';
 import { CONFIDENTIAL_ADDRESS_WHY, memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
@@ -172,6 +173,9 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
     if (c.is_guardian !== true && c.may_sign !== true) return 'This person has no authority to act for the member on record.';
     if (!c.authority_verified_on) return 'This person’s authority to act for the member has not been checked.';
     if (s.age !== null && s.age >= 18 && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(String(c.relationship ?? '')) && c.is_guardian !== true) return 'The member is an adult: a parent or caregiver needs documented legal authority.';
+    // A power of attorney for money only names nobody for care.
+    const paper = s.age !== null && s.age >= 18 ? powerProblem(c.authority_basis as string | null, c.authority_covers as string | null) : null;
+    if (paper) return paper;
     return over(c);
   };
   const personName = (c: Row) => `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim();
@@ -240,13 +244,15 @@ export function ab133Criteria(s: Subject): { managed_care: boolean; bh_services:
   return { managed_care: e.ab133_managed_care === true, bh_services: e.ab133_bh_services === true, ji_prerelease: e.ab133_ji_prerelease === true };
 }
 
+/** The one program a form is for, or null when it is for all. The plan's set says it for a form that does not. */
+export function formProgram(form: FormDef, owner: FormSet): string | null { const p = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program); return p === 'any' ? null : p ?? null; }
 /** Why this form cannot be made for this case, or null when it can. */
 export function refusal(s: Subject, form: FormDef): string | null {
   if (!s.payer) return 'No payer is on this case, so the plan’s forms do not apply yet.';
   const owner = s.sets.find((set) => set.forms.some((f) => f.id === form.id));
   const plan = owner?.plan ?? s.set?.plan ?? 'the plan';
   if (!owner) return `This form does not apply to ${String(s.payer.name)}.`;
-  const forProgram = form.program ?? (owner.statewide || owner.key === 'state' ? null : owner.program === 'any' ? null : owner.program);
+  const forProgram = formProgram(form, owner);
   if (forProgram && s.program && forProgram !== s.program) return `This form is for ${programName(forProgram)}. The case is in ${programName(s.program)}.`;
   if (form.kind === 'consent' && !s.member) return 'Link the referral to a member first.';
   if (form.kind === 'consent' && form.consentType) {

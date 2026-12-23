@@ -19,7 +19,7 @@ export const fieldTypes = [
   'short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no',
   'scale', 'matrix', 'table', 'signature', 'file', 'calculated', 'score', 'heading', 'instructions', 'lookup',
   'address', 'phone', 'email',
-  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'barcode',
+  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'pdf', 'barcode',
 ] as const;
 export type FormFieldType = (typeof fieldTypes)[number];
 
@@ -81,6 +81,10 @@ export interface FormField {
   /** score: key of the score (see FormDefinition.scoring) this field displays. */
   score?: string;
   /** lookup: record type to search (member, organization, contact, user, diagnosis, medication). */
+  /** date: show the person's age beside it (a date of birth). */
+  showAge?: boolean;
+  /** pdf: a PDF kept in Documents, shown inside the form. */
+  document?: { id: string; name: string };
   lookup?: { object: string; filters?: Array<{ field: string; op: string; value: unknown }> };
   validation?: FieldValidation;
   /** Display hint for the page: number of columns this field spans, or "matrix" to render a run of same-option questions as a grid. */
@@ -700,10 +704,10 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       const day = (value as string).slice(0, 10);
       if (v.notFuture && scope.today && day > scope.today) return `${label}: the date cannot be in the future.`;
       if (v.notPast && scope.today && day < scope.today) return `${label}: the date cannot be in the past.`;
-      if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${v.minDate}.`;
-      if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${v.maxDate}.`;
-      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${shiftDay(scope.today, v.minDaysFromToday)}.`;
-      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${shiftDay(scope.today, v.maxDaysFromToday)}.`;
+      if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${dayWords(v.minDate)}.`;
+      if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${dayWords(v.maxDate)}.`;
+      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${dayWords(shiftDay(scope.today, v.minDaysFromToday))}.`;
+      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${dayWords(shiftDay(scope.today, v.maxDaysFromToday))}.`;
       if (v.notBeforeField) {
         const other = lookupValue(v.notBeforeField, scope);
         if (typeof other === 'string' && parseDay(other) !== null && day < other.slice(0, 10)) return `${label}: the date is earlier than allowed.`;
@@ -1060,6 +1064,33 @@ export function planWriteback(def: FormDefinition, values: Answers, current: Rec
 // Print / PDF payload
 // ---------------------------------------------------------------------------------------------
 
+// How a value reads: dates, times and numbers as the rest of the product writes them, in the form's language. What is stored stays as it was.
+const localeOf = (lang: Lang) => (lang === 'es' ? 'es-US' : 'en-US');
+/** A plain date is read as written, never shifted by a time zone. Anything that is not a date is left as it is. */
+export function dayWords(value: unknown, lang: Lang = 'en'): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(value ?? ''));
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(localeOf(lang), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : String(value ?? '');
+}
+export function clockWords(value: unknown): string {
+  const m = /^(\d{1,2}):(\d\d)/.exec(String(value ?? ''));
+  return m ? `${((Number(m[1]) + 11) % 12) + 1}:${m[2]} ${Number(m[1]) < 12 ? 'AM' : 'PM'}` : String(value ?? '');
+}
+/** A moment the system stamped, on California's clock. */
+const momentWords = (value: unknown, lang: Lang) => { const at = new Date(String(value)); return Number.isNaN(at.getTime()) ? String(value) : at.toLocaleString(localeOf(lang), { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }); };
+const numberWords = (value: unknown, lang: Lang) => { const n = Number(value); return value === '' || !Number.isFinite(n) ? String(value) : n.toLocaleString(localeOf(lang), { maximumFractionDigits: 10 }); };
+const phoneWords = (value: unknown) => { const d = String(value).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(value); };
+
+/** Whole years from a date of birth to a day. */
+export function ageOn(birth: unknown, today: string): number | null {
+  const b = /^(\d{4})-(\d\d-\d\d)/.exec(String(birth ?? ''));
+  if (!b || !/^\d{4}-\d\d-\d\d/.test(today)) return null;
+  const years = Number(today.slice(0, 4)) - Number(b[1]) - (today.slice(5, 10) < b[2]! ? 1 : 0);
+  return years >= 0 && years < 150 ? years : null;
+}
+
+/** A whole date written as it is stored reads as a date wherever it turns up: a typed cell, a hidden value, a short answer filled from the record. */
+const written = (value: unknown, lang: Lang) => (typeof value === 'string' && /^\d{4}-\d\d-\d\d$/.test(value) ? dayWords(value, lang) : String(value));
+
 export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'): string {
   if (isEmpty(value)) return '';
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
@@ -1067,14 +1098,20 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'yes_no': return normalizeYesNo(value) === 'yes' ? (lang === 'es' ? 'Sí' : 'Yes') : 'No';
     case 'ranking': return (value as unknown[]).map((v, i) => `${i + 1}. ${optionLabel(v)}`).join('; ');
     case 'person_name': { const p = value as Record<string, unknown>; return [p.prefix, p.first, p.middle, p.last, p.suffix].filter((x) => !isEmpty(x)).join(' '); }
-    case 'date_range': { const r = value as Record<string, unknown>; return `${r.from ?? ''} – ${r.to ?? ''}`; }
-    case 'datetime': return String(value).replace('T', ' ').slice(0, 16);
-    case 'currency': { const n = toNum(value); return n === null ? String(value) : `$${n.toFixed(2)}`; }
+    case 'date': return dayWords(value, lang);
+    case 'time': return clockWords(value);
+    case 'date_range': { const r = value as Record<string, unknown>; return `${dayWords(r.from, lang)} – ${dayWords(r.to, lang)}`; }
+    case 'datetime': { const [day, time] = String(value).split('T'); return time ? `${dayWords(day, lang)} ${clockWords(time)}` : dayWords(day, lang); }
+    case 'timestamp': return momentWords(value, lang);
+    case 'phone': return phoneWords(value);
+    case 'number': return numberWords(value, lang);
+    case 'calculated': return typeof value === 'number' ? numberWords(value, lang) : /^\d{4}-\d\d-\d\d$/.test(String(value)) ? dayWords(value, lang) : String(value);
+    case 'currency': { const n = toNum(value); return n === null ? String(value) : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
     case 'terms': return value === 'accepted' ? (lang === 'es' ? 'Aceptado' : 'Accepted') : '';
     case 'body_map': return (value as BodyMark[]).map((m, i) => `${i + 1}. ${m.side}${m.note ? `: ${m.note}` : ''}`).join('; ');
     case 'grid': return (field.rows ?? []).map((r) => {
       const a = (value as Record<string, unknown>)[r.key]; const cell = field.grid?.cell ?? 'single';
-      const words = isEmpty(a) ? '—' : cell === 'single' ? optionLabel(a) : cell === 'checkbox' ? (a as unknown[]).map(optionLabel).join(', ') : (field.grid?.cols ?? []).map((c) => `${tr(c.label, lang)}: ${cell === 'dropdown' ? optionLabel((a as Record<string, unknown>)[c.key] ?? '—') : (a as Record<string, unknown>)[c.key] ?? '—'}`).join(', ');
+      const words = isEmpty(a) ? '—' : cell === 'single' ? optionLabel(a) : cell === 'checkbox' ? (a as unknown[]).map(optionLabel).join(', ') : (field.grid?.cols ?? []).map((c) => `${tr(c.label, lang)}: ${cell === 'dropdown' ? optionLabel((a as Record<string, unknown>)[c.key] ?? '—') : written((a as Record<string, unknown>)[c.key] ?? '—', lang)}`).join(', ');
       return `${tr(r.label, lang)}: ${words}`;
     }).join('\n');
     case 'initials': return String((value as Record<string, unknown>).name ?? '');
@@ -1083,10 +1120,10 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'matrix': return (field.rows ?? []).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
     case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang) || '—'}`).join(', ')}`).join('\n');
     case 'address': { const a = value as Record<string, unknown>; return [a.street, a.unit, a.city, a.state, a.zip].filter((x) => !isEmpty(x)).join(', '); }
-    case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${String(s.signedAt)})` : ''}`; }
+    case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');
     case 'lookup': return typeof value === 'object' ? String((value as Record<string, unknown>).name ?? (value as Record<string, unknown>).id ?? '') : String(value);
-    default: return String(value);
+    default: return written(value, lang);
   }
 }
 

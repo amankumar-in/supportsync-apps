@@ -12,6 +12,9 @@ import { env } from '../env.js';
 
 const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('cf-connecting-ip') ?? request?.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ?? null, userAgent: request?.headers.get('user-agent') ?? null });
 
+/** The code of a reset link, wherever it stands: Better Auth takes it from the address too, so a check that reads only the body is walked around. */
+export const resetToken = (ctx: { body?: unknown; query?: unknown }): string | null => { const from = (x: unknown) => { const t = (x as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t ? t : null; }; return from(ctx.body) ?? from(ctx.query); };
+
 export const auth = betterAuth({
   appName: 'SupportSync',
   baseURL: env.BETTER_AUTH_URL,
@@ -50,7 +53,7 @@ export const auth = betterAuth({
   hooks: {
     // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
     before: createAuthMiddleware(async (ctx) => {
-      const body = (ctx.body ?? {}) as { email?: string; newPassword?: string; token?: string };
+      const body = (ctx.body ?? {}) as { email?: string; newPassword?: string };
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
         if (!until) return;
@@ -59,8 +62,9 @@ export const auth = betterAuth({
       }
       if ((ctx.path !== '/change-password' && ctx.path !== '/reset-password') || typeof body.newPassword !== 'string') return;
       let userId: string | null = null;
-      if (ctx.path === '/reset-password' && body.token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${body.token}`]))[0]?.value ?? null;
-      else userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
+      const token = ctx.path === '/reset-password' ? resetToken(ctx) : null;
+      if (token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${token}`]))[0]?.value ?? null;
+      else if (ctx.path === '/change-password') userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
       if (!userId) return;
       const problem = await passwordProblem(body.newPassword, { userId });
       if (problem) throw new APIError('BAD_REQUEST', { code: 'PASSWORD_REFUSED', message: problem });

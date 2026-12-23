@@ -1,7 +1,7 @@
 // Workforce rules with no database. All people and numbers are fictional.
 import { describe, expect, it } from 'vitest';
 import {
-  blocksAccess, buildOrgTree, credentialState, evaluateCredentialGate, evaluateTrainingGate, expiryStatus, matchLeie, matrixCell, missingSource, nextDue,
+  neededFirst, buildOrgTree, credentialState, evaluateCredentialGate, evaluateTrainingGate, expiryStatus, matchLeie, matrixCell, missingSource, nextDue,
   normalizeLeadDays, parseLeie, reminderDue, requirementApplies, requirementStatus, supervisionWeeks, weekStart, type RequirementLike,
 } from '../../src/modules/workforce/logic.js';
 
@@ -82,10 +82,10 @@ describe('training requirements', () => {
     expect(requirementStatus(req({ source_changed: true }))).toBe('to_confirm_source_changed');
     expect(requirementStatus(req({ label: 'recommended' }))).toBe('not_required');
   });
-  it('blocks access only when confirmed, chosen and approved by the Privacy Officer', () => {
-    expect(blocksAccess(req({ gate_blocking: true, gate_approved_by: 'u-po' }))).toBe(true);
-    expect(blocksAccess(req({ gate_blocking: true }))).toBe(false);
-    expect(blocksAccess(req({ gate_blocking: true, gate_approved_by: 'u-po', source_verified_by: null }))).toBe(false);
+  it('is needed first only when chosen and its source is confirmed', () => {
+    expect(neededFirst(req({ gate_blocking: true }))).toBe(true);
+    expect(neededFirst(req())).toBe(false);
+    expect(neededFirst(req({ gate_blocking: true, source_verified_by: null }))).toBe(false);
   });
   it('applies by role and program', () => {
     const person = { roleKey: 'care_manager', programIds: ['p-ecm'] };

@@ -64,9 +64,9 @@ describe.skipIf(!url)('compliance registers', () => {
     const contact = items.find((i) => i.object === 'member_contact') ?? items[0]!;
     await expect(requests.decideItem(officer, r.id, contact.id, { action: 'leave_out' })).rejects.toThrow(/whole record/);
     await requests.decideItem(officer, r.id, contact.id, { action: 'ask', reason: 'Names another person', reviewer: reviewer.user.id });
-    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/still has to decide on 1 record/);
-    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Ground' })).rejects.toThrow(/License number/);
-    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Ground', license: 'ZZ-100' });
+    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/not open/);
+    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/License number/);
+    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person', license: 'ZZ-100' });
     const built = await steps(officer, 'records_request', r.id, 'packet');
     expect(built).toMatchObject({ status: 'ready', some_withheld: true });
     const doc = await get('document', String(built.packet_id));
@@ -74,9 +74,8 @@ describe.skipIf(!url)('compliance registers', () => {
     const pdf = await PDFDocument.load(await readBlob(agencyId, String(doc.sha256)));
     expect(pdf.getPageCount()).toBe(items.length); // the contents page and one page for each record but the withheld one
     expect(pdf.catalog.get(PDFName.of('Outlines'))).toBeTruthy();
-    await expect(steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 5 })).rejects.toThrow(/\$0/);
-    const done = await steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 0 });
-    expect(done).toMatchObject({ status: 'completed', late: false, member_note: 'Some records were not included. You can ask why and ask for a review.' });
+    const done = await steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 5, letter: 'Dear Zztest Hale,\n\nSome records are not included.' }); // a fee is not asked for, and none is taken
+    expect(done).toMatchObject({ status: 'completed', fee: 0, late: false, member_note: 'Some records were not included. You can ask why and ask for a review.' });
     expect(await get('disclosure', String(done.disclosure_id))).toMatchObject({ member_id: member, legal_basis: 'member_request', purpose: 'member_request' });
   });
 
@@ -91,7 +90,7 @@ describe.skipIf(!url)('compliance registers', () => {
   });
 
   it('counts in a report only the rows the reader could open in a list', async () => {
-    const { runReport } = await import('../../src/modules/reports/run.js'); const { normalizeDefinition } = await import('../../src/modules/reports/library.js');
+    const { runReport } = await import('../../src/modules/reports/run.js'); const { normalizeDefinition } = await import('../../src/modules/reports/library-parts.js');
     const { reportConcern } = await import('../../src/modules/compliance/privacy.js'); await reportConcern(worker, { category: 'other', what_happened: 'A door was left open.' });
     const total = async (ctx: Ctx, object: string) => { const r = await runReport({ ...ctx, can: (p: string) => ctx.can(p) || p.endsWith('.view') } as Ctx, normalizeDefinition({ object, rows: [], measures: [{ id: 'count', fn: 'count' }] } as never), { details: false }); return r.rows.find((x) => x.total)!.cells.total!.v[0]; };
     const [all] = await db.query<{ n: number; mine: number }>(`select count(*)::int as n, count(*) filter (where subject_user_id is distinct from $2)::int as mine from o_grievance where agency_id = $1 and deleted_at is null`, [agencyId, officer.user.id]);
