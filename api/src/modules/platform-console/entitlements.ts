@@ -26,6 +26,8 @@ export const MODULE_CATALOG: CatalogEntry[] = [
   { key: 'portal', name: 'Member app', description: 'The member-facing app: to-dos, messages, appointments, documents and records requests.', scope: 'tenant' },
   { key: 'compliance', name: 'Compliance tools', description: 'Incident register, training tracking and policy attestations.', scope: 'tenant' },
   { key: 'workforce', name: 'Workforce and grants', description: 'Credentials, training, time cards and grants.', scope: 'tenant' },
+  { key: 'foster', name: 'Foster care', description: 'Homes, placements, court dates, visits, home training and placement statements.', scope: 'tenant' },
+  { key: 'assistant', name: 'Assistant and AI writing', description: 'The chat beside every page, writing help and prepared drafts. Nothing it writes counts until a person accepts it.', scope: 'tenant' },
   { key: 'telehealth', name: 'Telehealth, recording and AI assistance', description: 'Video visits, recording and AI note help. Stays off until the recording and AI consent conditions are met.', scope: 'tenant' },
   { key: 'forms.statewide_prefill', name: 'Statewide form prefill', description: 'Prefill of statewide forms from verified facts (readiness level 1).', scope: 'tenant' },
   { key: 'forms.plan_pack', name: 'Health plan form pack', description: 'Prefill of one health plan’s own forms. Offered only at readiness level 2 or higher.', scope: 'cell' },
@@ -36,12 +38,12 @@ export const NEVER_GATED = MODULE_CATALOG.filter((m) => m.neverGated).map((m) =>
 export const catalogEntry = (key: string) => MODULE_CATALOG.find((m) => m.key === key);
 
 export interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: 'package' | 'manual'; packageVersion?: string | null; reason?: string | null }
-export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant> }
+export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant>; /** A change that takes effect on a later day. Until then the agency keeps what it has. */ next?: (Omit<Entitlements, 'next'> & { from: string }) | null }
 
 interface AgencyLike { settings?: Record<string, unknown> | null; status?: string }
 
-export function entitlementsOf(agency: AgencyLike): Entitlements | null {
-  const raw = agency.settings?.entitlements as Entitlements | undefined;
+export function entitlementsOf(agency: AgencyLike, today: string = dayIn((agency as { timezone?: string | null }).timezone)): Entitlements | null {
+  let raw = agency.settings?.entitlements as Entitlements | undefined; if (raw?.next && raw.next.from <= today) raw = raw.next;
   return raw && typeof raw === 'object' && raw.modules && typeof raw.modules === 'object' ? raw : null;
 }
 
@@ -57,9 +59,10 @@ export function checkEntitlement(agency: AgencyLike, key: string, today: string 
   const entry = catalogEntry(key);
   if (!entry) return { allowed: false, reason: 'unknown_key' };
   if (entry.neverGated) return { allowed: true, reason: 'never_gated' };
-  const entitlements = entitlementsOf(agency);
+  const entitlements = entitlementsOf(agency, today);
   if (!entitlements) return { allowed: true, reason: 'legacy' };
   const grant = entitlements.modules[key];
+  if (grant && !grant.on && grant.to) return { allowed: false, reason: 'ended' };
   if (!grant || !grant.on) return { allowed: false, reason: 'not_in_package' };
   if (grant.from && grant.from > today) return { allowed: false, reason: 'not_started' };
   if (grant.to && grant.to < today) return { allowed: false, reason: 'ended' };

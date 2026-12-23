@@ -8,7 +8,7 @@ import { query, rehearsing, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
-import { isUuid, personId } from '../lib/context.js';
+import { isUuid, personId, refusal } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
@@ -351,7 +351,7 @@ function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
-  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
+  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw refusal(ctx, ctx.can(`${object.key}.${action}`) ? object.base.writePermission! : `${object.key}.${action}`, `Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
 }
 
 // ---------- Reading ----------
