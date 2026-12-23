@@ -10,6 +10,7 @@ import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
 import { assistantScope } from '../modules/assistant/scope.js';
+import { audit } from './audit.js';
 import { registerDdl } from './ddl.js';
 import { definePicklist } from './registry.js';
 
@@ -29,6 +30,7 @@ registerDdl(
   `create unique index if not exists tag_approval_now on tag_approval (agency_id, tag, coalesce(role_id::text, user_id)) where ended_at is null`,
   `create table if not exists tag_opening (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null, user_name text not null, tags text[] not null,
      reason text not null, details text not null, opened_at timestamptz not null, used_at timestamptz not null, ended_at timestamptz)`,
+  `alter table tag_opening add column if not exists outside_at timestamptz`,
   `create index if not exists tag_opening_person on tag_opening (agency_id, user_id, used_at desc)`,
 );
 
@@ -54,6 +56,11 @@ export async function mayOpenTags(ctx: Ctx, tags: readonly string[]): Promise<bo
 /** For SQL written by hand that runs while a named way has the tags open and whose answer a person sees: leaves tagged rows out, unless the person opened them. */
 export const tagsSql = (alias: string): string => (openedTags() && !assistantScope() ? 'true' : `${alias}.sensitive_tags is null`);
 
+/** For a question written by hand that leaves restricted rows out for people without that access: adds what this person opened. The database shows nothing else of it. */
+export const orOpened = (alias: string): string => (openedTags() && !assistantScope() ? ` or ${alias}.sensitive_tags is not null` : '');
+/** The same for a row that was read: a tagged one is only at hand when this person opened it. */
+export const isOpened = (row: Record<string, unknown> | null | undefined): boolean => Boolean(row?.sensitive_tags && openedTags() && !assistantScope());
+
 /** The kinds of tag a member has on file. For deciding, never for showing. */
 export const tagsOfMember = (agencyId: string, memberId: string, tables: string[]): Promise<SensitiveTag[]> => openTags('opening', async () => (await query<{ tag: SensitiveTag }>(
   `select distinct unnest(tags) as tag from (${tables.map((t) => `select sensitive_tags as tags from ${t} where agency_id = $1 and member_id = $2 and sensitive_tags is not null and deleted_at is null`).join(' union all ')}) x`, [agencyId, memberId])).map((r) => r.tag));
@@ -65,10 +72,15 @@ export const endsAt = (o: Pick<TagOpening, 'opened_at' | 'used_at'>): Date => ne
 const NEVER = /^\/api\/(search|assistant|ai|reports|dashboards|home|exports?|imports|notifications|meta)\b|\/(lookup|export|print-list)(\/|\?|$)/;
 /** A request may name an opening (the page a person opened with a reason). Its tags are open for this request, if it is theirs, still runs, still is approved, and comes from a place where these may be read. */
 export async function useOpening(ctx: Ctx, request: FastifyRequest): Promise<void> {
-  const id = request.headers['x-restricted-open']; if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || assistantScope() || NEVER.test(request.url)) return;
+  // A picture or a file that the browser opens by its address names the opening in the address. It is no secret: it counts only for the person who opened.
+  const id = request.headers['x-restricted-open'] ?? (request.method === 'GET' ? (request.query as Record<string, unknown> | undefined)?.restricted_open : undefined); if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id) || assistantScope() || NEVER.test(request.url)) return;
   const [o] = await query<TagOpening>(`select * from tag_opening where id = $1 and agency_id = $2 and user_id = $3 and ended_at is null`, [id, ctx.agency.id, ctx.user.id]); const at = now();
   if (!o || endsAt(o) <= at) return;
-  const may = await approvedTags(ctx); const tags = openFrom(o.tags.filter((t) => may.includes(t)), placeOf(request)); if (!tags.length) return;
-  if (at.getTime() - new Date(o.used_at).getTime() > 60_000) await query(`update tag_opening set used_at = $2 where id = $1`, [o.id, at]);
+  const may = await approvedTags(ctx); const mine = o.tags.filter((t) => may.includes(t)); const tags = openFrom(mine, placeOf(request));
+  if (tags.length < mine.length && (await query(`update tag_opening set outside_at = $2 where id = $1 and outside_at is null returning 1`, [o.id, at])).length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restricted_refused', object: 'member', recordId: o.member_id, summary: 'Refused: restricted records kept closed outside California', ip: ctx.ip, userAgent: ctx.userAgent });
+  if (!tags.length) return;
+  // Used means that a person did something: a page that refreshes by itself does not keep the records open.
+  const said = Date.parse(String(request.headers['x-activity-at'] ?? '')); const used = Number.isFinite(said) ? new Date(Math.min(at.getTime(), said)) : at;
+  if (used.getTime() - new Date(o.used_at).getTime() > 60_000) await query(`update tag_opening set used_at = $2 where id = $1`, [o.id, used]);
   enterTags(o.member_id, tags);
 }

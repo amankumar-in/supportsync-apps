@@ -20,6 +20,7 @@ import { HelpButton } from '../modules/help/Help';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page } from '../ui/Page';
@@ -202,7 +203,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<RunBar />} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<><RestrictedBar /><RunBar /></>} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}

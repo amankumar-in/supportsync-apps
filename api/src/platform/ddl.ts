@@ -101,12 +101,15 @@ async function makeTables(): Promise<void> {
     const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
     await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);
   }
+  // A tool that loads only some modules has only their tables; the test of tagged records checks that the whole server has them all.
+  const there = async (table: string) => (await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [table]))[0]!.t !== null;
   for (const [table, c] of Object.entries(TAG_CHILDREN)) {
+    if (!(await there(table)) || !(await there(c.parent))) continue;
     await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
       drop trigger if exists tags_from_parent on ${table}; create trigger tags_from_parent before insert or update of ${c.by} on ${table} for each row execute function tags_from_parent('${c.parent}', '${c.by}');
       drop trigger if exists tags_to_${table} on ${c.parent}; create trigger tags_to_${table} after update of sensitive_tags, member_id on ${c.parent} for each row when (old.sensitive_tags is distinct from new.sensitive_tags or (new.sensitive_tags is not null and old.member_id is distinct from new.member_id)) execute function tags_to_children('${table}', '${c.by}');`);
   }
-  for (const [table, c] of Object.entries(TAG_RECORDS)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
+  for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid; ${sealingSql(table, c, null)}
     drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
   // The audit trail stays readable for everyone who may read it: who, when and which fields, without what stood in them.
   await alone(`alter table audit_log add column if not exists sealed_changes jsonb; drop trigger if exists zz_seal on audit_log; create trigger zz_seal before insert or update of changes, record_label on audit_log for each row execute function seal_audit();`);

@@ -1,6 +1,7 @@
 // The page tools of a PDF, as a PDF editor has them: arrange (order, turn, take out, split), mark up, and redact. Every
 // one makes a new document or version; the original is never changed. For redaction this browser draws each redacted page
 // with its boxes burned in, and the server builds the new file from those pictures, so what was under a box is gone.
+import { restrictedHeader } from '../../../lib/restricted';
 import { App, Button, Input, Segmented, Skeleton } from 'antd';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
@@ -95,7 +96,7 @@ export function PageTools({ doc, mode, unfiled, onClose }: { doc: DocumentRow; m
         const form = new FormData();
         for (const n of [...new Set(marks.map((m) => m.page))]) form.append(`page${n}`, await burn(pdf.current!, n, marks.filter((m) => m.page === n)), `page${n}.jpg`);
         const id = activeAgency.get();
-        const response = await fetch(`${API_URL}/api/documents/${doc.id}/redact`, { method: 'POST', credentials: 'include', headers: id ? { 'x-agency-id': id } : {}, body: form });
+        const response = await fetch(`${API_URL}/api/documents/${doc.id}/redact`, { method: 'POST', credentials: 'include', headers: { ...(id ? { 'x-agency-id': id } : {}), ...restrictedHeader() }, body: form });
         const body = await response.json().catch(() => null);
         if (!response.ok) throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The redacted copy could not be saved.');
         made = body.id;

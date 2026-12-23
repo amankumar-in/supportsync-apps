@@ -1,6 +1,7 @@
 // One order as a document: what was ordered, for whom, why and by whom, where it stands, its results with flag and range, and
 // then the review and signature. The next step, linked records and printed forms stand beside it. Precedents: Epic order and
 // result review, the athenahealth clinical inbox.
+import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -45,8 +46,9 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
   const reviewWords = d.signs ? 'Review result' : 'Record provider review'; const resultWords = DONE.includes(status) ? 'Enter corrected result' : 'Enter result';
   const main: { key: string; label: string; run: () => void } | null = sign ? { key: 'sign', label: sign.label, run: () => start(sign) } : d.can_review ? { key: 'review', label: reviewWords, run: () => setOpen('review') }
     : type === 'point_of_care' && awaits ? { key: 'result', label: resultWords, run: () => setOpen('result') } : forward ? { key: forward.key, label: forward.label, run: () => start(forward) } : awaits ? { key: 'result', label: resultWords, run: () => setOpen('result') } : null;
+  const sensitive = useSensitiveTags('clinical_order', { id: String(r.id), memberId: r.member_id, tags: r.sensitive_tags });
   const menu = [
-    ...(d.can_result && main?.key !== 'result' ? [{ key: 'result', label: resultWords, onClick: () => setOpen('result') }] : []),
+    ...(d.can_result && main?.key !== 'result' ? [{ key: 'result', label: resultWords, onClick: () => setOpen('result') }] : []), ...sensitive.items,
     ...d.steps.filter((s) => s.key !== main?.key && !s.danger).map((s) => ({ key: s.key, label: s.label, onClick: () => start(s) })),
     ...d.steps.filter((s) => s.key !== main?.key && s.danger).flatMap((s) => [{ type: 'divider' as const }, { key: s.key, label: s.label, danger: true, onClick: () => start(s) }]),
   ];
@@ -144,7 +146,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
       {dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}
       {open === 'result' && <ResultDrawer detail={d} onClose={() => setOpen(null)} />}
       {open === 'review' && <ReviewDrawer detail={d} onClose={() => setOpen(null)} />}
-      {trend && <LabTrend memberId={String(r.member_id)} test={trend} onClose={() => setTrend(null)} />}
+      {trend && <LabTrend memberId={String(r.member_id)} test={trend} onClose={() => setTrend(null)} />}{sensitive.dialog}
     </Page>
   );
 }

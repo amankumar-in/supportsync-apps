@@ -1,6 +1,8 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { openTags } from '../../db/scope.js';
+import { orOpened } from '../../platform/sensitive.js';
 import { copyClause } from './copy-access.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { query, transaction } from '../../db/client.js';
@@ -15,7 +17,7 @@ import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
-import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
+import { cleanName, extensionOf, keepBuffer, readStored, sealBlobs, sha256Of, type Received } from './storage.js';
 import { extractText } from './text.js';
 import './tables.js';
 import './library-tables.js';
@@ -28,7 +30,7 @@ export interface DocumentRow {
   kind: string; mime: string; extension: string | null; size: number; sha256: string; version: number; current_version_id: string | null; pages: number | null;
   locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null;
   owner_id: string | null; created_at: string; created_by: string | null; updated_at: string; updated_by: string | null; deleted_at: string | null;
-  custom: Record<string, unknown>;
+  custom: Record<string, unknown>; sensitive_tags?: string[] | null;
 }
 
 export const todayIn = dayIn;
@@ -66,7 +68,7 @@ const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 
 
 /** For a list that names documents (alias d) without being the list of documents: leaves out what this person may not open because of what it is about. */
 export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
-  const where = canSeeSensitive(ctx) ? [] : ['coalesce(d.sensitive, false) = false'];
+  const where = canSeeSensitive(ctx) ? [] : [`(coalesce(d.sensitive, false) = false${orOpened('d')})`];
   const copies = copyClause(ctx, 'd', p); if (copies) where.push(copies);
   if (!ctx.can('compliance.manage')) where.push(`(d.created_by = ${p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${p([...COMPLIANCE_RECORDS])}::text[])))`);
   return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
@@ -94,7 +96,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   // Built only where it is used: a value bound but not read is refused by the database.
   const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
-  if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
+  if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
   if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
@@ -278,6 +280,19 @@ export interface NewDocument {
   signatureStatus?: string | null; pages?: number | null; ownerId?: string | null; note?: string;
   /** Text to index for search when it is already known (generated letters), or null to read it from the stored file. */
   text?: string | null;
+  /** Sensitive tags of what it was made from, on top of those of the records it is linked to. */
+  sensitiveTags?: string[];
+}
+
+/** The tags of the records a file is linked to: a copy of a tagged note is as closed as the note. */
+const tagsOfLinks = (ctx: Ctx, links: Array<{ object: string; recordId: string }>): Promise<string[]> => openTags('inherit', async () => {
+  const out = new Set<string>();
+  for (const l of links) { const def = getObject(l.object); if (!def?.fields.some((f) => f.key === 'sensitive_tags') || !isUuid(l.recordId)) continue; for (const r of await query<{ tags: string[] }>(`select sensitive_tags as tags from ${tableOf(def)} where agency_id = $1 and id = $2 and sensitive_tags is not null`, [ctx.agency.id, l.recordId])) r.tags.forEach((t) => out.add(t)); }
+  return [...out];
+});
+/** Tags a file and closes its contents, every version. */
+async function closeFile(ctx: Ctx, id: string, tags: string[]): Promise<void> {
+  const { setTags } = await import('../security/sensitive-records.js'); await setTags(ctx, 'document', id, tags);
 }
 
 /** The member a record is about, so a file linked to an episode or referral also shows on the member. */
@@ -321,7 +336,10 @@ export async function createDocument(ctx: Ctx, input: NewDocument): Promise<Docu
   for (const link of input.links ?? []) {
     await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, record.id, link.object, link.recordId, ctx.user.id, at]);
   }
-  await indexDocument(ctx.agency.id, record.id, typeof input.text === 'string' ? { text: input.text, with: 'known' } : await extractText(blobPath(ctx.agency.id, input.sha256), input.mime));
+  await indexDocument(ctx.agency.id, record.id, typeof input.text === 'string' ? { text: input.text, with: 'known' } : await extractText(() => readStored(ctx.agency.id, input.sha256), input.mime));
+  // Tags of the case came with the save; those of the linked records and of what it was made from are added here.
+  const tags = new Set([...((record.sensitive_tags as string[] | null) ?? []), ...(input.sensitiveTags ?? []), ...(await tagsOfLinks(ctx, input.links ?? []))]);
+  if (tags.size) { await closeFile(ctx, record.id, [...tags]); return openTags('inherit', () => getDocument(ctx, record.id, { viaRecord: true })); }
   return getDocument(ctx, record.id, { viaRecord: true });
 }
 
@@ -390,7 +408,8 @@ export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; s
       [id, file.sha256, file.size, file.mime, extensionOf(file.name) || doc.extension, next, row!.id, at, ctx.user.id, ctx.agency.id]);
   });
   await logAccess(ctx, doc, restoredFrom === null ? 'new_version' : 'restore_version', restoredFrom === null ? `Added a new version${note ? `: ${note}` : ''}` : `Brought back version ${restoredFrom}${note ? `: ${note}` : ''}`);
-  await indexDocument(ctx.agency.id, id, typeof file.text === 'string' ? { text: file.text, with: 'known' } : await extractText(blobPath(ctx.agency.id, file.sha256), file.mime));
+  await indexDocument(ctx.agency.id, id, typeof file.text === 'string' ? { text: file.text, with: 'known' } : await extractText(() => readStored(ctx.agency.id, file.sha256), file.mime));
+  if (doc.sensitive_tags) await sealBlobs(ctx.agency.id, [file.sha256]);
   return getDocument(ctx, id);
 }
 

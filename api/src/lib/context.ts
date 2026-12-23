@@ -62,7 +62,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   // From here on the database shows this request nothing but this agency.
   enterAgency(ctx.agency.id);
   // Tagged records stay closed unless this request names what the person opened with a reason.
-  if (request.headers['x-restricted-open']) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
+  if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;
 }
 async function memberOf(request: FastifyRequest): Promise<Ctx> {

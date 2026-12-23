@@ -13,7 +13,7 @@ describe.skipIf(!url)('views of a report (needs TEST_REPORTS_DATABASE_URL)', () 
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
-    const app = await (await import('../../src/app.js')).buildApp(); await app.ready();
+    await import('../../src/objects/index.js'); const app = await (await import('../../src/app.js')).buildApp(); await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables(); await app.ready();
     db = await import('../../src/db/client.js'); store = await import('../../src/modules/reports/store.js'); library = await import('../../src/modules/reports/library.js'); views = await import('../../src/modules/reports/views.js'); lists = await import('../../src/modules/reports/library-views.js'); service = await import('../../src/modules/reports/service.js');
     const { createAgency } = await import('../../src/lib/agencies.js'); const slug = `zzviews${Date.now().toString(36)}`; const made = await createAgency({ name: 'ZZTEST Views', slug, timezone: 'America/Los_Angeles' }); agency = made.id;
     const person = async (key: string) => {

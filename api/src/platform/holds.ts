@@ -1,5 +1,6 @@
 // What a legal hold covers. A hold is on a member, on one Episode or on the whole agency, and can be limited to records of certain dates.
 // One condition in SQL decides it for a record on screen, for a list and for a job, so that no way of deleting reads a hold differently.
+import { openTags } from '../db/scope.js';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
 import { badRequest } from '../lib/errors.js';
@@ -29,7 +30,7 @@ export interface HoldName { id: string; number: string }
 /** Which of these records a hold keeps, and under which hold: what a job that deletes leaves alone and reports. */
 export async function heldIds(agencyId: string, object: string, ids: string[]): Promise<Map<string, HoldName[]>> {
   const out = new Map<string, HoldName[]>(); if (!ids.length || !getObject('legal_hold')) return out;
-  for (const r of await query<{ id: string; hold: string; number: string }>(`select t.id::text as id, h.id::text as hold, h.number from o_${getObject(object)!.key} t join o_legal_hold h on h.agency_id = t.agency_id and ${active('h')} and ${covers('h', aboutRow(object))} where t.agency_id = $1 and t.id = any($2::uuid[]) order by h.number`, [agencyId, ids])) out.set(r.id, [...(out.get(r.id) ?? []), { id: r.hold, number: r.number }]);
+  for (const r of await openTags('keeping', () => query<{ id: string; hold: string; number: string }>(`select t.id::text as id, h.id::text as hold, h.number from o_${getObject(object)!.key} t join o_legal_hold h on h.agency_id = t.agency_id and ${active('h')} and ${covers('h', aboutRow(object))} where t.agency_id = $1 and t.id = any($2::uuid[]) order by h.number`, [agencyId, ids]))) out.set(r.id, [...(out.get(r.id) ?? []), { id: r.hold, number: r.number }]);
   return out;
 }
 /** The same for something that is not a record of its own, such as a recording: say whose it is and from which day. */

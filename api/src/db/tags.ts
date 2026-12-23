@@ -5,12 +5,12 @@
 //     index holds no words of it. The words are opened here, as the answer of a question arrives.
 // Left readable on purpose: which member, dates, numbers, yes and no, choices from lists and links. Deadlines, claims and retention count with them.
 // Precedents: Epic break-the-glass with segmented records; column sealing as in SQL Server Always Encrypted.
-import { createDecipheriv, createHmac, hkdfSync, timingSafeEqual } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHmac, hkdfSync, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
 
 /** The database's answer to "is this row open?". Without a setting nothing is open. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
 export const TAG_FUNCTIONS = `create extension if not exists pgcrypto;
-create or replace function ss_tags_open(member uuid, tags text[]) returns boolean language sql stable as $f$
+create or replace function ss_tags_open(member uuid, tags text[]) returns boolean language sql stable parallel safe as $f$
   select coalesce(cardinality(tags), 0) = 0 or current_setting('app.tags', true) = '*'
     or exists (select 1 from unnest(string_to_array(current_setting('app.tags', true), ';')) o where split_part(o, ':', 1) = member::text and tags <@ string_to_array(split_part(o, ':', 2), ',')) $f$;
 create or replace function ss_seal(kind text, val text, agency uuid) returns text language plpgsql as $f$
@@ -87,6 +87,19 @@ function keyOf(agencyId: string): Buffer | null {
 }
 /** What the database gets to seal with: for this agency and this transaction only. */
 export const sealingKey = (agencyId: string): string => { const k = keyOf(agencyId); return k ? `${agencyId}:${k.toString('hex')}` : ''; };
+
+// ----- Files -----
+const FILE = Buffer.from('SSSEALED1\n');
+export const isSealedFile = (data: Buffer): boolean => data.length > FILE.length + 28 && data.subarray(0, FILE.length).equals(FILE);
+/** The contents of a file of a tagged record, as they lie in the store. Bound to its name there, so that one sealed file cannot stand in for another. */
+export function sealFile(agencyId: string, name: string, data: Buffer): Buffer {
+  const key = keyOf(agencyId); if (!key) throw new Error('The key for tagged records is not at hand, so this file is not saved');
+  const iv = randomBytes(12); const c = createCipheriv('aes-256-gcm', key.subarray(0, 32), iv).setAAD(Buffer.from(`${agencyId}:${name}`)); const body = Buffer.concat([c.update(data), c.final()]); return Buffer.concat([FILE, iv, c.getAuthTag(), body]);
+}
+export function openFile(agencyId: string, name: string, data: Buffer): Buffer {
+  if (!isSealedFile(data)) return data; const key = keyOf(agencyId); if (!key) throw new Error('The key for tagged records is not at hand, so this file cannot be opened');
+  const at = FILE.length; const d = createDecipheriv('aes-256-gcm', key.subarray(0, 32), data.subarray(at, at + 12), { authTagLength: 16 }).setAAD(Buffer.from(`${agencyId}:${name}`)).setAuthTag(data.subarray(at + 12, at + 28)); return Buffer.concat([d.update(data.subarray(at + 28)), d.final()]);
+}
 
 // ----- Opening what a question answered -----
 const TOKEN = /\{\{sealed1:([0-9a-f-]{36}):([0-9a-f]+)\}\}/gi;

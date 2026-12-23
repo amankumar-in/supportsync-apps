@@ -1,5 +1,6 @@
 // One medication order as a document: what is to be given and how, for whom, why and by whose order, where it stands, what is
 // stored for it and every dose recorded from it. Precedents: PointClickCare order view, Epic MAR order report.
+import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -37,8 +38,9 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
   const authorized = !r.authorization_expires || day(r.authorization_expires) >= today; const open = ['unsigned', 'unchecked', 'active', 'held'].includes(status);
   const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/meds/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success(`${s.label}: saved`); if (done.go) navigate(done.go); } });
   const main = d.steps.find((s) => s.primary && !s.danger);
+  const sensitive = useSensitiveTags('med_order', { id: String(r.id), memberId: r.member_id, tags: r.sensitive_tags });
   const menu = [
-    ...(d.can_change ? [{ key: 'change', label: 'Change order', onClick: () => setChanging(true) }] : []),
+    ...(d.can_change ? [{ key: 'change', label: 'Change order', onClick: () => setChanging(true) }] : []), ...sensitive.items,
     ...d.steps.filter((s) => s !== main && !s.danger).map((s) => ({ key: s.key, label: s.label, onClick: () => start(s) })),
     ...d.steps.filter((s) => s !== main && s.danger).flatMap((s) => [{ type: 'divider' as const }, { key: s.key, label: s.label, danger: true, onClick: () => start(s) }]),
   ];
@@ -66,7 +68,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
         (status === 'stopped' || status === 'cancelled') && Boolean(r.stop_reason) && { tone: 'info', title: status === 'stopped' ? 'Stopped' : 'Canceled', why: String(r.stop_reason) },
       ]} />
-      {todo.above}
+      {todo.above}{sensitive.dialog}
       <Columns side={<>
         {todo.beside}
         <Side title="Linked records"><ul className="md-links">

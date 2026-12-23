@@ -9,7 +9,7 @@ import { defineAction, type ActionEffect } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, listRecords, updateRecord, type ListOptions } from '../../platform/engine.js';
 import { assistantScope } from '../assistant/scope.js';
-import { blobPath, sha256Of } from '../documents/storage.js';
+import { readStored, sha256Of } from '../documents/storage.js';
 import { columnMap } from '../imports/actions.js';
 import { setCategory, setFile, stage, warnPrivacy } from './files.js';
 import { assignItems, decideItems, listItems, openItem, reopenItem } from './items.js';
@@ -102,7 +102,7 @@ defineAction({
   },
 });
 defineAction({ name: 'verify_prior_original', title: 'Verify an original', effect: 'read', permission: ['legacy_record.view'], description: 'Compares the stored original with the fingerprint taken when it arrived.', input: z.object({ record_id: z.uuid('Record is required.').describe('The record.') }), run: async (ctx, i) => {
-  const r = await getRecord(ctx, 'legacy_record', i.record_id, { audit: true }); const { readFile } = await import('node:fs/promises'); const data = await readFile(blobPath(ctx.agency.id, String(r.sha256))).catch(() => null); const now_ = data ? sha256Of(data) : null; const ok = now_ === r.sha256; await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'verify', object: 'legacy_record', recordId: r.id, summary: ok ? 'Verified the original' : 'The original does not match its fingerprint', ip: ctx.ip, userAgent: ctx.userAgent });
+  const r = await getRecord(ctx, 'legacy_record', i.record_id, { audit: true }); const data = await readStored(ctx.agency.id, String(r.sha256)).catch(() => null); const now_ = data ? sha256Of(data) : null; const ok = now_ === r.sha256; await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'verify', object: 'legacy_record', recordId: r.id, summary: ok ? 'Verified the original' : 'The original does not match its fingerprint', ip: ctx.ip, userAgent: ctx.userAgent });
   if (!ok) { const [m] = await query<{ project_id: string }>(`select project_id from mig_record where agency_id = $1 and record_id = $2 limit 1`, [ctx.agency.id, r.id]); if (m) await warnPrivacy(ctx, await loadProject(ctx.agency.id, m.project_id), 'An original from the prior system does not match its fingerprint'); } return { ok, sha256: r.sha256, found: now_ };
 } });
 defineAction({ name: 'review_prior_record', title: 'Review a consent from the prior system', effect: 'change', permission: ['consent.edit'], description: 'Records that a person read a consent from the prior system. It opens no new sharing: a consent that should apply here is recorded on the consent form of today.', input: z.object({ record_id: z.uuid('Record is required.').describe('The record.') }), run: async (ctx, i) => { const r = await getRecord(ctx, 'legacy_record', i.record_id); if (!r.needs_review) throw conflict('This record was already reviewed.'); await updateRecord(ctx, 'legacy_record', r.id, { needs_review: false, reviewed_by_name: ctx.user.name, reviewed_at: now().toISOString() }, { system: true, reason: `Reviewed by ${ctx.user.name}` }); return { ok: true }; } });

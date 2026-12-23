@@ -37,6 +37,10 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     expect(await (await import('../../src/db/isolation.js')).isolationProblems()).toEqual([]);
     const { rows } = await raw.query(`select c.relname from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attname = 'sensitive_tags' where c.relkind = 'r' and not exists (select 1 from pg_trigger t where t.tgrelid = c.oid and t.tgname = 'zz_seal')`); expect(rows).toEqual([]);
     expect((await raw.query(`select count(*)::int as n from pg_policy where polname = 'tagged_rows'`)).rows[0].n).toBeGreaterThan(12);
+    // Every table that keeps words of a tagged record is there and takes its tags, and the rule lets the database read a long list in parallel.
+    const { TAG_CHILDREN, TAG_RECORDS } = await import('../../src/db/tags.js'); const has = new Set((await raw.query(`select tgrelid::regclass::text || ':' || tgname as t from pg_trigger where tgname in ('tags_from_parent','tags_from_record')`)).rows.map((x) => x.t));
+    for (const t of Object.keys(TAG_CHILDREN)) expect(has, t).toContain(`${t}:tags_from_parent`); for (const t of Object.keys(TAG_RECORDS)) expect(has, t).toContain(`${t}:tags_from_record`);
+    expect((await raw.query(`select proparallel from pg_proc where proname = 'ss_tags_open'`)).rows[0].proparallel).toBe('s');
   });
 
   it('lets nobody tag or open anything before the privacy officer approved it', async () => {
@@ -98,6 +102,20 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const added = await note({ narrative: `${MARK} later` }); expect((await db.query<any>(`select sensitive_tags, narrative from o_note where id = $1`, [added]))[0]).toEqual({ sensitive_tags: ['part2'], narrative: `${MARK} later` });
   });
 
+  it('lets staff ask for a tag they are not approved for, and the privacy officer decide without opening the record', async () => {
+    const id = await note({ member_id: other, episode_id: null, narrative: `${MARK} asked` }); const mine = await act('ana', 'get_tag_choices', {}); expect(mine.b.tags.filter((t: any) => t.approved).map((t: any) => t.key)).toEqual(['part2']);
+    expect((await act('ana', 'ask_for_sensitive_tag', { object: 'note', record_id: id, reason: 'ZZTEST HIV result' })).s).toBe(200); const list = await act('officer', 'list_tag_approvals', {}); expect(list.b.requests).toHaveLength(1); expect(list.text).not.toContain(MARK);
+    expect((await act('ana', 'decide_tag_request', { request_id: list.b.requests[0].id, tags: ['hiv'] })).s).toBe(403); expect((await act('officer', 'decide_tag_request', { request_id: list.b.requests[0].id, tags: [] })).s).toBe(400);
+    const yes = await act('officer', 'decide_tag_request', { request_id: list.b.requests[0].id, tags: ['hiv'] }); expect(yes.s, yes.text.slice(0, 300)).toBe(200); expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [id]))[0].sensitive_tags).toEqual(['hiv']);
+    expect((await act('officer', 'decide_tag_request', { request_id: list.b.requests[0].id, tags: ['hiv'] })).s).toBe(409); expect((await db.query<any>(`select status from o_task where agency_id = $1 and source_key = $2`, [agencyId, `sensitive_tag:${id}:decide`]))[0].status).toBe('done');
+  });
+
+  it('counts only what a person does as use, and takes the opening from the address of a file', async () => {
+    const before = (await db.query<any>(`select used_at from tag_opening where id = $1`, [visit]))[0].used_at; await db.query(`update tag_opening set used_at = used_at - interval '10 minutes' where id = $1`, [visit]); const idle = new Date(new Date(before).getTime() - 15 * 60_000).toISOString();
+    const page = await call('ana', 'GET', `/api/o/note/${tagged}?restricted_open=${visit}`, undefined, { 'x-activity-at': idle }); expect(page.s).toBe(200); expect(new Date((await db.query<any>(`select used_at from tag_opening where id = $1`, [visit]))[0].used_at).getTime()).toBeLessThan(new Date(before).getTime() - 9 * 60_000);
+    await call('ana', 'GET', `/api/o/note/${tagged}`, undefined, { 'x-restricted-open': visit }); expect(new Date((await db.query<any>(`select used_at from tag_opening where id = $1`, [visit]))[0].used_at).getTime()).toBeGreaterThanOrEqual(new Date(before).getTime());
+  });
+
   it('takes a tag off only by the privacy officer, with a reason, and gives the words back', async () => {
     expect((await act('ana', 'remove_sensitive_tags', { object: 'note', record_id: tagged, tags: ['part2'], reason: 'Wrong record' })).s).toBe(403);
     await act('officer', 'decide_tag_approval', { tag: 'part2', role_id: roles.agency_admin, approved: true }); const o = await open('officer'); expect(o.s, o.text.slice(0, 200)).toBe(200); const h = { 'x-restricted-open': o.b.id };
@@ -105,5 +123,11 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const r = await act('officer', 'remove_sensitive_tags', { object: 'note', record_id: tagged, tags: ['part2'], reason: 'Wrong record' }, h); expect(r.s, r.text.slice(0, 300)).toBe(200);
     expect((await raw.query(`select position('${MARK}' in narrative) as p, sensitive_tags, sensitive from o_note where id = $1`, [tagged])).rows[0]).toEqual({ p: 1, sensitive_tags: null, sensitive: true });
     expect((await raw.query(`select position('${MARK}' in body) as p from activity where record_id = $1`, [tagged])).rows[0].p).toBe(1);
+  });
+  it('lets nobody approve their own role while somebody else can decide', async () => {
+    const own = { tag: 'hiv', role_id: roles.agency_admin, approved: true }; expect((await act('officer', 'decide_tag_approval', own)).s).toBe(200);
+    expect((await db.query<any>(`select summary from audit_log where agency_id = $1 and summary like 'Access to the tag HIV%' order by at desc limit 1`, [agencyId]))[0].summary).toContain('nobody else could decide');
+    await db.query(`update role set permissions = array_append(permissions, 'privacy.grant_sensitive') where id = $1`, [roles.clinician]); const r = await act('officer', 'decide_tag_approval', own); expect(r.s).toBe(403); expect(r.text).toContain('your own role');
+    expect((await act('officer', 'decide_tag_approval', { ...own, approved: null })).s).toBe(200);
   });
 });

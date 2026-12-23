@@ -1,6 +1,7 @@
 // Relationship management beyond plain records: finding and merging duplicates (with undo),
 // turning a lead into a member and referral or into a partner organization, keeping "last contact"
 // current from the timeline, and public lead capture forms.
+import { openTags } from '../db/scope.js';
 import { dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
@@ -185,7 +186,8 @@ export async function crmRoutes(app: FastifyInstance) {
         throw error;
       }
     }
-    const repointed = await transaction(async (q) => {
+    // Everything of the duplicate moves, also what this person may not open; only what they may open is counted for them.
+    const repointed = await openTags('keeping', () => transaction(async (q) => {
       const moved: Array<{ table: string; field: string; ids: string[] }> = [];
       for (const ref of referencesTo(objectKey)) {
         const rows = await q<{ id: string }>(`update ${ref.table} set "${ref.field}" = $1, updated_at = $4, updated_by = $5 where "${ref.field}" = $2 and agency_id = $3 returning id`, [master.id, duplicate.id, ctx.agency.id, at, ctx.user.id]);
@@ -211,8 +213,8 @@ export async function crmRoutes(app: FastifyInstance) {
         ctx.agency.id, objectKey, master.id, duplicate.id, JSON.stringify({ master: masterBefore, duplicate: duplicateRaw }), JSON.stringify(moved), ctx.user.id, at,
       ]);
       return moved;
-    });
-    const movedCount = repointed.reduce((n, r) => n + r.ids.length, 0);
+    }));
+    let movedCount = 0; for (const r of repointed) movedCount += (await query<{ n: number }>(`select count(*)::int as n from ${r.table} where id = any($1::uuid[])`, [r.ids]))[0]!.n;
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: objectKey, recordId: master.id, recordLabel: String(master._name ?? ''), summary: `Merged ${String(duplicate._name ?? 'a duplicate')} into this record (${movedCount} linked items moved)`, ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true, moved: movedCount };
   });
@@ -239,7 +241,7 @@ export async function crmRoutes(app: FastifyInstance) {
       sets.push(`custom = $${params.length}`);
       await q(`update ${table} set ${sets.join(', ')}${extra} where id = $1`, params);
     };
-    await transaction(async (q) => {
+    await openTags('keeping', () => transaction(async (q) => {
       for (const move of log.repointed) {
         if (!safeTables.has(move.table) || !/^[a-z_][a-z0-9_]*$/.test(move.field)) continue;
         await q(`update ${move.table} set "${move.field}" = $1 where id = any($2::uuid[]) and "${move.field}" = $3`, [log.duplicate_id, move.ids, log.master_id]);
@@ -248,7 +250,7 @@ export async function crmRoutes(app: FastifyInstance) {
       await restore(q, log.master_id, log.master_before.master);
       await restore(q, log.duplicate_id, log.master_before.duplicate, ', deleted_at = null');
       await q(`update merge_log set undone_at = $2, undone_by = $3 where id = $1`, [log.id, now(), ctx.user.id]);
-    });
+    }));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'unmerge', object: log.object, recordId: log.master_id, summary: 'Undid a merge', ip: ctx.ip, userAgent: ctx.userAgent });
     return { ok: true, restoredId: log.duplicate_id };
   });

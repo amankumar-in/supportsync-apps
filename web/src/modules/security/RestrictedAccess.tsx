@@ -3,12 +3,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, InputNumber, Modal, Radio, Segmented, Select, Switch, Tag } from 'antd';
 import { useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
+import { TagApprovals } from './TagApprovals';
 import '../../styles/security.css';
 
 interface Opening {
@@ -22,8 +23,8 @@ const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Tr
 
 export function RestrictedAccessTab() {
   const { picklist } = useMeta(); const { message } = App.useApp(); const client = useQueryClient();
-  const [status, setStatus] = useState<'to_decide' | 'all'>('to_decide'); const [picked, setPicked] = useState<Opening | null>(null); const [setup, setSetup] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['restricted-openings', status], queryFn: () => act<{ settings: Settings; openings: Opening[] }>('list_restricted_openings', { status }) });
+  const [params] = useSearchParams(); const [status, setStatus] = useState<'to_decide' | 'all' | 'tags'>(params.get('view') === 'tags' ? 'tags' : 'to_decide'); const [picked, setPicked] = useState<Opening | null>(null); const [setup, setSetup] = useState(false); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const q = useQuery({ queryKey: ['restricted-openings', status], queryFn: () => act<{ settings: Settings; openings: Opening[] }>('list_restricted_openings', { status }), enabled: status !== 'tags' });
   const [form] = Form.useForm(); const decision = Form.useWatch('decision', form) as string | undefined; const [setupForm] = Form.useForm<Settings>();
   const close = () => { setPicked(null); setSetup(false); setError(null); form.resetFields(); };
   const choices = (list: string) => (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
@@ -32,14 +33,15 @@ export function RestrictedAccessTab() {
   const save = async () => { if (!open) { close(); return; } const v = await form.validateFields().catch(() => null); if (v) await run(async () => { const r = await act<{ incident: { number: string } | null }>('decide_restricted_opening', { opening_id: picked.id, ...v }); return r.incident ? `Decision saved. Incident ${r.incident.number} opened` : 'Decision saved'; }); };
   const saveSetup = async () => { const v = await setupForm.validateFields().catch(() => null); if (v) await run(async () => { await act('set_restricted_emergency', { ...v }); return 'Settings saved'; }); };
   const on = q.data?.settings.emergency;
+  const { meta } = useMeta();
   return (
     <>
-      <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_decide', label: 'To decide' }, { value: 'all', label: 'All' }]} />{q.data && <Button onClick={() => setSetup(true)}>Medical emergency: {on ? 'on' : 'off'}</Button>}</div>
+      <div className="cp-bar"><Segmented value={status} onChange={setStatus} options={[{ value: 'to_decide', label: 'To decide' }, { value: 'all', label: 'All' }, { value: 'tags', label: 'Sensitive tags' }]} />{status !== 'tags' && q.data && <Button onClick={() => setSetup(true)}>Medical emergency: {on ? 'on' : 'off'}</Button>}</div>
       {q.isError && <Alert type="error" showIcon className="ss-gap-bottom" title="The list could not be loaded. Try again." />}
-      <DataTable<Opening> rowKey="id" loading={q.isLoading} dataSource={q.data?.openings ?? []} cards={['user', 'kind']} opens={{ run: (o) => setPicked(o) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests or openings' }} columns={[
+      {status === 'tags' ? <TagApprovals me={meta.user.id} /> : <DataTable<Opening> rowKey="id" loading={q.isLoading} dataSource={q.data?.openings ?? []} cards={['user', 'kind']} opens={{ run: (o) => setPicked(o) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests or openings' }} columns={[
         { title: 'Staff', key: 'user', render: (_, o) => <strong>{o.user_name}</strong> }, { title: 'Type', key: 'kind', render: (_, o) => KIND[o.kind] }, { title: 'Member', dataIndex: 'member_name' }, { title: 'Date and time', key: 'at', render: (_, o) => formatDateTime(o.created_at) },
         { title: 'Decision', key: 'decision', render: (_, o) => { const d = o.decision ? DECIDED[o.decision] : null; return d ? <Tag color={d[1]}>{d[0]}</Tag> : 'To decide'; } },
-      ]} />
+      ]} />}
       {picked && <Modal open title={KIND[picked.kind]} okText={open ? 'Save decision' : 'Close'} okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={close} width={560} destroyOnHidden cancelButtonProps={{ hidden: !open }}>
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <dl className="sec-facts">

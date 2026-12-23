@@ -1,6 +1,7 @@
 // What people do with notes besides writing and signing: delete or reopen a draft, confirm copied text, keep a note off the
 // member website, code it for billing, approve templates, set who co-signs for whom, and keep favourite picks.
 // Precedent: the note actions of behavioral health records (delete with reason, "do not share" with reason, coding queue).
+import { isOpened, orOpened } from '../../platform/sensitive.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -76,11 +77,11 @@ async function codingFacts(ctx: Ctx, id: string) {
   const [row] = await query<Record<string, unknown>>(
     `select n.id, n.number, n.member_id, concat_ws(', ', m.last_name, m.first_name) as member, to_char(m.date_of_birth, 'YYYY-MM-DD') as date_of_birth, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.type, n.status,
             n.duration_minutes, n.start_time, n.end_time, n.place_of_service, n.contact_method, n.service_code, n.modifiers, n.units, n.diagnosis_code, n.billing_diagnosis_codes, n.social_need_codes, n.coded_at, n.units_confirmed_at,
-            n.episode_id, n.program_id, n.author_id, n.author_classification, u.name as author, coalesce(n.sensitive, false) as sensitive, n.billable
+            n.episode_id, n.program_id, n.author_id, n.author_classification, u.name as author, coalesce(n.sensitive, false) as sensitive, n.sensitive_tags, n.billable
        from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id
       where n.agency_id = $1 and n.id = $2 and n.deleted_at is null and n.status in ('pending_cosign', 'signed', 'amended') and ${open}`, params);
   // A restricted note is coded by someone who may see restricted records.
-  if (!row || (row.sensitive && !ctx.can('phi.sensitive'))) throw notFound('Note');
+  if (!row || (row.sensitive && !ctx.can('phi.sensitive') && !isOpened(row))) throw notFound('Note');
   return row;
 }
 
@@ -229,7 +230,7 @@ export async function coreServices(ctx: Ctx, episodeId: string) {
   const list = (await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'ecm_core_service')!;
   const notes = await query<{ tag: string; on: string; id: string }>(
     `select distinct on (tag) tag, to_char(n.service_date, 'YYYY-MM-DD') as "on", n.id from o_note n cross join unnest(n.core_services) as tag
-      where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('pending_cosign', 'signed', 'amended') and ($3 or not coalesce(n.sensitive, false)) order by tag, n.service_date desc`, [ctx.agency.id, episodeId, ctx.can('phi.sensitive')]);
+      where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('pending_cosign', 'signed', 'amended') and ($3 or not coalesce(n.sensitive, false)${orOpened('n')}) order by tag, n.service_date desc`, [ctx.agency.id, episodeId, ctx.can('phi.sensitive')]);
   const goals = await query<{ tag: string; n: number; on: string }>(
     `select tag, count(*)::int as n, to_char(max(g.updated_at), 'YYYY-MM-DD') as "on" from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id cross join unnest(g.core_services) as tag
       where g.agency_id = $1 and p.episode_id = $2 and g.deleted_at is null and p.deleted_at is null and p.status <> 'superseded' group by tag`, [ctx.agency.id, episodeId]);

@@ -22,7 +22,7 @@ import { agencySetup } from '../workflow/store.js';
 import { count, longDay, phoneText } from '../../lib/words.js';
 import { licenseFor, licenseOf } from './license.js';
 import { endAllTasks, endTask, fileLetter, giveTask, manages, personName, tell, type Ask, type Step } from './flow.js';
-import { addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
+import { assertItemsOpen, addGrievances, grievancesToAdd, buildPacket, gather, itemsOf, kindsIn, WITHHELD_NOTICE, type Item } from './packet.js';
 import { complaintText, deliveryProblem, denialDraft, extensionDraft, letterAsks, onWebsite, refusalDraft, REFUSALS, reviewDraft, rightsContact, sendLetter, type LetterSent, FOR_REPRESENTATIVE, GROUNDS } from './letters.js';
 import { amendmentSteps } from './amendments.js';
 import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
@@ -146,7 +146,7 @@ export const requestSteps: Step[] = [
     asks: async (r, ctx) => (outsider(r) ? [{ ...multi('packet_kinds', 'Kinds of information in this packet', 'disclosure_category', { required: true }), initial: (await packetKinds(ctx, r, await included(ctx, r), (r.packet_kinds as string[] | null) ?? [])).all }] : []),
     run: async (ctx, r, v) => {
       const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
-      const items = await itemsOf(ctx, r.id); const waiting = items.filter((i) => i.asked_by && !i.decided_at);
+      const tags = await assertItemsOpen(ctx, r.id); const items = await itemsOf(ctx, r.id); const waiting = items.filter((i) => i.asked_by && !i.decided_at);
       if (waiting.length) throw badRequest(`A licensed reviewer still has to decide on ${count(waiting.length, 'record')}.`);
       const named = (v.packet_kinds as string[] | null) ?? []; const held = await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), named);
       if (outsider(r)) {
@@ -155,7 +155,7 @@ export const requestSteps: Step[] = [
         const refused = await packetProblem(ctx, r, held.all, true); if (refused) throw badRequest(refused);
       }
       const packet = await buildPacket(ctx, r, nameOf(await memberOf(ctx, r)), outsider(r) && r.consent_id && held.all.includes('sud_part2') ? String(r.consent_id) : null);
-      const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), locked: true, lockReason: `Records request ${r.number}`, text: '' });
+      const doc = await createDocumentFromBuffer(ctx, packet.data, { name: `Records ${r.number} ${agencyToday(ctx)}.${packet.extension}`, mime: packet.mime, kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], pages: packet.pages, sensitive: packet.items.some((i) => i.sensitive), ...(tags.length ? { sensitiveTags: tags, memberId: String(r.member_id) } : {}), locked: true, lockReason: `Records request ${r.number}`, text: '' });
       return { patch: { status: 'ready', packet_kinds: held.all, packet_id: doc.id, packet_sha256: doc.sha256, some_withheld: items.some((i) => i.state === 'withheld') }, note: `${count(packet.items.length, 'record')}, ${count(packet.pages, 'page')}` };
     },
   },
@@ -300,7 +300,7 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
 
 async function release(ctx: Ctx, r: RecordRow, v: Record<string, unknown>) {
   const problem = await requesterProblem(ctx, r); if (problem) throw badRequest(problem);
-  const items = await itemsOf(ctx, r.id);
+  await assertItemsOpen(ctx, r.id); const items = await itemsOf(ctx, r.id);
   const refused = await packetProblem(ctx, r, (await packetKinds(ctx, r, items.filter((i) => i.state === 'included'), (r.packet_kinds as string[] | null) ?? [])).all, true); if (refused) throw badRequest(refused);
   if (withheldBy(items).has(ctx.user.id)) throw badRequest('You withheld records from this request, so another person must release it.');
   const fee = Number(v.fee ?? 0); const bad = await feeProblem(ctx, r, fee); if (bad) throw badRequest(bad);
