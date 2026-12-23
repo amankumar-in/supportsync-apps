@@ -19,9 +19,9 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Document templates (`/documents/templates` and one template) | Dec 23, 2026 | New template, field menu, PDF field mapping (web, phone list) | Template editor seen on web only |
 | `/forms` (Due, Assigned, Time points), `/forms/packets` | 2026-12-23 | Menus, assign panel, start dialog, new and edit packet; a packet saved with time points (web, phone; light, dark) | Forms tab not looked at |
 | `/forms/responses`, one form’s responses and summary | 2026-12-23 | Drop-downs, Filter, export menu, columns, calendar (web, phone; light, dark) | |
-| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR; Confirm and Confirm all; print view (web, phone, dark) | |
-| `/setup/forms` and the form builder | 2026-12-23 | All six tabs with real rules and two versions; publish; form settings; import CSV, XLSX, PDF (web, phone) | Dragging, question library and templates not used |
-| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | One question at a time to Thank you, offline and back, file and photo, five wrong dates, expired, closed, already sent, hand-over list and return to staff (web, phone, dark) | Access code not tried; recording audio only as a file |
+| One completed or draft form, and its print view | 2026-12-23 | Check answers, comment, correct, history, send with QR, delete, signed copy; restricted answer as two roles (web) | The check dialog and History show raw values |
+| `/setup/forms` and the form builder | 2026-12-23 | All six tabs with real rules and two versions; dragging, question library, templates; date limit and check; second-person approval; import CSV, XLSX, PDF (web, phone) | |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | Every question kind to a typed signature; offline and back; files; wrong dates, expired, closed, already sent; hand-over list and return (web, phone, dark) | Access code not used; recording audio only as a file |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | Signed in, opened, carried answers marked, sent (phone; web and dark earlier) | |
 | Member, Care, Assessments | 2026-12-23 | Assigned by hand, by booking and by time point; three groups (web light, phone dark) | |
 

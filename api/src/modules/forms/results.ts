@@ -139,7 +139,14 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   if (!evaluation.complete) { const e = badRequest(evaluation.errors[0]!.message); Object.assign(e, { fields: evaluation.errors.map((x) => ({ path: x.field, message: x.message })) }); throw e; }
   const main = def.scoring?.[0] ? evaluation.scores[def.scoring[0].key] : undefined;
   const history = [...((response.history ?? []) as unknown[]).slice(-49), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current, reason: reason.trim() }];
-  return updateRecord(ctx, 'form_response', id, sys({ answers: finalAnswers(def, next, evaluation), history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null }), { system: true, reason: reason.trim() });
+  const final = finalAnswers(def, next, evaluation);
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: final, history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null }), { system: true, reason: reason.trim() });
+  // The record's own history holds the answers as data. This line says in words which question changed, from what, to what.
+  const said = (f: FormField, v: unknown) => (isEmpty(v) ? null : f.sensitive ? 'Restricted' : displayValue(f, v));
+  const changed = allFields(def).filter((f) => isInput(f) && JSON.stringify(current[f.key] ?? null) !== JSON.stringify(final[f.key] ?? null));
+  if (changed.length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'form_response', recordId: id, recordLabel: `${response.number} ${response.form_name}`, summary: `Corrected an answer: ${reason.trim()}`,
+    changes: Object.fromEntries(changed.map((f) => [tr(f.label, 'en'), { from: said(f, current[f.key]), to: said(f, final[f.key]) }])), ip: ctx.ip, userAgent: ctx.userAgent });
+  return saved;
 }
 
 export async function deleteResponse(ctx: Ctx, id: string, reason: string) {

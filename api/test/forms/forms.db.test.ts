@@ -64,6 +64,7 @@ describe.skipIf(!url)('forms', () => {
     expect((await complete(two.id, { code: 'a-1' })).b.message).toMatch(/already used/);
     expect((await act('ana', 'correct_form_response', { response_id: one.id, answers: { code: 'A-2' }, reason: 'Wrong code' })).s).toBe(200);
     expect((await read('form_response', one.id)).history.at(-1)).toMatchObject({ reason: 'Wrong code', answers: { code: 'A-1' } });
+    expect((await db.query<{ changes: unknown }>(`select changes from audit_log where record_id = $1 and summary like 'Corrected an answer%'`, [one.id]))[0]?.changes).toEqual({ Code: { from: 'A-1', to: 'A-2' } });
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: true } });
     expect((await start(id)).b.message).toMatch(/once for each member/);
     await act('admin', 'save_form_rules', { form_id: id, rules: { onePerMember: false, closesOn: '2020-01-01' } });
@@ -101,6 +102,13 @@ describe.skipIf(!url)('forms', () => {
     expect(await tasks()).toEqual([{ assignee_id: people.ana!.id, status: 'open' }]);
     const checked = await request('ana', 'POST', `/api/clinical/responses/${one.id}/verify`, { acceptFields: [] }); expect(checked.s, JSON.stringify(checked.b)).toBe(200);
     expect(await tasks()).toHaveLength(1);
+  });
+
+  it('restricts the file to be signed when an answer in it is restricted', async () => {
+    const id = await published([{ key: 'worry', type: 'short_text', label: 'Worry', sensitive: true }, { key: 'sig', type: 'signature', label: 'Sign', signer: 'member' }]);
+    const one = (await start(id)).b.response; const done = await complete(one.id, { worry: 'money' }); expect(done.s, JSON.stringify(done.b)).toBe(200);
+    const [file] = await db.query<{ sensitive: boolean }>(`select d.sensitive from o_signature_request r join o_document d on d.id = r.document_id where r.id = $1`, [done.b.response.signature_request_id]);
+    expect(file?.sensitive).toBe(true);
   });
 
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {

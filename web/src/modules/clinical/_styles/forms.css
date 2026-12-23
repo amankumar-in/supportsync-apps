@@ -20,11 +20,11 @@
 .cl-terms-text { max-height: calc(var(--ss-48) * 5); overflow: auto; white-space: pre-wrap; padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .cl-body-sides { display: flex; flex-wrap: wrap; gap: var(--ss-16); }
 .cl-body figure { margin: 0; text-align: center; color: var(--ant-color-text-secondary); }
-.cl-body svg { width: calc(var(--ss-48) * 2.5); max-width: 100%; cursor: crosshair; color: var(--ant-color-text); }
+.cl-body figure svg { width: calc(var(--ss-48) * 2.5); max-width: 100%; cursor: crosshair; color: var(--ant-color-text); }
 .cl-body-line { fill: var(--ant-color-fill-quaternary); stroke: var(--ant-color-text-tertiary); stroke-width: 1; }
 .cl-body-mark circle { fill: var(--ant-color-primary); }
 .cl-body-mark text { fill: var(--ant-color-text-light-solid); font-size: 0.5em; font-weight: 600; }
-.cl-body-row { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); }
+.cl-body-row { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-4); min-width: 0; }
 .cl-grid-wrap.is-stacked thead { display: none; }
 .cl-grid-wrap.is-stacked tr, .cl-grid-wrap.is-stacked th, .cl-grid-wrap.is-stacked td { display: block; min-width: 0; }
 .cl-grid-wrap.is-stacked td { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); padding: var(--ss-4) var(--ss-12); }
