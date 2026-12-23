@@ -84,6 +84,39 @@ describe.skipIf(!url)('texting', () => {
     const [task] = await db.query<any>(`select * from o_task where id = $1`, [one.body.task_id]); expect(task).toMatchObject({ type: 'call', member_id: m.id }); expect(task.description).toContain('The phone is off.'); expect(task.description).toContain('Voicemail: Do not leave one'); expect(task.description).toContain(m.phone);
   });
 
+  it('changes nothing when a “1” comes from a phone where two people have a reminder waiting (COMM-195)', async () => {
+    const phone = `+1805${line}7`; const booking = await import('../../src/modules/scheduling/booking.js'); const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+    const events: string[] = [];
+    for (const [i, m] of [await member({ phone }), await member({ phone })].entries()) {
+      const [e] = await db.query<{ id: string }>(`insert into o_calendar_event (agency_id, calendar_id, kind, title, member_id, start_at, end_at, status) select $1, id, 'appointment', 'ZZTEST', $2, $3, $4, 'scheduled' from o_calendar limit 1 returning id`, [agencyId, m.id, new Date(Date.parse(NOW) + 86_400_000 * (i + 1)), new Date(Date.parse(NOW) + 86_400_000 * (i + 1) + 3_600_000)]);
+      events.push(e!.id); await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, kind, status, related_event_id, member_id, scheduled_at, sent_at, created_at) values ($1, 'sms', $2, $2, 'ZZTEST', 'member_reminder', 'sent', $3, $4, $5, $5, $5)`, [agencyId, phone, e!.id, m.id, NOW]);
+      if (i === 0) { expect(await booking.memberTextReply(agency, phone, 'confirm')).not.toBeNull(); await db.query(`update o_calendar_event set confirmation_status = null, status = 'scheduled' where id = $1`, [e!.id]); }
+    }
+    expect(await booking.memberTextReply(agency, phone, 'confirm')).toBeNull();
+    expect((await db.query<any>(`select confirmation_status from o_calendar_event where id = any($1::uuid[])`, [events])).map((r) => r.confirmation_status ?? null)).toEqual([null, null]);
+  });
+
+  it('tells the conversation’s owner when a text could not be delivered (COMM-220)', async () => {
+    const m = await member(); const inbound = await textIn.receiveText({ From: m.phone, To: MAIN, Body: 'Question', MessageSid: `SMo${line}` }); const [me] = await db.query<{ id: string }>(`select id from "user" where email = $1`, [`avery@${slug}.test`]);
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [inbound!.threadId, me!.id]);
+    const [msg] = await db.query<{ id: string }>(`insert into msg_message (agency_id, thread_id, direction, channel, author_kind, to_address, body, status, reasons, attachments, meta, created_at) values ($1,$2,'out','sms','staff',$3,'ZZTEST','sent','[]','[]','{}',$4) returning id`, [agencyId, inbound!.threadId, m.phone, NOW]);
+    await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, provider_id, meta, scheduled_at, created_at) values ($1,'sms',$2,$2,'ZZTEST','sent',$3,$4,$5,$5)`, [agencyId, m.phone, `SMf${line}`, JSON.stringify({ message_id: msg!.id }), NOW]);
+    expect(await (await import('../../src/modules/messaging/sender.js')).recordDeliveryStatus(`SMf${line}`, 'failed', 'The phone is off.')).toBe(true);
+    const [note] = await db.query<{ title: string }>(`select title from notification where agency_id = $1 and user_id = $2 and title = 'A message could not be delivered'`, [agencyId, me!.id]); expect(note).toBeDefined();
+  });
+
+  it('turns an urgent text that meets the limit into a call task (COMM-203)', async () => {
+    const m = await member(); const inbound = await textIn.receiveText({ From: m.phone, To: MAIN, Body: 'Question', MessageSid: `SMu${line}` });
+    await db.query(`update msg_message set created_at = created_at - interval '3 days' where thread_id = $1`, [inbound!.threadId]); // or what staff write would be an answer, which no limit holds
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, 'sms', $2, 'member', $3, $4, $4) on conflict do nothing`, [agencyId, m.phone, m.id, NOW]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{messaging}', coalesce(settings->'messaging', '{}') || '{"freeTextSms": true}') where id = $1`, [agencyId]);
+    const send = (more: Record<string, unknown> = {}) => post(`/api/messaging/threads/${inbound!.threadId}/messages`, { channel: 'sms', body: 'Please call us.', ...more });
+    const first = await send(); expect(first.body.outcome, JSON.stringify(first.body)).toMatch(/sent|queued/);
+    const second = await send({ urgentReason: 'ZZTEST the plan needs an answer today' }); expect(second.body.outcome, JSON.stringify(second.body)).toBe('blocked');
+    expect(second.body.reasons.join(' ')).toContain('1 a day'); expect(second.body.reasons).toContain('You have a task to call today instead.');
+    expect((await db.query(`select 1 from o_task where member_id = $1 and type = 'call' and priority = 'urgent'`, [m.id])).length).toBe(1);
+  });
+
   it('keeps “do not call me” on the number that was called', async () => {
     const m = await member({ phone_alt: '+18055553999' }); const said = await post(`/api/members/${m.id}/contact`, { method: 'phone', outcome: 'do_not_call', contactUsed: '(805) 555-3999' }); expect(said.code, JSON.stringify(said.body)).toBe(201);
     expect((await db.query<any>(`select phone_no_calls, phone_alt_no_calls from o_member where id = $1`, [m.id]))[0]).toMatchObject({ phone_alt_no_calls: true }); expect((await db.query<any>(`select phone_no_calls from o_member where id = $1`, [m.id]))[0].phone_no_calls).not.toBe(true);
