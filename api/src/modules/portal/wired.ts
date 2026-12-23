@@ -65,7 +65,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
     const roleOf = await teamRole(view);
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
-    const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
+    const types = typeIds.length ? await query<{ id: string; name: string; member_prep: string | null; member_prep_es: string | null }>(`select id, name, member_prep, member_prep_es from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
     const prepareFrom = view.settings.prepare_days ?? 0;
     const typeName = new Map(types.map((t) => [t.id, t.name]));
@@ -86,6 +86,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           with_name: person?.first ?? null, with_role: roleOf(row.staff_id),
           // The kind of visit is shown to the member only. A helper sees "Appointment".
           kind_name: view.self && row.appointment_type_id && !isDvService(row.group_service) ? typeName.get(row.appointment_type_id) ?? null : null,
+          ...prepFor(view, types.find((t) => t.id === row.appointment_type_id && !isDvService(row.group_service)) ?? null),
           how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
           response: group ? 'no_reply' : row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: !group && row.status === 'requested' && !row.proposed_at, past,
@@ -163,7 +164,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { openRequest: ask } = await import('../scheduling/requests.js');
-  await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id), {
+  await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id), {
     member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
     tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
@@ -178,13 +179,13 @@ export async function confirmAppointment(view: View, id: string) {
   if (row.rrule) throw conflict('This appointment repeats. Please call us to confirm it.');
   if (row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
-    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, true, view.self ? 'member website' : 'member website (helper)');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, true, view.self ? 'member website' : 'member website (helper)');
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_confirmed', detail: { event: row.id } });
     return { ok: true };
   }
   if (row.status === 'confirmed' || row.confirmation_status === 'confirmed') return { ok: true };
   if (row.status !== 'scheduled' || row.end_at.getTime() < now().getTime()) throw conflict('This appointment can no longer be confirmed here. Please call us.');
-  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
+  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
   // The calendar's own step, so that one place decides what confirming writes.
   const { changeStatus } = await import('../scheduling/actions.js');
   await changeStatus({ ...ctx, can: (p) => p === 'calendar_event.edit' }, row.id, 'confirm', { confirmed_via: view.self ? 'member website' : 'member website (helper)' });
@@ -201,7 +202,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   const group = inGroup(row, view.member.id);
   if (!group && ask === 'cancel' && row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
-    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member website');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member website');
     return { ok: true, done: true, message: 'We will look for another time.' };
   }
   const when = start ? whenText(view, start) : `one visit in a repeating series (${occurrence})`;
@@ -296,7 +297,7 @@ export async function signOnlineAgain(view: View, id: string) {
   if (!line) throw neutral();
   await query(`update sig_signer set wants_paper_at = null where id = $1 and agency_id = $2`, [line.id, view.agency.id]);
   const { closeTask } = await import('../clinical/common.js');
-  await closeTask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip), `sign_paper:${line.request_id}`);
+  await closeTask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip), `sign_paper:${line.request_id}`);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_online_again', detail: { request: line.request_id, signer: line.id } });
   return { ok: true };
 }
@@ -368,6 +369,12 @@ export async function listDocuments(view: View) {
   }));
 }
 
+/** The agency's own preparation notes. A Spanish reader without a Spanish version gets the English one, marked. A helper gets none. */
+const prepFor = (view: View, type: { member_prep: string | null; member_prep_es: string | null } | null) => {
+  const es = view.lang === 'es' ? type?.member_prep_es?.trim() : null; const text = view.self ? es || type?.member_prep?.trim() || null : null;
+  return { prep: text, prep_in_english: view.lang === 'es' && Boolean(text) && !es };
+};
+
 export async function downloadDocument(view: View, id: string): Promise<{ name: string; mime: string; data: Buffer }> {
   if (!has(view, 'documents') || !isUuid(id)) throw neutral();
   await assertAllowed(view, { scope: 'documents' }, 'document');
@@ -397,7 +404,7 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
   if (has(view, 'documents')) {
     try {
       // The document service answers with the new record, so this write may read back what it filed (and only that: nothing here is shown to the member).
-      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id, ['document.view', 'member.view', 'phi.sensitive']), {
+      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id, ['document.view', 'member.view', 'phi.sensitive']), {
         name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.${about.asked ? ` Request: ${about.asked}` : ''}`,
         tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive,
       });

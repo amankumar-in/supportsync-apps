@@ -136,7 +136,7 @@ defineObject({
     multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { requiredWhen: [{ field: 'safety_hold', in: [true] }], sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
-    ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
+    ref('photo_id', 'Photo', 'document'), pick('contact_checked', 'How you checked who asked for a new phone or email', 'identity_check_method', { help: 'Needed when the member uses the member website. It is recorded with the change and then cleared.' }), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
     bool('is_minor_consent', 'Minor consent', { }),
     // Facts about a minor, asked only for one. Emancipation: Family Code 7002. The other is not emancipation and covers medical, vision and dental care only: Family Code 6922.
     pick('emancipated_basis', 'Emancipated by', 'emancipated_basis', { underAge: { field: 'date_of_birth', years: 18 } }), date('emancipated_on', 'Emancipated on', { underAge: { field: 'date_of_birth', years: 18 }, requiredWhen: [{ field: 'emancipated_basis', set: true }] }),
@@ -148,7 +148,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed', 'contact_checked'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -185,6 +185,17 @@ defineObject({
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
       }
+      // A phone number or email is how a member gets back into the member website, so staff who change one for a member with an
+      // account record how they checked who asked (PORT-037). Each change needs its own check.
+      const changed = existing && !ctx.system && (['phone', 'email'] as const).some((k) => next[k] !== undefined && String(next[k] ?? '').trim().toLowerCase() !== String(existing[k] ?? '').trim().toLowerCase());
+      if (changed) {
+        const [account] = await ctx.query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agencyId, existing.id]);
+        if (account) {
+          if (!next.contact_checked) throw fieldError('contact_checked', 'This member uses the member website. Say how you checked who asked for this change.');
+          await ctx.query(`insert into portal_event (agency_id, member_id, actor_kind, actor_name, action, detail, at) values ($1,$2,'staff',$3,'contact_changed_checked',$4,$5)`, [ctx.agencyId, existing.id, ctx.userName, JSON.stringify({ identity_method: next.contact_checked }), now()]);
+        }
+      }
+      if (next.contact_checked !== undefined) next.contact_checked = null;
       // A safety hold turns discreet notifications on. Lifting it leaves them on until the member or staff turn them off.
       if (next.safety_hold === true && existing?.safety_hold !== true) next.discreet_notices = true;
       // Emancipation and consent to own care are facts about a minor: they are not put on an adult.

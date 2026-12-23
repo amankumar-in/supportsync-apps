@@ -52,7 +52,7 @@ describe.skipIf(!url)('member app journey', () => {
     const before = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
     expect(before).toMatchObject({ member: { old_enough: true }, account: null });
     expect((await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'assisted' })).json().message).toMatch(/how you checked this person’s identity/);
-    const made = await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', email: memberEmail, send: true });
+    const made = await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', email: memberEmail, send: true });
     expect(made.statusCode).toBe(201);
     expect(made.json()).toMatchObject({ kind: 'link', emailed: true });
     start = made.json().path as string; setupCode = made.json().code as string; expect(setupCode).toMatch(/^\d{6}$/);
@@ -802,7 +802,7 @@ describe.skipIf(!url)('member app journey', () => {
     await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId: org!.agency_id, roleId: org!.role_id, name: 'Sasha Second', email: `sasha@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
     const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string; code: string };
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string; code: string };
     const token = invite.path.split('/').pop()!.split('?')[0]!;
     const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     expect(accepted.statusCode, accepted.body).toBe(200);
@@ -853,7 +853,7 @@ describe.skipIf(!url)('member app journey', () => {
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Hal', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `hal@${slug}.test` })).json().id as string;
     await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['documents', 'todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' });
     await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
-    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string; code: string };
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', identity_method: 'known_to_staff', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string; code: string };
     const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true, code: invite.code });
     const hal = { cookie: [accepted.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
     expect((await call('GET', '/api/portal/releases', hal)).statusCode).toBeGreaterThanOrEqual(400);
@@ -1049,7 +1049,11 @@ describe.skipIf(!url)('member app journey', () => {
     const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);
     const me = (await call('GET', '/api/portal/me', member)).json(); expect(me.acting.scopes).toEqual(['appointments', 'todos', 'documents', 'care_plan', 'billing', 'coverage', 'notes']); expect(me.refills).toBe(false); for (const u of ['/api/portal/health', '/api/portal/messages']) expect((await call('GET', u, member)).statusCode).toBe(403); for (const u of ['/api/portal/appointments', '/api/portal/records-requests', '/api/portal/grievances', '/api/portal/home']) expect((await call('GET', u, member)).statusCode).toBe(200);
-    expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); expect((await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text).toBe('Dos días hábiles.');
+    expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); const inSpanish = async () => (await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text;
+    // The agency’s Spanish waits for a second person: the writer cannot approve it, somebody else can (PORT-233).
+    expect(await inSpanish()).toBe('Two business days.'); expect((await call('POST', '/api/actions/approve_member_spanish', staff, {})).statusCode).toBe(409);
+    await db.query(`update agency set settings = jsonb_set(settings, '{portal,spanish_written_by,id}', '"a-second-person"') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect((await call('POST', '/api/actions/approve_member_spanish', staff, {})).statusCode).toBe(200); expect(await inSpanish()).toBe('Dos días hábiles.');
     const [med] = (await call('GET', '/api/portal/health', member)).json().medications as Array<{ id: string }>; expect((await call('POST', `/api/portal/health/medications/${med!.id}/refill`, member, {})).statusCode).toBe(400); expect((await call('POST', '/api/actions/save_portal_settings', member, {})).statusCode).toBe(403);
   });
 

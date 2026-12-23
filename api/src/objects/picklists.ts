@@ -74,6 +74,7 @@ list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or Afr
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
 list('housing_status', 'Housing status', ['Housed', 'At risk of losing housing', 'Staying with others', 'Shelter', 'Unsheltered', 'Vehicle', 'Institution', 'Unknown']);
 list('phone_type', 'Phone type', [c('mobile', 'Mobile'), c('home', 'Home'), c('work', 'Work'), c('shelter', 'Shelter or program'), c('other', 'Other')]);
+list('identity_check_method', 'How identity was checked', [c('photo_id', 'Saw photo ID'), c('known_to_staff', 'Known to staff'), c('agency_records', 'Answers matched our records'), c('other', 'Another way'), c('member_sent_it', 'The member sent it, signed in')]);
 list('member_inactive_reason', 'Reason a member is inactive', [c('moved', 'Moved out of the area'), c('closed', 'Services ended'), c('unreachable', 'Unable to reach'), c('request', 'Asked to stop'), c('duplicate', 'Entered by mistake'), c('other', 'Other')]);
 list('death_source', 'How a death was learned', [c('family', 'Family or helper'), c('hospital', 'Hospital or provider'), c('plan', 'Health plan'), c('public_record', 'Public record'), c('other', 'Other')]);
 list('member_status', 'Member status', [c('prospect', 'Prospect', 'default'), c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default'), c('deceased', 'Deceased', 'default')]);

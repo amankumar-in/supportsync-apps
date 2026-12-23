@@ -52,7 +52,8 @@ export async function decideChange(ctx: Ctx, memberId: string, changeId: string,
       .catch(logFailure('Contact change notice'));
     notTold = !sent?.sent;
   }
-  if (action === 'verify') await updateRecord(ctx, 'member', memberId, change.patch, { reason: 'Sent by the member in the member website and verified' });
+  // The member sent it while signed in, so the identity check is the sign-in (PORT-037).
+  if (action === 'verify') await updateRecord(ctx, 'member', memberId, { ...change.patch, contact_checked: 'member_sent_it' }, { reason: 'Sent by the member in the member website and verified' });
   await query(`update portal_change set status = $3, reason = $4, decided_by_name = $5, decided_at = $6, updated_at = $6 where id = $1 and agency_id = $2`, [change.id, ctx.agency.id, action === 'verify' ? 'verified' : 'declined', why || null, ctx.user.name, now()]);
   await closeTask(ctx, `portal_change:${change.id}`);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id, ...(untold ? { old_contact_not_told: untold } : notTold ? { old_contact_not_told: 'The sending rules stopped it' } : {}) } });

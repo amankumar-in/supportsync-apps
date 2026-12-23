@@ -12,7 +12,6 @@ const ES: Record<string, string> = {
   'Write a message first.': 'Primero escriba un mensaje.',
   'Please talk to your care team about this.': 'Hable con su equipo de cuidado sobre esto.',
   'Please tick the box to agree before you continue.': 'Marque la casilla para aceptar antes de continuar.',
-  'That date of birth does not match. Check it and try again.': 'Esa fecha de nacimiento no coincide. Revísela e intente de nuevo.',
   'Enter your email address.': 'Escriba su correo electrónico.',
   'This email already has a sign-in. Sign in with it first, then open this link again.': 'Este correo ya tiene una cuenta. Primero inicie sesión y luego abra este enlace otra vez.',
   'Use at least 12 characters for your password.': 'Use al menos 12 caracteres en su contraseña.',

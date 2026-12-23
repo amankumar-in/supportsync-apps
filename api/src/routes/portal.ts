@@ -237,6 +237,8 @@ export async function portalRoutes(app: FastifyInstance) {
   // Saying yes is like signing, so it asks who you are; taking it back asks for the password itself, in its own dialog.
   app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(body.on ? await sure(request) : await portal.requireView(request), body.on, language(request.body), body.password); });
 
+  app.post('/api/portal/electronic-documents/call', async (request) => portal.askTermsCall(await portal.requireView(request)));
+
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await sure(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/online', async (request) => wired.signOnlineAgain(await portal.requireView(request), id.parse(request.params).id));

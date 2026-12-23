@@ -3,10 +3,11 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { conflict } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup, picklistOptions } from '../../platform/engine.js';
-import { DEFAULT_SETTINGS, portalSettings } from './service.js';
+import { DEFAULT_SETTINGS, portalSettings, spanishApproved, spanishWords } from './service.js';
 import { STANDARD_TODOS } from './standard-todos.js';
 
 export const OPTIONAL_PARTS = ['messages', 'care_plan', 'health', 'coverage', 'billing'] as const;
@@ -22,7 +23,11 @@ defineAction({
     const roles = await query<{ value: string; label: string }>(`select id as value, name as label from role where agency_id = $1 order by name`, [ctx.agency.id]);
     const templates = [...STANDARD_TODOS.map((t) => ({ value: `std:${t.key}`, label: t.en.title })),
       ...await query<{ value: string; label: string }>(`select id::text as value, name as label from o_message_template where agency_id = $1 and channel = 'todo' and variant_of_id is null and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id])];
-    return { roles, templates, staff, noteTypes, programs, settings: portalSettings(ctx.agency), defaults: DEFAULT_SETTINGS, parts: OPTIONAL_PARTS.map((value) => ({ value, label: LABEL[value], ...(value === 'billing' && !bills ? { note: 'Member billing is off in Billing setup.' } : {}) })), counts: n };
+    const queues = await query<{ value: string; label: string }>(`select 'queue:' || id as value, name as label from o_task_queue where agency_id = $1 and deleted_at is null order by name`, [ctx.agency.id]);
+    const now_ = portalSettings(ctx.agency);
+    const spanish = { waiting: spanishWords(now_) !== spanishWords(DEFAULT_SETTINGS) && !spanishApproved(now_), written_by: now_.spanish_written_by?.name ?? null, mine: now_.spanish_written_by?.id === ctx.user.id, approved_by: spanishApproved(now_) ? now_.spanish_approved!.by : null };
+    const scoreForms = await query<{ value: string; label: string }>(`select id::text as value, name as label from o_form_definition where agency_id = $1 and deleted_at is null and category in ('assessment', 'instrument') order by name`, [ctx.agency.id]);
+    return { scoreForms, queues, spanish, roles, templates, staff, noteTypes, programs, settings: portalSettings(ctx.agency), defaults: DEFAULT_SETTINGS, parts: OPTIONAL_PARTS.map((value) => ({ value, label: LABEL[value], ...(value === 'billing' && !bills ? { note: 'Member billing is off in Billing setup.' } : {}) })), counts: n };
   },
 });
 defineAction({
@@ -41,15 +46,31 @@ defineAction({
     show_notes: z.boolean().default(true).describe('Members can read signed notes on the member website.'),
     notes_off_types: z.array(z.string().max(60)).max(60).default([]).describe('Kinds of note that are not shown on the member website.'),
     notes_off_programs: z.array(z.string().max(60)).max(60).default([]).describe('Programs whose notes are not shown on the member website.'),
+    score_forms: z.array(z.object({ form_id: z.string().uuid(), explain_en: z.string().trim().min(1, 'Write what the score means in plain words.').max(400), explain_es: z.string().trim().max(400).optional() })).max(20).default([]).describe('Assessments whose total score members see, each with a plain explanation.'),
+    note_delay_days: z.number().int().min(0).max(30).default(0).describe('Days after signing before a member can read a note. 0 shows it at once.'),
+    note_delay_types: z.record(z.string().max(60), z.number().int().min(0).max(30).nullable()).default({}).describe('A different number of days for one kind of note.'),
     notes_off_reason: z.string().trim().max(500).default('').describe('Why these kinds of note or programs are left out.'),
     prepare_days: z.number().int().min(0).max(30).default(0).describe('Days before a visit that the member website asks the member to check their details, medicines and papers. 0 turns it off.'),
     two_people: z.boolean().default(true).describe('A second person approves each helper’s access.'), grant_reminder_days: z.number().int().min(1).max(180).default(30).describe('Days before a helper’s access ends that staff get a task.'),
     proof_policy: z.object({ parent_guardian_of_minor: z.string().trim().max(500).optional(), conservator: z.string().trim().max(500).optional(), court_order: z.string().trim().max(500).optional(), member_choice: z.string().trim().max(500).optional() }).default({}).describe('Which documents are accepted as proof, for each basis.'),
   }),
   run: async (ctx, i) => {
-    if ((i.notes_off_types.length || i.notes_off_programs.length) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Write why these notes are left out. Members have a right to read their notes.');
+    if ((i.notes_off_types.length || i.notes_off_programs.length || i.note_delay_days || Object.values(i.note_delay_types).some(Boolean)) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Write why these notes are left out or held back. Members have a right to read their notes.');
     const before = portalSettings(ctx.agency); const next = { ...before, ...i };
+    if (spanishWords(next) !== spanishWords(before)) next.spanish_written_by = { id: ctx.user.id, name: ctx.user.name };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
     const changed = Object.keys(i).filter((k) => JSON.stringify(before[k as keyof typeof before]) !== JSON.stringify(i[k as keyof typeof i])); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed member website settings', changes: Object.fromEntries(changed.map((k) => [k, { from: before[k as keyof typeof before], to: i[k as keyof typeof i] }])), ip: ctx.ip }); return { settings: next };
+  },
+});
+defineAction({
+  name: 'approve_member_spanish', title: 'Approve the Spanish words for members', effect: 'final', permission: ['setup.agency'],
+  description: 'Shows the agency’s Spanish section names, welcome and response time to members. The person who wrote them cannot approve them.', input: z.object({}),
+  run: async (ctx) => {
+    const s = portalSettings(ctx.agency);
+    if (s.spanish_written_by?.id === ctx.user.id) throw conflict('Someone else approves the Spanish words you wrote.');
+    const next = { ...s, spanish_approved: { words: spanishWords(s), by: ctx.user.name, at: now().toISOString() } };
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Approved the Spanish words for members', ip: ctx.ip });
+    return { ok: true };
   },
 });

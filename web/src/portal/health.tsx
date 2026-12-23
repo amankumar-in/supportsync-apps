@@ -4,7 +4,7 @@ import { ExperimentOutlined, FileTextOutlined, MedicineBoxOutlined } from '@ant-
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
-import { papi, portalDownload, type Health, type HealthMed } from './api';
+import { papi, portalDownload, type Health, type HealthMed, type HealthScore } from './api';
 import { longDate, usePortal } from './context';
 import { Card, Typed } from './parts';
 import { say } from './say';
@@ -80,6 +80,37 @@ function Results({ results }: { results: NonNullable<Health['results']> }) {
   );
 }
 
+/** Totals of the questionnaires the agency chose to show, each with its own plain explanation and a line over time. */
+function Scores({ scores }: { scores: HealthScore[] }) {
+  const { t, lang } = usePortal();
+  return (
+    <ul className="pt-list">
+      {scores.map((s) => {
+        const last = s.history.at(-1)!;
+        const points = s.history.map((x) => ({ x: longDate(x.day, lang), y: x.value, series: s.name }));
+        return (
+          <li key={s.form_id}>
+            <span className="pt-list-main">
+              <strong>{s.name}</strong>
+              <span>{last.value}{last.band ? ` · ${last.band}` : ''}</span>
+              <span className="pt-meta">{longDate(last.day, lang)}</span>
+              <span>{s.explain}</span>
+              {(s.explain_in_english || last.band) && <Typed />}
+              {points.length > 1 && (
+                <details className="pt-history">
+                  <summary>{t.earlier(points.length - 1)}</summary>
+                  <Chart kind="line" points={points} height={160} words={String} short={String} order={points.map((p) => p.x)} />
+                  <ul>{s.history.slice(0, -1).reverse().map((x) => <li key={x.id}>{longDate(x.day, lang)}: {x.value}</li>)}</ul>
+                </details>
+              )}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
 function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean; onDone: () => void }) {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const [open, setOpen] = useState(false); const [left, setLeft] = useState(''); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
@@ -121,6 +152,7 @@ export function HealthPage({ refills }: { refills: boolean }) {
       <Card title={t.results} icon={<ExperimentOutlined />}>
         {h.results!.length ? <Results results={h.results!} /> : none(t.resultsNone)}
       </Card>
+      {Boolean(h.scores?.length) && <Card title={t.scores}><Scores scores={h.scores!} /></Card>}
       {h.conditions && <Card title={t.conditions}>
         {h.conditions.length ? <ul className="pt-list">{h.conditions.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul> : none(t.conditionsNone)}
       </Card>}

@@ -4,10 +4,10 @@
 // look at what the member sees. Taking access back is here too.
 import { CopyOutlined, EyeOutlined, MailOutlined, MoreOutlined, PaperClipOutlined, StopOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Descriptions, Dropdown, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Descriptions, Dropdown, Empty, Form, Input, Modal, Radio, Select, Skeleton, Tag, Typography, QRCode } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { api } from '../../lib/api';
 import { agencyDay, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -34,6 +34,7 @@ interface Overview {
   todo_templates_only: boolean; facts: Array<{ fact: 'phone' | 'email'; value: string }>;
   change: { id: string; at: string; fields: Array<{ field: string; label: string; now: string | null; sent: string | null }> } | null;
   todo_notice: { sent: boolean; channel: 'sms' | 'email' | null; reasons: string[]; words: { sms: string; email: string; subject: string } };
+  reads_content: boolean;
   threads: Array<{ thread: string; name: string; unread: number; total: number; last_at: string }>;
 }
 interface Thread { messages?: Array<{ id: string; conversation_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; created_at: string; read_at: string | null; files: Array<{ id: string; name: string }> }> }
@@ -52,6 +53,14 @@ type Dialog = null | { kind: 'code'; accountId: string; name: string } | { kind:
 
 /** Why nobody was told, one reason to a line. */
 const Reasons = ({ list }: { list: string[] }) => <ul className="ps-reasons">{list.map((r) => <li key={r}>{r}</li>)}</ul>;
+
+/** Minutes and seconds until a set-up link stops working, so that staff see whether to make a new one (PORT-008). The server decides. */
+function TimeLeft({ until }: { until: string }) {
+  const left = () => Math.max(0, Math.round((Date.parse(until) - Date.now()) / 1000));
+  const [seconds, setSeconds] = useState(left);
+  useEffect(() => { const timer = setInterval(() => setSeconds(left()), 1000); return () => clearInterval(timer); });
+  return <p role="timer" aria-live="off">{seconds ? `Works for ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}` : 'This link has stopped working. Invite again.'}</p>;
+}
 
 export function MemberAppTab({ member }: { member: RecordRow }) {
   const id = String(member.id);
@@ -141,7 +150,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           </Modal>
         )}
         {link && !link.sheet && (
-          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
+          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Scan with the member’s own device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<>{link.kind === 'assisted' && <><QRCode value={link.url} /><TimeLeft until={link.expires} /></>}<Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
@@ -222,7 +231,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </section>
 
       <SharedDocuments memberId={id} canEdit={editable} />
-      {can('conversation.view') && <section className="ps-card" aria-label="Messages">
+      {can('conversation.view') && d.reads_content && <section className="ps-card" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
           <ul className="ps-list">{d.threads.map((t) => {
@@ -235,7 +244,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted' | 'sheet'; email?: string; identity_method?: string; send?: boolean }) => {
-          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind !== 'link' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
+          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.identity_method, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
           if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
@@ -243,10 +252,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           <Form.Item name="kind" label="Method">
             <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
           </Form.Item>
+          <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
-            {({ getFieldValue }) => (getFieldValue('kind') !== 'link' ? (
-              <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
-            ) : (
+            {({ getFieldValue }) => (getFieldValue('kind') === 'link' && (
               <>
                 <Form.Item name="email" label="Email" rules={[{ required: true, type: 'email', message: 'Enter a valid email address.' }]} extra="Each person needs their own email."><Input type="email" /></Form.Item>
                 <Form.Item name="send" valuePropName="checked"><Checkbox>Email link now. The email says only that an account is ready.</Checkbox></Form.Item>
