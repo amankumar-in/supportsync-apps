@@ -514,7 +514,10 @@ describe.skipIf(!url)('member app journey', () => {
     const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; type: string; member_id: string; reported: string; on_file: string }>;
     const mine = queue.find((i) => i.type === 'details' && i.member_id === memberId)!;
     expect(mine.reported).toContain('(805) 555-0199');
-    expect((await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' })).statusCode).toBe(200);
+    // The number that was replaced is told before the change (PORT-038); this member never agreed to texts or email, so staff are told to call.
+    const verified = await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' });
+    expect(verified.statusCode).toBe(200);
+    expect(verified.json().not_told).toBe(true);
     expect((await db.query<{ phone: string }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toContain('555');
     expect((await call('GET', '/api/portal/profile', member)).json().checking).toEqual([]);
   });

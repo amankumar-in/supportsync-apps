@@ -313,8 +313,8 @@ export async function portalRoutes(app: FastifyInstance) {
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
   });
   app.post<{ Params: { id: string; change: string } }>('/api/members/:id/portal/changes/:change/action', async (request) => {
-    const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
-    return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
+    const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional(), no_notice_reason: z.string().max(500).nullable().optional() }).parse(request.body);
+    return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null, body.no_notice_reason ?? null);
   });
   app.get<{ Params: { id: string } }>('/api/members/:id/portal/documents', async (request) => staffDocuments(await staff(request, member(request), 'view'), member(request)));
   app.put<{ Params: { id: string; document: string } }>('/api/members/:id/portal/documents/:document', async (request) => shareDocument(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.document)));
