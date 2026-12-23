@@ -252,7 +252,7 @@ export interface SendInput {
     appAccess?: boolean;
   };
   /** The member the message is about (the recipient, or the person a helper acts for). */
-  member?: { safetyHold: boolean } | null;
+  member?: { safetyHold: boolean; deceased?: boolean; /** Set only for a message that belongs to a case and may not go out after it ended. */ caseClosed?: boolean } | null;
   helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null } | null;
   sentLastDay: number;
   sentLastWeek: number;
@@ -271,10 +271,10 @@ export interface SendDecision {
 }
 
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
-export const CHECK_ORDER = ['audience', 'helper_scope', 'safety_hold', 'address', 'permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
+export const CHECK_ORDER = ['audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'address', 'permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
 const CHECK_LABELS: Record<(typeof CHECK_ORDER)[number], string> = {
-  audience: 'Right kind of message for the people receiving it', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', address: 'Phone number or email on file',
+  audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', address: 'Phone number or email on file',
   permission: 'Permission for this channel', opt_out: 'Has not opted out', ownership: 'Phone or email confirmed as theirs', wording: 'Approved wording', details: 'No personal details outside the secure inbox',
   agency_name: 'Agency name in the message', length: 'Length', frequency: 'Not too many messages', quiet_hours: 'Quiet hours',
 };
@@ -295,6 +295,9 @@ export function evaluateSend(input: SendInput): SendDecision {
     // 1. Audience: a message to several people may only be an operational notice.
     if ((input.recipients ?? 1) > 1 && purpose !== 'operational') fail('audience', 'Only operational notices may go to more than one person at a time.');
 
+    // Nothing goes to, or about, a member who died; and nothing about a case that ended, unless the message is one that may follow it.
+    if (input.member?.deceased) fail('deceased', 'The member is recorded as deceased. No message is sent.');
+    if (input.member?.caseClosed) fail('case_open', 'The member’s case is closed, so this message is not sent.');
     // 2. Helper scope.
     if (recipient.kind === 'helper') {
       const h = input.helper; const day = today(input.now, timeZone);
