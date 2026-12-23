@@ -63,7 +63,7 @@ export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`
 
 export const STATUS: Record<string, { label: string; color: string }> = {
   draft: { label: 'Draft', color: 'default' }, finalized: { label: 'Final', color: 'blue' }, sent: { label: 'Submitted', color: 'gold' },
-  acknowledged: { label: 'Acknowledged', color: 'green' }, rejected: { label: 'Rejected by the plan', color: 'red' }, superseded: { label: 'Superseded', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
+  acknowledged: { label: 'Acknowledged', color: 'green' }, rejected: { label: 'Rejected by the plan', color: 'red' }, superseded: { label: 'Superseded', color: 'default' }, cancelled: { label: 'Canceled', color: 'default' },
 };
 export const ROUTES: Array<{ value: string; label: string }> = [
   { value: 'portal', label: 'Provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },

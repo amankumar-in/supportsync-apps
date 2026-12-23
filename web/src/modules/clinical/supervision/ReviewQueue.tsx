@@ -1,4 +1,5 @@
 // The review queue: co-signatures, care plan approvals and assessments to review, with keyboard-friendly approve and return.
+import { quoted } from '../../../lib/quote';
 import { CheckOutlined, ExportOutlined, RollbackOutlined, SwapOutlined } from '@ant-design/icons';
 import { App, Button, Card, Empty, Grid, Modal, Segmented, Select, Tag, Timeline, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -24,7 +25,7 @@ type Scope = 'mine' | 'all' | 'sent';
 const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case#authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
 const waitingTone = (days: number | null) => (days === null ? undefined : days >= 7 ? 'red' : days >= 3 ? 'gold' : undefined);
-const HISTORY_WORDS: Record<string, string> = { sent: 'Submitted', requested: 'Submitted', submitted: 'Submitted', resubmitted: 'Resubmitted', approved: 'Approved', returned: 'Returned', reassigned: 'Reassigned', cancelled: 'Cancelled' };
+const HISTORY_WORDS: Record<string, string> = { sent: 'Submitted', requested: 'Submitted', submitted: 'Submitted', resubmitted: 'Resubmitted', approved: 'Approved', returned: 'Returned', reassigned: 'Reassigned', cancelled: 'Canceled' };
 
 // ----- What is being reviewed -----
 interface NoteView { note: RecordRow; template: { definition: FormDefinition; version: number } | null; goals: Array<{ id: string; goal?: string; _name?: string }>; warnings: Array<{ message?: string } | string> }
@@ -92,7 +93,7 @@ function PlanPreview({ id }: { id: string }) {
                 {goals.map((g) => (
                   <li key={g.id}>
                     <div><Typography.Text strong>{String(g.goal ?? '')}</Typography.Text> <Tag variant="outlined">{label('care_domain', g.domain)}</Tag>{g.target_date ? <Typography.Text type="secondary"> by {formatDate(g.target_date)}</Typography.Text> : null}</div>
-                    {g.member_words ? <div className="cl-muted">Member’s words: “{String(g.member_words)}”</div> : null}
+                    {g.member_words ? <div className="cl-muted">Member’s words: {quoted(g.member_words)}</div> : null}
                     {(g.interventions ?? []).length > 0 && <ul>{g.interventions.map((i) => <li key={i.id}>{String(i.description ?? '')}{i.frequency ? ` · ${String(i.frequency)}` : ''}{i.due_date ? ` · due ${formatDate(i.due_date)}` : ''}</li>)}</ul>}
                   </li>
                 ))}

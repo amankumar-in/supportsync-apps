@@ -48,7 +48,7 @@ function Steps({ items, working, card }: { items: StepItem[]; working?: string |
   );
 }
 
-const ENDED: Partial<Record<CardStep['status'], ReactNode>> = { done: <Tag color="green">Done</Tag>, cancelled: <Tag>Cancelled</Tag>, expired: <Tag>Expired</Tag>, failed: <Tag color="red">Not done</Tag>, running: <Tag color="blue">Working</Tag> };
+const ENDED: Partial<Record<CardStep['status'], ReactNode>> = { done: <Tag color="green">Done</Tag>, cancelled: <Tag>Canceled</Tag>, expired: <Tag>Expired</Tag>, failed: <Tag color="red">Not done</Tag>, running: <Tag color="blue">Working</Tag> };
 /** A step that cannot be undone, or that reaches someone outside. Only this button runs it. */
 function Card({ step, busy, onDecide }: { step: CardStep; busy: boolean; onDecide: (yes: boolean) => void }) {
   const waiting = step.status === 'waiting';

@@ -153,7 +153,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
         const next = nextPrn(prnRule(o), own.filter((d) => isTaken(d.outcome)).map((d) => new Date(d.at)), at);
         prn.push({ order: o, open: isToday && o.status === 'active', next: next?.toISOString() ?? null, doses: own.filter((d) => dayIn(tz, d.at) === input.day), last: own.filter((d) => isTaken(d.outcome)).map((d) => new Date(d.at).toISOString()).sort().at(-1) ?? null }); continue;
       }
-      for (const d of dueTimes(planOf(o), input.day, input.day, tz)) { const done = own.find((x) => x.due_at && new Date(x.due_at).getTime() === d.at.getTime()); scheduled.push({ order: o, due_at: d.at.toISOString(), held: d.held, state: done ? 'recorded' : d.held ? 'held' : doseState(d.at, at, s), dose: done ?? null }); }
+      for (const d of dueTimes(planOf(o), input.day, input.day, tz)) { const done = own.find((x) => x.due_at && new Date(x.due_at).getTime() === d.at.getTime()); scheduled.push({ order: o, due_at: d.at.toISOString(), held: d.held, state: done ? 'recorded' : d.held ? 'held' : /* Someone at home gives it: never late or due for staff, who copy the paper log. */ o.method === 'family' ? 'home' : doseState(d.at, at, s), dose: done ?? null }); }
     }
     scheduled.sort((a, b) => a.due_at.localeCompare(b.due_at) || String(a.order.name).localeCompare(String(b.order.name)));
     const follow = doses.filter((d) => d.follow_up_at && !d.effect && mine.some((o) => o.id === d.order_id)).map((d) => ({ dose: d, order: mine.find((o) => o.id === d.order_id)!, state: new Date(d.follow_up_at!) <= at ? 'due' : 'later' }));

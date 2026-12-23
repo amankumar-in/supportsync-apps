@@ -31,7 +31,7 @@ const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'T
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator_or_court: 'Conservator or court order', member_choice: 'Member’s choice' };
 const KINDS: Record<string, string> = { answer: 'Question', upload: 'Upload', confirm: 'Confirmation', review: 'Information to read' };
 const METHODS: Record<string, string> = { photo_id: 'Photo ID', known_to_staff: 'Known to staff', agency_records: 'Agency records', other: 'Other' };
-const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Cancelled', color: 'default' } };
+const TODO_STATUS: Record<string, { label: string; color: string }> = { open: { label: 'Pending member', color: 'gold' }, returned: { label: 'Returned', color: 'orange' }, reported: { label: 'Pending review', color: 'blue' }, verified: { label: 'Verified', color: 'green' }, done: { label: 'Done', color: 'green' }, call_requested: { label: 'Call requested', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
 type Dialog = null | { kind: 'invite'; contactId?: string; name: string } | { kind: 'grant'; contactId: string; name: string; ceiling: string[]; grant: Overview['helpers'][number]['grant'] } | { kind: 'todo' } | { kind: 'reason'; title: string; ok: string; run: (reason: string) => Promise<unknown> } | { kind: 'preview'; grantId?: string; name: string } | { kind: 'thread'; thread: string; name: string };
 
 export function MemberAppTab({ member }: { member: RecordRow }) {
@@ -100,7 +100,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
-            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Cancelled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation cancelled')}>Cancel invitation</Button>}</span></li>
+            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
           ))}</ul>
         )}
       </section>

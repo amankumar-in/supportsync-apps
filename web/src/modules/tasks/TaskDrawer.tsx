@@ -228,7 +228,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
       {/* The step's Complete, Skip and Hand over dialogs. */}
       {stepActions.element}
       <Modal open={cancelOpen} title="Cancel task?" okText="Cancel task" okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }} cancelText="Keep"
-        onOk={() => { void save({ status: 'cancelled', status_detail: null, cancel_reason: cancelReason.trim() }, 'Cancelled'); setCancelOpen(false); }} onCancel={() => setCancelOpen(false)} destroyOnHidden>
+        onOk={() => { void save({ status: 'cancelled', status_detail: null, cancel_reason: cancelReason.trim() }, 'Canceled'); setCancelOpen(false); }} onCancel={() => setCancelOpen(false)} destroyOnHidden>
         <Input.TextArea autoFocus value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={250} placeholder="Reason" aria-label="Cancellation reason" />
       </Modal>
     </Drawer>

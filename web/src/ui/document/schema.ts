@@ -7,8 +7,9 @@ import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
 import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
 import StarterKit from '@tiptap/starter-kit';
 import { deletion, insertion, modification, suggestChanges } from '@handlewithcare/prosemirror-suggest-changes';
-import { asSuggestion, isOwn, isSuggesting } from './suggest';
+import { asSuggestion, isOwn, isSuggesting, joinOwnBreak } from './suggest';
 import type { MarkSpec } from '@tiptap/pm/model';
+import { TextSelection } from '@tiptap/pm/state';
 
 /** A suggestion's id names its record (who proposed it, why, from which source), so the text carries no more than the id. */
 const suggestion = (name: string, spec: MarkSpec, tag: string) => Mark.create({
@@ -30,6 +31,8 @@ const holds = <T extends { extend: (config: { marks: string }) => AnyExtension }
 export const Suggesting = Extension.create<{ newId: () => string; onRefused: () => void }>({
   name: 'suggesting',
   addOptions() { return { newId: () => crypto.randomUUID(), onRefused: () => undefined }; },
+  priority: 1000,
+  addKeyboardShortcuts() { const join = (forward: boolean) => () => joinOwnBreak(forward)(this.editor.state, (tr) => this.editor.view.dispatch(tr)); return { Backspace: join(false), Delete: join(true) }; },
   addProseMirrorPlugins() { return [suggestChanges()]; },
   dispatchTransaction({ transaction, next }) {
     const { state } = this.editor;
@@ -37,6 +40,13 @@ export const Suggesting = Extension.create<{ newId: () => string; onRefused: () 
     // A change that cannot be suggested is refused rather than made silently.
     let made; try { made = asSuggestion(transaction, state, this.options.newId()); } catch { this.options.onRefused(); return; }
     next(made);
+    if (!made.getMeta('phoneJoin')) return;
+    // The keyboard still holds the two lines and would put the caret back where it thinks it was: it starts afresh, with the caret at the join.
+    const { view } = this.editor; const at = made.selection.from; const doc = made.doc;
+    setTimeout(() => {
+      if (view.isDestroyed || !view.state.doc.eq(doc)) return;
+      view.dom.blur(); view.focus(); view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, at)));
+    }, 20);
   },
 });
 

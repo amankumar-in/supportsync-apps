@@ -129,7 +129,7 @@ function Requests({ part }: { part: 'requests' | 'notes' }) {
         <Typography.Paragraph type="secondary">{decline ? whenText(decline, tz, format) : ''}</Typography.Paragraph>
         <Input.TextArea placeholder="Reason (shown to the staff member)" value={declineNote} onChange={(e) => setDeclineNote(e.target.value)} autoSize={{ minRows: 2, maxRows: 4 }} maxLength={400} aria-label="Reason" />
       </Modal>
-      {accepting && <AcceptOutside change={accepting} onClose={() => setAccepting(null)} onAccept={(input) => { const c = accepting; setAccepting(null); void answer(c, { accept: true, ...input }, c.kind === 'moved' ? 'Appointment moved' : 'Appointment cancelled'); }} />}
+      {accepting && <AcceptOutside change={accepting} onClose={() => setAccepting(null)} onAccept={(input) => { const c = accepting; setAccepting(null); void answer(c, { accept: true, ...input }, c.kind === 'moved' ? 'Appointment moved' : 'Appointment canceled'); }} />}
     </>
   );
 }

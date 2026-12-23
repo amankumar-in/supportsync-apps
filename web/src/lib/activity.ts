@@ -16,8 +16,10 @@ export function lastActivity(): number {
   const shared = Number(localStorage.getItem(KEY));
   return Math.max(last, Number.isFinite(shared) ? shared : 0);
 }
+/** Names this open window. The server lets one window at a time write in a document (ui/document/pen.tsx). A copied tab gets its own name. */
+export const WINDOW_ID: string = crypto.randomUUID();
 export function activityHeader(): Record<string, string> {
-  return { 'x-activity-at': new Date(lastActivity()).toISOString() };
+  return { 'x-activity-at': new Date(lastActivity()).toISOString(), 'x-window': WINDOW_ID };
 }
 export function watchActivity() {
   if (wired) return;

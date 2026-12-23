@@ -58,7 +58,7 @@ export const PURPOSE_HELP: Record<Purpose, string> = {
 export const STATUS_LABELS: Record<string, string> = { open: 'Open', pending: 'Waiting on member', closed: 'Closed' };
 export const MESSAGE_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Sending', color: 'processing' }, scheduled: { label: 'Waiting to send', color: 'gold' }, sent: { label: 'Sent', color: 'default' }, delivered: { label: 'Delivered', color: 'success' },
-  failed: { label: 'Not delivered', color: 'error' }, blocked: { label: 'Not sent', color: 'error' }, cancelled: { label: 'Cancelled', color: 'default' }, received: { label: 'Received', color: 'default' },
+  failed: { label: 'Not delivered', color: 'error' }, blocked: { label: 'Not sent', color: 'error' }, cancelled: { label: 'Canceled', color: 'default' }, received: { label: 'Received', color: 'default' },
 };
 
 export function useBootstrap(enabled = true) {
@@ -74,16 +74,18 @@ export function useRefreshMessaging() {
 
 export const errorText = (e: unknown, fallback = 'Something went wrong. Please try again.') => (e instanceof Error && e.message ? e.message : fallback);
 
+/** isSame drops the time zone and compares the computer's days; the written day is the agency's. */
+const sameDay = (a: ReturnType<typeof zoned>, b: ReturnType<typeof zoned>) => a.format('YYYY-MM-DD') === b.format('YYYY-MM-DD');
 /** "3:42 PM" today, "Tue" this week, "Dec 3" this year, else the full date. */
 export function shortWhen(value: string | null | undefined): string {
   if (!value) return '';
   const d = zoned(value); const today = zoned();
-  if (d.isSame(today, 'day')) return d.format('h:mm A');
+  if (sameDay(d, today)) return d.format('h:mm A');
   if (today.diff(d, 'day') < 6) return d.format('ddd');
-  return d.isSame(today, 'year') ? d.format('MMM D') : d.format('MMM D, YYYY');
+  return d.year() === today.year() ? d.format('MMM D') : d.format('MMM D, YYYY');
 }
 export const fullWhen = (value: string | null | undefined) => (value ? zoned(value).format('ddd, MMM D, YYYY h:mm A') : '');
-export const dayLabel = (value: string) => { const d = zoned(value); const t = zoned(); return d.isSame(t, 'day') ? 'Today' : d.isSame(t.subtract(1, 'day'), 'day') ? 'Yesterday' : d.format(d.isSame(t, 'year') ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
+export const dayLabel = (value: string) => { const d = zoned(value); const t = zoned(); return sameDay(d, t) ? 'Today' : sameDay(d, t.subtract(1, 'day')) ? 'Yesterday' : d.format(d.year() === t.year() ? 'dddd, MMMM D' : 'MMMM D, YYYY'); };
 
 export function slaText(sla: Thread['sla']): { text: string; color: string } | null {
   const left = sla.minutesLeft ?? 0;

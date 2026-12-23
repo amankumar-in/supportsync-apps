@@ -1,3 +1,4 @@
+import { LoadFailures } from './load-failures';
 import { setDisplayTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
@@ -58,7 +59,7 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
       refresh,
     };
   }, [meta, refresh]);
-  return <MetaContext.Provider value={value}>{children}</MetaContext.Provider>;
+  return <MetaContext.Provider value={value}>{children}<LoadFailures /></MetaContext.Provider>;
 }
 
 export function useMeta(): MetaContextValue {

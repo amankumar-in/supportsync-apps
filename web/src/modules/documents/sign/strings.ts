@@ -7,7 +7,7 @@ const en = {
   language: 'Language', english: 'English', spanish: 'Español',
   loading: 'Opening your document…',
   askedBy: (agency: string) => `${agency} asked you to sign a document.`,
-  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was cancelled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked' } as Record<string, string>,
+  problemTitle: { not_found: 'This link does not work', expired: 'This link has expired', voided: 'This request was canceled', declined: 'This request is closed', not_your_turn: 'It is not your turn yet', not_sent: 'This request is not ready yet', locked: 'This link is locked' } as Record<string, string>,
   problemText: {
     not_found: 'Check that you opened the whole link. If it still does not work, ask the person who sent it for a new one.',
     expired: 'Ask the person who sent it for a new link.',

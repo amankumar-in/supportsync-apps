@@ -23,3 +23,7 @@ Move the browser checks from the demo agency to an agency of their own.
 - Overlapping speech in two languages in live notes.
 - State consent forms are on file in English only; the other editions need a person to approve the download.
 - Invitation links are copied, not emailed. Teams meeting rows have not been tested.
+
+## Before the first real client
+- Take Operator access off the builder's demo account.
+- Change the shared password of the demo accounts, or close those accounts.

@@ -32,7 +32,7 @@ async function own(view: View): Promise<Summary> {
 export async function downloadOwn(view: View, format: OutFormat, base: string) {
   if (view.preview) throw badRequest('Downloads are off in a preview.'); const s = await own(view); const day = dayIn(view.agency.timezone, now()); const file = await render(systemCtxFor(view.agency), view.member.id, s, SEND_KINDS, format, base, { from: null, to: day });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'record_downloaded', detail: { format } });
-  await audit({ agencyId: view.agency.id, userId: null, userName: view.actorName, action: 'export', object: 'member', recordId: view.member.id, summary: `Health record downloaded in the member app (${format.toUpperCase()})` }); return { ...file, name: `health-record-${day}.${file.ext}` };
+  await audit({ agencyId: view.agency.id, userId: null, userName: view.actorName, action: 'export', object: 'member', recordId: view.member.id, summary: `Health record downloaded in the member website (${format.toUpperCase()})` }); return { ...file, name: `health-record-${day}.${file.ext}` };
 }
 
 export async function sharing(view: View) {

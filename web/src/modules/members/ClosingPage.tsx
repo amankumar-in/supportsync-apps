@@ -15,6 +15,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { UserInput } from '../../platform/FieldInput';
 import { dateFormats } from '../../lib/dates-input';
+import { DocumentPage, useDocumentPen } from '../../ui/document/pen';
 import '../../styles/members.css';
 
 interface Closing {
@@ -62,6 +63,7 @@ export function ClosingPage() {
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['closing', episodeId], queryFn: () => api<View>(`/api/episodes/${episodeId}/closing`), enabled: Boolean(episodeId) });
   const member = useQuery({ queryKey: ['closing-member', q.data?.episode.member_id], queryFn: () => api<{ _name?: string }>(`/api/o/member/${q.data!.episode.member_id}`), enabled: Boolean(q.data?.episode.member_id) });
+  const pen = useDocumentPen('case_closing', q.data?.closing?.id ?? '', Boolean(q.data?.can.edit && ['in_progress', 'approved'].includes(q.data.closing?.status ?? '')), q.refetch, null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -84,7 +86,7 @@ export function ClosingPage() {
   const d = q.data; const c = d.closing;
   const at = (path: string) => `/api/closings/${c!.id}/${path}`;
   const live = c && ['in_progress', 'approved', 'awaiting_approval'].includes(c.status);
-  const locked = !d.can.edit || !c || c.status !== 'in_progress' && c.status !== 'approved';
+  const locked = pen.reading || !d.can.edit || !c || c.status !== 'in_progress' && c.status !== 'approved';
   const dhcsLabel = (code: string | null) => (code ? `${code} ${d.reasons.dhcs.find((r) => r.code === code)?.label ?? ''}` : '');
   const loopLabel = (code: string | null) => (code ? `${code} ${d.reasons.loop.find((r) => r.code === code)?.label ?? ''}` : '');
   const suggested = d.reasons.dhcs.find((r) => r.code === (dhcsPick ?? c?.dhcs_reason)) ? d.reasons.suggestedLoop : null;
@@ -97,7 +99,7 @@ export function ClosingPage() {
   const reviewTitle = enrolled ? 'Graduation review' : 'Closing decision';
 
   return (
-    <div className="ss-page cz">
+    <DocumentPage pen={pen} me={meta.user.id}><div className="ss-page cz">
       <header className="cz-head">
         <div>
           <Typography.Text type="secondary"><Link to={`/o/member/${d.episode.member_id}`}>{memberName}</Link> · case {d.episode.number}</Typography.Text>
@@ -225,7 +227,7 @@ export function ClosingPage() {
             {c.review_status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Closure returned" description={c.review_comment ?? undefined} />}
             {c.status === 'in_progress' && d.gaps.forApproval.length > 0 && <Typography.Paragraph type="secondary">Missing: {d.gaps.forApproval.join('; ')}.</Typography.Paragraph>}
             <div className="cs-auth-actions">
-              {d.can.edit && c.status === 'in_progress' && <Button type={d.gaps.forApproval.length ? 'default' : 'primary'} disabled={d.gaps.forApproval.length > 0} onClick={() => open({ kind: 'approve' })}>{c.review_status === 'returned' ? 'Resend for approval' : 'Send for approval'}</Button>}
+              {d.can.edit && c.status === 'in_progress' && <Button type={d.gaps.forApproval.length ? 'default' : 'primary'} disabled={pen.reading || d.gaps.forApproval.length > 0} onClick={() => open({ kind: 'approve' })}>{c.review_status === 'returned' ? 'Resend for approval' : 'Send for approval'}</Button>}
               {c.review_status === 'pending' && d.can.review && c.review_requested_by !== meta.user.id && (
                 <><Button type="primary" loading={busy === 'ok'} onClick={() => void run('ok', () => api(at('approval'), { json: { decision: 'approved' } }), 'Closure approved')}>Approve</Button><Button onClick={() => open({ kind: 'return' })}>Return</Button></>
               )}
@@ -280,7 +282,7 @@ export function ClosingPage() {
               <>
                 {[...d.gaps.forApproval, ...d.gaps.forClose].length > 0 && <Typography.Paragraph>Missing: {[...d.gaps.forApproval, ...d.gaps.forClose].join('; ')}.</Typography.Paragraph>}
                 {c.end_date && c.end_date > d.today && <Typography.Paragraph type="secondary">Services end {formatDate(c.end_date)}. The case closes on or after that date.</Typography.Paragraph>}
-                {d.can.edit && <Button type="primary" danger disabled={c.status !== 'approved' || d.gaps.forClose.length > 0 || d.gaps.forApproval.length > 0 || Boolean(c.end_date && c.end_date > d.today)} loading={busy === 'close'} onClick={() => void run('close', () => api(at('close'), { json: {} }), 'Case closed')}>Close the case</Button>}
+                {d.can.edit && <Button type="primary" danger disabled={pen.reading || c.status !== 'approved' || d.gaps.forClose.length > 0 || d.gaps.forApproval.length > 0 || Boolean(c.end_date && c.end_date > d.today)} loading={busy === 'close'} onClick={() => void run('close', () => api(at('close'), { json: {} }), 'Case closed')}>Close the case</Button>}
               </>
             )}
           </Step>
@@ -323,6 +325,6 @@ export function ClosingPage() {
         {problem && <Alert className="cs-auth-alert" type="error" showIcon title={problem} />}
         <Form layout="vertical"><Form.Item label={dialog?.kind === 'cancel' ? 'Reason' : 'Comments'} required><Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} /></Form.Item></Form>
       </Modal>
-    </div>
+    </div></DocumentPage>
   );
 }

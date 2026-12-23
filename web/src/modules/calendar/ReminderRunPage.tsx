@@ -20,8 +20,8 @@ interface Line {
   instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_name: string | null; appointment_type: string | null; state: string; channel: 'sms' | 'email' | null; to: string | null;
   text: string | null; send_after: string | null; last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: 'confirmed' | 'cancelled' | 'cannot_come' | 'waiting' | null; answered_at: string | null;
 }
-const ANSWER: Record<string, [string, string | undefined]> = { confirmed: ['Confirmed', 'green'], cancelled: ['Cancelled', 'red'], cannot_come: ['Can’t come', 'red'], waiting: ['No answer yet', undefined] };
-const DELIVERY: Record<string, string> = { queued: 'Waiting to send', sent: 'Sent', delivered: 'Delivered', failed: 'Failed', blocked: 'Blocked', cancelled: 'Cancelled' };
+const ANSWER: Record<string, [string, string | undefined]> = { confirmed: ['Confirmed', 'green'], cancelled: ['Canceled', 'red'], cannot_come: ['Can’t come', 'red'], waiting: ['No answer yet', undefined] };
+const DELIVERY: Record<string, string> = { queued: 'Waiting to send', sent: 'Sent', delivered: 'Delivered', failed: 'Failed', blocked: 'Blocked', cancelled: 'Canceled' };
 const sameStaff = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 const channelName = (c: string | null) => (c === 'sms' ? 'Text' : c === 'email' ? 'Email' : '');
 

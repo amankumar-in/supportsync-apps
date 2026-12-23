@@ -39,7 +39,7 @@ export function StatementsTab() {
     <Card size="small" title="Statements" extra={query.data?.can_send && <Button type="primary" icon={<FileDoneOutlined />} onClick={() => setRunning(true)}>Run statements</Button>}>
       <div className="bl-filter-row">
         <Input.Search allowClear className="bl-filter-grow" placeholder="Statement number, member name, or member ID" aria-label="Search statements" value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => setQ(v.trim())} />
-        <Select allowClear placeholder="Status" aria-label="Status" className="bl-route-payer" value={status} onChange={setStatus} options={[['ready', 'Ready'], ['sent', 'Sent'], ['cancelled', 'Cancelled']].map(([value, label]) => ({ value, label }))} />
+        <Select allowClear placeholder="Status" aria-label="Status" className="bl-route-payer" value={status} onChange={setStatus} options={[['ready', 'Ready'], ['sent', 'Sent'], ['cancelled', 'Canceled']].map(([value, label]) => ({ value, label }))} />
         <label className="bl-code-on">From <DateInput value={from ?? undefined} onChange={(d) => setFrom((d as string | null) ?? null)} /></label>
         <label className="bl-code-on">To <DateInput value={to ?? undefined} onChange={(d) => setTo((d as string | null) ?? null)} /></label>
         <InputNumber className="bl-money-filter" aria-label="Minimum balance" placeholder="Minimum balance" prefix="$" min={0} value={min} onChange={(v) => setMin(v === null ? null : Number(v))} />
@@ -147,7 +147,7 @@ function StatementDrawer({ id, onClose }: { id: string | null; onClose: () => vo
                 <Button loading={busy === 'portal'} onClick={() => void send('portal')}>Publish to portal</Button>
                 <Button loading={busy === 'email'} onClick={() => void send('email')}>Send email notice</Button>
                 <Button onClick={() => setFax('')}>Fax</Button>
-                {s.status === 'ready' && <Button danger onClick={() => setReason({ title: `Cancel statement ${s.number}?`, okText: 'Cancel statement', danger: true, onSubmit: async (why) => { await billingPost(`/statements/${id}/cancel`, { reason: why }); refresh(); void message.success('Statement cancelled'); } })}>Cancel statement</Button>}
+                {s.status === 'ready' && <Button danger onClick={() => setReason({ title: `Cancel statement ${s.number}?`, okText: 'Cancel statement', danger: true, onSubmit: async (why) => { await billingPost(`/statements/${id}/cancel`, { reason: why }); refresh(); void message.success('Statement canceled'); } })}>Cancel statement</Button>}
               </Space>
             )}
             {s.deliveries.length > 0 && <ul className="bl-ready-list">{s.deliveries.map((d) => <li key={d.at}>{HOW_LABEL[d.how] ?? d.how} · {formatDateTime(d.at)}{d.by_name ? ` · ${d.by_name}` : ''}{d.note ? ` · ${d.note}` : ''}</li>)}</ul>}

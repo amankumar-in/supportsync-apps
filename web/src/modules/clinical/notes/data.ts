@@ -29,6 +29,7 @@ export interface NoteRow extends RecordRow {
 export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }
 export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
 export interface NoteView {
+  /** The member's cases in an ECM program. */ ecmEpisodes: string[];
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
   warnings: OverlapWarning[]; aging: NoteAging | null; noPlan?: boolean; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean; correct: boolean; close?: boolean };

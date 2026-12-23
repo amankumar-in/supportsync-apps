@@ -82,13 +82,13 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
             <Row label="Edition" htmlFor="clb-set-ed"><Input id="clb-set-ed" disabled={disabled} value={def.source?.edition ?? ''} onChange={(e) => mutate((draft) => { draft.source = { ...(draft.source ?? { name: '' }), edition: e.target.value || undefined }; })} /></Row>
           </div>
           <div className="clb-grid2">
-            <Row label="Licence" htmlFor="clb-set-lic"><Select id="clb-set-lic" disabled={disabled} value={def.license?.status ?? 'agency_owned'} options={LICENSES} onChange={(status) => mutate((draft) => { draft.license = { ...(draft.license ?? {}), status }; })} /></Row>
+            <Row label="License" htmlFor="clb-set-lic"><Select id="clb-set-lic" disabled={disabled} value={def.license?.status ?? 'agency_owned'} options={LICENSES} onChange={(status) => mutate((draft) => { draft.license = { ...(draft.license ?? {}), status }; })} /></Row>
             <Row label="Who owns it" htmlFor="clb-set-holder"><Input id="clb-set-holder" disabled={disabled} value={def.license?.holder ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), holder: e.target.value || undefined }; })} /></Row>
           </div>
           <Row label="Attribution" htmlFor="clb-set-attr"><Input.TextArea id="clb-set-attr" disabled={disabled} autoSize={{ minRows: 2, maxRows: 5 }} value={def.license?.attribution ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), attribution: e.target.value || undefined }; })} /></Row>
-          <Row label="Licence terms" htmlFor="clb-set-terms"><Input.TextArea id="clb-set-terms" disabled={disabled} autoSize={{ minRows: 2, maxRows: 5 }} value={def.license?.terms ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), terms: e.target.value || undefined }; })} /></Row>
+          <Row label="License terms" htmlFor="clb-set-terms"><Input.TextArea id="clb-set-terms" disabled={disabled} autoSize={{ minRows: 2, maxRows: 5 }} value={def.license?.terms ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), terms: e.target.value || undefined }; })} /></Row>
           <Checkbox disabled={disabled} checked={Boolean(def.license?.confirmBeforeUse)} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), confirmBeforeUse: e.target.checked || undefined }; })}>Require license confirmation before use</Checkbox>
-          {form.license_confirmed_at && <Alert type="success" showIcon title={`Licence confirmed ${formatDateTime(form.license_confirmed_at)}${form._labels?.license_confirmed_by ? ` by ${form._labels.license_confirmed_by}` : ''}`} description={form.license_reference} />}
+          {form.license_confirmed_at && <Alert type="success" showIcon title={`License confirmed ${formatDateTime(form.license_confirmed_at)}${form._labels?.license_confirmed_by ? ` by ${form._labels.license_confirmed_by}` : ''}`} description={form.license_reference} />}
         </div>
       </Card>
     </div>

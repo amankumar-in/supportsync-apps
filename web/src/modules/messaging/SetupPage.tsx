@@ -84,7 +84,7 @@ function Rules({ data, onSaved }: { data: SettingsData; onSaved: () => void }) {
       <Card title="Sender">
         <Form.Item name="displayName" label="Agency name in texts" rules={[{ required: true, message: 'Enter the name.' }]} extra="Use the agency’s general name, never the name of a service or program."><Input maxLength={40} /></Form.Item>
         <Form.Item name="helpPhone" label="Help phone number"><Input maxLength={30} placeholder="(805) 555-0100" /></Form.Item>
-        <Form.Item name="secureLink" label="Secure message link" extra="Member website sign-in page. Leave empty until the app is available."><Input maxLength={300} placeholder="https://" /></Form.Item>
+        <Form.Item name="secureLink" label="Secure message link" extra="Empty: your member website."><Input maxLength={300} placeholder="https://" /></Form.Item>
       </Card>
       <Card title="Quiet hours and limits" className="ss-gap-top">
         {!s.capsConfirmed && <Alert type="warning" showIcon className="ss-gap-bottom" title="Proposed defaults, not confirmed" description="Quiet hours are 7 p.m. to 9 a.m., with 1 text a day and 3 a week. Have your counsel review them, then turn on the switch below." />}

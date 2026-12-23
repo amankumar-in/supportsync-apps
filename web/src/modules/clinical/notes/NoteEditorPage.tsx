@@ -3,14 +3,14 @@
 import { NoteChargeBanner } from '../../billing/RecordExtras';
 import { useRecords } from '../../../lib/records';
 import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, ConfigProvider, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography, ConfigProvider } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
-import { PenNotice, useKeptWords, usePen } from '../../../ui/document/pen';
+import { DocumentPage, penReason, useDocumentPen, useKeptWords } from '../../../ui/document/pen';
 import { cPatch, cPost, errorText, useClinical, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
 import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { PhraseArea, Phrases } from './phrases';
@@ -37,7 +37,8 @@ function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; s
   return <Tooltip title={state === 'error' || state === 'conflict' ? undefined : 'Ctrl+S or ⌘S saves now'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
 }
 
-function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: () => void; tab: string; writing: boolean }) {
+function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string }) {
+  const off = ConfigProvider.useConfig().componentDisabled === true;
   const kept = useKeptWords();
   const { meta, can } = useMeta();
   const { message, modal } = App.useApp();
@@ -140,13 +141,13 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
   const openSign = useCallback(() => { setShowErrors(true); void save().then(() => setSignOpen(true)); }, [save]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey)) return;
+      if (!(e.metaKey || e.ctrlKey) || !writing) return;
       if (e.key.toLowerCase() === 's') { e.preventDefault(); void save(true).then((ok) => { if (ok) message.success({ content: 'Saved', key: 'cln-saved', duration: 1.5 }); }); }
       if (e.key === 'Enter' && !signOpen) { e.preventDefault(); openSign(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [save, openSign, signOpen, message]);
+  }, [save, openSign, signOpen, message, writing]);
 
   // Somebody took the pen. With nothing unsaved this window follows them; otherwise the words stay here until the person has copied them.
   const wrote = useRef(writing);
@@ -197,7 +198,7 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
         extra={(
           <>
             <Button icon={<BookOutlined />} disabled={false} onClick={() => setReferenceOpen(true)}>Reference</Button>
-            <Button icon={<HistoryOutlined />} onClick={() => void save().then(() => setHistoryOpen(true))}>History</Button>
+            <Button icon={<HistoryOutlined />} disabled={false} onClick={() => void (writing ? save() : Promise.resolve()).then(() => setHistoryOpen(true))}>History</Button>
             <Dropdown
               trigger={['click']}
               menu={{ items: [
@@ -245,9 +246,9 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
             <Field label="Participants" id="cln-participants" wide mark={marks.participants}>
               <Input id="cln-participants" maxLength={500} value={note.participants ?? ''} onChange={(e) => set({ participants: e.target.value || null })} />
             </Field>
-            <Field label="ECM core services" id="cln-core" wide mark={marks.core_services}>
+            {(note.episode_id ? view.ecmEpisodes.includes(note.episode_id) : view.ecmEpisodes.length > 0) || (note.core_services ?? []).length > 0 ? <Field label="ECM core services" id="cln-core" wide mark={marks.core_services}>
               <PicklistInput id="cln-core" picklist="ecm_core_service" multiple value={note.core_services ?? []} onChange={(v) => set({ core_services: (v as string[]) ?? [] })} />
-            </Field>
+            </Field> : null}
           </div>
         </Card>
 
@@ -307,13 +308,13 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
         <SaveIndicator state={saveState} savedAt={savedAt} error={saveError} onRetry={retry} />
         <span className="cl-grow" />
         {problems.length > 0 && showErrors && <span className="cln-bar-problems">{problems.length} incomplete item{problems.length === 1 ? '' : 's'}</span>}
-        <Tooltip title={signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={!view.can.sign || unsaved} onClick={openSign}>Sign note</Button></Tooltip>
+        <Tooltip title={stopped ?? signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={off || !view.can.sign || unsaved || !writing} onClick={openSign}>Sign note</Button></Tooltip>
       </div>
 
-      <SignDialog open={signOpen} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />
+      <SignDialog open={signOpen && writing} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />
       {/* A need found while writing the note: the referral starts here and keeps a link to this note. */}
       {referring && note.member_id && <NewReferralDrawer open onClose={() => setReferring(false)} member={{ id: String(note.member_id), name: String(view.note._labels?.member_id ?? '') }} from={{ noteId: id, episodeId: note.episode_id ? String(note.episode_id) : null }} />}
-      <VersionsDrawer noteId={id} open={historyOpen} onClose={() => setHistoryOpen(false)} canRestore={view.can.edit} template={template} onRestored={afterServerChange} />
+      <VersionsDrawer noteId={id} open={historyOpen} onClose={() => setHistoryOpen(false)} canRestore={view.can.edit && writing} template={template} onRestored={afterServerChange} />
       <ReferenceDrawer open={referenceOpen} onClose={() => setReferenceOpen(false)} memberId={note.member_id} noteId={id} />
     </div>
   );
@@ -394,22 +395,12 @@ function NoteScreen({ id }: { id: string }) {
   const query = useNote(id);
   // The editor keeps its own copy while typing. It starts again from the server's copy only when asked to
   // (after signing, restoring a version or changing the template), never because of a background refresh.
-  const [epoch, setEpoch] = useState(0); const { meta } = useMeta();
-  const writes = query.data?.note.status === 'draft' && Boolean(query.data.can.edit); const pen = usePen('note', id, writes); const had = useRef(pen.state); const [held, setHeld] = useState(false); const follows = pen.state === 'other' && !held; const refetch = query.refetch;
-  // Reading along: the saved words come in while somebody else writes. Getting the pen starts from the newest saved copy.
-  useEffect(() => { if (pen.state !== 'other') return undefined; const t = window.setInterval(() => void refetch(), 5_000); return () => window.clearInterval(t); }, [pen.state, refetch]);
-  useEffect(() => { if (pen.state === 'mine' && had.current === 'other') void refetch().then(() => setEpoch((n) => n + 1)); if (pen.state === 'mine') setHeld(true); had.current = pen.state; }, [pen.state, refetch]);
+  const { meta } = useMeta(); const writes = query.data?.note.status === 'draft' && Boolean(query.data.can.edit); const pen = useDocumentPen('note', id, writes, query.refetch, query.data?.note.updated_at);
   if (query.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>;
   if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
   const view = query.data;
-  const reload = () => void query.refetch().then(() => { setHeld(false); setEpoch((n) => n + 1); });
-  if (writes) return (
-    <>
-      {pen.state === 'other' && <div className="ss-page cln-pen"><PenNotice pen={pen} me={meta.user.id} /></div>}
-      <ConfigProvider componentDisabled={pen.state !== 'mine'}><NoteEditor key={follows ? `${epoch}-${view.note.updated_at}` : epoch} view={view} reload={reload} tab={pen.tab} writing={pen.state !== 'other'} /></ConfigProvider>
-    </>
-  );
-  return <NoteLocked view={view} reload={reload} />;
+  if (writes) return <DocumentPage pen={pen} me={meta.user.id}><NoteEditor key={pen.copy} view={view} reload={pen.restart} tab={pen.pen.tab} writing={pen.pen.state !== 'other'} stopped={penReason(pen.pen, meta.user.id)} /></DocumentPage>;
+  return <NoteLocked view={view} reload={pen.restart} />;
 }
 
 export function NoteEditorPage() {

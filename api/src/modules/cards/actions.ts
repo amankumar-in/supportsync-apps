@@ -20,7 +20,7 @@ defineAction({
 });
 defineAction({
   name: 'list_card_scans', title: 'List card scans', effect: 'read', permission: ['member.view'],
-  description: 'Lists a member’s card photos that nobody has reviewed yet, including photos sent in the member app.',
+  description: 'Lists a member’s card photos that nobody has reviewed yet, including photos sent in the member website.',
   input: z.object({ member_id: z.uuid('Select a member.').describe('The member.') }), run: async (ctx, i) => ({ scans: await openScans(ctx, i.member_id) }),
 });
 defineAction({

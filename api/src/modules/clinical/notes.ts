@@ -78,7 +78,10 @@ export async function getNote(ctx: Ctx, id: string) {
   const links = (note.goal_links ?? []) as GoalLink[];
   const goals = links.length ? await query(`select id, goal, domain, status, progress_pct, care_plan_id from o_care_plan_goal where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, links.map((l) => l.goal_id)]) : [];
   const aging = note.status === 'draft' && note.sign_due_at ? noteAging(new Date(note.sign_due_at as string), now()) : null;
+  // ECM core services belong to notes of an ECM case; the screen asks for them only there.
+  const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm'`, [ctx.agency.id, note.member_id]);
   return {
+    ecmEpisodes: ecm.map((e) => e.id),
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
     warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && settingsOf(ctx).signWithoutPlan === 'warn' && (await lacksPlan(ctx, note)),
     can: {

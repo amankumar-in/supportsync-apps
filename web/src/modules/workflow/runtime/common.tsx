@@ -113,7 +113,7 @@ const EVENT_TEXT: Record<string, string> = {
   workflow_started: 'Workflow started', step_available: 'Ready', step_started: 'Started', step_completed: 'Completed', step_skipped: 'Skipped', step_reopened: 'Reopened', step_reassigned: 'Reassigned',
   step_blocked: 'Blocked', step_escalated: 'Escalated', due_date_changed: 'Due date changed', phase_started: 'Phase started', phase_completed: 'Phase completed', phase_requested: 'Phase start requested',
   version_changed: 'Version updated', awaiting_outcome: 'Awaiting outcome', awaiting_evidence: 'Awaiting evidence', actions_run: 'Actions ran', task_failed: 'Task update failed',
-  task_reopened: 'Task reopened', task_cancelled: 'Task cancelled', stopped_runaway: 'Loop stopped', workflow_completed: 'Workflow completed', workflow_cancelled: 'Workflow stopped', instance_completed: 'Workflow completed', instance_cancelled: 'Workflow stopped',
+  task_reopened: 'Task reopened', task_cancelled: 'Task canceled', stopped_runaway: 'Loop stopped', workflow_completed: 'Workflow completed', workflow_cancelled: 'Workflow stopped', instance_completed: 'Workflow completed', instance_cancelled: 'Workflow stopped',
 };
 const VIA_TEXT: Record<string, string> = { task: 'Task', record: 'Record', auto: 'Automatic', override: 'Supervisor override', timer: 'Date reached', approval: 'Approval', manual: 'Manual' };
 export const eventTitle = (event: WorkflowEvent) => EVENT_TEXT[event.type] ?? event.type.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase());

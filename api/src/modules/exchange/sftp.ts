@@ -2,6 +2,7 @@
 // record. The password or private key is never saved in the database: the record holds only the
 // NAME of a server setting (an environment variable starting EXCHANGE_SFTP_), and the value is read
 // from the server's environment at the moment of connecting.
+import { beforeLeaving } from '../platform-console/outside.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
@@ -83,6 +84,7 @@ export async function connectionFor(ctx: Ctx, payerId: string): Promise<RecordRo
 }
 
 async function withTransfer<T>(record: RecordRow, run: (t: Transfer) => Promise<T>): Promise<T> {
+  await beforeLeaving(String(record.agency_id), 'plan_files');
   const settings = settingsOf(record);
   let transfer: Transfer;
   try { transfer = await connector(settings); } catch (error) { throw badRequest(explain(error)); }

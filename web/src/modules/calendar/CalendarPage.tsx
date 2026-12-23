@@ -45,7 +45,7 @@ function phoneTitle(view: ViewKey, range: { days: string[]; first: string; last:
   if (view === 'month' || view === 'schedule') return `${monthName(date, true)} ${date.slice(0, 4)}`;
   if (view === 'year') return date.slice(0, 4);
   const a = range.days[0] ?? range.first; const b = range.days[range.days.length - 1] ?? range.last;
-  return a === b ? md(a) : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)} – ${Number(b.slice(8, 10))}` : `${md(a)} – ${md(b)}`;
+  return a === b ? `${new Date(`${a}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' })}, ${md(a)}` : a.slice(0, 7) === b.slice(0, 7) ? `${md(a)} – ${Number(b.slice(8, 10))}` : `${md(a)} – ${md(b)}`;
 }
 
 export function CalendarPage() {
@@ -407,7 +407,7 @@ function Calendar() {
         <Tooltip title={phone ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !phone ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !phone ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
         {!phone && <Typography.Title level={4} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
         <Tooltip title={longDate(today)}><Button onClick={() => go(view, today)} className="cal-today">Today</Button></Tooltip>
-        <Space.Compact>
+        <Space.Compact className="cal-step">
           <Tooltip title={`Previous ${view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period'} (K)`}><Button type="text" icon={<LeftOutlined />} aria-label="Previous" onClick={() => step(-1)} /></Tooltip>
           <Tooltip title="Next (J)"><Button type="text" icon={<RightOutlined />} aria-label="Next" onClick={() => step(1)} /></Tooltip>
         </Space.Compact>
@@ -554,7 +554,7 @@ function Legend() {
         <li><span className={cx('cal-legend-sample is-maybe', cv.token('primary'))} /> Maybe</li>
         <li><span className={cx('cal-legend-sample is-declined', cv.token('primary'))} /> Declined</li>
         <li><span className={cx('cal-legend-sample is-pending', cv.token('primary'))} /> Pending approval</li>
-        <li><span className={cx('cal-legend-sample is-cancelled', cv.token('primary'))} /> Cancelled or rescheduled</li>
+        <li><span className={cx('cal-legend-sample is-canceled', cv.token('primary'))} /> Canceled or rescheduled</li>
         <li><span className={cx('cal-legend-sample is-busy', cv.token('neutral'))} /> Busy (details hidden)</li>
       </ul>
     </div>

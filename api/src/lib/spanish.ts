@@ -4,7 +4,7 @@
 const ES: Record<string, string> = {
   // Member app
   'Sign in to continue.': 'Inicie sesión para continuar.',
-  'This sign-in is not set up for the member app. Please call your care team.': 'Esta cuenta no tiene acceso a la aplicación para miembros. Llame a su equipo de cuidado.',
+  'This sign-in is not set up for the member website. Please call your care team.': 'Esta cuenta no tiene acceso al sitio web para miembros. Llame a su equipo de cuidado.',
   'The preview is read-only.': 'La vista previa es solo para leer.',
   'This was already sent. Your care team will check it.': 'Esto ya se envió. Su equipo de cuidado lo revisará.',
   'Sent. Your care team will check it.': 'Enviado. Su equipo de cuidado lo revisará.',

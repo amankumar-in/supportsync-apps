@@ -1,4 +1,5 @@
 // Billing reports. Every number is counted from the agency's own records at the moment it is asked for.
+import { WITH_PAYER } from './open-balance.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -33,8 +34,7 @@ export async function arAging(ctx: Ctx, options: { by?: 'payer' | 'program'; bas
       coalesce(sum(l.balance) filter (where ${age} > 120), 0)::float as "over_120",
       coalesce(sum(l.balance), 0)::float as total, count(distinct c.id)::int as claims, count(*)::int as charges
     from o_service_line l join o_claim c on c.id = l.claim_id
-    where l.agency_id = $1 and l.deleted_at is null and c.deleted_at is null and coalesce(l.balance, 0) > 0.005 and l.status in ('on_claim', 'denied')
-      and c.submitted_at is not null and c.status in ('submitted', 'accepted', 'adjudicated')
+    where l.agency_id = $1 and l.deleted_at is null and ${WITH_PAYER}
     group by 1 order by total desc`, options.basis === 'service' ? [asOf] : [asOf, ctx.agency.timezone]);
   const buckets = ['0_30', '31_60', '61_90', '91_120', 'over_120'] as const;
   const totals: Row = { total: round2(list.reduce((s, r) => s + r.total, 0)) };
@@ -65,7 +65,7 @@ export async function denialReport(ctx: Ctx, options: { from?: string; to?: stri
 /** Days in accounts receivable: what is owed now, divided by the average charges sent per day over the last 90 days. */
 export async function daysInAr(ctx: Ctx, asOf?: string) {
   const day = asOf ?? today(ctx);
-  const [owed] = await q(ctx, `select coalesce(sum(l.balance), 0)::float as total from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.deleted_at is null and c.deleted_at is null and coalesce(l.balance, 0) > 0.005 and l.status in ('on_claim', 'denied') and c.submitted_at is not null and c.status in ('submitted', 'accepted', 'adjudicated')`);
+  const [owed] = await q(ctx, `select coalesce(sum(l.balance), 0)::float as total from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.deleted_at is null and ${WITH_PAYER}`);
   const [billed] = await q(ctx, `select coalesce(sum(c.total_charge), 0)::float as total from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.submitted_at is not null and coalesce(c.frequency, '1') = '1' and c.primary_claim_id is null and (c.submitted_at at time zone $3)::date > ($2::date - 90) and (c.submitted_at at time zone $3)::date <= $2::date`, [day, ctx.agency.timezone]);
   const [paid] = await q(ctx, `select percentile_cont(0.5) within group (order by (c.paid_on - (c.submitted_at at time zone $2)::date))::float as median, percentile_cont(0.9) within group (order by (c.paid_on - (c.submitted_at at time zone $2)::date))::float as p90, count(*)::int as claims from o_claim c where c.agency_id = $1 and c.deleted_at is null and c.paid_on is not null and c.submitted_at is not null and c.paid_on >= (c.submitted_at at time zone $2)::date and c.paid_on > ($3::date - 180)`, [ctx.agency.timezone, day]);
   const daily = billed!.total / 90;

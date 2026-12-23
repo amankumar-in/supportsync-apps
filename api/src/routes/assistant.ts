@@ -15,7 +15,7 @@ import { speechHealth, SpeechBusy, transcribeLive } from '../modules/visits/spee
 import { conversationOf, shownOf, type Conversation, type Step } from '../modules/assistant/store.js';
 
 /** What of the person's request goes along with the assistant's own requests: who they are and which agency. */
-const passed = (request: FastifyRequest): Record<string, string> => Object.fromEntries(['cookie', 'authorization', AGENCY_HEADER, 'x-activity-at', 'user-agent', 'x-forwarded-for'].flatMap((k) => (typeof request.headers[k] === 'string' ? [[k, request.headers[k] as string]] : [])));
+const passed = (request: FastifyRequest): Record<string, string> => Object.fromEntries(['cookie', 'authorization', AGENCY_HEADER, 'x-activity-at', 'x-window', 'user-agent', 'x-forwarded-for'].flatMap((k) => (typeof request.headers[k] === 'string' ? [[k, request.headers[k] as string]] : [])));
 const id = z.object({ id: z.uuid() });
 
 /** Checks that fail before the first word are ordinary errors; after that, everything is an event. */

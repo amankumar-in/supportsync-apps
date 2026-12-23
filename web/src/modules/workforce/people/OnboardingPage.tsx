@@ -24,7 +24,7 @@ interface Run { id: string; number: string | null; user_id: string; name: string
 interface Step { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; due_days: number; access_removal?: boolean; details?: string }
 
 const OWNERS = [{ value: 'new_hire', label: 'New hire' }, { value: 'hr', label: 'HR' }, { value: 'it', label: 'IT' }, { value: 'supervisor', label: 'Supervisor' }];
-const TASK_STATUS: Record<string, { label: string; color?: string }> = { done: { label: 'Done', color: 'green' }, cancelled: { label: 'Cancelled' }, in_progress: { label: 'In progress', color: 'blue' }, open: { label: 'To do' }, todo: { label: 'To do' }, pending: { label: 'To do' } };
+const TASK_STATUS: Record<string, { label: string; color?: string }> = { done: { label: 'Done', color: 'green' }, cancelled: { label: 'Canceled' }, in_progress: { label: 'In progress', color: 'blue' }, open: { label: 'To do' }, todo: { label: 'To do' }, pending: { label: 'To do' } };
 
 export function OnboardingPage() {
   const { can } = useMeta();
@@ -66,7 +66,7 @@ function RunsTable({ runs }: { runs: Run[] }) {
       <div className="wf-filters">
         <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
         <Select allowClear placeholder="Type" aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }]} />
-        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'in_progress', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'all', label: 'All' }]} />
+        <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'in_progress', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Canceled' }, { value: 'all', label: 'All' }]} />
       </div>
       <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.tasks.length > 0, expandedRowRender: (r) => (

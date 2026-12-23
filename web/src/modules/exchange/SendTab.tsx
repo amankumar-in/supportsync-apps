@@ -259,7 +259,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
           {(s.warnings ?? 0) > 0 && <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)}>I reviewed the {plural(s.warnings ?? 0, 'warning')}</Checkbox>}
           <div className="exch-actions">
             <Button type="primary" loading={busy === 'submit'} disabled={(s.errors ?? 0) > 0 || !(s.included ?? 0) || ((s.warnings ?? 0) > 0 && !ack)} onClick={() => void run('submit', { acknowledgeWarnings: ack }, 'Submitted for approval')}>Submit for approval</Button>
-            <Button danger type="text" onClick={() => askReason('Cancel file', 'The file and its history are kept, marked as cancelled.', 'cancel', 'reason', 'File cancelled')}>Cancel file</Button>
+            <Button danger type="text" onClick={() => askReason('Cancel file', 'The file and its history are kept, marked as canceled.', 'cancel', 'reason', 'File canceled')}>Cancel file</Button>
           </div>
         </div>
       )}
@@ -356,7 +356,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
         </div>
       )}
 
-      {['approved', 'generated'].includes(f.status) && canWork && <div><Button danger type="text" onClick={() => askReason('Cancel file', 'The file and its history are kept, marked as cancelled.', 'cancel', 'reason', 'File cancelled')}>Cancel file</Button></div>}
+      {['approved', 'generated'].includes(f.status) && canWork && <div><Button danger type="text" onClick={() => askReason('Cancel file', 'The file and its history are kept, marked as canceled.', 'cancel', 'reason', 'File canceled')}>Cancel file</Button></div>}
 
       {['ECM_RTF', 'OUTREACH', 'CS_RTF'].includes(f.kind) && <BillingCompare fileId={f.id} />}
 

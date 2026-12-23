@@ -1,7 +1,7 @@
 // Note templates and the comprehensive assessment, as form definitions an agency can edit.
 // Pure data: no server imports. These are SupportSync's own starting points, not plan forms:
 // CenCal's Forms C, D and H are filled through the plan-form engine and are never prefilled from here.
-import type { FormDefinition, FormField, FormSection } from './forms-eval.js';
+import type { Condition, FormDefinition, FormField, FormSection } from './forms-eval.js';
 import type { StandardForm } from './instruments.js';
 
 const long = (key: string, label: string, extra: Partial<FormField> = {}): FormField => ({ key, label, type: 'long_text', ...extra });
@@ -105,12 +105,42 @@ export const noteTemplates: StandardForm[] = [
 
 const need = (domain: string): FormField[] => [
   yn(`${domain}_need`, 'Is there a need in this area?', { required: true }),
-  long(`${domain}_summary`, 'Summary and what the member wants', { requiredIf: yesTo(`${domain}_need`) }),
+  long(`${domain}_summary`, 'Summary and what the member wants', { requiredIf: yesTo(`${domain}_need`), showIf: { field: `${domain}_need`, op: 'ne', value: 'no' } }),
 ];
 const section = (key: string, title: string, fields: FormField[]): FormSection => ({ key, title, collapsible: true, fields: [...fields, ...need(key)] });
 const adl = ['Bathing', 'Dressing', 'Eating', 'Using the toilet', 'Moving from bed to chair', 'Walking', 'Preparing meals', 'Managing money', 'Taking medications', 'Shopping', 'Housework', 'Using the phone', 'Getting to places'];
 const helpLevels = [{ value: 0, label: 'Does it alone', score: 0 }, { value: 1, label: 'Needs some help', score: 1 }, { value: 2, label: 'Needs a lot of help', score: 2 }, { value: 3, label: 'Cannot do it', score: 3 }];
-const domains = ['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative'];
+const domains = ['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative', 'oral'];
+
+// The state's standardized LTSS referral questions, word for word (DHCS PHM Policy Guide, July 2026, Appendix 3, pages 113 to 115). The ECM Policy Guide (September
+// 2026, page 58) asks for them in every ECM assessment unless the member already answered them. "Declined" is ours: a member may leave any of them out.
+const answer3 = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'declined', label: 'Declined' }];
+const asked = { field: 'ltss_before', op: 'eq' as const, value: 'no' };
+const state = (key: string, label: string, more: Partial<FormField> = {}): FormField => ({ key, label, type: 'single_choice', options: answer3, required: true, showIf: asked, ...more });
+const lines = (key: string, label: string, rows: string[], more: Partial<FormField> = {}): FormField => ({ key, label, type: 'matrix', options: answer3, rows: rows.map((r) => ({ key: slug(r).slice(0, 40).replace(/_$/, ''), label: r })), required: true, showIf: asked, ...more });
+const LTSS_ACTIONS = ['Taking a bath or shower', 'Going up stairs', 'Eating', 'Getting dressed', 'Brushing teeth, brushing hair, shaving', 'Making meals or cooking', 'Getting out of a bed or a chair', 'Shopping and getting food', 'Using the toilet', 'Walking', 'Washing dishes or clothes', 'Writing checks or keeping track of money', 'Getting a ride to the doctor or to see your friends', 'Doing house- or yardwork', 'Going out to visit family or friends', 'Using the phone', 'Keeping track of appointments'];
+const LTSS_HOME = ['Good lighting', 'Good heating', 'Good cooling', 'Rails for any stairs or ramps', 'Hot water', 'Indoor toilet', 'A door to the outside that locks', 'Stairs to get into your home or stairs inside your home', 'Elevator', 'Space to use a wheelchair', 'Clear ways to exit your home'];
+const LTSS_HEALTH = ['Do you need help taking your medicines?', 'Do you need help filling out health forms?', 'Do you need help answering questions during a doctor’s visit?'];
+const anyYes = (key: string, rows: FormField): Condition[] => (rows.rows ?? []).map((r) => ({ field: `${key}.${r.key}`, op: 'eq', value: 'yes' }));
+const q1 = lines('ltss_1', '1. Do you need help with any of these actions?', LTSS_ACTIONS); const q3 = lines('ltss_3', '3. I would like to ask you about how you think you are managing your health conditions', LTSS_HEALTH);
+/** An answer to a Tier 1 question that points to a need: the state asks for a follow-up assessment. */
+const TIER_1: Condition[] = [...anyYes('ltss_1', q1), { field: 'ltss_2', op: 'eq', value: 'no' }, ...anyYes('ltss_3', q3), { field: 'ltss_4', op: 'eq', value: 'no' }, yesTo('ltss_5'), yesTo('ltss_6a'), yesTo('ltss_6b'), yesTo('ltss_7')];
+const ltssPage: FormDefinition['pages'][number] = { key: 'ltss', title: 'State questions on long-term services', sections: [
+  { key: 'ltss_start', title: 'Already answered', fields: [
+    { key: 'ltss_before', label: 'Has the member already answered these questions in another assessment?', type: 'single_choice', options: [{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }], required: true },
+    { key: 'ltss_before_on', label: 'Date of that assessment', type: 'date', required: true, showIf: yesTo('ltss_before'), validation: { notFuture: true } }, { key: 'ltss_before_where', label: 'Who did it, and where it is on file', type: 'short_text', required: true, showIf: yesTo('ltss_before') },
+  ] },
+  { key: 'ltss_tier_1', title: 'Tier 1', showIf: asked, fields: [
+    q1, state('ltss_1_help', 'If yes, are you getting all the help you need with these actions?', { showIf: { all: [asked, { any: anyYes('ltss_1', q1) }] } }),
+    state('ltss_2', '2. Can you live safely and move easily around in your home?'), lines('ltss_2_home', 'If no, does the place where you live have:', LTSS_HOME, { showIf: { all: [asked, { field: 'ltss_2', op: 'eq', value: 'no' }] } }), q3,
+    state('ltss_4', '4. Do you have family members or others willing and able to help you when you need it?'), state('ltss_5', '5. Do you ever think your caregiver has a hard time giving you all the help you need?', { options: [...answer3, { value: 'none', label: 'No caregiver' }] }),
+    state('ltss_6a', '6a. Are you afraid of anyone, or is anyone hurting you?', { sensitive: true }), state('ltss_6b', '6b. Is anyone using your money without your okay?', { sensitive: true }), state('ltss_7', '7. Have you had any changes in thinking, remembering, or making decisions?'),
+  ] },
+  { key: 'ltss_tier_2', title: 'Tier 2', showIf: asked, fields: [
+    state('ltss_8a', '8a. Have you fallen in the last month?'), state('ltss_8b', '8b. Are you afraid of falling?'), state('ltss_9', '9. Do you sometimes run out of money to pay for food, rent, bills, and medicine?'),
+    state('ltss_10', '10. Over the past month (30 days), how many days have you felt lonely?', { options: [{ value: 'none', label: 'None – I never feel lonely' }, { value: 'less_5', label: 'Less than five days' }, { value: 'more_half', label: 'More than half the days (more than 15)' }, { value: 'most', label: 'Most days – I always feel lonely' }, { value: 'declined', label: 'Declined' }] }),
+  ] },
+] };
 
 export const ecmAssessment: FormDefinition = {
   schema: 1, key: 'ecm_comprehensive_assessment', title: 'Comprehensive assessment', languages: ['en'],
@@ -128,8 +158,11 @@ export const ecmAssessment: FormDefinition = {
       section('physical', 'Physical health', [
         long('physical_conditions', 'Health conditions and how they are managed'), { key: 'pcp_name', label: 'Primary care provider', type: 'short_text' },
         { key: 'pcp_last_visit', label: 'Last primary care visit', type: 'date', validation: { notFuture: true } }, yn('er_past_6_months', 'Emergency department visit or hospital stay in the past 6 months?'),
-        long('er_detail', 'When and why', { showIf: yesTo('er_past_6_months') }), long('dental_vision_hearing', 'Dental, vision and hearing needs'),
+        long('er_detail', 'When and why', { showIf: yesTo('er_past_6_months') }), long('dental_vision_hearing', 'Vision and hearing needs'),
         { key: 'pain_today', label: 'Pain today', type: 'scale', scale: { min: 0, max: 10, minLabel: 'No pain', maxLabel: 'Worst pain' } },
+      ]),
+      section('oral', 'Oral health', [
+        { key: 'dental_last_visit', label: 'Last dental visit', type: 'date', validation: { notFuture: true } }, yn('dental_trouble', 'Any trouble with teeth, gums, dentures, eating or chewing?'), long('dental_detail', 'What the trouble is', { showIf: yesTo('dental_trouble') }),
       ]),
       section('behavioral', 'Behavioral health', [
         long('mh_conditions', 'Mental health conditions and current treatment'), { key: 'mh_provider', label: 'Mental health provider', type: 'short_text' },
@@ -191,6 +224,7 @@ export const ecmAssessment: FormDefinition = {
         yn('is_caregiver', 'Does the member care for someone else?'),
       ]),
     ] },
+    ltssPage,
     { key: 'safety_page', title: 'Safety', sections: [
       section('safety', 'Safety', [
         yn('feels_safe', 'Does the member feel safe where they live?', { sensitive: true }), yn('abuse_concern', 'Any concern about abuse, neglect or exploitation?', { sensitive: true }),
@@ -212,7 +246,9 @@ export const ecmAssessment: FormDefinition = {
   alerts: [
     { key: 'suicide', when: yesTo('suicide_thoughts'), severity: 'critical', flag: 'suicide_risk', notifySupervisor: true, message: 'The member reported thoughts of suicide or self-harm. Give the suicide risk screen and follow the agency’s procedure now.',
       task: { subject: 'Assessment: follow up on reported thoughts of suicide or self-harm today', priority: 'urgent', assignTo: 'author', type: 'follow_up' } },
-    { key: 'safety', when: { any: [{ field: 'feels_safe', op: 'eq', value: 'no' }, yesTo('abuse_concern')] }, severity: 'high', flag: 'safety_concern', notifySupervisor: true,
+    { key: 'ltss', when: { any: TIER_1 }, severity: 'moderate', flag: 'ltss_follow_up', message: 'An answer to the state’s Tier 1 questions points to a need for long-term services. A follow-up assessment is needed to see if the member is eligible.',
+      task: { subject: 'Assessment: arrange the follow-up assessment for long-term services', priority: 'high', assignTo: 'care_manager', type: 'follow_up' } },
+    { key: 'safety', when: { any: [{ field: 'feels_safe', op: 'eq', value: 'no' }, yesTo('abuse_concern'), yesTo('ltss_6a'), yesTo('ltss_6b')] }, severity: 'high', flag: 'safety_concern', notifySupervisor: true,
       message: 'A safety concern was recorded. Follow the agency’s safety and reporting procedure.', task: { subject: 'Assessment: follow up on a safety concern', priority: 'urgent', assignTo: 'author', type: 'follow_up' } },
     { key: 'unhoused', when: { field: 'housing_situation', op: 'in', value: ['shelter', 'outside_in_a_vehicle_or_a_place_not_meant_for_living'] }, severity: 'moderate', flag: 'need_housing', message: 'The member has no stable place to live.' },
     { key: 'falls', when: yesTo('falls'), severity: 'low', flag: 'fall_risk', message: 'Falls reported in the past 12 months.' },
@@ -222,9 +258,13 @@ export const ecmAssessment: FormDefinition = {
   ],
   prefill: [{ field: 'member_name', source: 'member.full_name' }, { field: 'date_of_birth', source: 'member.date_of_birth' }, { field: 'assessment_date', source: 'today', editable: true }],
   settings: { whoMayFill: ['staff'], requireSignature: true },
+  source: { name: 'State questions on long-term services: DHCS PHM Policy Guide, Appendix 3', edition: 'July 2026' },
   license: { status: 'agency_owned' },
 };
 // The "more than 12 months" warning uses a small calculated helper field.
 ecmAssessment.pages[1]!.sections[0]!.fields.splice(3, 0, { key: 'pcp_overdue_check', label: 'Primary care visit overdue', type: 'calculated', formula: 'datediff(pcp_last_visit, today(), "months") > 12', showIf: { field: 'pcp_last_visit', op: 'answered' } });
+
+/** Checksums of earlier editions as they were shipped. An agency that still has one of them unchanged gets the new edition as a new version (forms.ts). */
+export const EARLIER_EDITIONS: Record<string, string[]> = { ecm_comprehensive_assessment: ['a1b7179804f5f2284518bd4ea55d1b397902ac76e432935b8971b9ac4dc6bcb2'] };
 
 export const standardAssessments: StandardForm[] = [{ definition: ecmAssessment, category: 'assessment' }];
