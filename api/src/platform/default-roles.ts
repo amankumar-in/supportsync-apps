@@ -53,6 +53,9 @@ export const roleTemplates: RoleTemplate[] = [
     groups: { crm: 'full', care: 'none', work: 'full', clinical: 'none', scheduling: 'edit', documents: 'view', billing: 'none', compliance: 'none', workforce: 'none', setup: 'none', exchange: 'none', messaging: 'edit', reports: 'view' },
     objects: { program: 'view' }, special: ['scheduling.reschedule', 'scheduling.cancel', 'data.import', 'data.export', 'reports.view', 'reports.build'] },
 ];
+// Every standard role that writes messages reads what is said about members, except billing: it has the billing facts it needs.
+for (const role of roleTemplates) if (role.key !== 'billing_specialist' && role.groups.messaging !== 'none' && !role.special.includes('messaging.members')) role.special.push('messaging.members');
+
 
 /** What every staff member does for themselves, whatever their role: log their own hours, ask for time off, keep
  *  their emergency contact, and add their own license or certificate (verifying it is someone else's job). Each of

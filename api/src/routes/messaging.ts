@@ -173,6 +173,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const body = personRef.parse(request.body);
     const thread = await svc.threadFor(ctx, request.params.id, 'edit');
     const existing = await svc.participantsOf(thread.id);
+    if (body.userId) await svc.assertMayJoin(ctx.agency.id, body.userId, thread.member_id);
     const participant = await svc.addParticipant(ctx.agency.id, thread.id, body, { primary: !body.userId && !existing.some((p) => p.kind !== 'staff') });
     await svc.addEvent(ctx.agency.id, thread.id, `${ctx.user.name} added ${participant.name} to this conversation.`, { id: ctx.user.id, name: ctx.user.name });
     return participant;

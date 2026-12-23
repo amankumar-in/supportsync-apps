@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { memberContentSql } from './member-content.js';
 import { cleanDoc, docText, emailHtml, isFormatted, textDoc, type RichDoc } from './rich-text.js';
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
@@ -16,7 +17,7 @@ import { query, transaction } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound, ifRefused, logFailure } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden, notFound, ifRefused, ifMissing, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -62,19 +63,20 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
-  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return 'true';
+  const kept = memberContentSql(ctx, (value) => { params.push(value); return `$${params.length}`; });
+  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return kept ?? 'true';
   params.push(ctx.user.id);
   const me = `$${params.length}`;
   // A role without members sees partners' conversations and its own, never a member's.
-  if (ctx.role.record_access === 'all') return `(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
+  if (ctx.role.record_access === 'all') return `${kept ? `${kept} and ` : ''}(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
     or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and vq.member_ids ? ${me}))`;
   if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
-    return `(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
+    return `${kept ? `${kept} and ` : ''}(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
-  return mine;
+  return kept ? `${kept} and ${mine}` : mine;
 }
 
 export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 'view'): Promise<ThreadRow> {
@@ -83,6 +85,28 @@ export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 
   const rows = await query<ThreadRow>(`select t.* from ${T} t where t.agency_id = $1 and t.id = $2 and t.deleted_at is null and ${visibleSql(ctx, params)}`, params);
   if (!rows[0]) throw notFound('Conversation');
   return rows[0];
+}
+
+const NO_RECORD = 'This person cannot open this member\u2019s record.';
+
+/** Whether a colleague may be brought into a conversation: they open conversations, and the member it is about. */
+export async function mayJoin(agencyId: string, userId: string, memberId: string | null): Promise<boolean> {
+  const { ctxForUser } = await import('../reports/store.js');
+  const them = await ctxForUser(agencyId, userId);
+  if (!them?.can('conversation.view')) return false;
+  if (!memberId) return true;
+  return Boolean(await getRecord(them, 'member', memberId, { audit: false }).catch(ifMissing(null)));
+}
+
+export async function assertMayJoin(agencyId: string, userId: string, memberId: string | null): Promise<void> {
+  if (!(await mayJoin(agencyId, userId, memberId))) throw badRequest(NO_RECORD);
+}
+
+/** A team inbox with named people is theirs; someone who sees every record may move to and from any of them. */
+async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void> {
+  if (ctx.role.record_access === 'all') return;
+  const closed = await query<{ name: string }>(`select name from o_message_queue where agency_id = $1 and id = any($2::uuid[]) and jsonb_array_length(coalesce(member_ids, '[]'::jsonb)) > 0 and not member_ids ? $3`, [ctx.agency.id, ids.filter(Boolean), ctx.user.id]);
+  if (closed[0]) throw forbidden(`You are not in the team inbox ${closed[0].name}. Ask someone in it to move the conversation.`);
 }
 
 // ---------- First-time content for an agency ----------
@@ -345,7 +369,7 @@ const personName = async (agencyId: string, userId: string | null | undefined) =
 
 // ---------- Assignment ----------
 
-async function pickFromQueue(agencyId: string, queueId: string): Promise<string | null> {
+async function pickFromQueue(agencyId: string, queueId: string, memberId: string | null = null): Promise<string | null> {
   const [queue] = await query<{ member_ids: string[] | null; assignment_method: string | null; rr_last_user_id: string | null; max_open_per_person: number | null }>(`select member_ids, assignment_method, rr_last_user_id, max_open_per_person from o_message_queue where agency_id = $1 and id = $2`, [agencyId, queueId]);
   const members = Array.isArray(queue?.member_ids) ? queue.member_ids : [];
   if (!queue || !members.length || !queue.assignment_method || queue.assignment_method === 'manual') return null;
@@ -354,7 +378,7 @@ async function pickFromQueue(agencyId: string, queueId: string): Promise<string 
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and user_id = any($2::text[]) and status = 'active'`, [agencyId, members])).map((r) => r.user_id));
   const available: string[] = [];
   for (const id of members) {
-    if (!active.has(id)) continue;
+    if (!active.has(id) || (memberId && !(await mayJoin(agencyId, id, memberId)))) continue;
     if (queue.max_open_per_person && (load.get(id) ?? 0) >= Number(queue.max_open_per_person)) continue;
     if (isAway((await userSetting(agencyId, id)).out_of_office, at)) continue;
     available.push(id);
@@ -368,7 +392,7 @@ async function pickFromQueue(agencyId: string, queueId: string): Promise<string 
 }
 
 /** Applies an assignment, sending work for someone who is away to their cover person or back to the team inbox. */
-export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id' | 'subject' | 'assignee_id' | 'queue_id'>, to: { assigneeId?: string | null; queueId?: string | null }, actor: { id: string | null; name: string } | null, why?: string): Promise<{ assigneeId: string | null; queueId: string | null }> {
+export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id' | 'subject' | 'assignee_id' | 'queue_id'> & { member_id?: string | null }, to: { assigneeId?: string | null; queueId?: string | null }, actor: { id: string | null; name: string } | null, why?: string): Promise<{ assigneeId: string | null; queueId: string | null }> {
   let assigneeId = to.assigneeId === undefined ? thread.assignee_id : to.assigneeId;
   let queueId = to.queueId === undefined ? thread.queue_id : to.queueId;
   const at = now();
@@ -382,13 +406,14 @@ export async function assignThread(agencyId: string, thread: Pick<ThreadRow, 'id
       else { awayNote = `${awayName ?? 'The assignee'} is away, so this went back to the team inbox.`; assigneeId = null; queueId = setting.out_of_office.coverQueueId ?? queueId; }
     }
   }
-  if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId);
+  if (!assigneeId && queueId && to.assigneeId === undefined) assigneeId = await pickFromQueue(agencyId, queueId, thread.member_id ?? null);
   if (assigneeId === thread.assignee_id && queueId === thread.queue_id) return { assigneeId, queueId };
   await query(`update ${T} set assignee_id = $2, queue_id = $3, owner_id = $2, updated_at = $4 where id = $1`, [thread.id, assigneeId, queueId, at]);
   const name = await personName(agencyId, assigneeId);
+  const previous = thread.assignee_id ? await personName(agencyId, thread.assignee_id) : null;
   const queueName = queueId && queueId !== thread.queue_id ? (await query<{ name: string }>(`select name from o_message_queue where id = $1`, [queueId]))[0]?.name : null;
   const text = assigneeId !== thread.assignee_id
-    ? (assigneeId ? `${actor?.name ?? 'A rule'} assigned this to ${assigneeId === actor?.id ? 'themself' : name ?? 'someone'}` : `${actor?.name ?? 'A rule'} removed the assignee`) + (queueName ? ` and moved it to ${queueName}` : '')
+    ? (assigneeId ? `${actor?.name ?? 'A rule'} assigned this ${previous ? `from ${previous} ` : ''}to ${assigneeId === actor?.id ? 'themself' : name ?? 'someone'}` : `${actor?.name ?? 'A rule'} removed ${previous ?? 'the assignee'} as assignee`) + (queueName ? ` and moved it to ${queueName}` : '')
     : `${actor?.name ?? 'A rule'} moved this to ${queueName ?? 'no team inbox'}`;
   await addEvent(agencyId, thread.id, `${text}.${awayNote ? ` ${awayNote}` : ''}${why ? ` (${why})` : ''}`, actor);
   if (assigneeId && assigneeId !== thread.assignee_id && assigneeId !== actor?.id) {
@@ -708,6 +733,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!body) throw badRequest('The note is empty.');
     if (input.dryRun) return { outcome: 'preview', message: null, reasons: [], checks: [], outside: null, sendAt: null, simulated: false, missing, usedFallbackLanguage };
     const mentions = mentionIds(body);
+    for (const userId of mentions) if (userId !== ctx.user.id) await assertMayJoin(ctx.agency.id, userId, thread.member_id);
     const [message] = await query<MessageRow>(
       `insert into msg_message (agency_id, thread_id, direction, channel, author_kind, author_user_id, author_name, body, status, attachments, mentions, template_id, created_at, sent_at)
        values ($1,$2,'internal','note','staff',$3,$4,$5,'sent',$6,$7,$8,$9,$9) returning *`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, body, JSON.stringify(files), mentions, templateId, at]);
@@ -887,8 +913,9 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.custom) { params.push(JSON.stringify(patch.custom)); sets.push(`custom = coalesce(custom, '{}'::jsonb) || $${params.length}::jsonb`); }
   if (sets.length) { set('updated_at', at); set('updated_by', ctx.user.id); await query(`update ${T} set ${sets.join(', ')} where id = $1`, params); }
   if (patch.assigneeId !== undefined || patch.queueId !== undefined) {
-    if (patch.assigneeId) { const ok = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, patch.assigneeId]); if (!ok.length) throw badRequest('Choose someone on your team.'); }
+    if (patch.assigneeId) { const ok = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, patch.assigneeId]); if (!ok.length) throw badRequest('Choose someone on your team.'); if (patch.assigneeId !== thread.assignee_id) await assertMayJoin(ctx.agency.id, patch.assigneeId, thread.member_id); }
     if (patch.queueId) { const ok = await query(`select 1 from o_message_queue where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, patch.queueId]); if (!ok.length) throw badRequest('Choose a team inbox.'); }
+    if (patch.queueId !== undefined && patch.queueId !== thread.queue_id) await assertInboxes(ctx, [thread.queue_id, patch.queueId]);
     await assignThread(ctx.agency.id, thread, { ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}), ...(patch.queueId !== undefined ? { queueId: patch.queueId } : {}) }, actor);
     await refreshDue(ctx.agency.id, id);
   }
