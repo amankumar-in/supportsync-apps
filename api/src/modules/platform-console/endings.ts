@@ -2,6 +2,7 @@
 // what was still open is counted, shown before the change is confirmed, and given to the agency's administrators as a task on the day
 // it ends. Work the agency must still finish by law or contract stays possible until it is done. Nothing stops in silence. Research: CONS-134, CONS-202 to CONS-207.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -70,7 +71,7 @@ export async function hasRecords(agencyId: string, module: string): Promise<bool
 export async function runEndings(agencyId?: string): Promise<number> {
   let n = 0; const rows = await query<{ id: string; name: string; timezone: string; status: string; settings: Record<string, unknown> }>(`select id, name, timezone, status, settings from agency where settings->'entitlements' is not null and status <> 'closed' and ($1::uuid is null or id = $1)`, [agencyId ?? null]);
   for (const a of rows) { const e = a.settings.entitlements as Entitlements; if (e.next && e.next.from <= dayIn(a.timezone)) { const { from: _f, ...rest } = e.next; a.settings.entitlements = rest; await query(`update agency set settings = jsonb_set(settings, '{entitlements}', $2::jsonb) where id = $1`, [a.id, JSON.stringify(rest)]); } }
-  for (const a of rows) for (const m of MODULE_CATALOG.filter((x) => x.scope === 'tenant' && !x.neverGated)) {
+  for (const a of rows) await inAgency(a.id, async () => { for (const m of MODULE_CATALOG.filter((x) => x.scope === 'tenant' && !x.neverGated)) {
     const h = holding(a, m.key); const [told] = await query(`select 1 from pc_ending where agency_id = $1 and module = $2`, [a.id, m.key]); if (h === 'held') { if (told) await query(`delete from pc_ending where agency_id = $1 and module = $2`, [a.id, m.key]); continue; } if (h === 'absent') continue;
     if (h === 'closing') { const last = (a.settings.entitlements as Entitlements).modules[m.key]!.to!; if (!(await dutiesLeft(a.id, m.key, last))) { const done = dayIn(a.timezone); (a.settings.entitlements as Entitlements).modules[m.key]!.closed = done; await query(`update agency set settings = jsonb_set(settings, array['entitlements', 'modules', $2, 'closed'], to_jsonb($3::text)) where id = $1`, [a.id, m.key, done]); if (told) await audit({ agencyId: a.id, userId: null, userName: 'SupportSync', action: 'setup', summary: `Open work in ${catalogEntry(m.key)!.name} is finished. Its records can be read and exported.` }); } } if (told) continue;
     const e = await endingOf(a.id, m.key); const made = await query(`insert into pc_ending (agency_id, module, ended_on, open, told_at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [a.id, m.key, (a.settings.entitlements as Entitlements).modules[m.key]?.to ?? dayIn(a.timezone), JSON.stringify(e.open), now()]); if (!made.length) continue; n++;
@@ -79,5 +80,5 @@ export async function runEndings(agencyId?: string): Promise<number> {
     const people = await query<{ user_id: string; key: string }>(`select m.user_id, r.key from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('agency_admin', 'privacy_officer') order by m.created_at`, [a.id]); const admin = people.find((p) => p.key === 'agency_admin');
     const left = e.open.map((o) => `${o.label} (${o.n})`).join(', '); if (admin && e.open.length) await createTask(ctx, { subject: `Decide on open work in ${e.name}: ${left}`.slice(0, 240), assignee_id: admin.user_id, due_date: addDays(dayIn(a.timezone), 7), source: 'SupportSync', source_key: `module_end:${m.key}:${dayIn(a.timezone)}`, priority: 'high' });
     await notifyMany(a.id, [...new Set(people.map((p) => p.user_id))], { kind: 'warning', title: `${e.name} ended for your agency`, body: `${e.stays} ${e.stops}`, link: '/setup/package' });
-  } return n;
+  } }); return n;
 }

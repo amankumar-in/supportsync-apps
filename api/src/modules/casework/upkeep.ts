@@ -1,6 +1,7 @@
 // Brings records made before a rule existed into step with it, and catches anything a rule could not settle at the time.
 // Each part only fills what is missing or plainly out of step, so running it again changes nothing.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { seedFederalHolidays } from '../../lib/us-holidays.js';
 import { restoreSeparateContacts } from '../billing/lines.js';
@@ -11,7 +12,7 @@ import { fillMissingDates } from './due-dates.js';
 /** Without a holiday list every business-day deadline is a day early around a holiday. An agency that has never had a list starts with the federal one; a list someone emptied stays empty. */
 async function startHolidayLists(agencyId?: string): Promise<void> {
   const agencies = await query<{ id: string }>(`select a.id from agency a where not exists (select 1 from o_agency_holiday h where h.agency_id = a.id) ${agencyId ? 'and a.id = $1' : ''}`, agencyId ? [agencyId] : []);
-  for (const a of agencies) await seedFederalHolidays(a.id, now().getUTCFullYear());
+  for (const a of agencies) await inAgency(a.id, async () => { await seedFederalHolidays(a.id, now().getUTCFullYear()); });
   if (agencies.length) clearSetupCache();
 }
 

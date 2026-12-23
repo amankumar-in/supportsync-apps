@@ -10,6 +10,7 @@ import { fieldError } from '../../platform/actions.js';
 import { randomBytes } from 'node:crypto';
 import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -200,11 +201,11 @@ export async function adoptOpenInvitations(): Promise<number> {
   const open = await query<OpenInvitation>(
     `select distinct on (i.agency_id, i.email) i.* from invitation i where i.accepted_at is null and i.revoked_at is null and i.expires_at > $1
         and not exists (select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = i.agency_id and u.email = i.email) order by i.agency_id, i.email, i.created_at desc`, [now()]);
-  for (const inv of open) {
+  for (const inv of open) await inAgency(inv.agency_id, async () => {
     let [user] = await query<{ id: string }>(`select id from "user" where email = $1`, [inv.email]);
     if (!user) user = { id: (await (await auth.$context).internalAdapter.createUser({ name: inv.name, email: inv.email, emailVerified: false }, { method: 'email-password' })).id };
     await query(`insert into membership (agency_id, user_id, role_id, status, created_at, updated_at) values ($1,$2,$3,'invited',$4,$4) on conflict do nothing`, [inv.agency_id, user.id, inv.role_id, now()]);
     await ensureProfiles(inv.agency_id);
-  }
+  });
   return open.length;
 }

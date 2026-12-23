@@ -5,6 +5,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { createTask, notify, supervisorOf } from '../clinical/common.js';
 import { systemCtx } from '../workflow/store.js';
@@ -95,7 +96,7 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   return { escalated, duties, reviews };
 }
 export async function runComplianceJobs(): Promise<void> {
-  for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await complianceUpkeep(a.id).catch((e: unknown) => console.error('Compliance checks failed', a.id, e));
+  for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await inAgency(a.id, async () => { await complianceUpkeep(a.id).catch((e: unknown) => console.error('Compliance checks failed', a.id, e)); });
 }
 
 // ---------- Reports ----------

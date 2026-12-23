@@ -3,6 +3,7 @@
 // connected system asks for uses the same line. Precedent: Salesforce Data Export; HL7 FHIR Bulk Data Access; 45 CFR 170.315(b)(10).
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -101,8 +102,8 @@ export async function runExport(id: string): Promise<void> {
 /** Next in line, exports cut off by a restart, and files past their last day. */
 export async function exportUpkeep(): Promise<void> {
   await query(`update data_export set state = 'queued' where state = 'running' and started_at < $1`, [new Date(now().getTime() - 30 * 60_000)]);
-  for (const r of await query<ExportRow>(`update data_export set state = 'expired' where state = 'ready' and expires_at < $1 returning *`, [now()])) await dropFiles(r);
-  const [next] = await query<{ id: string }>(`select id from data_export where state = 'queued' and not exists (select 1 from data_export where state = 'running') order by requested_at limit 1`); if (next) await runExport(next.id);
+  for (const r of await query<ExportRow>(`update data_export set state = 'expired' where state = 'ready' and expires_at < $1 returning *`, [now()])) await inAgency(r.agency_id, () => dropFiles(r));
+  const [next] = await query<{ id: string; agency_id: string }>(`select id, agency_id from data_export where state = 'queued' and not exists (select 1 from data_export where state = 'running') order by requested_at limit 1`); if (next) await inAgency(next.agency_id, () => runExport(next.id));
 }
 const dropFiles = async (r: ExportRow) => { for (const f of r.files) await dropBuffer(r.agency_id, f.sha256); await query(`update data_export set files = '[]' where id = $1`, [r.id]); };
 let timer: NodeJS.Timeout | null = null; let busy = false;

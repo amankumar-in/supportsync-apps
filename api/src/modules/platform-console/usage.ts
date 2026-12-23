@@ -2,6 +2,7 @@
 // shown and told. Meters are counts for a month, taken from the records, and name nobody.
 // Precedents: Salesforce company information (licenses used and left), Stripe meters and Atlassian billing (use against the plan).
 import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -95,9 +96,9 @@ export async function measure(agencyId: string, only: Meter[] | null = null, mon
     if (level === 'over') await consoleAudit(null, { action: 'limit.over', area: 'usage', agencyId, target: l.meter, summary: `${a.name} is over its limit. ${what}.` });
   }
 }
-export async function measureAll(): Promise<void> { for (const a of await query<{ id: string }>(`select id from agency where status <> 'closed'`)) { try { await syncSeats(a.id); await measure(a.id); const info = await loadAgency(a.id); const today = dayIn(info.timezone);
+export async function measureAll(): Promise<void> { for (const a of await query<{ id: string }>(`select id from agency where status <> 'closed'`)) await inAgency(a.id, async () => { try { await syncSeats(a.id); await measure(a.id); const info = await loadAgency(a.id); const today = dayIn(info.timezone);
     // The last hours of a month are counted in the first days of the next one. Seats, plans and storage are what they were on the last count.
-    if (Number(today.slice(8)) <= 3) await measure(a.id, ['members', 'texts', 'ai_requests', 'ai_units', 'billing'], periodOf(info.timezone, new Date(now().getTime() - 4 * 86_400_000))); } catch (e) { console.error('Usage could not be measured', a.id, (e as Error).message); } } }
+    if (Number(today.slice(8)) <= 3) await measure(a.id, ['members', 'texts', 'ai_requests', 'ai_units', 'billing'], periodOf(info.timezone, new Date(now().getTime() - 4 * 86_400_000))); } catch (e) { console.error('Usage could not be measured', a.id, (e as Error).message); } }); }
 
 export interface UsageLine { meter: Meter; name: string; dim: string; label: string; n: number; max: number | null; warn_percent: number | null; state: 'ok' | 'near' | 'over' | 'no_limit' | 'not_defined' | 'not_counted' | 'failed' }
 export async function usageOf(agencyId: string, period?: string): Promise<{ period: string; lines: UsageLine[]; months: string[] }> {

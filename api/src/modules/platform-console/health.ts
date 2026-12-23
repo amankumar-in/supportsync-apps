@@ -3,6 +3,7 @@
 // Precedents: Datadog monitors (one open alert per cause, recovery), PagerDuty (acknowledge, assign, incident).
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { env } from '../../env.js';
@@ -63,7 +64,7 @@ const check = (name: string, agencyId: string | null, ok: boolean, n: number | n
 /** The chains of the console, of go-live and of signatures are recomputed. One changed entry anywhere is the most serious alert there is. */
 export async function dailyChecks(): Promise<void> {
   const own = await verifyConsoleAudit(); await check('audit_chain', null, own.intact, own.entries, own.intact ? null : `Entry ${own.brokenAt}`); const { verifyAgencyChain } = await import('../documents/chain.js'); const { goLiveChains } = await import('./readiness/golive.js');
-  for (const a of await query<{ id: string }>(`select id from agency`)) { const c = await verifyAgencyChain(query, a.id); await check('signature_chain', a.id, c.ok, null, null); const g = await goLiveChains(a.id); await check('golive_chain', a.id, g.every((x) => x.intact), g.length, null); }
+  for (const a of await query<{ id: string }>(`select id from agency`)) await inAgency(a.id, async () => { const c = await verifyAgencyChain(query, a.id); await check('signature_chain', a.id, c.ok, null, null); const g = await goLiveChains(a.id); await check('golive_chain', a.id, g.every((x) => x.intact), g.length, null); });
   const big = await query<{ t: string; bytes: string; rows: string }>(`select c.relname as t, pg_total_relation_size(c.oid) as bytes, greatest(c.reltuples, 0)::bigint as rows from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by 2 desc limit 40`); await check('table_sizes', null, true, big.length, JSON.stringify(big.map((b) => [b.t, Number(b.bytes), Number(b.rows)]))); await query(`delete from pc_traffic where hour < $1`, [minutes(90 * 24 * 60)]); await query(`delete from pc_server_error where at < $1`, [minutes(30 * 24 * 60)]);
 }
 

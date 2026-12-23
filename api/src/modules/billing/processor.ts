@@ -8,7 +8,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
@@ -340,10 +340,10 @@ export async function runAllDuePlans(): Promise<number> {
   const agencies = await query<{ id: string }>(`select id from agency where settings #>> '{billing,memberBilling,on}' = 'true' and ${moduleOn('id', 'billing')}`);
   const { systemCtx } = await import('../workflow/store.js');
   let taken = 0;
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const base = await systemCtx(a.id);
     const ctx = { ...base, can: () => true } as Ctx;
     try { taken += (await runDuePlans(ctx)).taken; } catch (e) { console.error(`Automatic payments for agency ${a.id} failed: ${(e as Error).message}`); }
-  }
+  });
   return taken;
 }

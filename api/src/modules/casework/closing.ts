@@ -8,6 +8,7 @@
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -446,15 +447,15 @@ export async function makeGraduationReviews(): Promise<number> {
             case when goals > 0 and goals = met then 'goals:' || coalesce(last_review::text, 'first') else 'interval:' || (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date::text end as key
        from (select b.*, case when b.last_review is null and b.brought_on is not null then (select max(b.enrolled_on + (k * b.months || ' months')::interval)::date from generate_series(0, 240) k where (b.enrolled_on + (k * b.months || ' months')::interval)::date <= b.brought_on) else b.last_review end as counted_from from base b) base where (goals > 0 and goals = met and (last_review is null or last_review < today - 30)) or (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date <= today`, [now()]);
   let made = 0;
-  for (const e of due) {
-    if (!e.care_manager_id) continue;
+  for (const e of due) await inAgency(e.agency_id, async () => {
+    if (!e.care_manager_id) return;
     const key = `graduation-review:${e.id}:${e.key}`;
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
-    if (has) continue;
+    if (has) return;
     const ctx = await systemCtx(e.agency_id);
     await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
-  }
+  });
   return made;
 }

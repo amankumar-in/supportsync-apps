@@ -3,7 +3,7 @@
 // sign in. Steps the product can see for itself (a BAA on file, staff added, two-factor on) complete on their own.
 import { randomBytes } from 'node:crypto';
 import { query, transaction } from '../../../db/client.js';
-import { enterAgency } from '../../../db/scope.js';
+import { enterAgency, inAgency } from '../../../db/scope.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
@@ -217,7 +217,7 @@ export async function changeProject(agencyId: string, input: { status?: 'active'
 export async function remindClients(at: Date = now()): Promise<number> {
   const projects = await query<ProjectRow>(`${SELECT} where p.status = 'active' and a.status = 'active'`);
   let sent = 0;
-  for (const project of projects) {
+  for (const project of projects) await inAgency(project.agency_id, async () => {
     await refreshProject(project.id, project.agency_id);
     const today = dayIn(project.timezone || DEFAULT_ZONE, at);
     const { calendar } = await agencySetup(project.agency_id);
@@ -236,6 +236,6 @@ export async function remindClients(at: Date = now()): Promise<number> {
         body: [`Hello ${list[0]!.assignee_name || project.contact_name || ''},`.replace(' ,', ','), '', `These setup steps for ${project.agency_name} are waiting for you:`, '', ...list.map((x) => `- ${x.title} (due ${shown(x.due_on!)})`), '', `Open your setup plan: ${publicBaseUrl()}/onboarding/${project.token}`].join('\n') });
       sent++;
     }
-  }
+  });
   return sent;
 }

@@ -9,7 +9,7 @@
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { query } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
@@ -489,17 +489,17 @@ async function moveAppointment(ctx: Ctx, visit: VisitRow, to: 'in_session' | 'co
 export async function closeFinishedVisits(at: Date = now(), occupied: (visitId: string) => boolean = () => false): Promise<number> {
   const open = await query<VisitRow>(`select * from video_visit where status = 'open'`);
   let closed = 0;
-  for (const visit of open) {
+  for (const visit of open) await inAgency(visit.agency_id, async () => {
     try {
-      if (occupied(visit.id)) continue;
+      if (occupied(visit.id)) return;
       const agency = await agencyOf(visit.agency_id);
-      if (!agency) continue;
+      if (!agency) return;
       const slot = await slotOfVisit(agency, visit);
-      if (at.getTime() < slot.end.getTime() + 15 * 60_000) continue;
+      if (at.getTime() < slot.end.getTime() + 15 * 60_000) return;
       const [last] = await query<{ at: Date | null }>(`select max(coalesce(left_at, last_seen_at)) as at from visit_seat where visit_id = $1`, [visit.id]);
-      if (last?.at && at.getTime() - new Date(last.at).getTime() < 15 * 60_000) continue;
+      if (last?.at && at.getTime() - new Date(last.at).getTime() < 15 * 60_000) return;
       const ended = await query(`update video_visit set status = 'ended', ended_at = $2 where id = $1 and status = 'open' returning id`, [visit.id, last?.at ?? slot.end]);
-      if (!ended.length) continue;
+      if (!ended.length) return;
       await query(`update visit_seat set state = 'left', left_at = coalesce(left_at, last_seen_at, $2) where visit_id = $1 and state in ('waiting', 'admitted')`, [visit.id, last?.at ?? slot.end]);
       await writeLog(visit, { kind: 'closed_automatically', label: 'System' });
       closed += 1;
@@ -508,7 +508,7 @@ export async function closeFinishedVisits(at: Date = now(), occupied: (visitId: 
         await notifyUsers(visit.agency_id, [visit.host_id], { kind: 'visit', title: 'Video visit ended: set the outcome', body: slot.row.title, link: `/visits/${visit.id}` });
       }
     } catch (error) { console.error('Video visit could not be closed', visit.id, error); }
-  }
+  });
   return closed;
 }
 

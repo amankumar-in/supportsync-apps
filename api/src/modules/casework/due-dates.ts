@@ -4,6 +4,7 @@
 // a case is enrolled, the dates follow as soon as an approved decision has a date. The number of days is read from the
 // plan's published workflow, where an agency can change it, and never assumed for a plan that has none.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { isFosterCase } from './gates.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -100,16 +101,16 @@ export async function fillMissingDates(agencyId?: string): Promise<number> {
   if (!rows.length) return 0;
   const [{ systemCtx }, { getRecord, updateRecord }, { firstEcmService }] = await Promise.all([import('../workflow/store.js'), import('../../platform/engine.js'), import('./gates.js')]);
   let filled = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     try {
       const ctx = await systemCtx(row.agency_id);
       const episode = await getRecord(ctx, 'episode', row.id, { system: true });
       const patch = await dueDatePatch(ctx, episode);
       if (!episode.benefit_start) { const first = await firstEcmService(query, row.agency_id, row.id); if (first) patch.benefit_start = first.service_date; }
-      if (!Object.keys(patch).length) continue;
+      if (!Object.keys(patch).length) return;
       await updateRecord(ctx, 'episode', row.id, patch, { system: true, reason: 'Dates worked out from the plan’s decision and the first signed service' });
       filled += 1;
     } catch (error) { console.error('Case dates could not be filled', row.id, error); }
-  }
+  });
   return filled;
 }

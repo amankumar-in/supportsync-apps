@@ -6,6 +6,7 @@
 // change that a person accepts or turns down (outside-changes.ts).
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
+import { inAgency } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
@@ -508,7 +509,7 @@ export async function syncAll(use: Record<string, CalendarAdapter> = adapters): 
   for (const connection of connections) {
     const adapter = use[connection.provider];
     if (!adapter?.configured() || !providerAllowed({ settings: connection.settings }, connection.role_key ?? '', connection.provider as OutsideProvider)) continue;
-    try { await syncConnection(connection, adapter); done++; } catch (error) { await recordFailure(connection, error); }
+    await inAgency(connection.agency_id, async () => { try { await syncConnection(connection, adapter); done++; } catch (error) { await recordFailure(connection, error); } });
   }
   return done;
 }

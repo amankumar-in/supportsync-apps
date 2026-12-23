@@ -6,6 +6,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -187,8 +188,8 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 /** Once a day: a plan that is late with its receipt or answer becomes a task that is due, for the person who sent the form. */
 export async function lateByHand(): Promise<number> {
   const { systemCtx } = await import('../workflow/store.js'); let n = 0; const rows = await query<{ id: string; agency_id: string; form_title: string; sent_by: string | null; member_id: string | null; episode_id: string | null; what: string }>(`select id, agency_id, form_title, sent_by, member_id, episode_id, case when status = 'sent' then 'receipt' else 'answer' end as what from o_plan_form where deleted_at is null and form_set = '${BY_HAND}' and answer is null and ((status = 'sent' and acknowledge_by < agency_day(agency_id, $1::timestamptz)) or (status = 'acknowledged' and answer is null and answer_by < agency_day(agency_id, $1::timestamptz)))`, [now()]);
-  for (const f of rows) { const ctx = await systemCtx(f.agency_id); const key = `plan_form:${f.id}:late_${f.what}`; // Asked once, and again a week after the last time somebody did it, until the plan answers or a person closes the form.
-    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) continue; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: its ${f.what} is late`, due_date: dayIn(ctx.agency.timezone, now()), assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; } return n;
+  for (const f of rows) await inAgency(f.agency_id, async () => { const ctx = await systemCtx(f.agency_id); const key = `plan_form:${f.id}:late_${f.what}`; // Asked once, and again a week after the last time somebody did it, until the plan answers or a person closes the form.
+    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) return; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: its ${f.what} is late`, due_date: dayIn(ctx.agency.timezone, now()), assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; }); return n;
 }
 
 // ---------- Actions ----------

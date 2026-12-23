@@ -8,7 +8,7 @@ import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
 import { query, queryAs } from '../../db/client.js';
-import { across, enterAgency } from '../../db/scope.js';
+import { across, enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
@@ -282,10 +282,10 @@ export async function flagOverdueTodos(): Promise<number> {
     `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on, t.created_by from portal_todo t join agency a on a.id = t.agency_id
       where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < agency_day(t.agency_id, $1::timestamptz) limit 500`, [now()]);
   let made = 0;
-  for (const todo of due) {
+  for (const todo of due) await inAgency(todo.agency_id, async () => {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);
     const member = agency ? await loadMember(agency.id, todo.member_id) : null;
-    if (!agency || !member) continue;
+    if (!agency || !member) return;
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
@@ -293,7 +293,7 @@ export async function flagOverdueTodos(): Promise<number> {
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
-  }
+  });
   return made;
 }
 

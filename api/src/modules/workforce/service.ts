@@ -5,6 +5,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -969,7 +970,7 @@ async function once(agencyId: string, kind: string, recordId: string, marker: st
 export async function runWorkforceReminders(): Promise<number> {
   let sent = 0;
   const agencies = await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'workforce')}`);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const settings = await loadWorkforceSettings(agency.id);
     const today = todayIn(settings.timezone);
     const lead = settings.reminderDays;
@@ -1010,7 +1011,7 @@ export async function runWorkforceReminders(): Promise<number> {
         sent += 1;
       }
     }
-  }
+  });
   return sent;
 }
 

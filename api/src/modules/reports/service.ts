@@ -5,6 +5,7 @@ import { count } from '../../lib/words.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -417,7 +418,7 @@ export async function runDueSchedules(): Promise<number> {
       const next = nextRun(schedule.spec, now(), schedule.timezone);
       const claimed = await query(`update report_schedule set next_run_at = $2 where id = $1 and next_run_at <= $3 returning id`, [schedule.id, next, now()]);
       if (!claimed.length) continue;
-      await executeSchedule(schedule);
+      await inAgency(schedule.agency_id, () => executeSchedule(schedule));
       count += 1;
     }
   } finally {

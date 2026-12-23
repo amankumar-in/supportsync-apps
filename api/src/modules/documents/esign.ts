@@ -8,7 +8,7 @@
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
 import { count } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
-import { enterAgency } from '../../db/scope.js';
+import { enterAgency, inAgency } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
@@ -1239,24 +1239,24 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
 export async function signatureSweep(): Promise<{ expired: number; reminded: number }> {
   const at = now();
   const overdue = await query<{ id: string; agency_id: string; document_id: string; owner_id: string | null }>(`select id, agency_id, document_id, owner_id from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and expires_at is not null and expires_at <= $1`, [at]);
-  for (const row of overdue) {
+  for (const row of overdue) await inAgency(row.agency_id, async () => {
     await query(`update o_signature_request set status = 'expired', updated_at = $2 where id = $1`, [row.id, at]);
     await query(`update sig_signer set token_hash = null where request_id = $1`, [row.id]);
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
     await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'Nobody finished signing in time. Send a new request if it is still needed.', link: `/documents/signing/${row.id}` });
-  }
+  });
   const soon = await query<{ id: string; agency_id: string; owner_id: string | null; number: string }>(`update o_signature_request set expiry_warned_at = $1 where deleted_at is null and status in ('sent','viewed','partly_signed') and expiry_warned_at is null and coalesce(expiry_warning_days, 0) > 0 and expires_at - make_interval(days => expiry_warning_days::int) <= $1::timestamptz returning id, agency_id, owner_id, number`, [at]);
-  for (const row of soon) await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` });
+  for (const row of soon) await inAgency(row.agency_id, async () => { await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` }); });
   const due = await query<RequestRow & { agency_id: string }>(
     `select * from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and coalesce(remind_every_days, 0) > 0 and coalesce(last_reminded_at, sent_at) <= $1::timestamptz - make_interval(days => (case when last_reminded_at is null then coalesce(first_reminder_days, remind_every_days) else remind_every_days end)::int)`, [at]);
   let reminded = 0;
-  for (const request of due) {
+  for (const request of due) await inAgency(request.agency_id, async () => {
     // Several documents sent together are signed one after another, so only the first that is still open is mentioned.
-    if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) continue;
+    if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) return;
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [request.agency_id]);
     if (agency) reminded += await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' });
-  }
+  });
   await anchorChains(at);
   return { expired: overdue.length, reminded };
 }
@@ -1265,11 +1265,11 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
 export async function anchorChains(at: Date = now()): Promise<number> {
   const rows = await query<{ agency_id: string; hash: string; events: string; timezone: string }>(`select distinct on (e.agency_id) e.agency_id, e.hash, count(*) over (partition by e.agency_id) as events, a.timezone from sig_event e join agency a on a.id = e.agency_id order by e.agency_id, e.id desc`);
   let made = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     const fresh = await query(`insert into sig_anchor (agency_id, day, hash, events, at) values ($1,$2,$3,$4,$5) on conflict do nothing returning 1`, [row.agency_id, todayIn(row.timezone, at), row.hash, Number(row.events), at]);
-    if (!fresh.length) continue;
+    if (!fresh.length) return;
     made++;
     await audit({ agencyId: row.agency_id, userName: 'SupportSync', action: 'update', object: 'signature_request', summary: `Signing trail anchor: ${row.events} events, newest hash ${row.hash}` });
-  }
+  });
   return made;
 }

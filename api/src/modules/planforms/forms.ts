@@ -10,6 +10,7 @@ import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js
 import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -785,9 +786,9 @@ export async function flagMissingConfirmations(): Promise<number> {
     `select f.id, f.agency_id, f.sent_by, f.number, f.form_title from o_plan_form f
       where f.deleted_at is null and f.status = 'sent' and f.acknowledged_at is null and f.acknowledge_by is not null and f.acknowledge_by < agency_day(f.agency_id, $1::timestamptz)
         and not exists (select 1 from audit_log a where a.agency_id = f.agency_id and a.object = 'plan_form' and a.record_id = f.id::text and a.action = 'flag')`, [now()]);
-  for (const f of late) {
+  for (const f of late) await inAgency(f.agency_id, async () => {
     if (f.sent_by) await notify(f.agency_id, f.sent_by, { event: 'plan_form.unconfirmed', kind: 'warning', title: `The plan has not confirmed ${f.form_title}`, body: `${f.number} was sent and its confirmation is overdue. Check the plan’s portal, then record the confirmation or send again.`, link: `/plan-forms/${f.id}` });
     await audit({ agencyId: f.agency_id, userName: 'SupportSync', action: 'flag', object: 'plan_form', recordId: f.id, recordLabel: f.number, summary: 'Confirmation from the plan is overdue' });
-  }
+  });
   return late.length;
 }

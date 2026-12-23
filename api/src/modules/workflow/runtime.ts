@@ -5,6 +5,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { count } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -1320,7 +1321,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
   const labels = await Promise.all([...new Set(open.map((r) => r.agency_id))].map(async (id) => [id, await subjectLabels(id, open.filter((r) => r.agency_id === id).map((r) => ({ object: r.subject_object, id: r.subject_id })))] as const));
   const labelsByAgency = new Map(labels);
   const labelOf = (row: (typeof open)[number]) => labelsByAgency.get(row.agency_id)?.get(row.subject_id) ?? '';
-  for (const row of open) {
+  for (const row of open) await inAgency(row.agency_id, async () => {
     const today = dateInZone(now(), row.timezone);
     try {
       if (row.wait_mode === 'timer') {
@@ -1330,9 +1331,9 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           await withInstance(row.instance_id, systemActor, async (run) => { const { row: fresh, def } = run.step(row.step_key); await run.tryComplete(fresh, def, null); });
           result.timers += 1;
         }
-        continue;
+        return;
       }
-      if (!row.due_date || !row.deadline) continue;
+      if (!row.due_date || !row.deadline) return;
       const link = `/o/${row.subject_object}/${row.subject_id}`;
       // Notices name the step and the record number only: no member name and no health detail.
       const about = labelOf(row) ? ` (${labelOf(row)})` : '';
@@ -1350,7 +1351,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
       }
       if (!row.escalated_at && today > addCalendarDays(row.due_date, row.deadline.escalateAfterDays ?? 0)) {
         const marked = await query(`update wf_step set escalated_at = $2, updated_at = $2 where id = $1 and escalated_at is null returning id`, [row.id, now()]);
-        if (!marked.length) continue;
+        if (!marked.length) return;
         await withInstance(row.instance_id, systemActor, async (run) => {
           const to = row.deadline?.escalateTo ? await run.resolveRole(row.deadline.escalateTo) : { userId: null };
           const daysLate = calendarDaysBetween(row.due_date!, today);
@@ -1367,7 +1368,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
     } catch (error) {
       console.error('Workflow clock failed for step', row.id, error);
     }
-  }
+  });
   // Phases that start when a date comes close. Checked once an hour per instance (and whenever a related record is saved).
   const candidates = await query<{ id: string; version_id: string }>(`select i.id, i.version_id from wf_instance i where i.status = 'active' ${agencyId ? 'and i.agency_id = $1' : ''}`, params);
   for (const candidate of candidates) {

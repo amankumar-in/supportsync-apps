@@ -4,6 +4,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { conflict, notFound, ifMissing } from '../../lib/errors.js';
@@ -53,7 +54,7 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   return made;
 }
 /** Every agency that has the assistant and at least one kind of draft on. */
-export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where ${moduleOn('id', 'assistant')}`)) await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }
+export async function prepareDraftsEverywhere(): Promise<void> { for (const a of await query<AgencyRow>(`select * from agency where ${moduleOn('id', 'assistant')}`)) await inAgency(a.id, async () => { await prepareDrafts(a).catch((e) => console.error('AI drafts for an agency:', e)); }); }
 
 /** A draft this person may decide: their own, still waiting, and about a record they can open. */
 export async function draftFor(ctx: Ctx, id: string, kind?: DraftKind): Promise<Draft> {

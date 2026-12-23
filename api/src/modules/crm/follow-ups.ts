@@ -3,6 +3,7 @@
 // task, finishing the task clears the date. There is no second list of reminders.
 // The end of a BAA or MOU asks the compliance person the same way.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -75,12 +76,12 @@ export async function runFollowUps(at: Date = now()): Promise<number> {
     `select o.* from o_organization o join agency a on a.id = o.agency_id and a.status = 'active' where o.deleted_at is null and (
        ${AGREEMENTS.map((x) => `(o.${x.on} and o.${x.field} <= agency_day(a.id, $1) + coalesce((a.settings->'crm'->>'agreement_reminder_days')::int, 60)
          and not exists (select 1 from o_task t where t.agency_id = o.agency_id and t.source_key = 'crm_agreement:' || o.id || ':${x.name.toLowerCase()}' and t.due_date = o.${x.field} and t.deleted_at is null))`).join(' or ')}) limit 500`, [at]);
-  for (const org of near) { await syncAgreements(await ctxOf(org.agency_id), org); n += 1; }
+  for (const org of near) await inAgency(org.agency_id, async () => { await syncAgreements(await ctxOf(org.agency_id), org); n += 1; });
   for (const [object, s] of Object.entries(FOLLOW)) {
     const rows = await query<RecordRow & { agency_id: string }>(
       `select r.* from o_${object} r join agency a on a.id = r.agency_id and a.status = 'active' where r.deleted_at is null and r."${s.date}" is not null
           and not exists (select 1 from o_task t where t.agency_id = r.agency_id and t.source_key = 'crm_follow_up:${object}:' || r.id and t.deleted_at is null and (t.status not in ('done','cancelled') or t.due_date = r."${s.date}")) limit 500`);
-    for (const row of rows) { if (s.over(row)) continue; await syncFollowUp(await ctxOf(row.agency_id), object, row); n += 1; }
+    for (const row of rows) await inAgency(row.agency_id, async () => { if (s.over(row)) return; await syncFollowUp(await ctxOf(row.agency_id), object, row); n += 1; });
   }
   return n;
 }

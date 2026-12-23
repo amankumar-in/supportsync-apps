@@ -4,6 +4,7 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -328,15 +329,15 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
   const result = { dateRuns: 0, scheduleRuns: 0, inactivityRuns: 0, resumed: 0 };
   result.resumed = await resumeWaiting(agencyId);
   const rules = await query<RuleRow>(`select * from auto_rule where enabled and deleted_at is null and ${moduleOn('agency_id', 'workflow')} and body->'trigger'->>'type' = any($1::text[]) ${agencyId ? 'and agency_id = $2' : ''}`, agencyId ? [TIMED, agencyId] : [TIMED]);
-  for (const rule of rules) {
+  for (const rule of rules) await inAgency(rule.agency_id, async () => {
     const trigger = rule.body.trigger;
     const def = getObject(rule.object);
     const agency = await loadAgency(rule.agency_id);
-    if (!def || !agency || agency.status === 'suspended') continue;
+    if (!def || !agency || agency.status === 'suspended') return;
     // Date and inactivity rules are looked at every five minutes; schedules every minute (their own check is cheap).
     if (trigger.type !== 'schedule') {
       const last = lastTimedCheck.get(rule.id) ?? 0;
-      if (Date.now() - last < 5 * 60_000) continue;
+      if (Date.now() - last < 5 * 60_000) return;
       lastTimedCheck.set(rule.id, Date.now());
     }
     const ctx = systemCtxFor(agency);
@@ -344,7 +345,7 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
     const today = dateInZone(now(), agency.timezone);
     try {
       if (trigger.type === 'date_reached') {
-        if (!def.fields.some((f) => f.key === trigger.field) && !['created_at', 'updated_at'].includes(trigger.field)) continue;
+        if (!def.fields.some((f) => f.key === trigger.field) && !['created_at', 'updated_at'].includes(trigger.field)) return;
         const amount = trigger.offset?.amount ?? 0;
         const days = trigger.offset?.unit === 'hours' ? Math.floor(amount / 24) : amount;
         // A generous window in calendar days (business days stretch over weekends and holidays); the exact moment is checked per record.
@@ -375,11 +376,11 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
           else if (outcome.status === 'conditions_not_met') await logRun(rule, String(record.id), { triggerType: 'inactivity', dedupeKey: keyOf(record) }, 'skipped', []);
         }
       } else if (trigger.type === 'schedule') {
-        if (timeInZone(now(), agency.timezone) < trigger.time) continue;
-        if (trigger.frequency === 'weekly' && new Date(`${today}T00:00:00Z`).getUTCDay() !== (trigger.weekday ?? 1)) continue;
+        if (timeInZone(now(), agency.timezone) < trigger.time) return;
+        if (trigger.frequency === 'weekly' && new Date(`${today}T00:00:00Z`).getUTCDay() !== (trigger.weekday ?? 1)) return;
         // One marker per rule per day: whoever writes it first does the day's run.
         const marker = await logRun(rule, null, { triggerType: 'schedule', dedupeKey: `day:${today}` }, 'running', []);
-        if (!marker) continue;
+        if (!marker) return;
         const narrowed = asFilters(rule.body.conditions, rule.object);
         const list = await listRecords(ctx, rule.object, { filters: narrowed?.filters ?? [], match: narrowed?.match, pageSize: 1000, system: true });
         let ran = 0;
@@ -393,7 +394,7 @@ export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: num
     } catch (error) {
       console.error('Timed automation rule failed', rule.id, error);
     }
-  }
+  });
   return result;
 }
 

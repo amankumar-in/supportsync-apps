@@ -2,6 +2,7 @@
 // existed before these modules get them on their standard roles once, at start-up. An agency that later
 // removes one from a role keeps its choice: each permission is only ever handed out one time per agency.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { roleTemplates } from '../../platform/default-roles.js';
 
 export const MODULE_SPECIAL_PERMISSIONS = [
@@ -22,17 +23,17 @@ export async function grantModulePermissions(): Promise<void> {
   // The standard description was once in British spelling; an agency's own wording is left alone.
   await query(`update role set description = replace(description, 'customisation', 'customization') where description = 'Manages users, roles, settings, payers and customisation. Sees everything.'`);
   const agencies = await query<{ id: string; settings: { knownSpecialPermissions?: string[] } | null }>(`select id, settings from agency`);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const known = agency.settings?.knownSpecialPermissions ?? [];
     const fresh = MODULE_SPECIAL_PERMISSIONS.filter((p) => !known.includes(p));
-    if (!fresh.length) continue;
+    if (!fresh.length) return;
     const roles = await query<{ id: string; key: string; permissions: string[] }>(`select id, key, permissions from role where agency_id = $1 and system`, [agency.id]);
     for (const role of roles) {
       const add = permissionsToGrant(role.key, role.permissions, fresh);
       if (add.length) await query(`update role set permissions = $2 where id = $1`, [role.id, [...role.permissions, ...add]]);
     }
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{knownSpecialPermissions}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify([...known, ...fresh])]);
-  }
+  });
 }
 
 /** Working on plan forms once meant finishing and sending them too. A role an agency made keeps what it could do; from then on the agency splits it as it likes. */

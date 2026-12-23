@@ -1,6 +1,7 @@
 // Texts and emails of workflows, automation rules and approvals. The wording is always an approved message template (the one list, Message templates), and every message to a
 // person on file goes through sendToPerson, which holds all sending rules. An address without a person on file gets only wording without personal details.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
@@ -123,7 +124,7 @@ export async function moveRuleTemplates(): Promise<number> {
     const [made] = await query<{ id: string; name: string }>(`insert into o_message_template (agency_id, name, channel, purpose, language, scope, subject, body, approved, active, use_count, created_at, updated_at) values ($1,$2,$3,'operational','english','team',$4,$5,false,$6,0,$7,$7) returning id, name`, [agencyId, t.name.slice(0, 120), t.channel, words(t.subject) || null, body, t.active !== false, now()]); moved += 1; return made!;
   };
   for (const [table, label] of [['auto_rule', 'name'], ['auto_rule_version', 'name'], ['wf_definition_version', `'Workflow message'`], ['approval_process', 'name']] as const) {
-    for (const row of await query<{ id: string; agency_id: string; label: string; body: unknown }>(`select id, agency_id, ${label} as label, body from ${table} where body::text like '%"queue_message"%'`)) {
+    for (const row of await query<{ id: string; agency_id: string; label: string; body: unknown }>(`select id, agency_id, ${label} as label, body from ${table} where body::text like '%"queue_message"%'`)) await inAgency(row.agency_id, async () => {
       let changed = false;
       const walk = async (v: unknown): Promise<void> => {
         if (Array.isArray(v)) { for (const x of v) await walk(x); return; } if (!v || typeof v !== 'object') return; const o = v as Record<string, unknown>;
@@ -134,10 +135,10 @@ export async function moveRuleTemplates(): Promise<number> {
         const made = await make(row.agency_id, t); o.templateId = made.id; o.templateName = made.name; delete o.templateKey; delete o.subject; delete o.body; changed = true;
       };
       await walk(row.body); if (changed) await query(`update ${table} set body = $2 where id = $1`, [row.id, JSON.stringify(row.body)]);
-    }
+    });
   }
   // Templates that no rule used move too, once: the old list is emptied into the new one.
-  for (const t of old) await make(t.agency_id, t);
+  for (const t of old) await inAgency(t.agency_id, async () => { await make(t.agency_id, t); });
   if (old.length) await query(`update wf_message_template set moved_at = $1 where moved_at is null`, [now()]);
   return moved;
 }

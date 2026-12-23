@@ -2,6 +2,7 @@
 // to the owner of a document that is about to expire or has expired (IDs, releases, insurance cards).
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { DEFAULT_SETTINGS, signatureSweep, type DocumentSettings } from './esign.js';
 import { todayIn } from './files.js';
@@ -12,7 +13,7 @@ import { rehashVault } from './vault.js';
 export async function expiryReminders(): Promise<number> {
   const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where ${moduleOpen('id', 'documents')}`);
   let sent = 0;
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const days = [...(agency.settings.documents?.expiry_notice_days ?? DEFAULT_SETTINGS.expiry_notice_days)].filter((d) => Number.isFinite(d) && d > 0).sort((a, b) => b - a);
     const today = todayIn(agency.timezone);
     const horizon = Math.max(0, ...days);
@@ -30,7 +31,7 @@ export async function expiryReminders(): Promise<number> {
         [agency.id, user, doc.days_left < 0 ? 'A document on file has expired' : `A document on file expires in ${doc.days_left} day${doc.days_left === 1 ? '' : 's'}`, 'Open it to see which one, and ask for a new copy if it is still needed.', `/documents?doc=${doc.id}`, now()]);
       sent++;
     }
-  }
+  });
   return sent;
 }
 

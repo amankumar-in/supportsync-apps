@@ -1,0 +1,26 @@
+// Background work that only one server may do at a moment, each with the number of its database lock. Two jobs with one number would silently
+// keep each other waiting, so a number is written here and nowhere else (test/platform/isolation.db.test.ts refuses a number in a query).
+import { transaction } from './client.js';
+
+export const LOCKS = {
+  'calendar every minute': 81501,
+  'outside calendars': 81502,
+  'calendar sync': 81503,
+  'assistant drafts': 81504,
+  'required reports': 81505,
+  'record copies': 81506,
+  'follow-ups': 81507,
+  'form reminders': 81508,
+  billing: 81611,
+  workflows: 7_340_021,
+} as const;
+export type LockName = keyof typeof LOCKS;
+
+/** Does the work unless another server is doing it now. The lock is given back by itself, also when the server stops in the middle. */
+export async function onOneServer(name: LockName, work: () => Promise<void>): Promise<boolean> {
+  return transaction(async (q) => {
+    const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [LOCKS[name]]);
+    if (got?.ok) await work();
+    return got?.ok === true;
+  });
+}

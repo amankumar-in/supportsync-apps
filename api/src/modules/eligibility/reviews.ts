@@ -4,6 +4,7 @@
 import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -197,16 +198,16 @@ defineAction({
 /** Every open item older than the agency's limit goes to the backup and a supervisor, once (ELIG-091). */
 export async function escalateChanges(): Promise<number> {
   let n = 0;
-  for (const a of await query<{ id: string; timezone: string | null; days: string | null }>(`select id, timezone, settings #>> '{eligibility,agingDays}' as days from agency`)) {
+  for (const a of await query<{ id: string; timezone: string | null; days: string | null }>(`select id, timezone, settings #>> '{eligibility,agingDays}' as days from agency`)) await inAgency(a.id, async () => {
     const limit = Number(a.days) >= 1 ? Number(a.days) : 3; const today = dayIn(a.timezone, now());
     const late = await query<{ id: string; number: string; member_id: string; owner_user_id: string | null; backup_user_id: string | null }>(`select id, number, member_id, owner_user_id, backup_user_id from o_coverage_change where agency_id = $1 and deleted_at is null and status = 'open' and escalated_at is null and found_on <= $2::date - $3::int`, [a.id, today, limit]);
-    if (!late.length) continue; const ctx = await systemCtx(a.id);
+    if (!late.length) return; const ctx = await systemCtx(a.id);
     for (const l of late) {
       const people = await team(ctx, l.member_id, null); const supervisors = people.supervisor ? [people.supervisor] : (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [a.id])).map((x) => x.user_id);
       await sysUpdate(ctx, CHANGE, l.id, { escalated_at: now().toISOString() }, 'Open too long: sent to the backup and the supervisor');
       for (const id of uniq([l.backup_user_id, ...supervisors].filter((x): x is string => Boolean(x) && x !== l.owner_user_id))) await notify(ctx, id, `Coverage change ${l.number} is still open`, `It has waited more than ${limit} days. Open it to decide or to help the owner.`, changePath(l.id));
       n += 1;
     }
-  }
+  });
   return n;
 }

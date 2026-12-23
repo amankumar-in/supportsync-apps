@@ -2,6 +2,7 @@
 // ask for the work that comes due, once per item.
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -102,8 +103,8 @@ async function monitoring(ctx: Ctx, orders: RecordRow[], today: string, give: (k
 }
 
 export async function runMedsJobs(): Promise<void> {
-  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join meds_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'clinical')}`)) {
+  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join meds_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'clinical')}`)) await inAgency(a.id, async () => {
     await runMedsNow(a.id).catch((e: Error) => console.error('Medication checks failed', a.id, e.message));
     if (a.ran_on !== dayIn(a.timezone, now())) await runMedsDay(a.id).catch((e: Error) => console.error('Daily medication checks failed', a.id, e.message));
-  }
+  });
 }

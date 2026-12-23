@@ -4,6 +4,7 @@
 import { assessmentSource, finalPlanAssessment } from '../planforms/assessment.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -65,14 +66,14 @@ export async function removePartsOfDeletedPlans(): Promise<void> {
  *  with actions, and every approved plan, stays as it is. Runs at start and finds nothing afterwards. */
 export async function markAreasWithoutNeed(): Promise<number> {
   const plans = await query<{ id: string; agency_id: string; domains: Record<string, unknown> | null }>(`select p.id, p.agency_id, p.domains from o_care_plan p where p.deleted_at is null and p.status in ('draft', 'returned') and (exists (select 1 from o_care_plan_goal g where g.care_plan_id = p.id and g.deleted_at is null and g.goal ~* '^(there (is|are) )?(no|none|n/a|not applicable)') or p.domains::text ~* 'need[^"]* ')`); let done = 0;
-  for (const p of plans) {
+  for (const p of plans) await inAgency(p.agency_id, async () => {
     const goals = await query<{ id: string; domain: string; goal: string; busy: boolean }>(`select g.id, g.domain, g.goal, exists (select 1 from o_care_plan_intervention i where i.goal_id = g.id and i.deleted_at is null and i.status <> 'cancelled') as busy from o_care_plan_goal g where g.care_plan_id = $1 and g.deleted_at is null`, [p.id]);
     const empty = goals.filter((g) => !g.busy && saysNoNeed(g.goal)); const real = new Set(goals.filter((g) => !empty.includes(g)).map((g) => planArea(g.domain)));
     const marks = Object.fromEntries([...Object.entries(p.domains ?? {}).filter(([, v]) => saysNoNeed(v)).map(([area]) => area), ...empty.map((g) => planArea(g.domain) ?? g.domain)].filter((area) => !real.has(area)).map((area) => [area, 'no_need'])); const same = JSON.stringify(marks) === JSON.stringify(p.domains ?? {});
-    if (!empty.length && same) continue; done += 1;
+    if (!empty.length && same) return; done += 1;
     await query(`update o_care_plan set domains = $2::jsonb, updated_at = $3 where id = $1`, [p.id, JSON.stringify(marks), now()]); if (empty.length) await query(`update o_care_plan_goal set deleted_at = $2, updated_at = $2 where id = any($1::uuid[])`, [empty.map((g) => g.id), now()]);
     await audit({ agencyId: p.agency_id, userId: null, userName: 'SupportSync', action: 'update', object: 'care_plan', recordId: p.id, summary: 'Areas without a need were written as goals. They are now marked as having no need.' });
-  }
+  });
   return done;
 }
 

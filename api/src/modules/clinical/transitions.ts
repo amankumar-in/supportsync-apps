@@ -6,6 +6,7 @@
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -128,7 +129,7 @@ onRecordEvent(async (event) => {
 export async function escalateUnacknowledged(): Promise<number> {
   const late = await query<{ id: string; agency_id: string; number: string; owner_user_id: string | null; backup_user_id: string | null }>(
     `select id, agency_id, number, owner_user_id, backup_user_id from o_transition_event where deleted_at is null and acknowledged_at is null and escalated_at is null and ack_due_at is not null and ack_due_at < $1`, [now()]);
-  for (const t of late) {
+  for (const t of late) await inAgency(t.agency_id, async () => {
     const supervisors = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor'`, [t.agency_id]);
     const people = new Set([t.backup_user_id, ...supervisors.map((s) => s.user_id)].filter((id): id is string => Boolean(id) && id !== t.owner_user_id));
     for (const userId of people) await notify(t.agency_id, userId, { title: `Transition ${t.number} was not acknowledged in time`, body: 'Its owner has not acknowledged it. Open it and take it over, or check with the owner.', link: `/clinical/hospital-follow-ups/${t.id}`, kind: 'action' });
@@ -136,7 +137,7 @@ export async function escalateUnacknowledged(): Promise<number> {
     const ctx = await systemCtx(t.agency_id);
     const { audit } = await import('../../platform/audit.js');
     await audit({ agencyId: t.agency_id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'transition_event', recordId: t.id, recordLabel: t.number, summary: `Not acknowledged in time: escalated to ${people.size} ${people.size === 1 ? 'person' : 'people'} (the backup and the supervisors)` });
-  }
+  });
   return late.length;
 }
 

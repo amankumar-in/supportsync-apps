@@ -3,6 +3,7 @@
 // task you deleted, comments with @mentions, and the supervisor's workload view.
 import { dayIn as dayInZone } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
@@ -83,13 +84,13 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
 export async function runTaskJobs(agencyId?: string): Promise<{ reminders: number; digests: number }> {
   const at = now();
   const due = await dueReminders(at, agencyId);
-  for (const r of due) await notify(r.agency_id, r.assignee_id ?? r.backup_assignee_id, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: r.subject, link: link(r.id) });
+  for (const r of due) await inAgency(r.agency_id, async () => { await notify(r.agency_id, r.assignee_id ?? r.backup_assignee_id, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: r.subject, link: link(r.id) }); });
 
   let digests = 0;
   const agencies = await query<{ id: string; timezone: string }>(`select id, timezone from agency ${agencyId ? 'where id = $1' : ''}`, agencyId ? [agencyId] : []);
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: agency.timezone, hour: 'numeric', hourCycle: 'h23' }).format(at));
-    if (hour !== 8) continue;
+    if (hour !== 8) return;
     const today = dayIn(at, agency.timezone);
     const rows = await taskCounts(agency.id, today);
     for (const row of rows) {
@@ -99,7 +100,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
       digests += 1;
       await notify(agency.id, row.user_id, { event: 'task.digest', kind: 'task', title: `${row.due_today} due today${row.overdue ? `, ${row.overdue} overdue` : ''}`, body: 'Your tasks for today', link: '/tasks?view=today' });
     }
-  }
+  });
   return { reminders: due.length, digests };
 }
 
