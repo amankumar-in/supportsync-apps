@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
 import { fetchBytes, saveBytes } from '../../modules/documents/api';
 import { DataTable } from '../../platform/DataTable';
+import { Structure } from '../../platform/Structure';
 import { capi, errorText, useConsole } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { DayInput } from '../DayInput';
@@ -37,7 +38,7 @@ export function AuditTable({ agencyId }: { agencyId?: string }) {
           <Modal open={Boolean(open)} title="Change" footer={null} onCancel={() => setOpen(null)} width={680}>
             {open && <Descriptions column={1} size="small" bordered items={[
               { key: 'a', label: 'Date and time', children: formatDateTime(open.at) }, { key: 'b', label: 'Person', children: open.user_name }, { key: 'c', label: 'Change', children: open.summary },
-              ...(open.reason ? [{ key: 'r', label: 'Reason', children: open.reason }] : []), ...(open.before ? [{ key: 'd', label: 'Before', children: <pre className="pc-json">{JSON.stringify(open.before, null, 2)}</pre> }] : []), ...(open.after ? [{ key: 'e', label: 'After', children: <pre className="pc-json">{JSON.stringify(open.after, null, 2)}</pre> }] : []),
+              ...(open.reason ? [{ key: 'r', label: 'Reason', children: open.reason }] : []), ...(open.before ? [{ key: 'd', label: 'Before', children: <Structure value={open.before} /> }] : []), ...(open.after ? [{ key: 'e', label: 'After', children: <Structure value={open.after} /> }] : []),
             ]} />}
           </Modal>
         </>

@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Col, Descriptions, Dropdown, Result, Row, Skeleton, Tabs, Tag, Timeline, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { RecordBack } from '../../platform/RecordBack';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -20,7 +21,6 @@ import { AffectedMembers } from './AffectedMembers';
 import { RequestItems } from './RequestItems';
 import { StepDialog, type Dialog } from './StepDialog';
 import { PATHS, type CaseDetail, type OpenStep, type Register, type StepLine } from './types';
-import { Back } from '../../ui/Page';
 
 const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request' };
 const STAGE: Record<string, string> = { privacy_incident: 'stage' };
@@ -121,7 +121,7 @@ export function CasePage() {
     <div className="ss-page ss-record">
       <header className="ss-record-head">
         <div className="ss-record-title">
-          <Back to={`/compliance?tab=${slug}`} label={def.plural} />
+          <RecordBack record={r} to={`/compliance?tab=${slug}`} label={def.plural} />
           <div>
             <Typography.Title level={3} className="ss-page-title">{number} <Tag color={stage?.color === 'default' ? undefined : stage?.color}>{stage?.label}</Tag>{r.practice === true && <Tag color="purple">Practice exercise</Tag>}{r.priority === 'expedited' && <Tag color="red">Expedited</Tag>}</Typography.Title>
             <Typography.Text type="secondary" className="ss-record-kind">{object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label}</Typography.Text>

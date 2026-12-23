@@ -24,6 +24,7 @@ import { tableOf } from '../platform/ddl.js';
 import { agencyObjects, getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
 import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
+import { changeLines } from '../platform/readable.js';
 import { refreshResults, stageListProblem } from '../platform/stages.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
@@ -378,7 +379,8 @@ export async function setupRoutes(app: FastifyInstance) {
       query<{ count: number }>(`select count(*)::int as count from audit_log where ${where.join(' and ')}`, params),
     ]);
     const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-    return { entries: entries.map((e) => ({ ...e, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })), total: count[0]?.count ?? 0, page, pageSize };
+    const lines = await changeLines(ctx, entries.map((e) => ({ object: e.object, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })));
+    return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize };
   });
 
   // ----- Notifications -----

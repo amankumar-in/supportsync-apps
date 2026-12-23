@@ -1,4 +1,5 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
+import { RecordBack } from '../../platform/RecordBack';
 import { ProofFields, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import { MoreActions } from '../../ui/Page';
 import { useSize } from '../../ui/size';
@@ -26,7 +27,6 @@ import type { Charge, Claim, ClaimDetail, LedgerEntry, RemitLine, Submission, Wo
 import { MoveBalance, NegativePayment } from './PayerCredits';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
-import { Back } from '../../ui/Page';
 
 type Tab = 'lines' | 'facility' | 'checks' | 'forms' | 'submissions' | 'status' | 'payments' | 'follow-up' | 'related' | 'history';
 const TABS: Tab[] = ['lines', 'facility', 'checks', 'forms', 'submissions', 'status', 'payments', 'follow-up', 'related', 'history'];
@@ -172,7 +172,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link> · {label(claim, 'payer_id', 'Payer')} · {formatDate(claim.service_from)}{claim.service_to && claim.service_to !== claim.service_from ? ` – ${formatDate(claim.service_to)}` : ''}{claim.payer_claim_number ? <> · Payer claim <span className="bl-code">{claim.payer_claim_number}</span></> : null}</span>}
       actions={<><MoreActions items={more}>{primary.length > 1 && primary.slice(0, -1)}</MoreActions>{primary.at(-1)}</>}
     >
-      <Back to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`} label="Claims" />
+      <RecordBack record={claim} to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`} label="Claims" />
 
       <ClaimTagEditor claim={claim} />
       {/* One line of money, as on Waystar's and athenaOne's claim header, so the lines stay in view. */}

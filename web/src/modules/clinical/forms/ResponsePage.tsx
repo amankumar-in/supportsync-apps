@@ -1,6 +1,7 @@
 // One filled-in form: fill it page by page with autosave, see scores and alerts as answers come in,
 // complete it, sign it, send it to the member, verify what a member sent, amend it after signing,
 // submit it for review, and reassess. Nothing is sent or signed without a person pressing a button.
+import { belongsTo } from '../../../lib/belongs';
 import { download, api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Notice, Page, Status, type Tone } from '../../../ui/Page';
@@ -222,7 +223,7 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     <Page className="cl-response">
       {drafting && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
       <Head
-        back={{ to: '/forms/responses', label: 'Form responses' }}
+        back={belongsTo(r, can) ?? { to: '/forms/responses', label: 'Form responses' }}
         title={tr(def.title, lang) || r.form_name}
         status={<Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label}</Status>}
         about={<><span>{r.number} · <MemberLink id={r.member_id} name={memberName} /></span><span>Administered {formatDate(r.administered_on)}{r.version ? ` · Version ${r.version}` : ''}{r.signed_at ? ` · Signed ${formatDateTime(r.signed_at)} by ${r.signer_name}${r.signer_credentials ? `, ${r.signer_credentials}` : ''}` : ''}</span>{drafting && <span role="status" aria-live="polite">{{ saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState]}</span>}</>}

@@ -13,7 +13,7 @@
 /* A button beside the name keeps its picture and count where there is no room for its word. */
 @media (max-width: 900px) { .pg-word { display: none; } }
 /* A tab starts with its first heading: the tabs already leave the room above it. */
-.ant-tabs-tabpane > .pg-section:first-child { margin-top: 0; }
+.ant-tabs-content > .pg-section:first-child { margin-top: 0; }
 /* What a record must be told on arrival: compact, one under the other, under its head. */
 .rc-notices { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .rc-notices:empty { display: none; }
@@ -182,3 +182,8 @@
 .bd-quiet { display: flex; align-items: center; gap: var(--ss-4); margin: 0; color: var(--ss-warn); font-size: var(--ss-text-small); font-weight: 600; }
 .bd-phone { display: grid; gap: var(--ss-12); }
 @media (max-width: 600px) { .bd-sum { flex: 1 0 100%; margin: 0; } }
+
+/* What changed in a record, and a field with structured data. */
+.ss-changes, .ss-changes ul, .ss-structure { margin: 0; padding: 0; list-style: none; }
+.ss-changes > li, .ss-structure > li { overflow-wrap: anywhere; }
+.ss-changes ul { padding-left: var(--ss-12); }
