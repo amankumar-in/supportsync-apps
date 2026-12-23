@@ -176,6 +176,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   const [rows, count] = await Promise.all([
     query<DocumentRow & { member_name: string | null; snippet: string | null; link_count: number }>(
       `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count,
+          ${ctx.can('plan_form.view') ? `(select nullif(p.form_number, '') from o_plan_form p where p.agency_id = d.agency_id and p.final_document_id = d.id and p.deleted_at is null limit 1)` : 'null::text'} as edition,
           (select string_agg(s.name, ', ' order by s.position) from o_signature_request r join sig_signer s on s.request_id = r.id and s.signed_at is not null where r.agency_id = d.agency_id and r.signed_document_id = d.id) as signers,
           (select k.user_id from doc_lock k where k.document_id = d.id and (k.until is null or k.until > ${params.p(now())})) as locked_by,
           (select b.mismatch_at is not null from doc_blob b where b.agency_id = d.agency_id and b.sha256 = d.sha256) as mismatch ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),

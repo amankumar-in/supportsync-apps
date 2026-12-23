@@ -166,7 +166,9 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     ]);
     const [member] = document.member_id && ctx.can('member.view') ? await query<{ name: string }>(`select trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) as name from o_member where id = $1 and agency_id = $2`, [document.member_id, ctx.agency.id]) : [];
     const level = document.deleted_at ? 'viewer' : (await openTarget(ctx, { type: 'file', id: document.id })).level;
-    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, earlier, newer: newer[0] ?? null, lock: await lockOf(ctx, document.id), level };
+    // The final copy of a plan form says which edition it is and leads to that form, where a correction is made (FORM-147, FORM-148).
+    const [planForm] = ctx.can('plan_form.view') ? await query<{ id: string; edition: string | null; version: number; status: string; by_hand: boolean }>(`select id, nullif(form_number, '') as edition, coalesce(version, 1)::int as version, status, form_set = 'by_hand' as by_hand from o_plan_form where agency_id = $1 and final_document_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, document.id]) : [];
+    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, earlier, newer: newer[0] ?? null, lock: await lockOf(ctx, document.id), level, planForm: planForm ?? null };
   });
 
   app.patch<{ Params: { id: string } }>('/api/documents/:id', async (request) => {
@@ -204,6 +206,16 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const name = q.neutral ? `${doc.number}${doc.extension ? `.${doc.extension}` : ''}` : file.name;
     return reply.header('content-type', file.mime).header('content-disposition', disposition(name, !q.download)).header('cache-control', 'private, no-store').header('x-document-sha256', file.sha256).send(data);
   };
+  // The words read from a file, for searching a scan: the file itself holds none. Given only to someone who may open it, under the same rule.
+  app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/text', async (request) => {
+    const ctx = await requireMember(request);
+    const doc = await getDocument(ctx, request.params.id, { deleted: true });
+    const reason = z.string().max(300).optional().parse(request.query.reason);
+    if (doc.sensitive && !reason?.trim()) throw new HttpError(428, 'reason_required', 'Say why you are opening this sensitive document. Your reason is recorded.');
+    const [row] = await query<{ content: string }>(`select left(content, 500000) as content from doc_text where document_id = $1 and agency_id = $2`, [doc.id, ctx.agency.id]);
+    await logAccess(ctx, doc, 'view', 'Searched the text of the document', reason?.trim());
+    return { text: row?.content ?? '' };
+  });
   app.get<{ Params: { id: string }; Querystring: Record<string, string | undefined> }>('/api/documents/:id/content', async (request, reply) => sendContent(await requireMember(request), request, reply));
 
   app.post<{ Params: { id: string } }>('/api/documents/:id/versions', async (request, reply) => {
