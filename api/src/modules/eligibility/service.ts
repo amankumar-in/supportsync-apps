@@ -148,6 +148,15 @@ interface Prepared {
   request: Omit<Build270Input, 'controlNumber' | 'referenceId' | 'at'>; subscriberId: string; settings: EligibilitySettings;
 }
 
+/**
+ * Test or production for one eligibility question, decided here and nowhere else, by the rule claims use (fileUsage): production only when nothing says
+ * test, neither the server, nor the payer's record, nor the payer's trading partner connection for the 270. A test check verifies nothing (ELIG-030).
+ */
+export async function eligibilityUsage(ctx: Ctx, payer: Row, transport: TransportName, env: Record<string, string | undefined> = process.env): Promise<'P' | 'T'> {
+  if (payer.eligibility_test_mode === true || env.ELIGIBILITY_USAGE === 'T' || (env.ELIGIBILITY_USAGE !== 'P' && (env.NODE_ENV !== 'production' || transport === 'simulator'))) return 'T';
+  const { partnerFor } = await import('../edi/adapter.js'); const partner = await partnerFor(ctx, String(payer.id), '270'); return partner && partner.envelope.usage !== 'P' ? 'T' : 'P';
+}
+
 /** Gathers everything a check needs and stops with a plain message when something is missing. */
 async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   if (!isUuid(input.memberId)) throw badRequest('Choose a member.');
@@ -212,7 +221,7 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   const request: Prepared['request'] = {
     sender: { id: settings.submitterId || str(provider?.submitter_id) || str(process.env.ELIGIBILITY_SENDER_ID) || providerNpi },
     receiver: { id: str(payer.edi_receiver_id) || str(payer.eligibility_payer_id) || str(payer.payer_id) },
-    usage: payer.eligibility_test_mode === true ? 'T' : (process.env.ELIGIBILITY_USAGE === 'P' || (process.env.ELIGIBILITY_USAGE !== 'T' && process.env.NODE_ENV === 'production' && transport !== 'simulator')) ? 'P' : 'T',
+    usage: await eligibilityUsage(ctx, payer, transport),
     payer: { name: str(payer.name), id: str(payer.eligibility_payer_id) || str(payer.payer_id) },
     provider: { name: providerName, npi: providerNpi, taxonomy: null, payerNumber: str(payer.eligibility_provider_number) || null },
     subscriber: isDependent
