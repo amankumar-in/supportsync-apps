@@ -408,6 +408,7 @@ export async function makeGraduationReviews(): Promise<number> {
     `with base as (
        select e.id, e.agency_id, e.member_id, e.care_manager_id, e.number, e.enrolled_on,
               coalesce(nullif(a.settings->'casework'->>'graduationReviewMonths', '')::int, 6) as months,
+              (select agency_day(e.agency_id, max(r.imported_at)) from mig_record r where r.agency_id = e.agency_id and r.record_id = e.id) as brought_on,
               (select agency_day(e.agency_id, max(c.decided_at)) from case_closing c where c.episode_id = e.id and c.status = 'continued') as last_review,
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null) as goals,
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null and g.status = 'met') as met,
@@ -417,8 +418,8 @@ export async function makeGraduationReviews(): Promise<number> {
           and not exists (select 1 from case_closing c where c.episode_id = e.id and c.status in ('review', 'in_progress', 'awaiting_approval', 'approved')))
      select id, agency_id, member_id, care_manager_id, number,
             case when goals > 0 and goals = met then 'Every goal on the care plan is marked met.' else 'The review interval your agency set has passed.' end as why,
-            case when goals > 0 and goals = met then 'goals:' || coalesce(last_review::text, 'first') else 'interval:' || (coalesce(last_review, enrolled_on) + (months || ' months')::interval)::date::text end as key
-       from base where (goals > 0 and goals = met and (last_review is null or last_review < today - 30)) or (coalesce(last_review, enrolled_on) + (months || ' months')::interval)::date <= today`, [now()]);
+            case when goals > 0 and goals = met then 'goals:' || coalesce(last_review::text, 'first') else 'interval:' || (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date::text end as key
+       from (select b.*, case when b.last_review is null and b.brought_on is not null then (select max(b.enrolled_on + (k * b.months || ' months')::interval)::date from generate_series(0, 240) k where (b.enrolled_on + (k * b.months || ' months')::interval)::date <= b.brought_on) else b.last_review end as counted_from from base b) base where (goals > 0 and goals = met and (last_review is null or last_review < today - 30)) or (coalesce(counted_from, enrolled_on) + (months || ' months')::interval)::date <= today`, [now()]);
   let made = 0;
   for (const e of due) {
     if (!e.care_manager_id) continue;

@@ -128,6 +128,15 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Records from a prior system (`legacy_record`, `legacy_claim`, `legacy_open_item`) are kept as they were: no edit, no signature, shown with "Signed in prior system".
   IDs of the prior system are in `import_external_id`; `byPriorId` finds a record by one. Staged data is never shown to the assistant, and a password column is never shown to anybody.
 
+## Packages, off switches and sending
+- What an agency bought is applied once per request (`platform-console/holdings.ts`): a permission of a module it does not hold is taken out of the person's access. Each new record type, named
+  permission and route area belongs to one module there, or to the floor that is never taken away (records requests, incidents, grievances, holds, the audit trail, the export). A test checks each.
+- A module that ends has two states. While work that the agency must finish by law or contract is open (`duty` in `endings.ts`), it can be finished and nothing new starts (`closing`); after that its
+  records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
+- A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
+- Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
+- Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
+
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
   `modules/clinical/common.ts`. The subject starts with a verb. `source_key` is `<kind>:<record id>:<step>`, so the same

@@ -17,7 +17,7 @@ import {
   decide, effectiveScopes, GRANT_BASES, inviteUsable, isScope, memberMayHaveAccount, responseProblem, SCOPES, scopeCeiling, todoCanRespond, todoDecision, todoIsOpen, visibleTodos,
   DEFAULT_MIN_MEMBER_AGE, type ContactFacts, type Decision, type GrantBasis, type GrantFacts, type Item, type MemberFacts, type Scope, type Viewer,
 } from './access.js';
-import { appMarkRead, appMessages, appUnread, fromApp, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
+import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 
 // ---------- Settings (every value is a setting, none is a confirmed rule) ----------
@@ -346,7 +346,7 @@ export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const rows = await appMessages(view.agency.id, personOf(view));
   // Staff appear by first name and role only.
-  return { messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
+  return { can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
 }
 
 /** A file is opened only from a message this person can see. */

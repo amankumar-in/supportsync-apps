@@ -1,0 +1,73 @@
+// What is switched off right now and why, feature flags, what agencies ask for and do not hold, and their requests about packages.
+// Precedents: LaunchDarkly (flags with owner, targeting, removal date), PagerDuty (what is off, since when, by whom).
+import { PlusOutlined } from '@ant-design/icons';
+import { Alert, Button, Drawer, Form, Input, InputNumber, Modal, Select, Space, Switch, Tabs, Tag } from 'antd';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router';
+import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
+import { DataTable } from '../../platform/DataTable';
+import { useConsole, useOperator, useOptions, type ConsoleOption } from '../api';
+import { PageHead, Problem, QueryState } from '../bits';
+import { DayInput } from '../DayInput';
+import type { Tenant } from './AgenciesPage';
+import { useSave } from '../useSave';
+
+interface Off { id: string; key: string; agency_id: string | null; agency: string | null; reason: string; on_at: string; on_by_name: string; off_at: string | null; off_by_name: string | null; off_reason: string | null }
+interface Flag { key: string; name: string; description: string | null; type: string; owner_name: string; on_for_all: boolean; percent: number; remove_by: string | null; late: boolean; archived_at: string | null; rules: Array<{ scope: string; value: string; is_on: boolean }> }
+interface Controls { switches: Array<{ key: string; name: string }>; history: Off[]; flags: Flag[]; types: ConsoleOption[]; scopes: ConsoleOption[]; denied: Array<{ key: string; agency: string; agency_id: string; role: string; n: number; last: string }> }
+interface Ask { id: string; agency: string; text: string; asked_by_name: string; asked_at: string; done_at: string | null; done_by_name: string | null; answer: string | null }
+export function ControlsPage() {
+  const query = useConsole<Controls>(['controls'], '/api/console/controls'); const me = useOperator().data; const asks = useConsole<{ requests: Ask[] }>(['package-requests'], '/api/console/package-requests', { enabled: Boolean(me?.keys.includes('entitlements.edit')), retry: false }); const may = me?.keys.includes('flags.change') ?? false; const [params, setParams] = useSearchParams(); const open = asks.data?.requests.filter((r) => !r.done_at).length ?? 0;
+  return (
+    <div className="ss-page"><PageHead title="Controls" />
+      <QueryState query={query}>{(c) => <Tabs activeKey={params.get('tab') ?? 'switches'} onChange={(tab) => setParams(tab === 'switches' ? {} : { tab }, { replace: true })} destroyOnHidden items={[
+        { key: 'switches', label: 'Off switches', children: <Switches c={c} may={may} /> }, ...(me?.scopeAgencyId ? [] : [{ key: 'flags', label: 'Flags', children: <Flags c={c} may={may} /> }]), { key: 'asked', label: 'Asked for, not held', children: <Denied c={c} /> }, ...(asks.data ? [{ key: 'requests', label: open ? `Package requests (${open})` : 'Package requests', children: <Requests rows={asks.data.requests} /> }] : []),
+      ]} />}</QueryState>
+    </div>
+  );
+}
+function Switches({ c, may }: { c: Controls; may: boolean }) {
+  const { save, busy, problem, clear } = useSave(); const agencies = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies').data?.agencies ?? []; const [form] = Form.useForm(); const [open, setOpen] = useState<Off | 'new' | null>(null); const on = c.history.filter((h) => !h.off_at); const name = (k: string) => c.switches.find((s) => s.key === k)?.name ?? k;
+  const submit = async (v: { key?: string; agencyId?: string; reason: string }) => { const back = open !== 'new' && open; if (await save('/api/console/switches', 'POST', back ? { key: back.key, agencyId: back.agency_id, on: false, reason: v.reason } : { key: v.key, agencyId: v.agencyId === 'all' ? null : v.agencyId, on: true, reason: v.reason }, back ? `${name(back.key)} back on` : 'Turned off')) setOpen(null); };
+  return (
+    <>
+      {may && <Button danger className="ss-gap-bottom" onClick={() => { clear(); setOpen('new'); }}>Turn something off</Button>}
+      <DataTable<Off> rowKey="id" pagination={false} opens={null} dataSource={on} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing is off' }} columns={[{ title: 'Off now', render: (_, h) => <strong>{name(h.key)}</strong> }, { title: 'For', render: (_, h) => h.agency ?? <Tag color="red">All agencies</Tag> }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Since', render: (_, h) => formatDateTime(h.on_at) }, { title: 'By', dataIndex: 'on_by_name' }, ...(may ? [{ title: '', key: 'do', render: (_: unknown, h: Off) => <Button size="small" onClick={() => { clear(); setOpen(h); }}>Turn back on</Button> }] : [])]} />
+      {c.history.length > on.length && <DataTable<Off> className="ss-gap-top" rowKey="id" size="small" pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={null} dataSource={c.history.filter((h) => h.off_at)} scroll={{ x: 'max-content' }} columns={[{ title: 'Earlier', render: (_, h) => name(h.key) }, { title: 'For', render: (_, h) => h.agency ?? 'All agencies' }, { title: 'Off', render: (_, h) => `${formatDateTime(h.on_at)}, ${h.on_by_name}` }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Back on', render: (_, h) => `${formatDateTime(h.off_at)}, ${h.off_by_name}` }]} />}
+      <Modal open={Boolean(open)} title={open === 'new' ? 'Turn something off' : open ? `Turn ${name(open.key).toLowerCase()} back on` : ''} okText={open === 'new' ? 'Turn off' : 'Turn on'} okButtonProps={{ danger: open === 'new' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)}>
+        {open === 'new' && <><Form.Item name="key" label="What" rules={[{ required: true, message: 'Choose what to turn off.' }]}><Select options={c.switches.map((s) => ({ value: s.key, label: s.name }))} /></Form.Item><Form.Item name="agencyId" label="For" rules={[{ required: true, message: 'Choose an agency or all agencies.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={[{ value: 'all', label: 'All agencies' }, ...agencies.map((a) => ({ value: a.id, label: a.name }))]} /></Form.Item></>}
+        <Form.Item name="reason" label={open === 'new' ? 'Reason, shown to staff' : 'Reason'} rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={500} /></Form.Item></Form></Modal>
+    </>
+  );
+}
+function Flags({ c, may }: { c: Controls; may: boolean }) {
+  const [open, setOpen] = useState<Flag | 'new' | null>(null); const late = c.flags.filter((f) => f.late).length; const type = (t: string) => c.types.find((x) => x.value === t)?.label ?? t;
+  return (
+    <>
+      {may && <Button type="primary" icon={<PlusOutlined />} className="ss-gap-bottom" onClick={() => setOpen('new')}>New flag</Button>}{late > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${late} ${late === 1 ? 'flag is' : 'flags are'} past the removal date`} />}
+      <DataTable<Flag> rowKey="key" dataSource={c.flags} opens={{ run: setOpen }} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No flags' }} columns={[{ title: 'Flag', render: (_, f) => <strong>{f.name}</strong> }, { title: 'Key', dataIndex: 'key' }, { title: 'Type', render: (_, f) => type(f.type) }, { title: 'On for', render: (_, f) => (f.archived_at ? <Tag>Archived</Tag> : f.on_for_all ? <Tag color="green">Everyone</Tag> : [f.percent ? `${f.percent}% of agencies` : null, f.rules.filter((r) => r.is_on).length ? `${f.rules.filter((r) => r.is_on).length} chosen` : null].filter(Boolean).join(', ') || <Tag>Off</Tag>) }, { title: 'Owner', dataIndex: 'owner_name' }, { title: 'Remove by', render: (_, f) => <>{formatDate(f.remove_by)}{f.late && <> <Tag color="red">Past</Tag></>}</> }]} />
+      {open && <FlagDrawer key={open === 'new' ? 'new' : open.key} flag={open === 'new' ? null : open} c={c} may={may} onClose={() => setOpen(null)} />}
+    </>
+  );
+}
+function FlagDrawer({ flag, c, may, onClose }: { flag: Flag | null; c: Controls; may: boolean; onClose: () => void }) {
+  const { save, busy, problem } = useSave(); const [form] = Form.useForm(); const operators = useOptions().data?.operators ?? []; const agencies = useConsole<{ agencies: Tenant[] }>(['agencies'], '/api/console/agencies').data?.agencies ?? []; const type = Form.useWatch('type', form) as string | undefined;
+  const submit = async (v: Record<string, unknown>) => { if (await save(flag ? `/api/console/flags/${flag.key}` : '/api/console/flags', flag ? 'PUT' : 'POST', { ...v, description: v.description || null, remove_by: v.remove_by || null, percent: v.percent ?? 0, rules: v.rules ?? [] }, 'Flag saved')) onClose(); };
+  return (
+    <Drawer open size={640} title={flag?.name ?? 'New flag'} onClose={onClose} extra={may && !flag?.archived_at && <Space>{flag && <Button loading={busy} onClick={async () => { if (await save(`/api/console/flags/${flag.key}`, 'DELETE', undefined, 'Flag archived')) onClose(); }}>Archive</Button>}<Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
+      <Problem error={problem} />
+      <Form form={form} layout="vertical" disabled={!may || Boolean(flag?.archived_at)} initialValues={flag ?? { type: 'release', on_for_all: false, percent: 0, rules: [] }} onFinish={(v) => void submit(v)}>
+        <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>{!flag && <Form.Item name="key" label="Key" rules={[{ required: true, message: 'Key is required.' }]}><Input maxLength={61} /></Form.Item>}
+        <Form.Item name="description" label="Description"><Input.TextArea maxLength={1000} /></Form.Item><Form.Item name="type" label="Type"><Select options={c.types} /></Form.Item><Form.Item name="owner_name" label="Owner" rules={[{ required: true, message: 'Owner is required.' }]}><Select showSearch options={operators.map((o) => ({ value: o.name, label: o.name }))} /></Form.Item>
+        <Form.Item name="remove_by" label="Remove by" rules={type === 'release' ? [{ required: true, message: 'A release flag needs a removal date.' }] : []}><DayInput /></Form.Item><Form.Item name="on_for_all" label="On for everyone" valuePropName="checked"><Switch /></Form.Item><Form.Item name="percent" label="Share of agencies"><InputNumber min={0} max={100} suffix="%" /></Form.Item>
+        <Form.List name="rules">{(fields, { add, remove }) => <Form.Item label="Chosen agencies, roles or people">{fields.map((f) => <Space key={f.key} align="baseline" wrap><Form.Item name={[f.name, 'scope']} noStyle rules={[{ required: true }]}><Select aria-label="Kind" className="pc-filter" options={c.scopes} /></Form.Item><Form.Item noStyle shouldUpdate>{({ getFieldValue }) => <Form.Item name={[f.name, 'value']} noStyle rules={[{ required: true, message: 'Choose one.' }]}>{getFieldValue(['rules', f.name, 'scope']) === 'agency' ? <Select aria-label="Agency" className="pc-filter" showSearch={{ optionFilterProp: 'label' }} options={agencies.map((a) => ({ value: a.id, label: a.name }))} /> : <Input aria-label="Value" />}</Form.Item>}</Form.Item><Form.Item name={[f.name, 'is_on']} noStyle valuePropName="checked"><Switch aria-label="On" /></Form.Item><Button type="text" onClick={() => remove(f.name)}>Remove</Button></Space>)}<div><Button size="small" onClick={() => add({ scope: 'agency', is_on: true })}>Add</Button></div></Form.Item>}</Form.List>
+      </Form>
+    </Drawer>
+  );
+}
+function Denied({ c }: { c: Controls }) { const modules = useOptions().data?.modules ?? []; return <DataTable<Controls['denied'][number]> rowKey={(d) => `${d.key}|${d.agency_id}|${d.role}`} dataSource={c.denied} opens={{ to: (d) => `/console/agencies/${d.agency_id}?tab=package` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing in the last 30 days' }} columns={[{ title: 'Module', render: (_, d) => <strong>{modules.find((m) => m.key === d.key)?.name ?? d.key}</strong> }, { title: 'Agency', dataIndex: 'agency' }, { title: 'Role', render: (_, d) => d.role.replace(/_/g, ' ') }, { title: 'Times', align: 'right', render: (_, d) => formatNumber(d.n) }, { title: 'Last', render: (_, d) => formatDate(d.last) }]} />; }
+function Requests({ rows }: { rows: Ask[] }) {
+  const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState<Ask | null>(null); const [form] = Form.useForm();
+  return <><DataTable<Ask> rowKey="id" dataSource={rows} opens={{ run: (r) => { clear(); setOpen(r); } }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No requests' }} columns={[{ title: 'Agency', render: (_, r) => <strong>{r.agency}</strong> }, { title: 'Request', dataIndex: 'text' }, { title: 'Asked', render: (_, r) => `${r.asked_by_name}, ${formatDateTime(r.asked_at)}` }, { title: 'Answer', render: (_, r) => r.answer ?? <Tag color="gold">Open</Tag> }]} />
+    <Modal open={Boolean(open)} title={open?.agency} okText="Send answer" footer={open?.done_at ? null : undefined} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(null)} destroyOnHidden><Problem error={problem} /><p>{open?.text}</p>{open?.done_at ? <p>{open.answer}</p> : <Form form={form} layout="vertical" preserve={false} onFinish={async (v) => { if (await save(`/api/console/package-requests/${open!.id}/done`, 'POST', v, 'Answer sent')) setOpen(null); }}><Form.Item name="answer" label="Answer" rules={[{ required: true, whitespace: true, message: 'Answer is required.' }]}><Input.TextArea maxLength={2000} /></Form.Item></Form>}</Modal></>;
+}

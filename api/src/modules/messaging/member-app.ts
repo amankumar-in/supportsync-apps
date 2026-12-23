@@ -5,6 +5,8 @@ import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
+import { jobMayFinish, jobMayRun } from '../platform-console/holdings.js';
+import { loadAgency } from './settings.js';
 import { loadPerson } from './people.js';
 import { addParticipant, createThread, markRead, receiveInbound, sendMessage, visibleSql, type SendResult } from './service.js';
 import './tables.js';
@@ -62,8 +64,19 @@ async function openThread(agencyId: string, who: AppPerson): Promise<{ threadId:
   return { threadId: thread!.id, participantId: participant.id };
 }
 
+/**
+ * May this person write now? With Messaging in the package, always. After it ended, a conversation that is still open can be answered until the open work is finished,
+ * and a new one does not start. What was written stays readable.
+ */
+export async function mayWrite(agencyId: string, who: AppPerson): Promise<boolean> {
+  const agency = await loadAgency(agencyId); if (!agency) return false;
+  if (jobMayRun(agency, 'messaging')) return true;
+  return jobMayFinish(agency, 'messaging') && (await currentThread(agencyId, who)) !== null;
+}
+
 /** Written in the member app. It lands in the Inbox like any other message: assigned, counted, and with a notification. */
 export async function fromApp(agencyId: string, who: AppPerson, body: string): Promise<string> {
+  if (!(await mayWrite(agencyId, who))) throw badRequest('Messages can no longer be sent here. Please call your care team.');
   const { participantId } = (await currentThread(agencyId, who)) ?? (await openThread(agencyId, who));
   const { messageId } = await receiveInbound(agencyId, { channel: 'secure', from: '', participantId, body });
   return messageId!;

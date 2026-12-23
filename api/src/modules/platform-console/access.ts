@@ -1,6 +1,7 @@
 // Who may use the platform console, and the console's own append-only record of what they did.
 // Operators are SupportSync's staff. An Operator account is never an account inside an agency, and an Operator
 // has no standing access to any agency's member data (see support-access.ts for the time-limited exception).
+import { usDays } from '../../lib/words.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
@@ -76,7 +77,8 @@ export function canonical(value: unknown): string {
  * When the action affects an agency, the same event is written in plain words to that agency's own change history.
  * Never put a member's name or member content in an entry.
  */
-export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip'> | null, entry: ConsoleAuditEntry): Promise<void> {
+export async function consoleAudit(operator: Pick<Operator, 'user' | 'ip'> | null, given: ConsoleAuditEntry): Promise<void> {
+  const entry = { ...given, summary: usDays(given.summary), agencySummary: given.agencySummary ? usDays(given.agencySummary) : given.agencySummary };
   // One writer at a time, so two entries never follow the same one.
   await transaction(async (q) => {
     await q(`select pg_advisory_xact_lock(hashtext('pc_audit'))`);

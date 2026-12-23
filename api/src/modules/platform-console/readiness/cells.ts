@@ -248,6 +248,12 @@ export async function cellHistory(cellId: string) {
   return query<{ id: number; at: Date; from_level: number | null; to_level: number; reason: string; by_name: string | null }>(`select id, at, from_level, to_level, reason, by_name from pc_cell_history where cell_id = $1 order by id desc`, [cellId]);
 }
 
+/** The cells of one health plan in an agency, with what the send gate needs to know of each. */
+export async function cellsForPlan(agencyId: string, planId: string): Promise<Array<{ program: string; approved: boolean; live: boolean }>> {
+  const rows = await cellRows(`where c.agency_id = $1 and c.plan_id = $2`, [agencyId, planId]); if (!rows.length) return []; const context = await levelContext();
+  return rows.map((row) => ({ program: row.program, approved: row.golive_status === 'approved', live: Boolean(platformInfo({ settings: row.agency_settings }).baaReference) && cellIsLive({ status: row.golive_status, production: row.production, level: evaluate(row, context).level }) }));
+}
+
 /** For other modules: may real sending happen for this agency, plan and program? Approved, switched on and still at level 3. */
 export async function isCellLive(agencyId: string, planId: string, program: string): Promise<boolean> {
   const [row] = await cellRows(`where c.agency_id = $1 and c.plan_id = $2 and c.program = $3`, [agencyId, planId, program]);

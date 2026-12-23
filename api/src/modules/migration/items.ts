@@ -11,12 +11,12 @@ import { fileOf, stagedBytes, stagedTable } from './files.js';
 import { latestMapping, sheetKey } from './mapping.js';
 import type { Candidate, Decision } from './run.js';
 import { log, openProject, REASONS, slotsOf, type Project, type Reason, type FileRow } from './tables.js';
-import { shownRow, TARGETS } from './targets.js';
+import { shownRow, TARGETS, targetOf } from './targets.js';
 
 export interface Item { id: string; project_id: string; number: number; object: string; external_id: string; reason: Reason; detail: string | null; critical: boolean; restricted: boolean; file_id: string; n: number; candidates: Candidate[]; owner_id: string | null; state: 'open' | 'decided' | 'released'; decision: Decision | null; decided_by_name: string | null; decided_at: Date | null; first_seen: Date }
 export interface ItemFilter { reason?: Reason | null; owner_id?: string | null; state?: 'open' | 'decided' | null; object?: string | null; older_than_days?: number | null; ids?: string[] | null }
 /** What a person may answer, by reason. */
-export const ANSWERS: Record<Reason, Decision['do'][]> = { identity: ['link', 'create', 'skip', 'export'], missing_original: ['skip', 'export'], orphan: ['link', 'skip', 'export'], unreadable: ['skip', 'export'], restriction: ['release', 'skip'], value: ['create', 'skip'], conflict: ['take', 'keep'], inaccessible: ['skip', 'export'] };
+export const ANSWERS: Record<Reason, Decision['do'][]> = { identity: ['link', 'create', 'skip', 'export'], missing_original: ['skip', 'export'], orphan: ['link', 'skip', 'export'], unreadable: ['skip', 'export'], restriction: ['release', 'skip'], value: ['create', 'skip'], conflict: ['take', 'keep'], signature: ['create', 'skip', 'export'], inaccessible: ['skip', 'export'] };
 const seesRestricted = (ctx: Ctx, p: Project) => ctx.can('phi.sensitive') || slotsOf(p, ctx.user.id).includes('privacy');
 
 const where = (ctx: Ctx, p: Project, f: ItemFilter): [string, unknown[]] => [`i.project_id = $1 and ($2::text is null or i.reason = $2) and ($3::text is null or i.owner_id = $3) and i.state = $4 and ($5::text is null or i.object = $5) and ($6::timestamptz is null or i.first_seen < $6) and ($7::uuid[] is null or i.id = any($7)) and ($8 or not i.restricted)`,
@@ -24,7 +24,7 @@ const where = (ctx: Ctx, p: Project, f: ItemFilter): [string, unknown[]] => [`i.
 export async function listItems(ctx: Ctx, projectId: string, f: ItemFilter, page = 1, size = 50) {
   const p = await openProject(ctx, projectId); const [w, v] = where(ctx, p, f);
   const [items, [t], reasons] = await Promise.all([query<Item & { owner: string | null; file: string }>(`select i.*, u.name as owner, m.name as file from mig_item i left join "user" u on u.id = i.owner_id join mig_file m on m.id = i.file_id where ${w} order by i.critical desc, i.first_seen, i.number limit $9 offset $10`, [...v, size, (page - 1) * size]), query<{ n: number }>(`select count(*)::int as n from mig_item i where ${w}`, v), query<{ reason: Reason; n: number }>(`select reason, count(*)::int as n from mig_item i where i.project_id = $1 and i.state = 'open' and ($2 or not i.restricted) group by reason`, [p.id, seesRestricted(ctx, p)])]);
-  return { items: items.map((i) => ({ ...i, object_label: TARGETS[i.object]?.label ?? i.object, answers: ANSWERS[i.reason] })), total: t!.n, reasons: reasons.map((r) => ({ ...r, label: REASONS[r.reason] })) };
+  return { items: items.map((i) => ({ ...i, object_label: targetOf(i.object).label, answers: ANSWERS[i.reason] })), total: t!.n, reasons: reasons.map((r) => ({ ...r, label: REASONS[r.reason] })) };
 }
 
 /** One item with the row as it came, and the records it may be about, for a look side by side. */
@@ -32,7 +32,7 @@ export async function openItem(ctx: Ctx, projectId: string, id: string) {
   const p = await openProject(ctx, projectId); const [i] = await query<Item>(`select * from mig_item where id = $1 and project_id = $2`, [id, p.id]); if (!i || (i.restricted && !seesRestricted(ctx, p))) throw notFound('Item'); const f = await fileOf(p.id, i.file_id);
   const cells = i.n > 0 && f.state === 'staged' && f.kind === 'table' ? (await stagedTable(p.agency_id, f)).rows[i.n - 1] ?? null : null; const m = await latestMapping(p.id, true); const sheet = m?.content.sheets.find((s) => s.file_name === sheetKey(f)); await log(ctx, p.id, 'view_row', `Item ${i.number}`, f.name);
   const original = await originalFor(p, i, f, cells, sheet?.special.file); const object = i.reason === 'orphan' ? 'member' : i.object; const open = await visibleIds(ctx, object, i.candidates.map((c) => c.id).filter(Boolean));
-  return { item: { ...i, candidates: i.candidates.map((c) => ({ ...c, open: open.has(c.id), name: !c.id || i.reason === 'conflict' || open.has(c.id) ? c.name : 'A record you can’t open' })), answers: ANSWERS[i.reason], object_label: TARGETS[i.object]?.label ?? i.object, reason_label: REASONS[i.reason] }, file: { id: f.id, name: f.name, kind: f.kind, mime: f.mime }, original, row: cells ? shownRow(f.headers, cells, (h) => sheet?.columns.find((c) => c.column === h)?.field ?? null) : [], sensitivities: i.reason === 'restriction' ? getPicklist('legacy_sensitivity')!.options.map((o) => ({ value: o.value, label: o.label })) : [] };
+  return { item: { ...i, candidates: i.candidates.map((c) => ({ ...c, open: open.has(c.id), name: !c.id || i.reason === 'conflict' || open.has(c.id) ? c.name : 'A record you can’t open' })), answers: ANSWERS[i.reason], object_label: targetOf(i.object).label, reason_label: REASONS[i.reason] }, file: { id: f.id, name: f.name, kind: f.kind, mime: f.mime }, original, row: cells ? shownRow(f.headers, cells, (h) => sheet?.columns.find((c) => c.column === h)?.field ?? null) : [], sensitivities: i.reason === 'restriction' ? getPicklist('legacy_sensitivity')!.options.map((o) => ({ value: o.value, label: o.label })) : [] };
 }
 
 export async function decideItems(ctx: Ctx, projectId: string, f: ItemFilter, d: Decision): Promise<{ changed: number }> {

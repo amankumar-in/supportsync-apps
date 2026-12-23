@@ -42,7 +42,7 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
   const used = { input: 0, cached: 0, output: 0 }; let model = processor().model; let status = 'failed'; let error: string | null = null;
   try {
     for (let turn = 0; ; turn += 1) {
-      const reply = await complete({ messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
+      const reply = await complete({ agencyId: ctx.agency.id, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
       try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = i.check?.(p.data) ?? []; if (!i.material.pronouns && GENDERED.test(JSON.stringify(p.data))) wrong.push('It has she, her, he, his, Ms. or Mr. The record does not hold the pronouns. Write the name or "they".'); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
       if (!wrong.length && value !== null) { status = 'done'; return value; }

@@ -8,7 +8,7 @@ import { query, rehearsing, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
-import { isUuid, personId } from '../lib/context.js';
+import { isUuid, personId, refusal } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
@@ -355,7 +355,7 @@ function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 
 }
 
 function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view' | 'create' | 'edit' | 'delete') {
-  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw forbidden(`Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
+  if (!ctx.can(`${object.key}.${action}`) || (action !== 'view' && object.base.writePermission && !ctx.can(object.base.writePermission))) throw refusal(ctx, ctx.can(`${object.key}.${action}`) ? object.base.writePermission! : `${object.key}.${action}`, `Your role does not allow you to ${action} ${object.plural.toLowerCase()}.`);
 }
 
 // ---------- Reading ----------
@@ -492,14 +492,16 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
 }
 
 /** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
-export async function visibleIds(ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> {
-  if (!ids.length) return new Set();
+export const visibleIds = async (ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> => new Set((await visibleNames(ctx, key, ids)).keys());
+/** The same, with the name of each record. */
+export async function visibleNames(ctx: Ctx, key: string, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
   const object = await resolveObject(ctx.agency.id, key);
-  if (!ctx.can(`${object.key}.view`)) return new Set();
+  if (!ctx.can(`${object.key}.view`)) return new Map();
   const sql = new Sql();
   const where = whereSql(ctx, object, {}, sql);
-  const rows = await query<{ id: string }>(`select t.id from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
-  return new Set(rows.map((r) => r.id));
+  const rows = await query<{ id: string; _name: string | null }>(`select t.id, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
+  return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
 export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {

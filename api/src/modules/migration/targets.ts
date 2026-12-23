@@ -29,6 +29,8 @@ export const TARGETS = new Proxy({} as Record<string, Target>, { get: (_t, k) =>
 
 /** A file somebody decided to leave out. It stays on the manifest and needs no field mapping. */
 export const LEFT_OUT = 'none';
+/** The target of any record type: one of ours, or a plain entry for a type that only a full export brings. Those go last when a run is taken back first. */
+export const targetOf = (key: string): Target => TARGETS[key] ?? { key, label: getObject(key)?.label ?? 'Entry on a record', plural: getObject(key)?.plural ?? 'Entries on records', order: 50, category: 'people', parents: [], specials: [] };
 const PLAIN = new Set(['text', 'textarea', 'richtext', 'number', 'currency', 'percent', 'date', 'datetime', 'time', 'boolean', 'picklist', 'multipicklist', 'tags', 'lookup', 'user', 'email', 'phone', 'url']);
 const LEGACY = new Set(['legacy_record', 'legacy_claim', 'legacy_open_item']);
 /** Written by the import itself, from the file or from the special columns. */

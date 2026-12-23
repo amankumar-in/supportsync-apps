@@ -1,6 +1,7 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { moduleOn } from '../platform-console/holdings.js';
 import { count } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
@@ -1131,6 +1132,7 @@ async function insertStepRows(inst: Pick<InstanceRow, 'id' | 'agency_id'>, steps
 export async function startInstance(definition: DefinitionRow, subjectId: string, actor: Actor, options: { atStep?: string; note?: string } = {}): Promise<{ started: boolean; instanceId?: string; reason?: string }> {
   if (!definition.published_version) return { started: false, reason: 'This workflow has no published version yet.' };
   if (definition.status !== 'active') return { started: false, reason: 'This workflow is turned off.' };
+  if (!(await query(`select 1 from agency where id = $1 and ${moduleOn('id', 'workflow')}`, [definition.agency_id])).length) return { started: false, reason: 'Workflows are not part of the agency’s package.' };
   const [version] = await query<{ id: string; version: number }>(`select id, version from wf_definition_version where definition_id = $1 and version = $2`, [definition.id, definition.published_version]);
   if (!version) return { started: false, reason: 'The published version is missing.' };
   const ctx = await systemCtx(definition.agency_id);

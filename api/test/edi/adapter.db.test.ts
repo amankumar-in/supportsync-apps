@@ -63,6 +63,8 @@ describe.skipIf(!url)('EDI adapter', () => {
 
   it('places an 837P in the payer’s folder once, and never sends the same file twice', async () => {
     const text = `${isa('ZZSUBMITTER01', '953865941', 'T')}\nGS*HC*ZZSUBMITTER01*953865941*20261221*1200*1*X*005010X222A1~`;
+    // Without the owner's go-ahead nothing leaves, and the file may still be sent later.
+    const held = await adapter.sendFile(ctx, payerId, '837p', { name: 'claims_1.x12', text }); expect(held).toMatchObject({ ok: false, message: expect.stringContaining('Simulated') }); expect(remote.size).toBe(0); await (await import('../sending.js')).allowSending(ctx.agency.id);
     const sent = await adapter.sendFile(ctx, payerId, '837p', { name: 'claims_1.x12', text });
     expect(sent).toMatchObject({ ok: true, route: 'sftp' });
     expect(remote.get('/in/claims_1.x12')!.toString()).toBe(text);

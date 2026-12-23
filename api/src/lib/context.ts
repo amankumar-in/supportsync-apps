@@ -7,6 +7,8 @@ import type { FastifyRequest } from 'fastify';
 import { auth } from '../auth/auth.js';
 import { query } from '../db/client.js';
 import { assistantScope, CLOSED_TO_ASSISTANT } from '../modules/assistant/scope.js';
+import { heldPermissions, moduleOfRoute, noteDenied, routeRefusal, type Why } from '../modules/platform-console/holdings.js';
+import { assertNotOff, switchedOff } from '../modules/platform-console/switches.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
@@ -24,6 +26,8 @@ export interface Ctx {
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all' };
   permissions: Set<string>;
+  /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
+  withheld?: Map<string, Why>;
   can: (permission: string) => boolean;
   ip: string;
   userAgent: string;
@@ -65,9 +69,11 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
   const agency = row.agency as AgencyRow;
-  if (agency.status === 'suspended') throw new HttpError(403, 'agency_suspended', 'This agency’s access is paused. Contact SupportSync.');
+  if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
-  const permissions = new Set((row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)));
+  const { permissions, withheld } = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
+  if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
   const policy = policyOf(agency as unknown as { settings: Record<string, unknown> });
   const settingUp = TWO_STEP_OPEN.some((path) => request.url.startsWith(path));
@@ -90,15 +96,22 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
     membership: { id: row.m_id as string, role_id: row.role_id as string, team_id: row.team_id as string | null, title: row.title as string | null, credentials: row.credentials as string | null, preferences: (row.preferences ?? {}) as Record<string, unknown> },
     role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
     permissions,
+    withheld,
     can: (permission) => permissions.has(permission),
     ip: request.ip,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
   };
 }
 
-export function assertCan(ctx: Ctx, permission: string): void {
-  if (!ctx.can(permission)) throw forbidden();
+/** Why this permission is missing: the agency's package, its status or an off switch when one of them took it, else the person's role. */
+export function refusal(ctx: Ctx, permission: string, message?: string): HttpError {
+  const why = ctx.withheld?.get(permission); if (!why) return forbidden(message); noteDenied(ctx.agency.id, permission, ctx.role.key); return new HttpError(why.code === 'not_in_package' ? 404 : 403, why.code, why.message);
 }
+export function assertCan(ctx: Ctx, permission: string): void {
+  if (!ctx.can(permission)) throw refusal(ctx, permission);
+}
+/** For duties by law or contract: the person's role allows it, and only the package or a suspension took it away. An off switch still stops it. */
+export const mayStill = (ctx: Ctx, permission: string): boolean => ctx.can(permission) || ['read_only', 'not_in_package', 'suspended'].includes(ctx.withheld?.get(permission)?.code ?? '');
 /** The person doing this, or nobody when it is the system's own work. */
 export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) ? null : ctx.user.id);
 

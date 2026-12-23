@@ -1,5 +1,6 @@
 // Moving an agency out of the system it used before, kept as one project: who approved it, what arrived, how fields were
 // matched, every run, what is waiting for a person, the proof that the numbers agree, and who signed. Research: PL-220 to PL-232.
+export { usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -47,13 +48,13 @@ registerDdl(
 export const STAGES = { planned: 'Planned', inventory: 'Inventory', mapping: 'Mapping', rehearsal: 'Trial run', reconciling: 'Reconciling', signed_off: 'Signed off', cut_over: 'Cut over', closed: 'Closed' } as const; export type Stage = keyof typeof STAGES;
 export const SLOTS = { clinical: 'Clinical', billing: 'Billing', privacy: 'Privacy', owner: 'Agency owner' } as const; export type Slot = keyof typeof SLOTS;
 export const CATEGORIES = { people: 'People and cases', appointments: 'Appointments', tasks: 'Open tasks', restricted: 'Restricted note classes', signed: 'Signed notes and documents', consents: 'Consents and restrictions', billing: 'Billing', identifiers: 'Identifiers', staff: 'Staff assignments', timestamps: 'Timestamps', attachments: 'Attachments' } as const; export type Category = keyof typeof CATEGORIES;
-export const REASONS = { identity: 'Uncertain identity', missing_original: 'Missing signed note', orphan: 'Attachment without owner', unreadable: 'Unreadable file', restriction: 'Uncertain restriction label', value: 'Value not matched', conflict: 'Changed in both systems', inaccessible: 'Inaccessible record' } as const; export type Reason = keyof typeof REASONS;
+export const REASONS = { identity: 'Uncertain identity', missing_original: 'Missing signed note', orphan: 'Attachment without owner', unreadable: 'Unreadable file', restriction: 'Uncertain restriction label', value: 'Value not matched', conflict: 'Changed in both systems', signature: 'Author and signature differ', inaccessible: 'Inaccessible record' } as const; export type Reason = keyof typeof REASONS;
 
 export interface Settings { unmatched: 'error' | 'quarantine'; strong_key: string[]; sample_size: number | null; disposal_days: number; warn_days: number | null; parallel_days: number | null; retention_years: number | null; retention_confirmed: boolean; file_pattern: string | null; sensitive_types: string[]; one_person_two_slots: string | null }
 export const DEFAULTS: Settings = { unmatched: 'quarantine', strong_key: [], sample_size: null, disposal_days: 30, warn_days: null, parallel_days: null, retention_years: null, retention_confirmed: false, file_pattern: null, sensitive_types: [], one_person_two_slots: null };
 export interface Approval { by_name: string; reference: string; on: string; recorded_by: string; recorded_at: string }
-export interface Billing { legacy_on: boolean; approved_by: string | null; approved_at: string | null; totals: Array<{ payer: string; bucket: string; count: number; balance: number }>; explained: Record<string, string>; bills_before: Record<string, 'prior' | 'here'> }
-const NO_BILLING: Billing = { legacy_on: false, approved_by: null, approved_at: null, totals: [], explained: {}, bills_before: {} };
+export interface Billing { legacy_on: boolean; approved_by: string | null; approved_at: string | null; totals: Array<{ payer: string; bucket: string; count: number; balance: number }>; /** The day the prior system's totals were taken. Claims are aged as of the same day. */ as_of: string | null; explained: Record<string, string>; bills_before: Record<string, 'prior' | 'here'> }
+const NO_BILLING: Billing = { legacy_on: false, approved_by: null, approved_at: null, totals: [], as_of: null, explained: {}, bills_before: {} };
 export interface Project { id: string; agency_id: string; name: string; source_system: string; source_zone: string; kind: 'fictional' | 'real'; stage: Stage; cutover_on: string | null; approval: Approval | null; export_right: { by_name: string; at: string } | null; approvers: Partial<Record<Slot, string>>; lead_id: string; settings: Settings; billing: Billing; created_by_name: string; created_at: Date; signed_off_at: Date | null; cut_over_at: Date | null; closed_at: Date | null }
 export interface FileRow { id: string; project_id: string; wave_id: string | null; name: string; folder: string | null; category: Category | null; object: string | null; sha256: string; size: number; mime: string | null; kind: 'table' | 'document' | 'unreadable'; sheet: string | null; rows: number | null; pages: number | null; headers: string[]; profile: Record<string, Profile>; version: number; replaced_by: string | null; state: 'staged' | 'disposed'; problem: string | null; scan: string | null; uploaded_by_name: string; uploaded_at: Date }
 /** How one file fills one record type. Files are named by their headings, so a later export of the same report finds its mapping. */
@@ -68,7 +69,7 @@ export async function loadProject(agencyId: string, id: string): Promise<Project
 /** People are let into staging by name. Anyone else gets the same answer as for a project that does not exist, and the attempt is on the log. */
 export async function openProject(ctx: Ctx, id: string, need: { slot?: Slot; lead?: boolean } = {}): Promise<Project> {
   const p = await loadProject(ctx.agency.id, id); const slots = slotsOf(p, ctx.user.id); const [person] = await query<{ state: string }>(`select state from mig_person where project_id = $1 and user_id = $2`, [p.id, ctx.user.id]);
-  if (!slots.length && person?.state !== 'approved') { await log(ctx, p.id, 'refused', 'Not on the list of people for this migration'); throw notFound('Migration'); }
+  if (!slots.length && person?.state !== 'approved') { await log(ctx, p.id, 'refused', 'Not on the list of people for this migration'); throw person?.state === 'asked' ? forbidden('Your access waits for the privacy approver.') : notFound('Migration'); }
   if (need.slot && !slots.includes(need.slot)) throw forbidden(`Only the ${SLOTS[need.slot].toLowerCase()} approver can do this.`);
   if (need.lead && p.lead_id !== ctx.user.id && !slots.includes('owner')) throw forbidden('Only the migration lead or the agency owner can do this.');
   return p;
@@ -76,5 +77,3 @@ export async function openProject(ctx: Ctx, id: string, need: { slot?: Slot; lea
 const ORDER = Object.keys(STAGES) as Stage[];
 /** Stages only move forward by themselves; a rollback or a reopened sign-off moves them back on purpose. */
 export async function reach(projectId: string, stage: Stage, back = false): Promise<void> { const before = ORDER.slice(0, ORDER.indexOf(stage)); await query(`update mig_project set stage = $2, updated_at = $3 where id = $1 and ($4 or stage = any($5))`, [projectId, stage, now(), back, before]); }
-/** A stored day in words, for sentences a person reads. */
-export const usDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

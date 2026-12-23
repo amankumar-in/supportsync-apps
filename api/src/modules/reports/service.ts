@@ -1,5 +1,6 @@
 // What the report routes and the scheduler share: running saved reports, the outside-sharing
 // approval rule, exports, report packs, the ECM provider summary and scheduled delivery.
+import { moduleOn } from '../platform-console/holdings.js';
 import { count } from '../../lib/words.js';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -410,7 +411,7 @@ export async function runDueSchedules(): Promise<number> {
   let count = 0;
   try {
     for (let i = 0; i < 50; i += 1) {
-      const due = await query<ScheduleRow>(`select * from report_schedule where deleted_at is null and paused = false and next_run_at is not null and next_run_at <= $1 order by next_run_at limit 1`, [now()]);
+      const due = await query<ScheduleRow>(`select * from report_schedule where deleted_at is null and paused = false and next_run_at is not null and next_run_at <= $1 and ${moduleOn('agency_id', 'reports')} order by next_run_at limit 1`, [now()]);
       const schedule = due[0];
       if (!schedule) break;
       const next = nextRun(schedule.spec, now(), schedule.timezone);

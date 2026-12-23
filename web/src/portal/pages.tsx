@@ -156,7 +156,7 @@ export function MessagesPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const queries = useQueryClient();
-  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; can_write: boolean; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement | null>(null);
@@ -182,8 +182,10 @@ export function MessagesPage({ me }: { me: Me }) {
           </ol>
         )}
         <div ref={end} />
+        {q.data.can_write ? <>
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder={t.writeMessage} aria-label={t.writeMessage} />
         <Button type="primary" size="large" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t.send}</Button>
+        </> : <p className="pt-quiet">{t.messagesEnded}</p>}
         {q.data.response_time_text && <p className="pt-quiet">{q.data.response_time_text}</p>}
       </Card>
     </>

@@ -18,7 +18,7 @@ import { imageToPdf, textToPdf } from '../documents/pdf.js';
 import { readBlob } from '../documents/storage.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 
-interface Source { section: string; object: string; day: string; /** The last day, for a record that covers a stretch of time. */ until?: string; /** Extra condition on alias t. */ where?: string; label?: string; sensitive?: boolean }
+interface Source { section: string; object: string; day: string; /** The last day, for a record that covers a stretch of time. */ until?: string; /** Extra condition on alias t. */ where?: string; label?: string; /** The column that marks a restricted row: `sensitive` unless named. */ sensitive?: boolean | string }
 /** Drafts are left out: a note or form that nobody signed or finished is not yet part of the record. */
 const SOURCES: Source[] = [
   { section: 'member', object: 'member', day: 'agency_day($1, t.created_at)' }, { section: 'member', object: 'member_contact', day: 'agency_day($1, t.created_at)' }, { section: 'member', object: 'coverage', day: 't.effective_date' },
@@ -31,6 +31,8 @@ const SOURCES: Source[] = [
   { section: 'referral', object: 'referral', day: 'agency_day($1, t.received_at)' }, { section: 'referral', object: 'referral_out', day: 'agency_day($1, t.created_at)' },
   { section: 'consent', object: 'consent', day: 't.signed_on' },
   { section: 'document', object: 'document', day: 'coalesce(t.document_date, agency_day($1, t.created_at))', sensitive: true, where: `t.kind is distinct from 'record_copy' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
+  // Notes and documents of the prior system, as they were signed there. A later version replaces an earlier one.
+  { section: 'document', object: 'legacy_record', day: 'coalesce(t.service_date, agency_day($1, t.created_at))', sensitive: 'restricted', where: 't.replaced_by_id is null' },
   { section: 'message', object: 'conversation', day: 'agency_day($1, t.created_at)', until: 'agency_day($1, coalesce(t.last_message_at, t.created_at))', sensitive: true },
   { section: 'billing', object: 'claim', day: 'agency_day($1, t.created_at)' }, { section: 'billing', object: 'member_statement', day: 'agency_day($1, t.created_at)' },
 ];
@@ -57,7 +59,7 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
     if (!def) continue;
     const own = s.object === 'member' ? 't.id = $2' : 't.member_id = $2';
     const rows = await query<{ id: string; number: string | null; day: string | null; until: string | null; own_messages: boolean; at: Date; sensitive: boolean; title: string | null }>(
-      `select t.id, ${def.fields.some((f) => f.key === 'number') ? 't.number' : 'null::text'} as number, (${s.day})::date::text as day, ${s.until ? `(${s.until})::date::text` : 'null::text'} as until, ${s.object === 'conversation' ? OWN_MESSAGES : 'false'} as own_messages, t.created_at as at, ${s.sensitive ? 'coalesce(t.sensitive, false)' : 'false'} as sensitive, ${titleOf(s.object)} as title
+      `select t.id, ${def.fields.some((f) => f.key === 'number') ? 't.number' : 'null::text'} as number, (${s.day})::date::text as day, ${s.until ? `(${s.until})::date::text` : 'null::text'} as until, ${s.object === 'conversation' ? OWN_MESSAGES : 'false'} as own_messages, t.created_at as at, ${s.sensitive ? `coalesce(t.${s.sensitive === true ? 'sensitive' : s.sensitive}, false)` : 'false'} as sensitive, ${titleOf(s.object)} as title
          from o_${s.object} t where t.agency_id = $1 and ${own} and t.deleted_at is null ${s.where ? `and ${s.where}` : ''}`, [ctx.agency.id, r.member_id]);
     for (const row of rows) {
       const day = row.day ?? dayIn(ctx.agency.timezone, row.at);
@@ -80,7 +82,7 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
   const [d] = await query<{ n: number }>(`select ((select count(*) from o_note where agency_id = $1 and member_id = $2 and deleted_at is null and signed_at is null) + (select count(*) from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and practice_mode is not true))::int as n`, [ctx.agency.id, r.member_id]);
   return { found, drafts: d!.n };
 }
-const titleOf = (object: string) => ({ document: 't.name', form_response: 't.form_name', conversation: 't.subject', medication: 't.name', diagnosis: 't.description', lab_result: 't.test_name', member_contact: `concat_ws(' ', t.first_name, t.last_name)` } as Record<string, string>)[object] ?? 'null::text';
+const titleOf = (object: string) => ({ document: 't.name', legacy_record: 't.title', form_response: 't.form_name', conversation: 't.subject', medication: 't.name', diagnosis: 't.description', lab_result: 't.test_name', member_contact: `concat_ws(' ', t.first_name, t.last_name)` } as Record<string, string>)[object] ?? 'null::text';
 
 // ---------- Turning records into pages ----------
 
@@ -175,8 +177,9 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string): P
   const append = async (bytes: Uint8Array | Buffer) => { const src = await PDFDocument.load(bytes, { updateMetadata: false }); for (const p of await doc.copyPages(src, src.getPageIndices())) doc.addPage(p); };
   const bodies: Array<{ item: Item; bytes?: Uint8Array | Buffer }> = [];
   for (const item of items) {
-    if (item.object !== 'document') { bodies.push({ item, bytes: await textToPdf({ title: item.label, body: `# ${item.label}\n${await textOf(ctx, item, labels)}`, agencyName: ctx.agency.name, noFooter: true }) }); continue; }
-    const d = await getRecord(ctx, 'document', item.record_id, { system: true }); const raw = await readBlob(ctx.agency.id, String(d.sha256));
+    const old = item.object === 'legacy_record' ? await getRecord(ctx, 'legacy_record', item.record_id, { system: true }) : null;
+    if (item.object !== 'document' && !old?.sha256) { bodies.push({ item, bytes: await textToPdf({ title: item.label, body: `# ${item.label}\n${await textOf(ctx, item, labels)}`, agencyName: ctx.agency.name, noFooter: true }) }); continue; }
+    const d = old ? { ...old, name: old.file_name ?? old.title } : await getRecord(ctx, 'document', item.record_id, { system: true }); const raw = await readBlob(ctx.agency.id, String(d.sha256));
     let bytes: Uint8Array | Buffer | undefined;
     // A locked or damaged PDF, or a file with no pages (a spreadsheet, a recording), goes along as the original file.
     try { if (d.mime === 'application/pdf') { await PDFDocument.load(raw, { updateMetadata: false }); bytes = raw; } else if (d.mime === 'image/png' || d.mime === 'image/jpeg') bytes = await imageToPdf(raw, String(d.mime), String(d.name)); } catch { bytes = undefined; }
