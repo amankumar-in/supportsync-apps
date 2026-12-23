@@ -161,6 +161,8 @@ defineObject({
     bool('some_withheld', 'Some records withheld', { readOnly: true }), date('second_review_on', 'Second review requested', { readOnly: true }), user('second_reviewer', 'Second reviewer', { readOnly: true }), pick('second_decision', 'Second review decision', 'second_review_decision', { readOnly: true }),
     pick('amendment_decision', 'Amendment decision', 'amendment_decision', { readOnly: true }), area('amendment_reason', 'Decision reason', { readOnly: true }), area('disagreement', 'Statement of disagreement', { readOnly: true }), area('denial_reason', 'Denial reason', { readOnly: true }), text('member_note', 'Note to the member', { readOnly: true }),
     text('source', 'Source', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    // What a member chose when they asked, on the member website, for records to go to someone else. The release form is filled from these.
+    multi('release_categories', 'Information the member agreed to send', 'disclosure_category', { readOnly: true }), date('release_until', 'Release ends', { readOnly: true }), text('release_purpose', 'Why it is needed', { readOnly: true }), text('release_request_id', 'Release form sent to sign', { readOnly: true }),
   ],
   sections: [
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },

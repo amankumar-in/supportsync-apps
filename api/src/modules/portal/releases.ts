@@ -1,48 +1,81 @@
-// "Send my records to someone else" (PORT-157): the member says to whom, staff send the release form to sign, and the records go
-// only when the signed form is on file. The member sees where it stands. Precedent: MyChart's record release requests.
-import { query } from '../../db/client.js';
-import { now } from '../../lib/clock.js';
+// "Send my records to someone else" (PORT-157): the member says what, to whom, why and until when. It is a records request from a
+// third party in the one compliance register, so the signed release, the record by record review, the delivery, the deadline and
+// the disclosure log are the ones staff already use. Staff send the release form through the consent module for the member to sign.
+// Precedent: MyChart's record release requests.
 import type { Ctx } from '../../lib/context.js';
+import { query } from '../../db/client.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { closeTask } from '../clinical/common.js';
-import { followUp, logEvent, portalCtx, type View } from './service.js';
+import { getRecord, onRecordEvent } from '../../platform/engine.js';
+import { sysCreate, sysUpdate } from '../clinical/common.js';
+import type { DisclosureCategory } from '../clinical/rules.js';
+import { allForms } from '../consents/forms.js';
+import { sendConsents } from '../consents/send.js';
+import { logEvent, portalCtx, todayIn, type View } from './service.js';
 
-export interface Release { id: string; member_id: string; recipient: string; contact: string; what: string; purpose: string | null; status: 'asked' | 'form_sent' | 'sent' | 'declined'; reason: string | null; created_at: Date; updated_at: Date; signed: boolean }
-/** Signed means a release of information the member signed after asking, still in force. */
-const SIGNED = `exists (select 1 from o_consent c where c.agency_id = r.agency_id and c.member_id = r.member_id and c.deleted_at is null and c.type = 'release_of_information' and c.status in ('active', 'expiring') and c.signed_on >= r.created_at::date - 1) as signed`;
-const list = (agencyId: string, where: string, params: unknown[]) => query<Release>(`select r.*, ${SIGNED} from portal_release r where r.agency_id = $1 and ${where} order by r.created_at desc limit 200`, [agencyId, ...params]);
-export const releaseKey = (id: string) => `portal_release:${id}`;
+export const RELEASE_CATEGORIES = ['general_medical', 'health_insurance', 'mental_health', 'sud_part2', 'sud_other', 'hiv', 'genetic', 'reproductive_health', 'gender_affirming_care', 'housing', 'idd', 'criminal_legal'] as const;
+const SOURCE = 'Member website';
+export interface Release {
+  id: string; number: string; member_id: string; recipient: string; contact: string | null; what: string | null; purpose: string | null; categories: DisclosureCategory[]; until_on: string | null;
+  received_on: string; status: string; note: string | null; signed: boolean; form_sent: boolean;
+}
+const list = (agencyId: string, where: string, params: unknown[]) => query<Release>(
+  `select r.id, r.number, r.member_id, r.requester_name as recipient, r.deliver_to as contact, r.request_note as what, r.release_purpose as purpose, coalesce(r.release_categories, '{}') as categories,
+          r.release_until::text as until_on, r.received_on::text as received_on, r.status, r.member_note as note, r.release_request_id is not null as form_sent,
+          exists (select 1 from o_consent c where c.agency_id = r.agency_id and c.id = r.consent_id and c.deleted_at is null and c.status in ('active', 'expiring')) as signed
+     from o_records_request r where r.agency_id = $1 and r.requester = 'third_party' and r.source = '${SOURCE}' and r.deleted_at is null and ${where} order by r.received_on desc, r.created_at desc limit 200`, [agencyId, ...params]);
+const FINISHED = ['completed', 'denied', 'withdrawn'];
 
 const own = (view: View) => { if (!view.self) throw forbidden('Only the member can ask for this.'); };
 
 export async function myReleases(view: View) {
   own(view);
-  return { releases: (await list(view.agency.id, 'r.member_id = $2', [view.member.id])).map((r) => ({ id: r.id, recipient: r.recipient, what: r.what, asked_on: r.created_at, stage: r.status === 'form_sent' && r.signed ? 'signed' : r.status, reason: r.reason })) };
+  const rows = await list(view.agency.id, 'r.member_id = $2', [view.member.id]);
+  return {
+    releases: rows.map((r) => ({
+      id: r.id, recipient: r.recipient, what: r.what, asked_on: r.received_on,
+      stage: r.status === 'completed' ? 'sent' : FINISHED.includes(r.status) ? 'declined' : r.signed ? 'signed' : r.form_sent ? 'form_sent' : 'asked',
+      reason: FINISHED.includes(r.status) ? r.note : null,
+    })),
+  };
 }
 
-export async function askRelease(view: View, input: { recipient: string; contact: string; what: string; purpose?: string | null }) {
+export async function askRelease(view: View, input: { recipient: string; contact: string; what: string; purpose: string; categories: DisclosureCategory[]; until_on: string }) {
   if (view.preview) throw badRequest('This is a preview. Nothing can be sent.');
   own(view);
-  const at = now();
-  const [row] = await query<{ id: string }>(`insert into portal_release (agency_id, member_id, account_id, recipient, contact, what, purpose, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$8) returning id`,
-    [view.agency.id, view.member.id, view.account?.id ?? null, input.recipient, input.contact, input.what, input.purpose ?? null, at]);
-  await followUp(view, 'Send the member a release form for their records', `To: ${input.recipient} (${input.contact}). What: ${input.what}. ${input.purpose ? `Why: ${input.purpose}. ` : ''}Send nothing until the signed release is on file.`, 'follow_up', releaseKey(row!.id));
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'release_asked', detail: { id: row!.id } });
+  const today = todayIn(view.agency.timezone);
+  if (input.until_on <= today || input.until_on > `${Number(today.slice(0, 4)) + 1}${today.slice(4)}`) throw badRequest('Choose an end date within one year.');
+  const row = await sysCreate(portalCtx(view.agency, 'Member (member website)', view.ip), 'records_request', {
+    member_id: view.member.id, kind: 'copies', requester: 'third_party', requester_name: input.recipient, deliver_to: input.contact, request_note: input.what, received_on: today, method: 'member_app', format: 'electronic',
+    release_purpose: input.purpose, release_categories: input.categories, release_until: input.until_on, source: SOURCE, portal_account_id: view.account?.id ?? null,
+  });
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'release_asked', detail: { id: row.id } });
   return { ok: true };
 }
 
-export async function staffReleases(agencyId: string, memberId: string | null) {
-  return list(agencyId, `r.status in ('asked', 'form_sent') and ($2::uuid is null or r.member_id = $2)`, [memberId]);
-}
+/** What waits for staff: asked for, and not yet finished in the register. */
+export const staffReleases = (agencyId: string, memberId: string | null) =>
+  list(agencyId, `r.status not in ('completed', 'denied', 'withdrawn') and ($2::uuid is null or r.member_id = $2)`, [memberId]);
 
-export async function decideRelease(ctx: Ctx, memberId: string, id: string, action: 'form_sent' | 'sent' | 'declined', reason: string | null) {
+/** The agency's own release form, filled with who and what the member named, sent the way every consent is sent. */
+export async function sendReleaseForm(ctx: Ctx, memberId: string, id: string) {
   const [row] = await list(ctx.agency.id, 'r.member_id = $2 and r.id = $3', [memberId, id]);
   if (!row) throw notFound('Request');
-  if (row.status === 'sent' || row.status === 'declined') throw conflict('This request is already finished.');
-  if (action === 'sent' && !row.signed) throw badRequest('There is no signed release of information on file yet. Send nothing until there is.');
-  if (action === 'declined' && !reason?.trim()) throw badRequest('Say why. The member sees it.');
-  await query(`update portal_release set status = $3, reason = $4, decided_by_name = $5, updated_at = $6 where agency_id = $1 and id = $2`, [ctx.agency.id, id, action, action === 'declined' ? reason!.trim() : null, ctx.user.name, now()]);
-  await closeTask(portalCtx(ctx.agency, ctx.user.name, ctx.ip, ctx.user.id), releaseKey(id)).catch(() => undefined);
-  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `release_${action}`, detail: { id } });
+  if (FINISHED.includes(row.status)) throw conflict('This request is already finished.');
+  if (row.signed) throw conflict('The release is already signed.');
+  const form = (await allForms(ctx.agency.id)).find((f) => f.consent_type === 'release_of_information');
+  if (!form) throw badRequest('Your agency has no release of information form yet. Add one in Admin > Consent forms.');
+  const sent = await sendConsents(ctx, { member_id: memberId, forms: [form.key], delivery: 'send', release: { categories: row.categories, recipient_name: row.recipient, purpose: row.purpose, expires_on: row.until_on } });
+  await sysUpdate(ctx, 'records_request', id, { release_request_id: sent.requests[0]!.id }, 'Release form sent to sign');
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'release_form_sent', detail: { id } });
   return { ok: true };
 }
+
+/** The signed release goes onto the request that asked for it. */
+onRecordEvent(async ({ ctx, object, record }) => {
+  if (object !== 'consent' || record.type !== 'release_of_information' || record.declined || !record.signature_request_id) return;
+  const [request] = await query<{ id: string }>(`select id from o_records_request where agency_id = $1 and member_id = $2 and release_request_id = $3 and consent_id is null and deleted_at is null`,
+    [ctx.agency.id, record.member_id, record.signature_request_id]);
+  if (!request) return;
+  const current = await getRecord(ctx, 'records_request', request.id, { system: true, audit: false });
+  if (!FINISHED.includes(String(current.status))) await sysUpdate(ctx, 'records_request', request.id, { consent_id: record.id }, 'The member signed the release');
+});

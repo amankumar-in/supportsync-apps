@@ -19,6 +19,8 @@ export interface QueueItem {
 const blank = { question: null, kind: null, status: null, response: null, reported: null, on_file: null, responded_name: null, responded_as: null, due_on: null, responded_at: null, call_requested_at: null };
 const NAME = `concat_ws(' ', m.first_name, m.last_name)`;
 
+const CATEGORY_WORDS: Record<string, string> = { general_medical: 'Medical information', health_insurance: 'Health insurance', mental_health: 'Mental health', sud_part2: 'Substance use treatment (Part 2)', sud_other: 'Other substance use', hiv: 'HIV test results', genetic: 'Genetic tests', reproductive_health: 'Reproductive health', gender_affirming_care: 'Gender-affirming care', housing: 'Housing', idd: 'Developmental disability', criminal_legal: 'Criminal legal' };
+
 export async function staffQueue(ctx: Ctx, memberId: string | null = null): Promise<{ items: QueueItem[] }> {
   const agency = ctx.agency.id;
   const todos = await query<TodoRow & { member_name: string }>(
@@ -47,7 +49,7 @@ export async function staffQueue(ctx: Ctx, memberId: string | null = null): Prom
       reported: change.fields.map((f) => `${f.label}: ${f.sent ?? 'Removed'}`).join(' · '), on_file: change.fields.map((f) => `${f.label}: ${f.now ?? 'Not recorded'}`).join(' · ') });
   }
   for (const s of signing.filter((r) => seen.has(r.member_id) && papers.has(r.request_id))) items.push({ ...blank, id: s.id, type: 'signature', bucket: s.staff_explain_needed ? 'explain' : 'paper', member_id: s.member_id, member_name: s.member_name, title: s.title, responded_at: s.wants_paper_at, to: `/documents/signing/${s.request_id}` });
-  for (const r of releases.filter((x) => seen.has(x.member_id) && names.has(x.member_id))) items.push({ ...blank, id: r.id, type: 'release', bucket: 'release', member_id: r.member_id, member_name: names.get(r.member_id)!, title: 'Records to someone else', status: r.status, responded_at: r.created_at,
-    reported: `${r.recipient} (${r.contact}) · ${r.what}${r.purpose ? ` · ${r.purpose}` : ''}`, on_file: r.signed ? 'Signed release on file' : r.status === 'form_sent' ? 'Release form sent, not signed' : 'No release form sent', fields: [{ label: 'Send to', now: null, sent: r.recipient }, { label: 'Fax, address or phone', now: null, sent: r.contact }, { label: 'What', now: null, sent: r.what }, { label: 'Why', now: null, sent: r.purpose }], to: `/o/member/${r.member_id}?tab=member-app` });
+  for (const r of releases.filter((x) => seen.has(x.member_id) && names.has(x.member_id))) items.push({ ...blank, id: r.id, type: 'release', bucket: 'release', member_id: r.member_id, member_name: names.get(r.member_id)!, title: 'Records to someone else', status: r.form_sent ? 'form_sent' : 'asked', responded_at: new Date(`${r.received_on}T12:00:00Z`),
+    reported: `${r.recipient} (${r.contact}) · ${r.what}${r.purpose ? ` · ${r.purpose}` : ''}`, on_file: r.signed ? 'Signed release on file' : r.form_sent ? 'Release form sent, not signed' : 'No release form sent', fields: [{ label: 'Send to', now: null, sent: r.recipient }, { label: 'Fax, address or phone', now: null, sent: r.contact }, { label: 'What', now: null, sent: r.what }, { label: 'Why', now: null, sent: r.purpose }, { label: 'Kinds of information', now: null, sent: r.categories.map((c) => CATEGORY_WORDS[c] ?? c).join(', ') }, { label: 'Until', now: null, sent: r.until_on }], to: `/compliance/records/${r.id}` });
   return { items };
 }

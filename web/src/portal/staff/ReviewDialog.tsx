@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { contentPath } from '../../modules/documents/api';
 import { api } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { todoAnswer, type StaffTodo } from './todo-words';
 
@@ -50,26 +50,25 @@ export function ReviewDialog({ item, onClose, onDone }: { item: ReviewItem | nul
   );
 }
 
-/** A request to send records elsewhere: the form goes first, the records only once it is signed. */
+/** A request to send records elsewhere. It is a records request: the form to sign goes from here, and the records are sent from the request. */
 function ReleaseDialog({ item, onClose }: { item: ReviewItem; onClose: () => void }) {
   const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient();
-  const [reason, setReason] = useState<string | null>(null);
-  const act = async (action: 'form_sent' | 'sent' | 'declined') => {
+  const [busy, setBusy] = useState(false);
+  const sendForm = async () => {
+    setBusy(true);
     try {
-      await api(`/api/members/${item.member_id}/portal/releases/${item.id}/action`, { json: { action, reason } });
-      void message.success('Saved'); await client.invalidateQueries({ queryKey: ['member-todos'] }); onClose();
-    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+      await api(`/api/members/${item.member_id}/portal/releases/${item.id}/form`, { json: {} });
+      void message.success('Release form sent to sign'); await client.invalidateQueries({ queryKey: ['member-todos'] }); onClose();
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not send the form.', 6); } finally { setBusy(false); }
   };
   return (
-    <Modal open title={item.title} onCancel={onClose} width={640} footer={can('member.edit') ? [
-      reason === null ? <Button key="no" onClick={() => setReason('')}>Cannot do this</Button> : <Button key="decline" danger disabled={!reason.trim()} onClick={() => void act('declined')}>Decline</Button>,
-      ...(item.status === 'asked' ? [<Button key="form" onClick={() => void act('form_sent')}>I sent the release form</Button>] : []),
-      <Button key="sent" type="primary" disabled={item.on_file !== 'Signed release on file'} onClick={() => void act('sent')}>Records sent</Button>,
-    ] : null}>
-      <p><Link to={item.to} onClick={onClose}>{item.member_name}</Link>{item.responded_at && <Typography.Text type="secondary"> · {formatDateTime(item.responded_at)}</Typography.Text>}</p>
+    <Modal open title={item.title} onCancel={onClose} width={640} footer={[
+      <Link key="request" to={item.to} onClick={onClose}>Open the records request</Link>,
+      can('member.edit') && item.status === 'asked' && item.on_file !== 'Signed release on file' ? <Button key="form" type="primary" className="ss-gap-left" loading={busy} onClick={() => void sendForm()}>Send release form to sign</Button> : null,
+    ]}>
+      <p><Link to={`/o/member/${item.member_id}`} onClick={onClose}>{item.member_name}</Link>{item.responded_at && <Typography.Text type="secondary"> · {formatDate(item.responded_at)}</Typography.Text>}</p>
       <Descriptions column={1} size="small" bordered className="ss-gap-bottom" items={(item.fields ?? []).map((f) => ({ key: f.label, label: f.label, children: f.sent ?? 'Not said' }))} />
       <p>{item.on_file}. <Link to={`/o/member/${item.member_id}?tab=consents`} onClick={onClose}>Open consents</Link></p>
-      {reason !== null && <><label className="ps-block" htmlFor="ps-release-reason">Why not. The member sees this.</label><Input.TextArea id="ps-release-reason" autoFocus rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></>}
     </Modal>
   );
 }

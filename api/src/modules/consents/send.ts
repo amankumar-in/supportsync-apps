@@ -209,9 +209,11 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     const said = Object.fromEntries(p.questions.map((q) => [form?.questions.find((x) => x.key === q.key)?.text ?? q.text, form?.questions.find((x) => x.key === q.key)?.answers[answers.get(q.key)!] ?? q.answers[answers.get(q.key)!]]));
     const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? null : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
     const typed = p.questions.filter((q) => q.consent_type);
-    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...(p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {}) });
+    // Who may get what goes onto the release itself, whether or not the form asks a question for it.
+    const covers = p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {};
+    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...covers });
     // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.
-    for (const q of typed) await save({ type: q.consent_type, ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
+    for (const q of typed) await save({ type: q.consent_type, ...(q.consent_type === 'release_of_information' ? covers : {}), ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
   }
   await closeTask(ctx, `consent_offer:${request.member_id}`);
 }

@@ -1,7 +1,7 @@
 // Documents on the member website: what the team shared and what was signed, seen on the page, saved or printed; a file sent in
 // without being asked; and the privacy notice (PORT-149, 151, 152, 154, 155). Precedent: MyChart Document Center.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, Tag } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, Radio, Tag } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
@@ -93,18 +93,20 @@ export function PrivacyPage({ me }: { me: Me }) {
   );
 }
 
+interface ReleaseForm { recipient: string; contact: string; what: string; purpose: string; categories: string[]; months: number }
 interface Release { id: string; recipient: string; what: string; asked_on: string; stage: 'asked' | 'form_sent' | 'signed' | 'sent' | 'declined'; reason: string | null }
 
 export function ReleasePage() {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const q = useQuery({ queryKey: ['portal-releases'], queryFn: () => papi<{ releases: Release[] }>('/api/portal/releases') });
-  const [form] = Form.useForm<{ recipient: string; contact: string; what: string; purpose?: string }>(); const [busy, setBusy] = useState(false);
+  const [form] = Form.useForm<ReleaseForm>(); const [busy, setBusy] = useState(false);
   const stage = { asked: t.releaseAsked, form_sent: t.releaseSign, signed: t.releaseSigned, sent: t.releaseDone, declined: t.releaseNo };
-  const send = async (values: { recipient: string; contact: string; what: string; purpose?: string }) => {
+  const send = async ({ months, ...values }: ReleaseForm) => {
     setBusy(true);
-    try { await papi('/api/portal/releases', { json: values }); form.resetFields(); await q.refetch(); void message.success(t.releaseAsked); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+    const until = new Date(); until.setMonth(until.getMonth() + months); until.setDate(until.getDate() - 1);
+    try { await papi('/api/portal/releases', { json: { ...values, until_on: until.toISOString().slice(0, 10) } }); form.resetFields(); await q.refetch(); void message.success(t.releaseAsked); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
-  const field = (name: 'recipient' | 'contact' | 'what', label: string, max: number) => <Form.Item name={name} label={label} rules={[{ required: true, whitespace: true, message: label }]}><Input size="large" maxLength={max} /></Form.Item>;
+  const field = (name: 'recipient' | 'contact' | 'what' | 'purpose', label: string, max: number) => <Form.Item name={name} label={label} rules={[{ required: true, whitespace: true, message: label }]}><Input size="large" maxLength={max} /></Form.Item>;
   return (
     <>
       <BackLink to="/my/documents" label={t.backDocuments} />
@@ -112,7 +114,10 @@ export function ReleasePage() {
       <p className="pt-quiet">{t.releaseIntro}</p>
       <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void send(v)}>
         {field('recipient', t.releaseWho, 200)}{field('contact', t.releaseContact, 300)}{field('what', t.releaseWhat, 500)}
-        <Form.Item name="purpose" label={t.releaseWhy}><Input size="large" maxLength={300} /></Form.Item>
+        <Form.Item name="categories" label={t.releaseKinds} extra={t.releasePrivate} rules={[{ required: true, message: t.releaseKinds }]}>
+          <Checkbox.Group className="pt-choices" options={Object.entries(t.releaseCats).map(([value, label]) => ({ value, label }))} /></Form.Item>
+        {field('purpose', t.releaseWhy, 300)}
+        <Form.Item name="months" label={t.releaseUntil} rules={[{ required: true, message: t.releaseUntil }]}><Radio.Group className="pt-choices" options={[3, 6, 12].map((n) => ({ value: n, label: t.releaseMonths(n) }))} /></Form.Item>
         <Button type="primary" size="large" block htmlType="submit" loading={busy}>{t.releaseSend}</Button>
       </Form>
       {(q.data?.releases.length ?? 0) > 0 && (
