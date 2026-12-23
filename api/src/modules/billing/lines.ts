@@ -24,7 +24,8 @@ import { badRequest, logFailure } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
+import { isEcmType } from '../casework/program-rules.js';
+import { checkLine, codeProgramOf, codeStatus, CUSTODY_TYPES, csOptionsClash, csServiceOf, selectCode, selectRate, overridableCodes, type CodeRow, type LineFacts, type RateFacts, codeFields, lineCode } from './checks.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
@@ -268,7 +269,7 @@ export async function codeOptions(ctx: Ctx, input: { programId?: string | null; 
   const codes = (await loadCodes(ctx)).filter((c) => c.active);
   const show = (c: CodeRow) => ({ code: c.code, modifiers: c.modifiers, name: c.name ?? '', unit: c.unit_basis ?? '', amount_required: Boolean(c.amount_required) });
   if (!program) return { program_type: null, restricted: false, options: codes.map(show), note: null };
-  const ofType = codes.filter((c) => !c.program_type || c.program_type === program.type);
+  const ofType = codes.filter((c) => !c.program_type || c.program_type === codeProgramOf(String(program.type ?? '')));
   if (program.type !== 'cs') return { program_type: String(program.type), restricted: false, options: ofType.map(show), note: null };
   const service = csServiceOf(String(program.name));
   const forService = ofType.filter((c) => c.program_type === 'cs' && (csServiceOf(c.name) === service || c.outreach));
@@ -449,7 +450,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (rule?.place_of_service && line.place_of_service !== rule.place_of_service) { patch.place_of_service = rule.place_of_service; line = { ...line, place_of_service: rule.place_of_service }; }
   }
   let medicareFirst: string | null = null;
-  if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && !['ecm', 'cs'].includes(String(program?.type ?? ''))) {
+  if (payer && ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(payer.type)) && program?.type !== 'cs' && !isEcmType(program?.type)) {
     const partB = await medicareCoverageOn(ctx, line.member_id, date);
     if (partB) medicareFirst = String(partB.payer_name);
   }
@@ -478,7 +479,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const facts: LineFacts = { cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
-    notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
+    custody: CUSTODY_TYPES.includes(String(program?.type ?? '')), notEnrolled: isEcmType(program?.type) && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
     cs, medicare, medicareFirst, workforce, monthly: await monthlyFacts(ctx, line),
     placeOfService: (line.place_of_service as string) ?? null,
     line: { number: line.number as string, service_date: date, service_code: (line.service_code as string) || facilityCode, modifiers: coding, units, minutes: line.minutes === null ? null : Number(line.minutes), diagnoses, staff_classification: (line.staff_classification as string) ?? null,

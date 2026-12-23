@@ -4,6 +4,7 @@ import '../modules/reports/required.js';
 import { executeSchedule, openTarget, recipientsOf, startReportJobs, stopReportJobs, whyNot, type ScheduleRow } from '../modules/reports/deliver.js';
 import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modules/reports/release.js';
 import '../modules/reports/shelf.js';
+import { saveView, viewsOf } from '../modules/reports/views.js';
 import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
@@ -18,7 +19,7 @@ import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
 import { FUNCTIONS, parseFormula } from '../modules/reports/formula.js';
-import { ensureLibrary, installLibrary, libraryCatalog } from '../modules/reports/library.js';
+import { ensureLibrary, installLibrary, libraryCatalog, libraryReport } from '../modules/reports/library.js';
 import { normalizeDefinition } from '../modules/reports/library-parts.js';
 import { todayIn } from '../modules/reports/period.js';
 import { mayRead, sourcesFor } from '../modules/reports/sources.js';
@@ -29,7 +30,7 @@ import {
   type ExportedFile,
 } from '../modules/reports/service.js';
 import {
-  audienceOf, canChange, createDashboard, createReport, ctxForUser, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
+  audienceOf, canChange, fullName, createDashboard, createReport, ctxForUser, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
   reportVersion, reportVersions, saveFolder, saveSettings, setFavorite, touchRecent, updateDashboard, updateReport,
 } from '../modules/reports/store.js';
 import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
@@ -78,7 +79,7 @@ const definitionSchema = z.object({
     z.partialRecord(z.enum(['date', 'program', 'payer', 'careManager']), z.union([ref, z.literal('none')])).optional(),
   ),
 });
-const packSchema = z.object({ object: z.literal('pack'), period: z.string().max(40).default('last_month'), items: z.array(z.string().uuid()).max(40) });
+const packSchema = z.object({ object: z.literal('pack'), period: z.string().max(40).default('last_month'), items: z.array(z.string().uuid()).max(40), yearItems: z.array(z.string().uuid()).max(40).optional() });
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter the date as YYYY-MM-DD.');
 const dashFilters = z.object({
   date: z.union([z.string().max(40), z.tuple([isoDate.nullable(), isoDate.nullable()])]).nullable().optional(),
@@ -170,7 +171,8 @@ export async function reportRoutes(app: FastifyInstance) {
       ctx.can('report_release.view') ? query<{ count: number }>(`select count(*)::int as count from o_report_release where agency_id = $1 and deleted_at is null and status = 'requested'`, [ctx.agency.id]) : Promise.resolve([{ count: 0 }]),
     ]);
     return {
-      reports, dashboards, folders, roles,
+      // A name that a ready-made report had before still finds it.
+      reports: reports.map((r) => ({ ...r, also: r.library_key ? libraryReport(r.library_key)?.formerly ?? null : null })), dashboards, folders, roles,
       settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside },
       can: { build: ctx.can('reports.build'), export: ctx.can('data.export'), approve: ctx.can('report_release.edit'), customize: ctx.can('setup.customize') },
       pendingApprovals: pending[0]?.count ?? 0,
@@ -250,11 +252,11 @@ export async function reportRoutes(app: FastifyInstance) {
     return createReport(ctx, { ...body, definition });
   });
 
-  app.get<{ Params: { id: string } }>('/api/reports/:id', async (request) => {
+  app.get<{ Params: { id: string }; Querystring: { opened?: string } }>('/api/reports/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
     const report = await getReport(ctx, request.params.id);
-    await touchRecent(ctx, 'report', report.id);
+    if (request.query.opened === 'true') await touchRecent(ctx, 'report', report.id);
     const [favorite, releases, settings, objects] = await Promise.all([
       query(`select 1 from report_favorite where agency_id = $1 and user_id = $2 and kind = 'report' and item_id = $3`, [ctx.agency.id, ctx.user.id, report.id]),
       report.audience === 'outside' ? releasesOf(ctx, report.id) : Promise.resolve([]),
@@ -263,7 +265,7 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     const root = objects.get(report.definition.object);
     return {
-      ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
+      ...report, full_name: fullName(report), views: report.kind === 'report' ? await viewsOf(ctx, report) : [], favorite: favorite.length > 0, canChange: canChange(ctx, report), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
       dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
   });
@@ -289,7 +291,8 @@ export async function reportRoutes(app: FastifyInstance) {
 
   app.delete<{ Params: { id: string } }>('/api/reports/:id', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'reports.build');
+    // Somebody who may not build reports still deletes the views they saved.
+    if (!(await getReport(ctx, request.params.id)).preset) assertCan(ctx, 'reports.build');
     await deleteReport(ctx, request.params.id);
     return reply.code(204).send();
   });
@@ -300,6 +303,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const source = await getReport(ctx, request.params.id);
     const body = z.object({ name: z.string().trim().min(1).max(120).optional() }).parse(request.body ?? {});
     reply.code(201);
+    if (source.preset) return saveView(ctx, source.id, { name: body.name ?? `${source.name} (copy)`, filters: source.preset, shared: false });
     return createReport(ctx, { name: body.name ?? `${source.name} (copy)`, description: source.description, folderId: source.folder_id, definition: source.definition, kind: source.kind, audience: 'internal', visibility: 'private', note: `Copied from "${source.name}"` });
   });
 
@@ -521,8 +525,8 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.view');
     // People see the schedules they own or receive; people who manage roles see all of them.
     const rows = await query<ScheduleRow & Record<string, unknown>>(
-      `select s.*, u.name as owner_name, coalesce(r.name, d.name) as target_name
-         from report_schedule s left join "user" u on u.id = s.owner_id left join report r on r.id = s.target_id and s.target_kind = 'report' left join dashboard d on d.id = s.target_id and s.target_kind = 'dashboard'
+      `select s.*, u.name as owner_name, coalesce(case when r.preset is not null and p.name is not null then p.name || ': ' || r.name end, r.name, d.name) as target_name
+         from report_schedule s left join "user" u on u.id = s.owner_id left join report r on r.id = s.target_id and s.target_kind = 'report' left join report p on p.id = r.view_of left join dashboard d on d.id = s.target_id and s.target_kind = 'dashboard'
         where s.agency_id = $1 and s.deleted_at is null and ($2::boolean or s.owner_id = $3 or s.recipients->'users' ? $3 or s.recipients->'roles' ? $4) order by s.paused, s.next_run_at nulls last`,
       [ctx.agency.id, ctx.can('setup.roles'), ctx.user.id, ctx.role.key],
     );

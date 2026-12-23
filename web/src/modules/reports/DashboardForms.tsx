@@ -40,7 +40,7 @@ export function WidgetDrawer({ open, initial, onClose, onSave }: { open: boolean
     <Drawer open={open} onClose={onClose} size={640} className="ss-form-drawer" title={initial ? 'Change widget' : 'Add widget'} destroyOnHidden footer={<div className="rp-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={() => form.submit()}>{initial ? 'Save widget' : 'Add widget'}</Button></div>}>
       <Form form={form} layout="vertical" initialValues={start} onFinish={save}>
         <Form.Item name="kind" label="What it shows" rules={[{ required: true, message: 'What it shows is required.' }]}><Choose options={[{ value: 'report', label: 'Report' }, { value: 'metric', label: 'Single figure' }, { value: 'tasks', label: 'My tasks' }, { value: 'text', label: 'Text' }]} /></Form.Item>
-        {v?.kind === 'report' && <Form.Item name="reportId" label="Report" rules={[{ required: true, message: 'Report is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} loading={home.isLoading} options={reports.map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>}
+        {v?.kind === 'report' && <Form.Item name="reportId" label="Report" rules={[{ required: true, message: 'Report is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} loading={home.isLoading} options={reports.map((r) => ({ value: r.id, label: r.full_name }))} /></Form.Item>}
         {v?.kind === 'report' && <Form.Item name="chart" label="Shown as"><Select allowClear placeholder="As in the report" showSearch={searchBox(CHART_TYPES.length)} options={CHART_TYPES.map((c) => ({ value: c.value, label: c.label }))} /></Form.Item>}
         {v?.kind === 'metric' && (
           <>

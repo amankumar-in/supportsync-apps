@@ -32,7 +32,7 @@ export interface GridCell { v: Array<number | string | null>; n: number | null; 
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
 export interface DetailColumn { id: string; field: string; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
-export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
+export interface DetailRow { id: string; key?: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 export interface ReportResult {
   object: string; objectLabel: string; objectPlural: string; asOf: string; rowGroups: GroupMeta[]; colGroups: GroupMeta[]; measures: MeasureMeta[]; columns: GridColumn[]; rows: GridRow[];
   groupCount: number; recordCount: number | null; details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
@@ -47,6 +47,8 @@ export interface ReportSummary {
   id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; outside_sharing: boolean; library_key: string | null;
   version: number; owner_id: string | null; owner_name: string | null; updated_at: string; object: string | null; chart_type: string | null; favorite: boolean; opened_at: string | null;
   audience: Audience; /** Its place on this person's short list. */ usual: number | null; usual_roles: string[]; archived_at: string | null; official_at: string | null; last_used_at: string | null; schedules: number;
+  /** The report this one is a view of, what it is called there, and whether it holds only filters. */
+  view_of: string | null; view_name: string | null; filters_only: boolean; /** With the name of its report when the name alone does not say it. */ full_name: string; /** A name it had before. */ also: string | null;
 }
 export interface DashboardSummary {
   id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; owner_name: string | null;
@@ -64,9 +66,10 @@ export interface ReportsHome {
 export interface Release { id: string; number: string; report_id: string; report_name: string; report_version: number; status: string; recipient: string; purpose: string; threshold: number | null; requested_by: string; requested_by_name?: string; requested_at: string; decided_by: string | null; decided_by_name?: string | null; decided_at: string | null; decision_note: string | null; expires_on: string | null; export_count?: number | null; last_exported_at?: string | null }
 export interface ReleaseRow { id: string; number: string; status: string; recipient: string; purpose: string; report_version: number; requested_by: string; requested_at: string; decided_at: string | null; expires_on: string | null; period_text: string | null }
 export interface SavedReport {
-  id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; visibility: 'private' | 'shared'; shared_roles: string[];
+  id: string; kind: 'report' | 'pack'; name: string; description: string | null; folder_id: string | null; definition: ReportDefinition & { items?: string[]; yearItems?: string[]; period?: string }; visibility: 'private' | 'shared'; shared_roles: string[];
   outside_sharing: boolean; library_key: string | null; version: number; owner_id: string | null; updated_at: string; favorite: boolean; canChange: boolean; audience: Audience; totalsOnly: boolean; archived_at: string | null; official_at: string | null; releases: ReleaseRow[]; threshold: number | null;
   dashboardFields: Partial<Record<'date' | 'program' | 'payer' | 'careManager', string | null>>;
+  full_name: string; view_of: string | null; view_name: string | null; parent_name: string | null; preset: DashboardFilters | null; views: Array<{ id: string; name: string; label: string; own: boolean; shared: boolean; filtersOnly: boolean }>;
 }
 export interface SavedDashboard { id: string; name: string; description: string | null; definition: DashboardDefinition; visibility: 'private' | 'shared'; shared_roles: string[]; default_roles: string[]; library_key: string | null; owner_id: string | null; favorite?: boolean; isHome?: boolean; canChange: boolean; archived_at?: string | null; official_at?: string | null }
 export interface ScheduleSpec { frequency: 'daily' | 'weekly' | 'monthly' | 'quarterly' | 'annually'; time: string; weekdaysOnly?: boolean; weekdays?: number[]; dayOfMonth?: number | 'last'; monthOfQuarter?: number; month?: number }
@@ -94,8 +97,9 @@ export const runSaved = (id: string, body: RunBody = {}) => api<ReportResult>(`/
 export function useReportsHome() {
   return useQuery({ queryKey: ['reports', 'home'], queryFn: () => api<ReportsHome>('/api/reports/home') });
 }
-export function useSavedReport(id: string | undefined) {
-  return useQuery({ queryKey: ['reports', 'report', id], queryFn: () => api<SavedReport>(`/api/reports/${id}`), enabled: Boolean(id) });
+/** `opened`: the report's own page, which puts it under “Opened recently”. A dashboard that shows it does not. */
+export function useSavedReport(id: string | undefined, opened = false) {
+  return useQuery({ queryKey: ['reports', 'report', id, opened], queryFn: () => api<SavedReport>(`/api/reports/${id}${opened ? '?opened=true' : ''}`), enabled: Boolean(id) });
 }
 export function useFilterOptions(enabled = true) {
   return useQuery({ queryKey: ['reports', 'filter-options'], queryFn: () => api<FilterOptions>('/api/dashboards/filter-options'), staleTime: 5 * 60_000, enabled });

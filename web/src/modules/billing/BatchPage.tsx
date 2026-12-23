@@ -14,7 +14,8 @@ import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { FILE_KIND, PayerFileDrawer, type PayerFileRow } from './PayerFile';
-import { count, FormDialog, label, Loaded, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { count, FormDialog, label, Loaded, Money, NoAccess, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { BatchStatus } from './BatchesPage';
 import type { Batch, Transport } from './types';
 
 interface BatchClaim { id: string; claim_id: string; number: string; status: string; set_control: string | null; claim_number: string; claim_status: string; total_charge: number | null; payer_claim_number: string | null; member_name: string | null; ack_999_result: string | null; ack_999_at: string | null; clearinghouse_ack_result: string | null; clearinghouse_ack_at: string | null; ack_277_result: string | null; ack_277_at: string | null; errors: string | null }
@@ -52,7 +53,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
 
   const at = status === 'cancelled' || status === 'simulated' ? null : status === 'acknowledged' ? (claims.length && claims.every((c) => ['accepted', 'rejected', 'cancelled'].includes(c.status)) ? 4 : 3) : status === 'rejected' && !now.refused ? 3 : batch.sent_at ? 2 : 1;
   const situations = [
-    status === 'cancelled' && { tone: 'info' as const, title: 'Cancelled, nothing was sent', why: batch.error },
+    status === 'cancelled' && { tone: 'info' as const, title: 'Canceled, nothing was sent', why: batch.error },
     status === 'simulated' && { tone: 'warn' as const, title: 'Simulated, not sent', why: `${batch.error ?? ''} The claims stay approved.`.trim() },
     now.refused && { tone: 'bad' as const, title: 'The payer refused this file', why: `${batch.error ?? ''}. Its claims are approved again and can go in a new batch.`, action: <Link to={`${paths.claims}?tab=approved`}><Button size="small">Approved claims</Button></Link> },
     partly && { tone: 'bad' as const, title: `${count(now.waiting, 'claim')} not sent`, why: batch.error }, !partly && !now.refused && status === 'failed' && { tone: 'bad' as const, title: 'The batch was not sent', why: batch.error }, status === 'stopped' && { tone: 'warn' as const, title: 'The batch was not sent', why: batch.error },
@@ -65,7 +66,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
   const items = [now.can_send && others.length > 0 && !partly && { key: 'way', label: 'Send another way', onClick: () => setAsk('way') }, can('billing.post') && now.can_send && { key: 'import', label: 'Import acknowledgment', onClick: () => setAsk('import') }, now.can_cancel && { key: 'cancel', danger: true, label: partly ? 'Take out claims not sent' : 'Cancel batch', onClick: cancel }].filter((x) => x !== false);
   return (
     <>
-      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<PickTag list="billing_batch_status" value={status} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
+      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<BatchStatus batch={batch} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
         actions={<><MoreActions items={items} />{now.can_send ? <Button type="primary" disabled={way ? !way.ok : false} onClick={askSend}>{byHand ? 'Record upload' : partly ? 'Send the rest' : 'Send'}</Button> : can('billing.post') && batch.sent_at && !now.refused && <Button onClick={() => setAsk('import')}>Import acknowledgment</Button>}</>} />
       <Notice of={situations} />
       {at !== null && <Stages label="Where the batch stands" at={at} items={[{ key: 'made', label: 'Made', note: formatDateTime(batch.created_at) }, { key: 'sent', label: 'Sent', note: batch.sent_at ? formatDateTime(batch.sent_at) : undefined }, { key: 'file', label: 'File read (999)', note: (now.refused ? 'Refused' : batch.ack_999_result) ?? undefined }, { key: 'claims', label: 'Claims answered (277CA)', note: now.refused ? undefined : Number(batch.accepted_count) || Number(batch.rejected_count) ? `${batch.accepted_count ?? 0} accepted, ${batch.rejected_count ?? 0} rejected` : undefined }]} />}
@@ -95,7 +96,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
       {ask === 'uploaded' && <FormDialog<{ reference?: string }> title={`Record the upload of batch ${batch.number}`} ok="Record upload" about={test ? 'Only after you uploaded the test file. The claims stay approved.' : `Only after you uploaded the file. ${count(now.waiting, 'claim')} will be marked as sent.`} onClose={() => setAsk(null)} onSave={(v) => send(v.reference)}>
         <Form.Item name="reference" label="Confirmation number"><Input maxLength={120} /></Form.Item>
       </FormDialog>}
-      {ask === 'way' && <FormDialog<{ transport: string }> title="Send another way" ok="Make new batch" wide disabled={!others.some((w) => w.ok)} about="A new batch is made with the same claims, and this one is cancelled. Nothing is sent yet." initial={others.filter((w) => w.ok).length === 1 ? { transport: others.find((w) => w.ok)!.key } : {}} onClose={() => setAsk(null)}
+      {ask === 'way' && <FormDialog<{ transport: string }> title="Send another way" ok="Make new batch" wide disabled={!others.some((w) => w.ok)} about="A new batch is made with the same claims, and this one is canceled. Nothing is sent yet." initial={others.filter((w) => w.ok).length === 1 ? { transport: others.find((w) => w.ok)!.key } : {}} onClose={() => setAsk(null)}
         onSave={async (v) => { const r = await act<{ batch: Batch }>('send_batch_another_way', { batch_id: batch.id, transport: v.transport }); refresh(); void navigate(paths.batch(r.batch.id)); }}>
         <Form.Item name="transport" label="Goes by" rules={[{ required: true, message: 'Goes by is required.' }]}><Choose options={others.map((w) => ({ value: w.key, label: w.label, note: w.message, disabled: !w.ok }))} /></Form.Item>
       </FormDialog>}

@@ -10,7 +10,7 @@ import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
-import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, sourcedBoxes, sourcesOf, type SourcedBox, named } from './claim-record.js';
+import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, placedRejection, sourcedBoxes, sourcesOf, type SourcedBox, named } from './claim-record.js';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -698,7 +698,7 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
 async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string }): Promise<{ batch: RecordRow; results: Array<{ file: string; ok: boolean; message: string }> }> {
   const batch = await get(ctx, 'billing_batch', batchId); const left = await waitingIn(ctx, batchId);
   if (batch.status === 'test_sent') throw conflict(`Batch ${batch.number} was a test file and was already sent. Prepare a new batch for production.`);
-  if (batch.status === 'cancelled') throw conflict(`Batch ${batch.number} was cancelled. Its claims can go in a new batch.`);
+  if (batch.status === 'cancelled') throw conflict(`Batch ${batch.number} was canceled. Its claims can go in a new batch.`);
   if (batch.status === 'rejected') throw conflict(`The payer refused the file of batch ${batch.number}. Its claims can go in a new batch.`);
   if (['transmitted', 'acknowledged'].includes(String(batch.status)) && !left.length) throw conflict(`Batch ${batch.number} was already sent. To send a claim again, correct it and make a new batch.`);
   if (batch.status === 'simulated') throw conflict(`Batch ${batch.number} was simulated. Prepare a new batch to send its claims.`);
@@ -803,7 +803,7 @@ export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): P
     authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
   });
   for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
-  await update(ctx, 'claim', original.id, { status: 'superseded' }, reason);
+  await update(ctx, 'claim', original.id, { status: 'superseded', balance: 0 }, reason);
   await noteCorrection(ctx, replacement, 'started');
   await recomputeClaim(ctx, replacement.id);
   return (await scrub(ctx, replacement.id)).claim;
@@ -1083,7 +1083,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
+    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }

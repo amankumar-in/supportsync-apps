@@ -16,6 +16,7 @@ import { Service } from './Service';
 import { ChargeFunding } from './ChargeFunding';
 import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
+import { fixFor } from './fixes';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { RecordsCard } from './RecordsCard';
 import { codeText, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, paths, PickTag, ReasonField, usePickLabel } from './shared';
@@ -53,7 +54,10 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
     other: f.code === 'possible_overlap' && open && (mayDecide || can('notes.cosign')) ? <Button size="small" onClick={() => setAsk('overlap')}>Decide</Button> : f.code === 'sensitive_disclosure' && can('phi.sensitive') ? <Button size="small" onClick={() => setAsk('disclosure')}>Record basis</Button>
       : f.code === 'manual_hold' && open && canEdit ? <Button size="small" onClick={() => setAsk('release')}>Release</Button> : f.code === 'ndc_missing' && open && canEdit ? <Button size="small" onClick={() => setAsk('drug')}>Add drug</Button> : undefined,
   }));
+  // The notice opens the form at the field it names. A second button for the same form would be a choice between two equal things.
+  const inNotice = canCorrect && shown.some((f) => fixFor(f, charge, { canCorrect })?.field);
   const items = ([
+    inNotice && { key: 'correct', label: 'Correct another field', onClick: () => onCorrect(null) },
     open && canEdit && { key: 'recheck', label: 'Check again', onClick: () => void run(() => billingPost(`/charges/${charge.id}/recheck`), 'Charge checked') },
     open && canEdit && !charge.manual_hold && { key: 'hold', label: 'Put on hold', onClick: () => setAsk('hold') },
     open && canEdit && takesDrug(charge) && { key: 'drug', label: charge.ndc ? 'Edit drug' : 'Add drug', onClick: () => setAsk('drug') },
@@ -72,7 +76,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   const money = ([['Expected', charge.expected], ['Allowed', charge.allowed], ['Paid', charge.paid], ['Adjusted', charge.adjusted], ['Member owes', charge.patient_responsibility], ['Written off', charge.written_off], ['Copay', charge.copay_due]] as const).filter(([k, v]) => k === 'Expected' || Number(v)).map(([k, v]) => [k, <Money key={k} value={v} />] as [string, React.ReactNode]);
   return (
     <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">Charge {charge.number}<PickTag list="line_status" value={charge.status} /></span>} extra={<MoreActions items={items} />}
-      footer={main || canCorrect ? <div className="ss-drawer-footer">{canCorrect && <Button onClick={() => onCorrect(null)}>Correct</Button>}{main}</div> : null}>
+      footer={main || (canCorrect && !inNotice) ? <div className="ss-drawer-footer">{canCorrect && !inNotice && <Button onClick={() => onCorrect(null)}>Correct</Button>}{main}</div> : null}>
       <div className="bl-charge-head">
         <div><h2>{codeText(charge) || !charge.charge_label ? <Service row={charge} inline /> : charge.charge_label}</h2>
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>

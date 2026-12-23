@@ -2,8 +2,8 @@
 import type { Audience } from './audience.js';
 import type { BucketSpec, CalcSpec, ChartType, GroupSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
-/** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
-export const SENT = ['submitted', 'accepted', 'adjudicated'];
+/** What billing figures count is written down in billing, once: the billing pages use the same rules (billing/figures.ts). */
+export { ANSWERED, DECIDED, FIRST_ANSWERED, OPEN_WITH_PAYER, PAID_CLAIMS, SENT, TROUBLE } from '../billing/figure-rules.js';
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {
@@ -14,7 +14,11 @@ export function normalizeDefinition(partial: Partial<ReportDefinition> & { objec
   };
 }
 
-export interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience }
+export interface LibraryReport {
+  key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience;
+  /** Views (library-views.ts): the report it belongs to, what its cut is called there, its place, and a name it had before that people may still search for. */
+  viewOf?: string; viewName?: string; viewPos?: number; formerly?: string;
+}
 export const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
 export const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
 export const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });
