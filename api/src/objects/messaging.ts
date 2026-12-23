@@ -4,7 +4,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
-import { area, bool, datetime, json, num, pick, ref, tags, text, user } from './helpers.js';
+import { area, bool, datetime, email, json, num, pick, ref, tags, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
@@ -32,10 +32,11 @@ defineObject({
     json('member_ids', 'Members'), pick('assignment_method', 'Assignment method', 'queue_assignment', { default: 'manual' }),
     num('first_response_minutes', 'First response target (minutes)', { min: 1, max: 43200 }),
     num('max_open_per_person', 'Maximum open per user', { min: 1, max: 500 }),
+    email('email_address', 'Email address', { help: 'Email to this address comes to this inbox, and answers go back to it.' }), text('from_name', 'Sender name', { maxLength: 60, help: 'Shown as the sender of email from this inbox.' }),
     multiCategories(), bool('is_default', 'Default inbox'), bool('active', 'Active', { default: true }),
     text('rr_last_user_id', 'Last assigned user', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'categories', 'is_default', 'active'] }],
+  sections: [{ key: 'main', label: 'Team inbox', columns: 2, fields: ['name', 'description', 'assignment_method', 'first_response_minutes', 'max_open_per_person', 'email_address', 'from_name', 'categories', 'is_default', 'active'] }],
   listColumns: ['name', 'assignment_method', 'first_response_minutes', 'is_default', 'active'],
 });
 

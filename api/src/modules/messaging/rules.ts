@@ -216,8 +216,13 @@ export const itemWords = (link: string, lang: Lang, count = 1) => {
   return { sms, subject: lang === 'es' ? 'Notificación nueva' : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar.\n\nInicie sesión para ver: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to see: ${link}` };
 };
 
+/** Under every email: who it is from, the agency's own notice, and how to stop email. */
+export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null): string => {
+  const stop = lang === 'es' ? unsubscribeUrl ? `Para no recibir más correos, abra ${unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : unsubscribeUrl ? `To stop getting email from us, open ${unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
+  return `${name}\n${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
+};
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
-export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; lang?: Lang }): { subject: string | null; body: string } {
+export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
   const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
@@ -227,8 +232,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
     return { subject: null, body: text };
   }
-  const stop = lang === 'es' ? options.unsubscribeUrl ? `Para no recibir más correos, abra ${options.unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : options.unsubscribeUrl ? `To stop getting email from us, open ${options.unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
-  const footer = `\n\n--\n${name}\n${stop}`;
+  const footer = `\n\n--\n${emailFoot(name, lang, options.unsubscribeUrl, options.notice)}`;
   if (purpose === 'sensitive' || purpose === 'secure_prompt') {
     const neutral = neutralEmail(name, options.link, lang);
     return { subject: neutral.subject, body: neutral.body + footer };
@@ -277,7 +281,7 @@ export interface SendInput {
   /** The staff member's own words (before the agency name and opt-out wording are added). */
   body: string;
   /** The exact text that would leave (after composeOutside). */
-  outsideBody?: string;
+  outsideBody?: string; /** The subject of an email: it is read on lock screens too. */ subject?: string | null;
   fromApprovedTemplate: boolean;
   now: Date;
   urgent?: { reason: string | null } | null;
@@ -384,7 +388,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         fail('wording', 'Texts must use an approved template. Pick a template, or send a secure message instead.');
       }
       // 9. Details that belong in the secure inbox.
-      const details = purpose === 'secure_prompt' || purpose === 'sensitive' ? [] : detectDetails(input.outsideBody ?? input.body);
+      const details = purpose === 'secure_prompt' || purpose === 'sensitive' ? [] : detectDetails(`${input.subject ?? ''}\n${input.outsideBody ?? input.body}`);
       if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message instead.`);
       // 10. Agency name and opt-out wording in every text.
       const text = input.outsideBody ?? input.body;

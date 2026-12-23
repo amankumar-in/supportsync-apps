@@ -3,10 +3,13 @@
 // message is marked "simulated", and the screens say plainly that the channel is not connected.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { env } from '../../env.js';
+import { splitQuoted } from './rich-text.js';
 
 export interface OutboundMessage {
   id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; from?: string | null;
-  attachments?: Array<{ filename: string; content_type?: string; content: string }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
+  /** Email only. */ cc?: string[]; bcc?: string[]; html?: string | null; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
+  /** `content` is text, or the bytes of a file. */
+  attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }
 export interface DeliveryResult { ok: boolean; providerId: string | null; status: 'sent' | 'delivered' | 'failed'; error: string | null; retry: boolean; simulated: boolean }
 export interface DeliveryAdapter {
@@ -62,6 +65,12 @@ export const twilioAdapter: DeliveryAdapter = {
   },
 };
 
+/** "Harbor Care <mail@example.org>": the name an email shows, with the connected address. */
+export const namedSender = (name: string | null | undefined, from: string): string => {
+  const address = /<([^>]+)>/.exec(from)?.[1] ?? from.trim(); const plain = [...(name ?? '')].filter((ch) => ch >= ' ').join('').replace(/["<>\\]/g, '').trim();
+  return plain ? `"${plain}" <${address}>` : from;
+};
+
 export const resendAdapter: DeliveryAdapter = {
   key: 'resend', label: 'Resend', channel: 'email', live: true,
   get from() { return env.MAIL_FROM ?? null; },
@@ -72,8 +81,9 @@ export const resendAdapter: DeliveryAdapter = {
       response = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': message.id },
         body: JSON.stringify({
-          from: message.from || env.MAIL_FROM, to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.headers ? { headers: message.headers } : {}),
-          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content, 'utf8').toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
+          from: message.from || namedSender(message.fromName, env.MAIL_FROM), to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.html ? { html: message.html } : {}),
+          ...(message.cc?.length ? { cc: message.cc } : {}), ...(message.bcc?.length ? { bcc: message.bcc } : {}), ...(message.replyTo ? { reply_to: [message.replyTo] } : {}), ...(message.headers ? { headers: message.headers } : {}),
+          ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
         }),
         signal: AbortSignal.timeout(20_000),
       });
@@ -142,22 +152,34 @@ export function validSvixSignature(secret: string | null | undefined, headers: {
   return headers.signature.split(' ').some((part) => { const [version, value] = part.split(','); return version === 'v1' && Boolean(value) && safeEqual(value!, expected); });
 }
 
-/** Reads the text of an email Resend received (the webhook carries only its details). */
-export async function fetchReceivedEmail(emailId: string, fetchImpl: typeof fetch = fetch): Promise<{ text: string; html: string | null } | null> {
+export interface ReceivedEmail {
+  text: string; html: string | null; from: string | null; cc: string[]; to: string[]; replyTo: string[]; headers: Record<string, string>; subject: string | null; messageId: string | null;
+  authentication: { spf?: string; dkim?: string; dmarc?: string } | null; files: Array<{ id: string; name: string; mime: string; size: number; inline: boolean }>;
+}
+/** Reads an email Resend received (the webhook carries only its details). */
+export async function fetchReceivedEmail(emailId: string, fetchImpl: typeof fetch = fetch): Promise<ReceivedEmail | null> {
   if (!env.RESEND_API_KEY) return null;
   try {
     const response = await fetchImpl(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}`, { headers: { authorization: `Bearer ${env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(20_000) });
     if (!response.ok) return null;
-    const data = (await response.json()) as { text?: string | null; html?: string | null };
-    const text = data.text?.trim() || (data.html ?? '').replace(/<style[\s\S]*?<\/style>/gi, '').replace(/<br\s*\/?>/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim();
-    return { text, html: data.html ?? null };
+    const data = (await response.json()) as { text?: string | null; html?: string | null; from?: string; to?: string[]; cc?: string[]; reply_to?: string[]; headers?: Record<string, string> | null; subject?: string | null; message_id?: string | null;
+      authentication?: ReceivedEmail['authentication']; attachments?: Array<{ id: string; filename?: string | null; content_type?: string | null; content_disposition?: string | null; content_id?: string | null; size?: number }> };
+    return {
+      text: data.text?.trim() ?? '', html: data.html ?? null, from: data.from ?? null, cc: data.cc ?? [], to: data.to ?? [], replyTo: data.reply_to ?? [], subject: data.subject ?? null, messageId: data.message_id ?? null, authentication: data.authentication ?? null,
+      headers: Object.fromEntries(Object.entries(data.headers ?? {}).map(([k, v]) => [k.toLowerCase(), String(v)])),
+      files: (data.attachments ?? []).map((a, i) => ({ id: a.id, name: a.filename?.trim() || `File ${i + 1}`, mime: a.content_type || 'application/octet-stream', size: a.size ?? 0, inline: a.content_disposition === 'inline' && Boolean(a.content_id) })),
+    };
+  } catch { return null; }
+}
+/** The bytes of one file of a received email. Null when it could not be read: the message says so. */
+export async function fetchReceivedFile(emailId: string, fileId: string, fetchImpl: typeof fetch = fetch): Promise<Buffer | null> {
+  if (!env.RESEND_API_KEY) return null;
+  try {
+    const about = await fetchImpl(`https://api.resend.com/emails/receiving/${encodeURIComponent(emailId)}/attachments/${encodeURIComponent(fileId)}`, { headers: { authorization: `Bearer ${env.RESEND_API_KEY}` }, signal: AbortSignal.timeout(20_000) });
+    const url = about.ok ? ((await about.json()) as { download_url?: string }).download_url : null; if (!url?.startsWith('https://')) return null;
+    const file = await fetchImpl(url, { signal: AbortSignal.timeout(60_000) }); return file.ok ? Buffer.from(await file.arrayBuffer()) : null;
   } catch { return null; }
 }
 
 /** Removes the quoted earlier messages from an email reply so the thread shows only what is new. */
-export function stripQuotedReply(text: string): string {
-  const lines = text.replace(/\r\n/g, '\n').split('\n');
-  const cut = lines.findIndex((line) => /^On .{5,200} wrote:\s*$/.test(line.trim()) || /^-{2,}\s*Original Message\s*-{2,}/i.test(line.trim()) || /^From: .+/.test(line.trim()) && lines.indexOf(line) > 0 && /^(Sent|Date): /m.test(lines.slice(lines.indexOf(line), lines.indexOf(line) + 4).join('\n')));
-  const kept = (cut > 0 ? lines.slice(0, cut) : lines).filter((line, i, arr) => !(line.trim().startsWith('>') && arr.slice(i).every((l) => l.trim().startsWith('>') || !l.trim())));
-  return kept.join('\n').trim();
-}
+export const stripQuotedReply = (text: string): string => splitQuoted(text).text;

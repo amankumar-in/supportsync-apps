@@ -10,7 +10,10 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
-import { adapterFor, simulators } from './adapters.js';
+import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
+import { copyProblems, senderOf, type Copy } from './email.js';
+import { fileBytes, filesById } from './files.js';
+import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
@@ -21,7 +24,7 @@ import { unsafeAddress } from '../programs/reach.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
-  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null; related_id?: string | null;
+  meta: Record<string, unknown>; attachments: Array<{ filename: string; content_type?: string; content: string }> | null; member_id: string | null; user_id: string | null; created_by: string | null; related_id?: string | null; cc?: Copy[] | null; bcc?: Copy[] | null; html?: string | null;
 }
 
 async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 'blocked', fields: { error?: string | null; providerId?: string | null; simulated?: boolean; body?: string; subject?: string | null }): Promise<void> {
@@ -75,7 +78,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
   if (off) { await query(`update outbox_message set next_attempt_at = $2, error = $3, attempts = greatest(attempts - 1, 0) where id = $1`, [row.id, new Date(now().getTime() + 5 * 60_000), off.message]); return; }
   const system = row.kind === 'optout_confirmation' || row.kind === 'help_reply' || row.meta.staff === true;
-  let body = row.body; let subject = row.subject;
+  let body = row.body; let subject = row.subject; let html = row.html ?? null; let copies = { cc: row.cc ?? [], bcc: row.bcc ?? [] };
 
   if (!system) {
     // An opt-out covers every message to the number or address, whichever part of the product queued it.
@@ -94,7 +97,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const } : {}),
+      excludeOutboxId: row.id, answer: row.meta.answer === true ? true : undefined, signature: (row.meta.signature as string | null) ?? null, doc: (row.meta.doc as RichDoc | undefined) ?? null, signatureDoc: (row.meta.signature_doc as RichDoc | undefined) ?? null, copies: copies.cc.length + copies.bcc.length > 0, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : typeof row.meta.broadcast_id === 'string' ? { topic: 'notices' as const } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {
@@ -108,15 +111,36 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       return;
     }
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
-    if (built.outside) { body = built.outside.body; subject = built.outside.subject; }
+    if (built.outside) { body = built.outside.body; subject = built.outside.subject; html = built.outside.html ?? null; }
+    // A copy whose permission ended while the message waited is left out; the others still get it, and the conversation says so.
+    const all = [...copies.cc, ...copies.bcc];
+    if (all.length) {
+      const [thread] = await query<{ member_id: string | null }>(`select member_id from o_conversation where id = $1`, [row.meta.thread_id]);
+      const problems = await copyProblems(agency, all, { purpose: (row.meta.purpose as Purpose) ?? 'operational', body, subject, about: person.memberId ?? thread?.member_id ?? null, toAddress: address });
+      for (const copy of all) { const unsafe = problems.has(copy.address) || copy.userId ? null : await unsafeAddress(row.agency_id, row.member_id, copy.address); if (unsafe) problems.set(copy.address, `${copy.name}: ${unsafe}`); }
+      if (problems.size) {
+        const stays = (c: Copy) => !problems.has(c.address); copies = { cc: copies.cc.filter(stays), bcc: copies.bcc.filter(stays) };
+        await query(`update msg_message set cc = $2, bcc = $3 where id = $1`, [row.meta.message_id, JSON.stringify(copies.cc), JSON.stringify(copies.bcc)]);
+        if (typeof row.meta.thread_id === 'string') await addEvent(row.agency_id, row.meta.thread_id, `A copy was left out when the email went. ${[...problems.values()].join(' ')}`, null);
+      }
+    }
   }
   // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
   const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
   const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
   const adapter = held ? simulators[channel] : adapterFor(channel);
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
-  const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  const thread = channel === 'email' && typeof row.meta.thread_id === 'string' ? (await query<{ id: string; queue_id: string | null }>(`select id, queue_id from o_conversation where id = $1`, [row.meta.thread_id]))[0] : null; const agency = thread ? await loadAgency(row.agency_id) : null;
+  const sender = thread && agency ? await senderOf(agency, thread) : null;
+  // The mail program of the reader puts this answer under the email it answers.
+  const [last] = thread ? await query<{ key: string }>(`select meta->>'provider_id' as key from msg_message where thread_id = $1 and channel = 'email' and direction = 'in' and meta->>'provider_id' like '<%>' order by created_at desc limit 1`, [thread.id]) : [];
+  const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};
+  const oneClick = copies.cc.length + copies.bcc.length === 0;
+  const kept = Array.isArray(row.meta.files) ? await filesById(row.agency_id, row.meta.files as string[]) : []; const files: NonNullable<OutboundMessage['attachments']> = [];
+  try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
+  if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
+  const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated }).catch(() => undefined);
@@ -135,7 +159,7 @@ export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<
   const rows = await query<OutboxRow>(
     `update outbox_message set attempts = attempts + 1, next_attempt_at = $2
       where id in (select id from outbox_message where status = 'queued' and coalesce(next_attempt_at, scheduled_at, send_after, created_at) <= $1 order by created_at limit ${Math.floor(limit)} for update skip locked)
-      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id`,
+      returning id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by, related_id, cc, bcc, html`,
     [at, new Date(at.getTime() + 5 * 60_000)]);
   for (const row of rows) {
     try { await deliverOne({ ...row, meta: row.meta ?? {} }, fetchImpl); }

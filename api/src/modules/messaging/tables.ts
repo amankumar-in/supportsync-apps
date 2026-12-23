@@ -14,6 +14,8 @@ registerDdl(
   ...['to_address text', 'subject text', 'error text', 'provider_id text', 'related_object text', 'related_id uuid', 'member_id uuid', 'user_id text', 'kind text',
     `attachments jsonb not null default '[]'`, `meta jsonb not null default '{}'`, 'send_after timestamptz', 'scheduled_at timestamptz', 'sent_at timestamptz', 'delivered_at timestamptz',
     'created_by text', 'attempts integer not null default 0', 'next_attempt_at timestamptz'].map((column) => `alter table outbox_message add column if not exists ${column}`),
+  // An email may carry copies and its formatted form.
+  ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'html text'].map((column) => `alter table outbox_message add column if not exists ${column}`),
   `alter table outbox_message alter column "to" drop not null`,
   `create index if not exists outbox_message_due_idx on outbox_message (status, next_attempt_at) where status = 'queued'`,
   `create index if not exists outbox_message_provider_idx on outbox_message (provider_id) where provider_id is not null`,
@@ -29,6 +31,8 @@ registerDdl(
      scheduled_at timestamptz, sent_at timestamptz, delivered_at timestamptz, created_at timestamptz not null, deleted_at timestamptz)`,
   // When the person opened a secure message in the member app.
   `alter table msg_message add column if not exists read_at timestamptz`,
+  // Copies: [{name, address, object?, id?, userId?}]. `doc` and `quoted` hold formatted words as known parts (rich-text.ts), never HTML.
+  ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'doc jsonb', 'quoted jsonb'].map((column) => `alter table msg_message add column if not exists ${column}`),
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
   `create index if not exists msg_message_search_idx on msg_message using gin (to_tsvector('simple', coalesce(subject, '') || ' ' || body))`,
   `create index if not exists msg_message_outbox_idx on msg_message (outbox_id) where outbox_id is not null`,
@@ -45,6 +49,13 @@ registerDdl(
   `create index if not exists msg_thread_link_record_idx on msg_thread_link (agency_id, object, record_id)`,
   `create table if not exists msg_presence (
      agency_id uuid not null, thread_id uuid not null, user_id text not null, user_name text, state text not null, at timestamptz not null, primary key (thread_id, user_id))`,
+
+  // What somebody is still writing: one answer per person and conversation, and any number of new messages. A shared one is written by the whole team inbox.
+  `create table if not exists msg_draft (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, thread_id uuid, user_id text not null, shared boolean not null default false,
+     content jsonb not null default '{}', preview text, version integer not null default 1, updated_by text, updated_at timestamptz not null, created_at timestamptz not null)`,
+  `create unique index if not exists msg_draft_reply_idx on msg_draft (thread_id, user_id) where thread_id is not null`,
+  `create index if not exists msg_draft_user_idx on msg_draft (agency_id, user_id, updated_at desc)`,
 
   // ----- Permission, ownership and opt-out -----
   `create table if not exists msg_address (
@@ -81,6 +92,9 @@ registerDdl(
   `create table if not exists msg_user_setting (
      agency_id uuid not null references agency(id) on delete cascade, user_id text not null, signature text, out_of_office jsonb not null default '{}',
      notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,
+  // The signature with its formatting, and how long a message can be taken back after Send.
+  `alter table msg_user_setting add column if not exists signature_doc jsonb`,
+  `alter table msg_user_setting add column if not exists undo_seconds integer`,
 
   // ----- Broadcast results -----
   `create table if not exists msg_broadcast_recipient (
