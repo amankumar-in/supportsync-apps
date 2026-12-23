@@ -1,9 +1,11 @@
 // One task: change anything inline, tick and edit a checklist, open subtasks, comment with @mentions, and
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
-import { ArrowDownOutlined, ArrowUpOutlined, BellOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, RetweetOutlined } from '@ant-design/icons';
+import { DateInput } from '../../platform/FieldInput';
+import { ArrowDownOutlined, ArrowUpOutlined, BranchesOutlined, CheckOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Avatar, Button, Checkbox, DatePicker, Divider, Drawer, Empty, Input, InputNumber, Mentions, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, TimePicker, Tooltip, Typography } from 'antd';
+import { Alert, App, Avatar, Button, Checkbox, Divider, Drawer, Empty, Input, InputNumber, Mentions, Modal, Popover, Radio, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
@@ -140,7 +142,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div>
             <div><dt>Assigned to</dt><dd><Select size="small" showSearch={{ optionFilterProp: 'label' }} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div>
             <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" /><TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" /></dd></div>
-            <div><dt>Remind me</dt><dd><DatePicker size="small" showTime={{ use12Hours: true, format: 'h:mm a', minuteStep: 5 }} format="ddd, MMM D, h:mm a" value={t.remind_at ? dayjs(t.remind_at) : null} onChange={(d) => void save({ remind_at: d ? d.toISOString() : null }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" suffixIcon={<BellOutlined />} className="tk-date" /></dd></div>
+            <div><dt>Remind me</dt><dd><DateInput size="small" showTime value={t.remind_at ? String(t.remind_at) : undefined} onChange={(d) => void save({ remind_at: d }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" className="tk-date" /></dd></div>
             <div><dt>Repeats</dt><dd><RepeatPicker value={t.recurrence} disabled={!editable || fromWorkflow} onChange={(v) => void save({ recurrence: v }, v ? 'Repeat set' : 'Repeat removed')} /></dd></div>
             <div><dt>Priority</dt><dd><Select size="small" value={t.priority ?? 'normal'} onChange={(v) => void save({ priority: v })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Priority" /></dd></div>
             <div><dt>Type</dt><dd><Select size="small" value={t.type ?? undefined} onChange={(v) => void save({ type: v })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Type" /></dd></div>

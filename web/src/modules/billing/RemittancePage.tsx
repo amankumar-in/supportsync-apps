@@ -1,7 +1,8 @@
 // One remittance: the payment, each claim and line in plain words, posting, lines waiting for a match,
 // adjustments to the payment as a whole, the bank deposit and the file as received.
 import { BankOutlined, CopyOutlined, PrinterOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Badge, Button, Card, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { HoldMoney } from './PayerCredits';

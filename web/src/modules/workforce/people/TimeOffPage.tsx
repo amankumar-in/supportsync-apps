@@ -1,7 +1,8 @@
 // Staff › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
 // waiting for a manager to decide, a calendar of who is out in the coming weeks, and every request for managers.
 import { PlusOutlined } from '@ant-design/icons';
-import { Badge, Button, DatePicker, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Badge, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';

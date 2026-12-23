@@ -6,12 +6,13 @@
 import { useAssistantAnswers } from '../assistant/filled';
 import { CheckCircleFilled, ExclamationCircleFilled, FileDoneOutlined, PrinterOutlined, SendOutlined, SignatureOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, DatePicker, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, Modal, Progress, Radio, Segmented, Select, Skeleton, Space, Steps, Tag, Timeline, Tooltip, Typography, Upload } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, agencyDay } from '../../lib/format';
-import { UserInput } from '../../platform/FieldInput';
+import { UserInput, DateInput } from '../../platform/FieldInput';
 import { useMeta } from '../../lib/meta';
 import { errorText, fetchBytes, saveBytes, uploadFile } from '../documents/api';
 import { PdfPages, type PageInfo } from '../documents/PdfPages';
@@ -394,22 +395,22 @@ export function PlanFormPage() {
       </Modal>
 
       <Modal open={dialog === 'send'} title="Record submission" okText="Record submission" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { via: string; reference?: string; sentAt?: Dayjs }) => run('Submission recorded.', async () => set(await sendForm(id, { via: values.via, reference: values.reference ?? null, sentAt: values.sentAt ? values.sentAt.toISOString() : null }))))}>
+        onOk={() => void form.validateFields().then((values: { via: string; reference?: string; sentAt?: string }) => run('Submission recorded.', async () => set(await sendForm(id, { via: values.via, reference: values.reference ?? null, sentAt: values.sentAt ? values.sentAt : null }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Typography.Paragraph>SupportSync doesn't send this form. Send the final copy by {v.form.channel}, then record it here.</Typography.Paragraph>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="via" label="Submission method" initialValue="portal" rules={[{ required: true, message: 'Submission method is required.' }]}><Select options={ROUTES} /></Form.Item>
-          <Form.Item name="sentAt" label="Date submitted" initialValue={dayjs()} rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="sentAt" label="Date submitted" initialValue={dayjs().toISOString()} rules={[{ required: true, message: 'Date submitted is required.' }]}><DateInput showTime disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
           <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
 
       <Modal open={dialog === 'confirm'} title="Record plan acknowledgment" okText="Record acknowledgment" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reference: string; at?: Dayjs }) => run('Acknowledgment recorded.', async () => set(await acknowledgeForm(id, { reference: values.reference, at: values.at ? values.at.toISOString() : null }))))}>
+        onOk={() => void form.validateFields().then((values: { reference: string; at?: string }) => run('Acknowledgment recorded.', async () => set(await acknowledgeForm(id, { reference: values.reference, at: values.at ? values.at : null }))))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="reference" label="Confirmation number" rules={[{ required: true, whitespace: true, message: 'Confirmation number is required.' }]}><Input maxLength={200} /></Form.Item>
-          <Form.Item name="at" label="Acknowledgment date" initialValue={dayjs()} rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DatePicker showTime={{ format: 'h:mm A' }} format="MMM D, YYYY h:mm A" disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
+          <Form.Item name="at" label="Acknowledgment date" initialValue={dayjs().toISOString()} rules={[{ required: true, message: 'Acknowledgment date is required.' }]}><DateInput showTime disabledDate={(d) => d.isAfter(agencyDay(), 'day')} className="pf-wide" /></Form.Item>
         </Form>
       </Modal>
 

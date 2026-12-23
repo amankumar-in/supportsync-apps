@@ -1,9 +1,10 @@
 // One signature request. While it is a draft this is the builder (who signs, in what order, how they
 // prove who they are, and where each mark goes on the pages). Once sent it is the tracker.
+import { DateInput } from '../../../platform/FieldInput';
 import { CheckCircleTwoTone, CloseCircleTwoTone, CopyOutlined, DeleteOutlined, PlusOutlined, SafetyCertificateOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, DatePicker, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Switch, Tag, Timeline, Tooltip, Typography } from 'antd';
-import dayjs, { type Dayjs } from 'dayjs';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Switch, Tag, Timeline, Tooltip, Typography } from 'antd';
+import dayjs from 'dayjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -50,7 +51,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
   const [order, setOrder] = useState(request.order_mode);
   const [identity, setIdentity] = useState(request.identity_check);
   const [note, setNote] = useState(request.message ?? '');
-  const [expires, setExpires] = useState<Dayjs | null>(request.expires_at ? dayjs(request.expires_at) : null);
+  const [expires, setExpires] = useState<string | null>(request.expires_at ? String(request.expires_at) : null);
   const [remind, setRemind] = useState<number | null>(request.remind_every_days ?? 0);
   const [explain, setExplain] = useState(Boolean(request.require_explanation));
   const [verbal, setVerbal] = useState(Boolean(request.verbal_allowed));
@@ -135,7 +136,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
   };
 
   const body = () => ({
-    title: title.trim() || request.title, order_mode: order, identity_check: identity, message: note.trim() || null, expires_at: expires ? expires.toISOString() : null, remind_every_days: remind ?? 0,
+    title: title.trim() || request.title, order_mode: order, identity_check: identity, message: note.trim() || null, expires_at: expires, remind_every_days: remind ?? 0,
     ...(request.explanation.has_question ? { require_explanation: explain } : {}), ...(detail.settings.verbal_consent_allowed ? { verbal_allowed: verbal } : {}),
     signers: signers.map((s, index) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? index + 1, language: s.language ?? 'en' })),
     fields: fields.map((f) => ({ signer: signers.findIndex((s) => s.local === f.signer), choice: f.choice, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label.trim() || null })),
@@ -240,7 +241,7 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
                 <Select value={identity} onChange={(v) => { setIdentity(v); touch(); }} options={[{ value: 'none', label: 'None' }, { value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }, { value: 'code', label: 'One-time code' }]} />
               </Form.Item>
               <Form.Item label="Message to signers" className="ss-full" extra="Shown on the signing page. Do not include health information."><Input.TextArea value={note} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => { setNote(e.target.value); touch(); }} /></Form.Item>
-              <Form.Item label="Expires"><DatePicker className="ss-full" showTime={{ format: 'h:mm A', use12Hours: true, minuteStep: 15 }} format="MMM D, YYYY h:mm A" value={expires} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} onChange={(v) => { setExpires(v); touch(); }} /></Form.Item>
+              <Form.Item label="Expires"><DateInput showTime value={expires ?? undefined} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} onChange={(v) => { setExpires(v); touch(); }} /></Form.Item>
               <Form.Item label="Reminder interval (days)"><InputNumber className="ss-full" min={0} max={30} value={remind} onChange={(v) => { setRemind(v); touch(); }} /></Form.Item>
               <Form.Item label="Require explanation" className="ss-full" extra={request.explanation.has_question ? undefined : 'Requires a template with an explanation and a question.'}>
                 <Switch checked={explain} disabled={!request.explanation.has_question} onChange={(v) => { setExplain(v); touch(); }} aria-label="Require explanation" />

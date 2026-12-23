@@ -1,7 +1,8 @@
 // Find open time: choose what the visit needs, see when someone is free, and book it. Precedent: the "find next available"
 // search in athenaOne and Google Calendar's "Find a time". The times come from working hours, entries, buffers and holidays.
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, Checkbox, Drawer, Form, InputNumber, Select, TimePicker } from 'antd';
+import { Button, Checkbox, Drawer, Form, InputNumber, Select } from 'antd';
+import { TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useMeta } from '../../lib/meta';

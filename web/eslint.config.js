@@ -20,9 +20,12 @@ export default tseslint.config(
       // Loading a saved view or closing a drawer on navigation sets state from an effect on purpose.
       'react-hooks/set-state-in-effect': 'off',
       // One table for the product, so every row opens its record the same way (src/platform/DataTable.tsx).
-      'no-restricted-imports': ['error', { paths: [{ name: 'antd', importNames: ['Table'], message: 'Use DataTable from src/platform/DataTable and say what a row opens (or null).' }] }],
+      'no-restricted-imports': ['error', { paths: [
+        { name: 'antd', importNames: ['Table'], message: 'Use DataTable from src/platform/DataTable and say what a row opens (or null).' },
+        { name: 'antd', importNames: ['DatePicker', 'TimePicker'], message: 'Use the pickers of src/platform/pickers: with Ant\'s own a typed date can be lost.' },
+      ] }],
       '@typescript-eslint/no-unused-vars': ['error', { argsIgnorePattern: '^_', varsIgnorePattern: '^_' }],
     },
   },
-  { files: ['src/platform/DataTable.tsx'], rules: { 'no-restricted-imports': 'off' } },
+  { files: ['src/platform/DataTable.tsx', 'src/platform/pickers.tsx'], rules: { 'no-restricted-imports': 'off' } },
 );

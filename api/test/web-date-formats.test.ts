@@ -8,3 +8,9 @@ it('no date picker accepts a two-digit year while a person is typing', () => {
   const shared = readFileSync(path.join(src, 'lib/dates-input.ts'), 'utf8'); const list = /DATE_FORMATS = \[([^\]]*)\]/.exec(shared)![1]!.match(/'[^']+'/g)!.map((f) => f.slice(1, -1)); expect(list.length).toBeGreaterThan(4); expect(list.filter((f) => !f.includes('YYYY'))).toEqual([]);
   const wrong = files(src).filter((f) => /<(DatePicker|DatePicker\.RangePicker)[^>]*format=\{?\[?['"][^'"]*(?<!Y)YY(?!Y)/.test(readFileSync(f, 'utf8'))).map((f) => path.relative(src, f)); expect(wrong).toEqual([]);
 });
+it('every screen uses the shared pickers, where a typed date counts as soon as the field is left', () => {
+  const own = files(src).filter((f) => !f.endsWith(path.join('platform', 'pickers.tsx')) && /import\s*\{[^}]*\b(DatePicker|TimePicker)\b[^}]*\}\s*from 'antd'/.test(readFileSync(f, 'utf8'))).map((f) => path.relative(src, f)); expect(own).toEqual([]);
+});
+it('a time is never finished before AM or PM is typed', () => {
+  const shared = readFileSync(path.join(src, 'lib/dates-input.ts'), 'utf8'); const times = /TIME_FORMATS = \[([^\]]*)\]/g; const lists = [...shared.matchAll(times)].map((m) => m[1]!); expect(lists.length).toBe(2); expect(lists.join(',')).not.toMatch(/H:mm|HH/);
+});

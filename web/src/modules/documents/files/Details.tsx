@@ -2,7 +2,8 @@
 // records it is attached to, and its signature requests and sends.
 import { DeleteOutlined, DownloadOutlined, RollbackOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, DatePicker, Descriptions, Drawer, Empty, Form, Input, Select, Skeleton, Space, Switch, Tabs, Tag, Timeline, TreeSelect, Typography, Upload } from 'antd';
+import { Alert, App, Button, Descriptions, Drawer, Empty, Form, Input, Select, Skeleton, Space, Switch, Tabs, Tag, Timeline, TreeSelect, Typography, Upload } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';

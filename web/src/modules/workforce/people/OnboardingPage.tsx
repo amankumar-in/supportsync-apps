@@ -2,7 +2,8 @@
 // each item with who does it and when it is due, templates for new hires and for people leaving, and a warning
 // about what depends on a person before their offboarding starts.
 import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useState } from 'react';

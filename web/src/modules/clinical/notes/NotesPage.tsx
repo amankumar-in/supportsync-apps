@@ -2,7 +2,8 @@
 import { NOT_IN_CHART } from './data';
 import { agencyDay } from '../../../lib/format';
 import { PlusOutlined, SearchOutlined, SettingOutlined, TeamOutlined } from '@ant-design/icons';
-import { Alert, Button, DatePicker, Input, Segmented, Select, Tabs, Typography } from 'antd';
+import { Alert, Button, Input, Segmented, Select, Tabs, Typography } from 'antd';
+import { DatePicker } from '../../../platform/pickers';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';

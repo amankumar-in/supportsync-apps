@@ -3,7 +3,8 @@
 // (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
 import { CheckOutlined, RetweetOutlined, UndoOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, DatePicker, Tag, Tooltip } from 'antd';
+import { App, Button, Tag, Tooltip } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';

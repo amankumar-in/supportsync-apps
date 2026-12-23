@@ -1,4 +1,5 @@
-import { Button, DatePicker, Input, InputNumber, Radio, Select, Switch, TimePicker } from 'antd';
+import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
+import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
 import { agencyNow, fromAgencyWall, toAgencyWall } from '../lib/agencyTime';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -8,25 +9,24 @@ import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
 import type { FieldDef, Filter } from '../lib/types';
 import { ListInput } from './ListInput';
-import { DATE_FORMATS, DATETIME_FORMATS, typedDate } from '../lib/dates-input';
+import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
-export function DateInput({ value, onChange, id, disabled, showTime }: InputProps<string> & { showTime?: boolean }) {
+/** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
+export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, 'aria-label': label }: InputProps<string> & { showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
   const { meta } = useMeta();
   const tz = meta.agency.timezone;
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
   const shown = value ? (showTime ? toAgencyWall(value, tz) : dayjs(value)) : null;
   const pick = (date: Dayjs | null) => onChange?.(date ? (showTime ? fromAgencyWall(date, tz) : date.format('YYYY-MM-DD')) : null);
-  // The picker hands over a typed date a moment after the field is left. Someone who types a date and selects Save at once would be told that it is missing.
   return (
     <DatePicker
-      onBlur={(e) => { const date = typedDate(e.target, showTime ? DATETIME_FORMATS : DATE_FORMATS); if (date && !(shown && date.isSame(shown, showTime ? 'minute' : 'day'))) pick(date); }}
       id={id}
       disabled={disabled}
-      className="ss-full"
+      className={className} disabledDate={disabledDate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
-      format={showTime ? DATETIME_FORMATS : DATE_FORMATS}
+      format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}
       showNow={false}
       showToday={false}

@@ -1,6 +1,7 @@
 // Claims: every claim by where it is in its life, with search, filters, bulk check, approve and batch, and export.
 import { CheckOutlined, CheckSquareOutlined, DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TagsOutlined, RedoOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, DatePicker, Dropdown, Input, InputNumber, Select, Space, Switch, Tabs, Typography } from 'antd';
+import { Alert, App, Badge, Button, Checkbox, Dropdown, Input, InputNumber, Select, Space, Switch, Tabs, Typography } from 'antd';
+import { DatePicker } from '../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
