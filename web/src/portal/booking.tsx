@@ -98,6 +98,7 @@ export function BookPage() {
       <BackLink to="/my/appointments" label={t.backVisits} />
       <h1 className="pt-hello">{t.bookWhat}</h1>
       {again && first.error && <Alert type="info" showIcon title={say(first.error, t)} className="ss-gap-bottom" />}
+      {!q.data.pages.length && !q.data.groups.length && <Card><p className="pt-quiet">{t.bookNone}</p></Card>}
       {q.data.pages.map((p) => (
         <Card key={p.page_id} title={q.data.pages.length > 1 ? p.title : undefined}>
           {(p.description || p.site) && <p className="pt-quiet">{[p.description, p.site].filter(Boolean).join(' · ')}</p>}

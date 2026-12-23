@@ -20,11 +20,13 @@ import { SharedDocuments } from './SharedDocuments';
 import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 
+const CHECK_STEPS: Record<string, string> = { details: 'Contact details', coverage: 'Insurance', medicines: 'Medicines and allergies' };
 interface Overview {
+  checkins: Array<{ visit: string; step: string; ok: boolean; note: string | null; by: string | null; proxy: boolean; at: string }>;
   member: { id: string; name: string; email: string | null; has_date_of_birth: boolean; old_enough: boolean; min_age: number; safety_hold: boolean; is_minor_consent: boolean; reads_spanish: boolean };
-  todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
+  todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; due_days?: number | null; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
-  invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
+  invites: Array<{ id: string; kind: 'link' | 'assisted' | 'sheet'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; may_be_told: { words: string; basis: string } | null; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; account_id: string | null; working_scopes: string[]; last_seen_at: string | null; episodes: string[]; proof: string | null; checked_by_name: string | null; approved_at: string | null; approved_by_name: string | null; can_approve: boolean; expired: boolean } }>;
   episodes: Array<{ id: string; number: string; program: string | null; label: string; open: boolean; sensitive: boolean; never: boolean }>;
   settings: { proof_policy: Record<string, string | undefined> };
@@ -36,7 +38,8 @@ interface Overview {
 }
 interface Thread { messages?: Array<{ id: string; conversation_id: string; direction: 'in' | 'out'; author_name: string; author_role: string | null; body: string; created_at: string; read_at: string | null; files: Array<{ id: string; name: string }> }> }
 
-const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance' };
+const SCOPES: Record<string, string> = { appointments: 'Appointments', todos: 'To do', messages: 'Messages', documents: 'Documents', care_plan: 'Care plan and care team', health: 'Medications and test results', billing: 'Billing', coverage: 'Insurance', notes: 'Visit notes and safety plans' };
+const PRESETS: Array<[string, string[]]> = [['Full', Object.keys(SCOPES)], ['Limited', ['appointments', 'todos']], ['Scheduling and billing', ['appointments', 'billing']]];
 const BASES: Record<string, string> = { parent_guardian_of_minor: 'Parent or guardian of minor', conservator: 'Conservator', court_order: 'Court order', member_choice: 'Chosen by the member' };
 /** How grants recorded before conservator and court order were told apart are shown; not offered for a new one. */
 const OLD_BASES: Record<string, string> = { conservator_or_court: 'Conservator or court order' };
@@ -60,7 +63,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string } | null>(null);
+  const [link, setLink] = useState<{ url: string; emailed: boolean; expires: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null } | null>(null);
   // One form per dialog: a shared one carried the last dialog's answers into the next.
   const [code, setCode] = useState<string | null>(null);
   const [codeForm] = Form.useForm();
@@ -94,7 +97,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   // Who said it: what a member or helper sends stays "not verified" until a named person verifies it (PORT-085, PORT-086).
   // That answers are the member's own word, and not verified, is said once above the list. A row names only what differs.
   const said = (t: Overview['todos'][number]) => [t.status === 'verified' ? `Verified by ${t.verified_by_name}` : null,
-    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Helper: ${t.responded_name}` : null, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
+    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Entered by proxy: ${t.responded_name}` : null, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
   // What the member sent is opened before it is accepted, the same way as in the review queue.
   const review = async (itemId: string) => {
     const found = (await api<{ items: ReviewItem[] }>(`/api/members/portal-queue?member=${id}`)).items.find((x) => x.id === itemId);
@@ -126,12 +129,23 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
             ...(d.account.closed_at ? [{ key: 'closed', label: 'Closed', children: `${formatDate(d.account.closed_at)}${d.account.closed_reason ? ` · ${d.account.closed_reason}` : ''}` }] : []),
           ]} />
         ) : <Typography.Paragraph type="secondary">{waiting ? `Invitation pending · Expires ${formatDateTime(waiting.expires_at)}` : 'No member website account'}</Typography.Paragraph>}
-        {link && (
-          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.</>} closable onClose={() => setLink(null)} />
+        {link?.sheet && (
+          <Modal open title="Access sheet" onCancel={() => setLink(null)} footer={[<Button key="print" type="primary" onClick={() => window.print()}>Print</Button>]}>
+            <div className="ps-sheet">
+              <h2>{d.member.name}</h2>
+              <p>1. On a phone or computer, go to <strong>{new URL(link.sheet.path, window.location.origin).href}</strong><br />1. En un teléfono o computadora, visite la dirección de arriba.</p>
+              <p>2. Type this code: / Escriba este código:</p>
+              <p className="ps-sheet-code">{link.sheet.code}</p>
+              <p>The code works once, until {formatDateTime(link.expires)}. Keep this paper private.<br />El código sirve una sola vez. Guarde esta hoja en privado.</p>
+            </div>
+          </Modal>
+        )}
+        {link && !link.sheet && (
+          <Alert type="success" showIcon title={link.kind === 'assisted' ? 'Open this link on the member’s device' : link.emailed ? 'Invitation emailed' : 'Invitation link'} description={<><Typography.Text code copyable={{ icon: <CopyOutlined /> }} className="ps-link">{link.url}</Typography.Text><br />One-time link. Expires {formatDateTime(link.expires)}. Shown once.{link.code && <><br />They also need this code. Give it by phone or on paper, never in a text or email:<Typography.Title level={3} copyable>{link.code}</Typography.Title></>}</>} closable onClose={() => setLink(null)} />
         )}
         {d.invites.filter((i) => !i.contact_id).length > 0 && (
           <ul className="ps-list">{d.invites.filter((i) => !i.contact_id).slice(0, 4).map((i) => (
-            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
+            <li key={i.id}><span>{i.kind === 'assisted' ? 'In person' : i.kind === 'sheet' ? 'Printed sheet' : `Email link: ${i.email ?? 'member'}`} · {formatDateTime(i.created_at)} · {i.created_by_name}</span><span className="ps-actions"><Tag color={i.state === 'waiting' ? 'gold' : i.state === 'used' ? 'green' : 'default'} variant="filled">{{ waiting: 'Pending', used: 'Used', cancelled: 'Canceled', expired: 'Expired' }[i.state]}</Tag>{editable && i.state === 'waiting' && <Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/invites/${i.id}/revoke`, { json: {} }), 'Invitation canceled')}>Cancel invitation</Button>}</span></li>
           ))}</ul>
         )}
       </section>
@@ -166,6 +180,10 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </section>
 
+      {d.checkins.length > 0 && <section className="ps-card" aria-label="Check-ins before visits">
+        <Typography.Title level={5}>Check-ins before visits</Typography.Title>
+        <ul className="ps-list">{d.checkins.map((c) => <li key={`${c.visit}:${c.step}`}><span><Typography.Text strong>{CHECK_STEPS[c.step]}</Typography.Text><Typography.Text type={c.ok ? 'secondary' : 'warning'} className="ps-block">{c.ok ? 'No change' : `Changed: ${c.note}`} · {c.proxy ? `Entered by proxy: ${c.by}` : c.by} · {formatDateTime(c.at)}</Typography.Text></span></li>)}</ul>
+      </section>}
       <section className="ps-card" aria-label="To do">
         {d.change && (
           <div className="ps-change" role="group" aria-label="New contact details">
@@ -216,17 +234,17 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {
-          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind === 'assisted' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
-          if (result) setLink({ url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
+        onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted' | 'sheet'; email?: string; identity_method?: string; send?: boolean }) => {
+          const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind !== 'link' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
+          if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={inviteForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>
           <Form.Item name="kind" label="Method">
-            <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }]} />
+            <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
           </Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
-            {({ getFieldValue }) => (getFieldValue('kind') === 'assisted' ? (
+            {({ getFieldValue }) => (getFieldValue('kind') !== 'link' ? (
               <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
             ) : (
               <>
@@ -270,6 +288,8 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         {dialog?.kind === 'grant' && (
           <Form form={grantForm} layout="vertical" requiredMark={false} initialValues={{ scopes: dialog.grant?.scopes ?? [], basis: dialog.grant?.basis ?? 'member_choice', episodes: dialog.grant?.episodes ?? [], proof: dialog.grant?.proof ?? '', expires_on: dialog.grant?.expires_on ? dayjs(dialog.grant.expires_on) : null }}>
+            {/* The usual levels, as starting points: what is ticked below is what is saved (PORT-054). */}
+            <div className="ps-actions">{PRESETS.map(([label, scopes]) => <Button key={label} size="small" onClick={() => grantForm.setFieldValue('scopes', scopes.filter((s) => dialog.ceiling.includes(s)))}>{label}</Button>)}</div>
             <Form.Item name="scopes" label="Access" extra="Helpers never see the member’s own messages or items the member marked private.">
               <Checkbox.Group className="ps-choices" options={dialog.ceiling.map((s) => ({ value: s, label: SCOPES[s] ?? s }))} />
             </Form.Item>
@@ -290,7 +310,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         onOk={() => void todoForm.validateFields().then((values: { kind: string; title: string; question?: string; detail?: string; due_on?: Dayjs | null; only_member?: boolean; template_id?: string; episode_id?: string; fact?: string }) => run(() => api(`/api/members/${id}/portal/todos`, { json: { kind: values.kind, title: values.title, question: values.question || null, detail: values.detail || null, due_on: values.due_on ? values.due_on.format('YYYY-MM-DD') : null, only_member: values.only_member === true, template_id: values.template_id && !values.template_id.startsWith('std:') ? values.template_id : null, episode_id: values.episode_id ?? null, fact: values.kind === 'confirm' ? values.fact ?? null : null } }), 'Sent'))}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={todoForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'answer' }}>
-          {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: x.detail ?? undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
+          {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ ...(x.due_days ? { due_on: agencyDay().add(x.due_days, 'day') } : {}), kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: x.detail ?? undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
           {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Alert className="ps-alert" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
           <Form.Item name="kind" label="Type"><Select disabled={d.todo_templates_only} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item name="title" label="Title" extra="Do not include a diagnosis or service name. The title can show on a lock screen." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} readOnly={d.todo_templates_only} /></Form.Item>

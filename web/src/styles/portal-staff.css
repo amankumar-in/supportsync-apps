@@ -11,6 +11,8 @@
 .ps-block { display: block; }
 .ps-answer { margin-top: 4px; padding: 6px 8px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); }
 .ps-link { word-break: break-all; }
+.ps-sheet-code { font-size: var(--ant-font-size-heading-2); font-weight: 600; letter-spacing: var(--ss-4); }
+@media print { body:has(.ps-sheet) .ant-modal-root { display: block !important; } body:has(.ps-sheet) .ant-modal-mask, body:has(.ps-sheet) .ant-modal-footer { display: none; } body:has(.ps-sheet) * { visibility: hidden; } body:has(.ps-sheet) .ant-tag { display: none; } body:has(.ps-sheet) .ps-sheet, body:has(.ps-sheet) .ps-sheet * { visibility: visible; } body:has(.ps-sheet) .ps-sheet { position: fixed; inset: 0; padding: var(--ss-32); } }
 .ps-alert { margin-bottom: 12px; }
 .ps-choices { display: grid; gap: 8px; }
 .ps-wide { width: 100%; }
@@ -40,3 +42,4 @@
 .ps-why summary { cursor: pointer; }
 .ps-review-file { display: block; max-width: 100%; margin: 0 auto var(--ss-12); }
 .ps-review-pdf { max-height: 50vh; overflow: auto; margin-bottom: var(--ss-12); }
+.pa-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 var(--ss-16); }

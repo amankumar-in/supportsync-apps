@@ -11,8 +11,11 @@ export class PortalError extends Error {
 /** The language the screen is set to. Every request says so, and the server answers in it. */
 let screenLanguage: 'en' | 'es' = 'en';
 export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
-const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}), ...(place ? { 'x-portal-account': place } : {}) });
 
+/** Which organization's pages are open, for a person with an account at more than one. */
+let place: string | null = sessionStorage.getItem('ss-portal-place');
+export const atPlace = (id: string) => { place = id; sessionStorage.setItem('ss-portal-place', id); };
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
@@ -28,12 +31,12 @@ async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
   return (strong || body?.code === 'prove_again') && await prover(strong) ? send() : response;
 }
 
-export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
+export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> } = {}): Promise<T> {
   let response: Response;
   try {
     response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
-      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
+      headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing(), ...init.headers },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
@@ -62,7 +65,7 @@ export async function portalFile(path: string): Promise<{ url: string; type: str
 }
 
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
-export interface Face { slug: string; name: string; phone: string | null; logo: string | null; logo_named?: boolean; color: string | null; quick_exit_url: string }
+export interface Face { slug: string; name: string | null; phone: string | null; logo: string | null; logo_named?: boolean; color: string | null; quick_exit_url: string }
 const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
 // Remembered while the page stays open: signing in moves to an address that no longer names the agency. Kept on the device only once the agency is known.
 let named = ofAddress();
@@ -72,12 +75,17 @@ export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  places?: Array<{ id: string; name: string }>;
+  place?: string;
+  confirm_contact?: boolean;
+  welcome_text?: string | null;
+  terms_due?: boolean;
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; logo_named?: boolean; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
-  quick_exit_url?: string; response_time_text?: string; refills?: boolean; is_adult?: boolean | null; billing?: boolean;
+  quick_exit_url?: string; response_time_text?: string; refills?: boolean; labels?: Record<string, string>; is_adult?: boolean | null; billing?: boolean;
 }
-export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
+export interface Todo { shows?: 'address' | 'phone' | 'email' | 'privacy_notice' | null; id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'rsvp' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; category: UploadCategory | null; at: string | null } | null; known?: string | null }
 export type UploadCategory = 'id' | 'insurance' | 'income' | 'directive' | 'other';
 export interface ToSign { id: string; source: 'sign'; title: string; due_on: string | null; needs_staff: boolean; /** The signer asked to sign on paper. */ paper?: boolean }
 export interface FormItem { id: string; source: 'form'; title: string; due_on: string | null; can_open: boolean }

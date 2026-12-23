@@ -413,7 +413,16 @@ export const readUpload = (agencyId: string, sha256: string) => readBlob(agencyI
 
 // ---------- Care plan and care team (clinical module) ----------
 
-const words = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
+/** A stored value in the reader's words. A code never reaches a member's screen, and Spanish gets Spanish. */
+const WORDS: Record<string, [string, string]> = {
+  staff: ['Your care team', 'Su equipo de cuidado'], family: ['Family or helper', 'Familia o ayudante'], outside_provider: ['Outside provider', 'Proveedor de otra oficina'],
+  not_started: ['Not started', 'Sin empezar'], in_progress: ['In progress', 'En curso'], on_hold: ['On hold', 'En pausa'], met: ['Met', 'Logrado'], partly_met: ['Partly met', 'Logrado en parte'], not_met: ['Not met', 'No logrado'], discontinued: ['Stopped', 'Terminado'],
+  planned: ['Planned', 'Planeado'], done: ['Done', 'Hecho'], cancelled: ['Canceled', 'Cancelado'],
+  'Lead care manager': ['Lead care manager', 'Coordinador principal'], 'Care manager': ['Care manager', 'Coordinador de cuidado'], Supervisor: ['Supervisor', 'Supervisor'], Clinician: ['Clinician', 'Profesional clínico'], 'Primary care provider': ['Primary care provider', 'Médico de cabecera'],
+  'Behavioral health provider': ['Behavioral health provider', 'Proveedor de salud mental'], Psychiatrist: ['Psychiatrist', 'Psiquiatra'], Specialist: ['Specialist', 'Especialista'], 'Housing provider': ['Housing provider', 'Ayuda con vivienda'], 'Probation or parole contact': ['Probation or parole contact', 'Contacto de libertad condicional'],
+  'Social worker': ['Social worker', 'Trabajador social'], 'Family supporter': ['Family supporter', 'Apoyo familiar'], Caregiver: ['Caregiver', 'Cuidador'], Pharmacy: ['Pharmacy', 'Farmacia'], 'Health plan contact': ['Health plan contact', 'Contacto del plan de salud'], 'School contact': ['School contact', 'Contacto de la escuela'], Other: ['Other', 'Otro'],
+};
+const words = (value: string | null | undefined, lang: string) => (value ? WORDS[value]?.[lang === 'es' ? 1 : 0] ?? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : null);
 
 /** Services whose very name says something a helper was not given. */
 const PRIVATE_SERVICES = new Set(['substance_use_treatment', 'mental_health_services', 'domestic_violence_services', 'sobering_center']);
@@ -453,8 +462,8 @@ async function sharedPlan(view: View) {
     return {
       available: true, shared: true, shared_on: plan.summary_shared_at, summary: plan.summary, in_your_words: plan.member_words, strengths: plan.strengths, started_on: plan.start_date, review_due: plan.review_due,
       goals: goals.map((g) => ({
-        id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status), target_date: g.target_date, progress: g.progress_pct,
-        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
+        id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status, view.lang), target_date: g.target_date, progress: g.progress_pct,
+        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type, view.lang), how_often: a.frequency, due: a.due_date, status: words(a.status, view.lang) })),
       })),
     };
   });
@@ -491,7 +500,7 @@ export async function careTeam(view: View) {
     const rules = await episodeRules(view);
     for (const person of extra.filter((x) => rules.see('care_plan', x.episode_id))) {
       if (person.user_id && (person.user_id === view.member.care_manager_id || person.user_id === view.member.backup_care_manager_id)) continue;
-      people.push({ name: person.name, role: words(person.role), phone: person.phone ?? null, lead: false });
+      people.push({ name: person.name, role: words(person.role, view.lang), phone: person.phone ?? null, lead: false });
     }
   }
   return { office, people };

@@ -10,7 +10,9 @@ import { followUp, loadMember, logEvent, NEUTRAL, portalCtx, type View } from '.
 export const PROFILE_FIELDS = ['preferred_name', 'pronouns', 'phone', 'email', 'street', 'unit', 'city', 'state', 'zip', 'mailing_street', 'mailing_unit', 'mailing_city', 'mailing_state', 'mailing_zip'] as const;
 type Field = (typeof PROFILE_FIELDS)[number];
 const HOME_FIELDS = ['street', 'unit', 'city', 'state', 'zip'];
-const HELD = new Set<string>(PROFILE_FIELDS.filter((f) => f !== 'preferred_name' && f !== 'pronouns'));
+// Phone and email are always checked first: they are how an account is recovered. For the rest the agency chooses (PORT-051).
+export const DIRECT_CHOICES = ['preferred_name', 'pronouns', 'home_address', 'mailing_address'] as const;
+const FIELDS_OF: Record<(typeof DIRECT_CHOICES)[number], string[]> = { preferred_name: ['preferred_name'], pronouns: ['pronouns'], home_address: HOME_FIELDS, mailing_address: ['mailing_street', 'mailing_unit', 'mailing_city', 'mailing_state', 'mailing_zip'] };
 const FIELD_NAMES: Record<Field, string> = { preferred_name: 'Preferred name', pronouns: 'Pronouns', phone: 'Phone', email: 'Email', street: 'Home address', unit: 'Home address', city: 'Home address', state: 'Home address', zip: 'Home address', mailing_street: 'Mailing address', mailing_unit: 'Mailing address', mailing_city: 'Mailing address', mailing_state: 'Mailing address', mailing_zip: 'Mailing address' };
 export interface EmergencyContact { first_name: string; last_name: string; relationship: string | null; phone: string }
 export type ProfileInput = Partial<Record<Field, string | null>> & { emergency?: EmergencyContact };
@@ -57,8 +59,9 @@ export async function saveProfile(view: View, input: ProfileInput) {
     if (!first || !last || !tidy(e.phone)) throw badRequest('Enter the first name, last name and phone number of your emergency contact.');
     person = { first_name: first, last_name: last, relationship: tidy(e.relationship), phone: tenDigits(e.phone) };
   }
-  const now_ = Object.fromEntries(Object.entries(patch).filter(([k]) => !HELD.has(k)));
-  const held = Object.fromEntries(Object.entries(patch).filter(([k]) => HELD.has(k))) as Record<string, string | null>;
+  const direct = new Set((view.settings.review_skip ?? ['preferred_name', 'pronouns']).flatMap((c) => FIELDS_OF[c as keyof typeof FIELDS_OF] ?? []));
+  const now_ = Object.fromEntries(Object.entries(patch).filter(([k]) => direct.has(k)));
+  const held = Object.fromEntries(Object.entries(patch).filter(([k]) => !direct.has(k))) as Record<string, string | null>;
   if (Object.keys(now_).length) await updateRecord(ctx, 'member', view.member.id, now_, { system: true, reason });
   const changeId = Object.keys(held).length ? await holdChange(view, held) : null;
   if (person) {
