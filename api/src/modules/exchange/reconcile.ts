@@ -57,7 +57,7 @@ export async function reconcile(ctx: Ctx, fileId: string): Promise<Reconciliatio
   const attempts = file.kind === 'CS_RTF' ? [] : await query<Contact>(
     `select 'attempt' as kind, o.id, o.member_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as date, o.method, null::text as number, o.outcome as status, o.billable
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id and e.deleted_at is null join o_program p on p.id = e.program_id
-      where o.agency_id = $1 and o.deleted_at is null and e.payer_id = $2 and p.type = 'ecm' and coalesce(o.method, '') <> 'mass' and (o.attempted_at at time zone $5)::date between $3::date and $4::date
+      where o.agency_id = $1 and o.deleted_at is null and e.payer_id = $2 and p.type = 'ecm' and coalesce(o.method, '') <> 'mass' and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and (o.attempted_at at time zone $5)::date between $3::date and $4::date
         and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [...args, tz]);
   const lines = await query<Line>(
     `select l.id, l.number, l.member_id, l.note_id, l.outreach_attempt_id, to_char(l.service_date, 'YYYY-MM-DD') as date, l.status, l.hold_reason, l.hold_detail, l.non_billable_reason, l.claim_id, c.number as claim_number, c.status as claim_status,

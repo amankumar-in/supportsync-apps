@@ -1,0 +1,4 @@
+import { pool, query } from '../db/client.js';
+const cols = await query<{ t: string; c: string }>(`select c.table_name as t, c.column_name as c from information_schema.columns c join information_schema.tables b on b.table_name = c.table_name and b.table_type = 'BASE TABLE' where c.table_schema = 'public' and c.data_type = 'text' and c.column_name ~ '^(subject|title|body|description|message|summary|reason|label|hold_reason|detail|text|note|suggestion|action_taken|change_reason|comment)$'`);
+for (const { t, c } of cols) for (const [k, re] of [['uuid', '[0-9a-f]{8}-[0-9a-f]{4}-'], ['short id', '\\([0-9a-f]{8}\\)'], ['code', '(^|[ (:“])[a-z]+_[a-z]+(_[a-z]+)*([ ):.,”]|$)']]) { const r = await query<{ v: string; n: number }>(`select left(max("${c}"), 170) as v, count(*)::int as n from "${t}" where "${c}" ~ $1`, [re]); if (r[0]!.n) console.log(`${t}.${c} [${k}] ${r[0]!.n}: ${r[0]!.v}`); }
+await pool.end();

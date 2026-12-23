@@ -41,7 +41,7 @@ export async function listRecordsRequests(view: View) {
       return {
         id: r.id, number: r.number, kind: r.kind, stage, requested_on: r.received_on, due_on: open ? r.due_on : null, done_on: r.completed_on,
         in_documents: stage === 'done' && r.delivery === 'member_app',
-        some_withheld: stage === 'done' && r.some_withheld === true,
+        some_withheld: view.self && stage === 'done' && r.some_withheld === true,
         second_review: r.second_decision ? 'decided' : r.second_review_on ? 'asked' : stage === 'done' && r.some_withheld === true && view.self ? 'can_ask' : null,
       };
     }),
