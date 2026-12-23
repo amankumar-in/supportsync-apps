@@ -49,4 +49,28 @@ registerDdl(
      seat_id uuid, speaker text not null, role text, language text, text text not null)`,
   `create index if not exists visit_caption_visit_idx on visit_caption (visit_id, at)`,
   `create index if not exists video_visit_member_idx on video_visit (agency_id, member_id, created_at desc)`,
+  // Where the session takes place: a video room, a phone call, or in person. Checks, recording and the note work the same way for each.
+  `alter table video_visit add column if not exists place text not null default 'video'`,
+  // Somebody said no when the recording was first asked for: this session is not recorded, however often it is asked again.
+  `alter table video_visit add column if not exists capture_declined jsonb`,
+  // One recording from start to stop: who agreed, every pause, how it ended, and what the person who took their agreement back wants done.
+  `create table if not exists visit_capture (
+     id uuid primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, started_at timestamptz not null, ended_at timestamptz, ended_reason text,
+     started_by text, started_by_name text, consents jsonb not null default '[]', pauses jsonb not null default '[]', withdrawn jsonb)`,
+  `create index if not exists visit_capture_visit_idx on visit_capture (visit_id, started_at)`,
+  `alter table visit_recording add column if not exists capture_id uuid`,
+  // Sound and words are kept sealed with the agency's own key. A row from before that is sealed by the hourly job.
+  `alter table visit_recording add column if not exists sealed boolean not null default false`,
+  `alter table visit_recording add column if not exists audio_deleted_at timestamptz`,
+  `alter table video_visit add column if not exists people jsonb`,
+  `alter table video_visit add column if not exists by_hand jsonb`,
+  `alter table video_visit add column if not exists consent_ask_at timestamptz`,
+  // The words of a recording. The machine's own text is version 1; every correction is a version more, with who made it.
+  `create table if not exists visit_transcript (
+     id uuid primary key default gen_random_uuid(), recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null, version int not null, source text not null, sealed bytea not null,
+     made_at timestamptz not null, made_by text, made_by_name text, unique (recording_id, version))`,
+  `create table if not exists visit_recording_share (recording_id uuid not null references visit_recording(id) on delete cascade, agency_id uuid not null, user_id text not null, shared_by text not null, reason text not null, shared_at timestamptz not null, primary key (recording_id, user_id))`,
+  `alter table visit_caption add column if not exists capture_id uuid`,
+  `alter table visit_caption add column if not exists seconds real`,
+  `alter table visit_caption add column if not exists sealed bytea`,
 );

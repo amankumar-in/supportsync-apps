@@ -483,6 +483,8 @@ export async function recordVerbal(ctx: Ctx, id: string, signerId: string, input
   const settings = documentSettings(ctx.agency);
   const { request, signer } = await staffSigner(ctx, id, signerId);
   if (!settings.verbal_consent_allowed) throw badRequest('Recording verbal consent is switched off for your agency.');
+  // The chart takes a verbal consent only with this second confirmation. Asked now, because after the answer is recorded the consent would be lost.
+  if ((request.payload as { kind?: string } | null)?.kind === 'consent_form') { const { settingsOf } = await import('../clinical/common.js'); if (!settingsOf(ctx).verbalConsentAccepted) throw badRequest('Verbal consents are not accepted on the chart yet. An administrator records that your plans accept them, in the care settings.'); }
   if (!request.verbal_allowed) throw badRequest('This document does not allow verbal consent. Use a signature or sign on paper.');
   if (signer.kind === 'staff') throw badRequest('Staff sign for themselves.');
   if (!input.script_read) throw badRequest('Confirm that you read the script to the person before recording their answer.');

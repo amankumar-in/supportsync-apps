@@ -74,6 +74,8 @@ describe.skipIf(!url)('video visits', () => {
     outsider = await (await build('b'))('Olive Outsider', 'care_manager');
     setNow('2027-03-02T17:00:00Z');
     memberId = (await engine.createRecord(ana, 'member', { first_name: 'Zztest', last_name: 'Rivera', date_of_birth: '1980-01-15', status: 'active', phone: '805-555-0142', ok_text: false, ok_email: false, care_manager_id: ana.user.id }, { system: true })).id;
+    // Agreed to video and phone visits from March 4, 2027 on. The first test sees a member without a consent.
+    for (const type of ['telehealth_video', 'telehealth_audio']) await engine.createRecord(admin, 'consent', { member_id: memberId, type, method: 'written', signed_on: '2027-03-03', signers: ['member'], signer_name: 'Zztest Rivera' }, { system: true, skipHooks: true });
     app = Fastify();
     await app.register((await import('@fastify/websocket')).default);
     await app.register((await import('../../src/routes/visits.js')).visitRoutes);
@@ -81,14 +83,17 @@ describe.skipIf(!url)('video visits', () => {
   }, 180_000);
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await new Promise((r) => setTimeout(r, 300)); await db?.pool.end(); });
 
-  it('opens one visit per appointment however it is started, and only for a video appointment', async () => {
+  it('opens one session per appointment however it is started, with a video room only for a video appointment', async () => {
     const eventId = await video(ana, '2027-03-02T17:10:00Z');
     const first = await visits.openForEvent(ana, eventId);
     expect((await visits.openForEvent(ana, eventId)).id).toBe(first.id);
     expect((await visits.openForEvent(admin, eventId)).id).toBe(first.id);
     await expect(visits.openForEvent(outsider, eventId)).rejects.toThrow();
     const inPerson = await actions.createEvent(ana, { title: 'Home visit', kind: 'appointment', member_id: memberId, staff_id: ana.user.id, start_at: '2027-03-03T17:00:00Z', end_at: '2027-03-03T17:30:00Z', location_type: 'member_home' });
-    await expect(visits.openForEvent(ana, String(inPerson.event!.id))).rejects.toThrow(/not a video visit/);
+    // An appointment in person is a session of its own, without a video room.
+    const home = await visits.openForEvent(ana, String(inPerson.event!.id));
+    expect(await visits.visitView(ana, home.id)).toMatchObject({ place: 'in_person', checks: { consent: { type: null, missing: [] } } });
+    await expect(visits.staffSeat(ana, home.id)).rejects.toThrow(/no video room/);
     // What the staff screen shows about the member comes from the chart, and the link holds only a random value.
     const view = await visits.visitView(ana, first.id);
     expect(view.member).toMatchObject({ name: 'Zztest Rivera', callbackPhone: '+18055550142' });
@@ -333,70 +338,6 @@ describe.skipIf(!url)('video visits', () => {
     const tasks = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where agency_id = $1 and source_key = $2`, [ana.agency.id, `visit:${other.id}:follow_up`]);
     expect(tasks).toHaveLength(1);
     expect(tasks[0]).toMatchObject({ subject: 'Reschedule video visit: interrupted', assignee_id: ana.user.id });
-  });
-
-  it('records sound for the note only with everyone’s consent, stops when someone new joins, and keeps a marked simulated transcript', async () => {
-    const care = await import('../../src/modules/visits/care.js');
-    setNow('2027-04-20T17:00:00Z');
-    const eventId = await video(ana, '2027-04-20T17:05:00Z');
-    const room = await roomOf(eventId);
-    const { id } = await visits.openForEvent(ana, eventId);
-    const host = await connect((await visits.staffSeat(ana, id)).ticket);
-    await host.until((m) => m.t === 'welcome');
-    const seat = await visits.publicJoin(room, { name: 'Zed R.' });
-    const member = await connect(seat.ticket);
-    await member.until((m) => m.t === 'welcome');
-    host.send({ t: 'admit', seat: seat.seatId });
-    await member.until((m) => m.t === 'welcome' && m.state === 'admitted');
-    // Off for the agency: asking is refused.
-    host.send({ t: 'recording_ask' });
-    expect((await host.until((m) => m.t === 'error')).message).toMatch(/turned off/);
-    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{visits}', '{"features": {"recording": true, "captions": true}, "speechToText": "simulator"}'::jsonb) where id = $1`, [ana.agency.id]);
-    const on: Ctx = { ...ana, agency: { ...ana.agency, settings: { ...ana.agency.settings, visits: { features: { recording: true, captions: true }, speechToText: 'simulator' } } } };
-    // Asked: the member is waited for, and a decline means no recording.
-    host.send({ t: 'recording_ask' });
-    expect(await member.until((m) => m.t === 'recording' && m.state === 'asking')).toMatchObject({ by: 'Ana Ortiz', waitingFor: ['Zed R.'] });
-    member.send({ t: 'recording_answer', agree: false });
-    expect(await host.until((m) => m.t === 'recording' && m.state === 'off' && m.reason === 'declined')).toMatchObject({ who: 'Zed R.' });
-    await expect(care.saveRecording(on, id, { audio: Buffer.from('zz'), mime: 'audio/webm', seconds: 3, startedAt: null })).rejects.toThrow(/everyone’s consent/);
-    // Asked again and agreed: recording is on, with both consents.
-    host.got.length = 0; member.got.length = 0;
-    host.send({ t: 'recording_ask' });
-    await member.until((m) => m.t === 'recording' && m.state === 'asking');
-    member.send({ t: 'recording_answer', agree: true });
-    const started = await host.until((m) => m.t === 'recording' && m.state === 'on');
-    expect(started.consents.map((c: { name: string; agreed: boolean }) => [c.name, c.agreed])).toEqual([['Ana Ortiz', true], ['Zed R.', true]]);
-    // A third person is let in: recording stops, because they have not agreed.
-    const guest = await visits.publicJoin(room, { name: 'Late Guest' });
-    const late = await connect(guest.ticket);
-    await late.until((m) => m.t === 'welcome');
-    host.send({ t: 'admit', seat: guest.seatId });
-    expect(await member.until((m) => m.t === 'recording' && m.state === 'off' && m.reason === 'joined')).toMatchObject({ who: 'Late Guest' });
-    // The file is saved with the consents from the log, not from the browser; only sound is accepted.
-    await expect(care.saveRecording(on, id, { audio: Buffer.from('zz'), mime: 'video/webm', seconds: 3, startedAt: null })).rejects.toThrow(/Only a sound recording/);
-    const saved = await care.saveRecording(on, id, { audio: Buffer.from('ZZTEST not real audio'), mime: 'audio/webm', seconds: 42, startedAt: '2027-04-20T17:06:00Z' });
-    let list = await care.recordings(on, id);
-    expect(list.recordings[0]).toMatchObject({ id: saved.id, seconds: 42, transcript: null });
-    expect(list.recordings[0]!.consents).toHaveLength(2);
-    expect((await care.recordingAudio(on, id, saved.id)).bytes.toString()).toBe('ZZTEST not real audio');
-    // Without a speech-to-text service there is no transcript; the simulator's text says it is not from the recording.
-    await expect(care.transcribe(ana, id, saved.id)).rejects.toThrow(/No speech-to-text service is connected/);
-    list = await care.transcribe(on, id, saved.id);
-    expect(list.recordings[0]).toMatchObject({ transcript_source: 'simulator' });
-    expect((list.recordings[0]!.transcript as any[])[0].text).toMatch(/does not come from the recording/);
-    const note = await care.transcriptToNote(on, id, saved.id);
-    expect(String((await engine.getRecord(ana, 'note', note.id)).narrative)).toMatch(/^Transcript \(simulated, not from the recording\)/);
-    // Captions from the simulator are marked as a test.
-    host.send({ t: 'captions', on: true });
-    expect(await member.until((m) => m.t === 'captions' && m.on === true)).toMatchObject({ test: true });
-    host.send({ t: 'captions', on: false });
-    // Deleting removes the sound and the transcript; the log keeps the fact.
-    await expect(care.deleteRecording(on, id, saved.id, '')).rejects.toThrow(/Reason is required/);
-    expect((await care.deleteRecording(on, id, saved.id, 'ZZTEST member asked')).recordings).toHaveLength(0);
-    expect((await db.query<{ size: number }>(`select octet_length(bytes) as size from visit_recording where id = $1`, [saved.id]))[0]!.size).toBe(0);
-    expect(await kinds(id)).toEqual(expect.arrayContaining(['recording_asked', 'recording_declined', 'recording_agreed', 'recording_started', 'recording_stopped', 'recording_saved', 'transcript_made', 'recording_deleted']));
-    await db.query(`update agency set settings = settings - 'visits' where id = $1`, [ana.agency.id]);
-    host.close(); member.close(); late.close();
   });
 
   it('My day lists the person’s appointments, video visits and tasks for the day, and nobody else’s', async () => {

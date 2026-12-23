@@ -20,7 +20,7 @@ route('POST /api/visits/:id/note', 'start_video_visit_note', 'Start a note from 
 route('GET /api/visits/:id/recordings', 'list_visit_recordings', 'List visit recordings', 'read', 'Lists recordings and transcripts of a visit. id: the visit.');
 route('POST /api/visits/:id/recordings/:rid/transcribe', 'transcribe_visit_recording', 'Transcribe a recording', 'change', 'Asks the agency\'s speech service to transcribe a recording. id: the visit. rid: the recording.');
 route('POST /api/visits/:id/recordings/:rid/to-note', 'put_transcript_in_note', 'Put a transcript into a note', 'draft', 'Copies a recording\'s transcript into the visit\'s draft note. id: the visit. rid: the recording.');
-route('POST /api/visits/:id/recordings/:rid/delete', 'delete_visit_recording', 'Delete a visit recording', 'final', 'Deletes a recording, with a reason. id: the visit. rid: the recording.');
+route('POST /api/visits/:id/recordings/:rid/delete', 'delete_visit_recording', 'Delete a visit recording', 'final', 'Deletes a recording, its sound only or its transcript only, with a reason. id: the visit. rid: the recording.', { fields: { part: 'all, audio or transcript' } });
 route('GET /api/visits/:id/live-transcript', 'get_live_transcript', 'Get a visit\'s live transcript', 'read', 'Returns the live transcript of a visit. id: the visit.');
 route('POST /api/visits/:id/live-transcript/to-note', 'put_live_transcript_in_note', 'Put the live transcript into a note', 'draft', 'Copies the live transcript into the visit\'s draft note. id: the visit.');
 route('POST /api/visits/:id/live-transcript/delete', 'delete_live_transcript', 'Delete the live transcript', 'final', 'Deletes the live transcript, with a reason. id: the visit.');
@@ -29,5 +29,5 @@ route('PATCH /api/visits/settings', 'update_video_visit_settings', 'Change video
 route('GET /api/visits/speech-health', 'get_speech_service_health', 'Check the speech service', 'read', 'Says whether the transcription service is working.');
 
 skip('file upload', 'POST /api/visits/:id/recordings');
-skip('file download', 'GET /api/visits/:id/recordings/:rid/audio');
+skip('file download', 'GET /api/visits/:id/recordings/:rid/audio', 'GET /api/visits/:id/recordings/:rid/transcript');
 skip('joins the live room or makes its link or passcode', 'POST /api/visits/:id/seat', 'POST /api/visits/:id/passcode', 'POST /api/visits/:id/guest-links');

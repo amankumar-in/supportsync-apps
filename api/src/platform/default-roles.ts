@@ -17,11 +17,15 @@ const clinicalGroups = { crm: 'edit', care: 'edit', work: 'full', clinical: 'edi
 
 /** Work the law keeps for licensed people. No role has it by being senior: an agency gives it to the staff who hold the license. */
 const LICENSED: string[] = ['meds.inject', 'orders.sign'];
+/** Taking a session recording or its words out of the app is off for every role until an agency decides otherwise. */
+const OFF_BY_DEFAULT: string[] = ['recordings.download', 'recordings.share', 'transcripts.export'];
+/** Never held by a trainee, whatever is ticked for the role. */
+export const NEVER_TRAINEE = OFF_BY_DEFAULT;
 
 export const roleTemplates: RoleTemplate[] = [
   { key: 'agency_admin', name: 'Agency Admin', description: 'Manages users, roles, settings, payers and customization. Sees everything.', recordAccess: 'all',
     groups: { crm: 'full', care: 'full', work: 'full', clinical: 'full', scheduling: 'full', documents: 'full', billing: 'full', compliance: 'full', workforce: 'full', setup: 'full', exchange: 'full', messaging: 'full', reports: 'full', foster: 'full' },
-    special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p)) },
+    special: specialPermissions.map((p) => p.key).filter((p) => !LICENSED.includes(p) && !OFF_BY_DEFAULT.includes(p)) },
   { key: 'supervisor', name: 'Supervisor', description: 'Assigns work, reviews and approves assessments, care plans and closures, co-signs notes.', recordAccess: 'all',
     groups: { ...clinicalGroups, care: 'full', clinical: 'full', workforce: 'edit', billing: 'view', exchange: 'edit', foster: 'full' }, objects: { exchange_profile: 'view', exchange_connection: 'view', exchange_mapping: 'view' },
     special: ['scheduling.reschedule', 'scheduling.cancel', 'scheduling.override_conflicts', 'scheduling.override_authorization', 'scheduling.manage_others', 'phi.sensitive', 'phi.break_glass', 'data.export', 'data.bulk_edit', 'data.restore', 'notes.sign', 'notes.cosign', 'notes.amend_signed', 'eligibility.run', 'reports.view', 'reports.build', 'audit.view', 'safety.lift_hold', 'foster.manage', 'meds.give', 'meds.manage'] },

@@ -2,6 +2,29 @@
 // where they are shown.
 import type { AgencyRow } from '../../lib/context.js';
 
+/** What can be captured in a session. Each is switched on by itself, and each has its own exceptions. */
+export const CAPTURES = ['recording', 'transcription', 'notes'] as const;
+export type Capture = (typeof CAPTURES)[number];
+/** Records that need the Privacy Officer's yes before a session about them may be captured. */
+export const TAGS = { safety_hold: 'Safety hold', minor_consent: 'Minor consent', part2: 'Substance use treatment (42 CFR Part 2)', restricted: 'Restricted note' } as const;
+export type Tag = keyof typeof TAGS;
+export interface Except { programs: string[]; roles: string[]; noteTypes: string[] }
+/** How long something captured is kept. The most specific rule counts; without a rule it stays until someone deletes it. */
+export interface KeepRule { what: 'audio' | 'transcript'; from: 'signed' | 'made'; days: number; program: string | null; noteType: string | null }
+export interface TagAllowed { recording: boolean; ai: boolean; by: string; at: string; /** Part 2 records: the lawyer who confirmed that a processor may receive them. */ lawyer: string | null }
+export interface CaptureSettings {
+  transcription: boolean; notes: boolean; except: Record<Capture, Except>;
+  /** Set by the Privacy Officer: nothing new is captured anywhere in the agency while this stands. */
+  stopped: { by: string; at: string; reason: string } | null;
+  tags: Partial<Record<Tag, TagAllowed>>;
+  /** What happens to the part already recorded when someone takes their agreement back. */
+  onWithdraw: 'ask' | 'keep' | 'delete';
+  keep: KeepRule[];
+  /** An AI draft nobody approved is deleted after this many days. */
+  draftDays: number;
+  /** Words the speech service should expect: programs, local agencies, medicines, staff names. Never a member's name. */
+  vocabulary: string[];
+}
 export interface VisitSettings {
   /** The join link opens this many minutes before the start. */
   opensMinutesBefore: number;
@@ -33,7 +56,9 @@ export interface VisitSettings {
    *  the agency records its lawyer's approval; until then consent is taken by staff, not on the join page. */
   consentText: { en: string; es: string };
   consentApprovedBy: string | null; consentApprovedOn: string | null;
+  capture: CaptureSettings;
 }
+const noExcept = (): Except => ({ programs: [], roles: [], noteTypes: [] });
 
 export const VISIT_DEFAULTS: VisitSettings = {
   opensMinutesBefore: 15, closesHoursAfter: 24, joinButtonMinutes: 10, lateAfterMinutes: 10, rejoinMinutes: 10, endWarningMinutes: 5,
@@ -44,6 +69,7 @@ export const VISIT_DEFAULTS: VisitSettings = {
   quickReplies: ['I am running about 5 minutes late.', 'I will be with you in a moment.', 'Please check that your camera and microphone are on.'],
   features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false }, speechToText: 'none', speechLanguage: 'auto',
   consentText: { en: '', es: '' }, consentApprovedBy: null, consentApprovedOn: null,
+  capture: { transcription: false, notes: false, except: { recording: noExcept(), transcription: noExcept(), notes: noExcept() }, stopped: null, tags: {}, onWithdraw: 'ask', keep: [], draftDays: 14, vocabulary: [] },
 };
 
 /** Which defaults came from a source and which are proposals not yet confirmed by the agency. */
@@ -52,12 +78,31 @@ export const VISIT_SETTING_NOTES: Record<string, string> = {
   closesHoursAfter: 'Proposed default (24 hours). Not confirmed.',
   joinButtonMinutes: 'Proposed default (10 minutes).',
   identifiersRequired: 'Off unless a program requires it. One county therapy program in the research asks for two.',
+  onWithdraw: 'Proposed default (ask the member). Not confirmed.',
+  keep: 'No retention period is set by the law sources on file. Your lawyer sets it. Not confirmed.',
+  draftDays: 'Proposed default (14 days). Not confirmed.',
   consentText: 'Use only wording your lawyer approved. Until approval is recorded, members are not asked to accept consent on the join page; staff take it.',
 };
 
 const num = (v: unknown, fallback: number, min: number, max: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.min(max, Math.max(min, Math.round(v))) : fallback);
 const two = (v: unknown, fallback: { en: string; es: string }) => { const o = (v ?? {}) as Record<string, unknown>; return { en: typeof o.en === 'string' ? o.en.slice(0, 4000) : fallback.en, es: typeof o.es === 'string' ? o.es.slice(0, 4000) : fallback.es }; };
 const list = (v: unknown, fallback: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 200)).slice(0, 20) : fallback);
+
+const day = (v: unknown) => (typeof v === 'string' ? v : '');
+function captureSettings(raw: unknown): CaptureSettings {
+  const c = (raw ?? {}) as Record<string, any>; const d = VISIT_DEFAULTS.capture;
+  const names = (v: unknown) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.length > 0))].slice(0, 200) : []);
+  return {
+    transcription: c.transcription === true, notes: c.notes === true,
+    except: Object.fromEntries(CAPTURES.map((k) => [k, { programs: names(c.except?.[k]?.programs), roles: names(c.except?.[k]?.roles), noteTypes: names(c.except?.[k]?.noteTypes) }])) as Record<Capture, Except>,
+    stopped: c.stopped?.at ? { by: day(c.stopped.by), at: day(c.stopped.at), reason: day(c.stopped.reason) } : null,
+    tags: Object.fromEntries(Object.keys(TAGS).flatMap((t) => { const a = c.tags?.[t]; return a?.at ? [[t, { recording: a.recording === true, ai: a.ai === true, by: day(a.by), at: day(a.at), lawyer: day(a.lawyer) || null }]] : []; })),
+    onWithdraw: c.onWithdraw === 'keep' || c.onWithdraw === 'delete' ? c.onWithdraw : d.onWithdraw,
+    keep: Array.isArray(c.keep) ? c.keep.filter((r: KeepRule) => ['audio', 'transcript'].includes(r?.what) && ['signed', 'made'].includes(r?.from) && Number.isInteger(r?.days) && r.days >= 0).map((r: KeepRule) => ({ what: r.what, from: r.from, days: Math.min(r.days, 36500), program: r.program || null, noteType: r.noteType || null })).slice(0, 100) : [],
+    draftDays: num(c.draftDays, d.draftDays, 1, 365),
+    vocabulary: Array.isArray(c.vocabulary) ? [...new Set(c.vocabulary.filter((x: unknown): x is string => typeof x === 'string' && x.trim().length > 0).map((x: string) => x.trim().slice(0, 60)))].slice(0, 200) as string[] : [],
+  };
+}
 
 export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSettings {
   const raw = ((agency.settings ?? {}) as Record<string, unknown>).visits as Record<string, unknown> | undefined ?? {};
@@ -77,5 +122,6 @@ export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSetting
     consentText: two(raw.consentText, d.consentText),
     consentApprovedBy: typeof raw.consentApprovedBy === 'string' && raw.consentApprovedBy.trim() ? raw.consentApprovedBy.trim().slice(0, 200) : null,
     consentApprovedOn: typeof raw.consentApprovedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.consentApprovedOn) ? raw.consentApprovedOn : null,
+    capture: captureSettings(raw.capture),
   };
 }

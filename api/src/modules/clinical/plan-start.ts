@@ -83,11 +83,11 @@ const flat = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, '').rep
 async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): Promise<Pick<Proposal, 'goals' | 'no_need' | 'made_from'>> {
   const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers, notesOf } = await import('../ai/write.js'); const { aiSettings } = await import('../ai/settings.js'); const { agencyPicklists } = await import('../../platform/engine.js'); const { count } = await import('../../lib/words.js');
   if (!aiSettings(ctx.agency).drafts.care_plan) throw forbidden('Your agency has turned AI care plan drafts off.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, episode.member_id); const notes = await notesOf(reader, String(episode.member_id), { limit: 15 });
-  // A transcript is read by the AI only when the member agreed to AI help with their records.
-  const talks = reader.can('note.view') ? await query<Row>(`select r.started_at, r.transcript from visit_recording r join video_visit v on v.id = r.visit_id where r.agency_id = $1 and v.member_id = $2 and r.deleted_at is null and r.transcript is not null and exists (select 1 from o_consent c where c.agency_id = $1 and c.member_id = $2 and c.type = 'ai_assistance' and c.status in ('active', 'expiring') and c.deleted_at is null) order by r.started_at desc limit 3`, [ctx.agency.id, episode.member_id]) : [];
+  // A transcript is read by the AI only when the member agreed to AI help with their records, and this person may read it.
+  const { sessionWords } = await import('../visits/recordings.js'); const talks = await sessionWords(reader, String(episode.member_id), 3);
   const text = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v ?? '')); const sources = [
     ...notes.map((n) => ({ kind: 'note' as const, label: `Note of ${longDay(n.service_date)}`, path: `/notes/${n.id}`, text: [n.narrative, n.member_response, n.plan, n.template_answers ? text(n.template_answers) : null, ...(n.amendments ?? [])].filter(Boolean).join('\n') })),
-    ...talks.map((t) => ({ kind: 'transcript' as const, label: `Transcript of ${longDay(new Date(t.started_at), ctx.agency.timezone)}`, path: null, text: text(t.transcript).slice(0, 12_000) })),
+    ...talks.map((t) => ({ kind: 'transcript' as const, label: `Transcript of ${longDay(new Date(t.started_at), ctx.agency.timezone)}`, path: null, text: t.text.slice(0, 12_000) })),
     ...(assessment && reader.can('form_response.view') ? [{ kind: 'assessment' as const, label: assessment.label, path: assessment.path, text: assessment.text }] : []),
   ].filter((s) => s.text.trim()).map((s, i) => ({ ...s, key: `R${i + 1}` }));
   if (!sources.length) throw badRequest('There are no signed notes, transcripts or assessment to read yet. Start from a template instead.');
