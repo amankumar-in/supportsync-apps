@@ -136,6 +136,9 @@ registerDdl(
      channel_id uuid not null references chat_channel(id) on delete cascade, agency_id uuid not null, user_id text not null, last_read_at timestamptz, muted boolean not null default false,
      joined_at timestamptz not null, primary key (channel_id, user_id))`,
   `create index if not exists chat_member_user_idx on chat_member (agency_id, user_id)`,
+  // Who has the product open in front of them, for the presence dot in staff chat. One line per person, no history.
+  `create table if not exists staff_presence (
+     agency_id uuid not null references agency(id) on delete cascade, user_id text not null, seen_at timestamptz not null, primary key (agency_id, user_id))`,
   `create table if not exists chat_message (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel_id uuid not null references chat_channel(id) on delete cascade, parent_id uuid, user_id text not null,
      body text not null, attachments jsonb not null default '[]', mentions text[] not null default '{}', reactions jsonb not null default '{}', reply_count integer not null default 0,

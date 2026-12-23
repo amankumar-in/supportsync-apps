@@ -86,6 +86,7 @@ export async function messagingRoutes(app: FastifyInstance) {
 
   app.get('/api/messaging/counts', async (request) => {
     const ctx = await requireMember(request);
+    await chat.markPresent(ctx);
     if (!ctx.can('conversation.view')) return { counts: null, chatUnread: await chat.chatUnread(ctx) };
     return { counts: await svc.viewCounts(ctx), chatUnread: await chat.chatUnread(ctx) };
   });
@@ -462,7 +463,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Staff chat -----
   app.get('/api/chat/channels', async (request) => {
     const ctx = await requireMember(request);
-    return { channels: await chat.listChannels(ctx), me: ctx.user.id };
+    return { channels: await chat.listChannels(ctx), me: ctx.user.id, present: await chat.presentNow(ctx) };
   });
   app.post('/api/chat/channels', async (request, reply) => {
     const ctx = await requireMember(request);
