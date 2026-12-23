@@ -164,7 +164,7 @@ export async function logFile(ctx: Ctx, userId: string, format: 'csv' | 'pdf', f
   const { hoursLog, toCsv } = await import('./service.js'); const rows = (await hoursLog(ctx, userId)).filter((r) => r.status !== 'corrected' && (!from || r.date >= from) && (!to || r.date <= to)).sort((a, b) => a.date.localeCompare(b.date));
   const [who] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]); const settings = await loadWorkforceSettings(ctx.agency.id);
   const category = await labelOf(ctx.agency.id, 'wf_hours_category'); const shape = await labelOf(ctx.agency.id, 'supervision_format'); const state = await labelOf(ctx.agency.id, 'wf_hours_status');
-  const head = ['Date', 'Category', 'Hours', 'Supervisor', 'Format', 'Status']; const lines = rows.map((r) => [readableDay(r.date), category(r.category), String(r.hours), r.supervisor ?? '', shape(r.format), state(r.status ?? 'draft')]);
+  const head = ['Date', 'Category', 'Hours', 'Supervisor', 'Format', 'Status']; const lines = rows.map((r) => [readableDay(r.date), category(r.category), String(r.hours), r.supervisor ?? '', shape(r.format), `${r.corrects_id && r.status !== 'approved' ? 'Correction, ' : ''}${state(r.status ?? 'draft')}`]);
   const approved = rows.filter((r) => r.status === 'approved'); const sum = (list: typeof rows) => round(list.reduce((n, r) => n + r.hours, 0));
   const totals: Array<[string, string]> = [['Approved hours', String(sum(approved))], ['Approved supervision hours', String(sum(approved.filter((r) => settings.supervisionCategories.includes(r.category ?? ''))))]];
   const period = from || to ? `${from ? readableDay(from) : 'Start'} to ${readableDay(to ?? agencyToday(ctx))}` : 'All dates';
