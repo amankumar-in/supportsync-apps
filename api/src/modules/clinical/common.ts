@@ -1,7 +1,7 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
 import { supervisorFor } from '../workforce/supervisor.js';
-import { plainWords } from '../../lib/words.js';
+import { plainWords, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -35,6 +35,8 @@ export async function logEvent(ctx: Ctx, object: string, record: { id: string; _
 export interface TaskInput {
   subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
   type?: string; description?: string | null; source: string; source_key?: string | null;
+  /** The organization, contact, lead or opportunity it is about. */
+  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id', string>>;
 }
 /** Creates a task. With a source key, an open task with the same key is reused instead of creating a second one. */
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
@@ -43,9 +45,9 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
   }
   return createRecord(ctx, 'task', {
-    subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
-    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ?? null,
-    source: input.source, source_key: input.source_key ?? null, status: 'open',
+    subject: usDays(input.subject).slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
+    member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ? usDays(input.description) : null,
+    source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links,
   }, { system: true });
 }
 export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
@@ -55,7 +57,7 @@ export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
 
 /** In-app notification. Text must be neutral: no member name and no health detail. */
 export async function notify(ctx: Ctx, userId: string | null | undefined, title: string, body: string, link?: string): Promise<void> {
-  if (!userId || userId === ctx.user.id) return; plainWords('A notification', title, body);
+  if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body);
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
   if (!member.length) return;
   await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);

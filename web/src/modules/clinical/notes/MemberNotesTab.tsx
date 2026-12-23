@@ -71,9 +71,9 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
           <Badge count={authorId ? 1 : 0}><Button>Filter</Button></Badge>
         </Popover>
         <span className="cl-grow" />
-        {can('note.create') && (
-          <MoreActions items={[{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }]} />
-        )}
+        <MoreActions items={can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : []}>
+          <Link to={`/o/member/${memberId}/notes-report`}><Button>Notes report</Button></Link>
+        </MoreActions>
       </div>
       {ecm && <CoreServices episodeId={ecm.id} />}
       {notes.error

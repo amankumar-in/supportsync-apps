@@ -17,6 +17,25 @@ import { CONSENT_NAMES_ES } from './standard.js';
 type Row = Record<string, unknown>;
 export interface MyConsent { id: string; type: string; name: string; status: string; signed_on: string | null; ends_on: string | null; ended_on: string | null; signed_by: string | null; answers: Array<{ question: string; answer: string }>; recipient: string | null; copy_id: string | null; can_stop: 'now' | 'sign' | null; revocation_waiting: boolean; /** False when the form has no approved Spanish and is shown in English. */ translated: boolean }
 
+const SIX_POINTS: Record<FormLanguage, { title: string; body: string }> = {
+  english: { title: 'Signing on a screen instead of paper', body: [
+    'You can have paper instead. You do not have to sign on a screen. You can ask for a paper copy to sign by hand.',
+    'You can change your mind. You can take back this agreement later. Ask the agency whether any conditions or fees apply. Documents you already signed stay signed.',
+    'What you are agreeing to. You agree to read and sign documents from this agency on a screen, until you take this back.',
+    'How to take it back or update your details. Turn it off here, under Consents, or tell the agency. Also tell them if your email address or phone number changes.',
+    'How to get a paper copy. Ask the agency for a paper copy of anything you sign here. Ask them whether there is a fee.',
+    'What you need. A phone, tablet or computer with a current web browser and an internet connection. To keep a copy you need to be able to open or print a PDF file.',
+  ].join('\n\n') },
+  spanish: { title: 'Firmar en pantalla en lugar de papel', body: [
+    'Puede usar papel. No tiene que firmar en pantalla. Puede pedir una copia en papel para firmar a mano.',
+    'Puede cambiar de opinión. Puede retirar este acuerdo más adelante. Pregunte a la agencia si hay condiciones o cargos. Los documentos que ya firmó siguen firmados.',
+    'Lo que usted acepta. Usted acepta leer y firmar en pantalla los documentos de esta agencia, hasta que retire este acuerdo.',
+    'Cómo retirarlo o actualizar sus datos. Desactívelo aquí, en Consentimientos, o avise a la agencia. Avise también si cambia su correo electrónico o su número de teléfono.',
+    'Cómo obtener una copia en papel. Pida a la agencia una copia en papel de lo que firme aquí. Pregunte si hay algún cargo.',
+    'Lo que necesita. Un teléfono, tableta o computadora con un navegador actualizado y conexión a internet. Para guardar una copia debe poder abrir o imprimir un archivo PDF.',
+  ].join('\n\n') },
+};
+
 const own = (view: View) => { if (!view.self) throw notFound('Consent'); };
 const canSee = (view: View) => view.self && allowed(view, { scope: 'documents' }).allow;
 const ctxOf = (view: View) => portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id, ['consent.view', 'consent.edit', 'consent.create', 'member.view', 'signature_request.view', 'signature_request.create', 'document.view', 'document.create']);
@@ -46,7 +65,8 @@ export async function myConsents(view: View, language: FormLanguage) {
       copy_id: (r.copy_id as string | null) ?? null, can_stop: !live || type === 'privacy_notice' ? null : isAscmi(type) ? 'sign' : 'now', revocation_waiting: waiting.some((w) => w.id === r.id),
     };
   });
-  const terms = await agreementText(view.agency, view.member as never, language);
+  // Somebody who took the agreement back must be able to give it again, so without the agency's own approved wording the product's six points are shown.
+  const terms = await agreementText(view.agency, view.member as never, language) ?? (agreement.state === 'withdrawn' ? SIX_POINTS[language] : null);
   return { consents, electronic: { on: agreement.state === 'given', since: agreement.state === 'given' ? agreement.on : null, terms: terms && { title: terms.title, body: terms.body } } };
 }
 
@@ -54,11 +74,16 @@ export async function myConsents(view: View, language: FormLanguage) {
 async function startForMember(view: View, form: ConsentForm, words: FormLanguage, reads: FormLanguage, more: { revokes?: string } = {}) {
   const ctx = ctxOf(view); const member = await getRecord(ctx, 'member', view.member.id, { audit: false, system: true });
   const request = await makeRequest(ctx, member, form, words, [{ kind: 'member', name: String(member._name), member_id: view.member.id, email: (member.email as string | null) ?? null, phone: (member.phone as string | null) ?? null, language: reads === 'spanish' ? 'es' : 'en' }], { packet: randomUUID(), position: 1, fromMemberApp: true, ...more });
-  await sendRequest(ctx, request.id, { quiet: true, inPerson: true });
+  await sendRequest(ctx, request.id, { quiet: true, inPerson: true }).catch(async (error: unknown) => {
+    if ((error as { code?: string }).code !== 'paper_only') throw error;
+    await sendRequest(ctx, request.id, { paper: true });
+    await followUp(view, 'Give this member a paper form to sign', 'They started a form on the member website, and they take documents on paper.', 'follow_up', `consent_paper:${request.id}`);
+    throw conflict('You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.');
+  });
   return request;
 }
 
-export type VisitConsent = 'telehealth_video' | 'telehealth_audio';
+export type VisitConsent = 'telehealth_video' | 'telehealth_audio' | 'text_messaging';
 /** The form a member can sign before a video or phone visit, with the language it can be given in. Null when the consent is on
  *  file, or when the agency has no usable wording: staff then ask for it at the start of the visit. */
 export async function visitConsentForm(view: View, type: VisitConsent, language: FormLanguage): Promise<{ form: ConsentForm; language: FormLanguage } | null> {

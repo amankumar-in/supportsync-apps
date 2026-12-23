@@ -207,10 +207,10 @@ export function noteAging(dueAt: Date, at: Date): { bucket: AgingBucket; hoursLe
 export const signedNoteFields = [
   'member_id', 'episode_id', 'program_id', 'type', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service',
   'site_id', 'participants', 'core_services', 'narrative', 'member_response', 'plan', 'billable', 'service_code', 'modifiers', 'units', 'diagnosis_code',
-  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id',
+  'encounter_status', 'template_form_id', 'template_version', 'content', 'shared_section', 'goal_links', 'group_session_id', 'copied_from_note_id', 'next_steps', 'attached', 'interventions', 'responses', 'funding_source_id',
 ] as const;
-/** Fields added later. They are covered by the signature when they hold something, so earlier signatures still verify. */
-export const laterSignedFields = ['interventions', 'responses', 'funding_source_id'] as const;
+/** Added later: left out of the hash while they are empty, so that notes signed before keep their hash. */
+const LATER = new Set<string>(['next_steps', 'attached', 'interventions', 'responses', 'funding_source_id']);
 
 function canonical(value: unknown): unknown {
   if (value instanceof Date) return value.toISOString();
@@ -226,13 +226,12 @@ export const hashOf = (content: unknown): string => createHash('sha256').update(
 export function noteContentHash(note: Record<string, unknown>): string {
   const content: Record<string, unknown> = {};
   for (const key of signedNoteFields) {
-    let value = note[key];
+    let value = note[key]; if (LATER.has(key) && (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length))) continue;
     if (key === 'service_date') value = toDay(value);
     if ((key === 'start_time' || key === 'end_time') && typeof value === 'string') value = value.slice(0, 5);
     if ((key === 'duration_minutes' || key === 'units' || key === 'template_version') && value !== null && value !== undefined && value !== '') value = Number(value);
     content[key] = value ?? null;
   }
-  for (const key of laterSignedFields) { const v = note[key]; if (v !== null && v !== undefined && v !== '' && !(Array.isArray(v) && !v.length)) content[key] = v; }
   return hashOf(content);
 }
 
@@ -480,6 +479,8 @@ export function mayShare(consents: ConsentFacts[], request: {
     if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
     return { allowed: true, reason: 'The member is covered by the AB 133 form, which allows this kind of information to be shared with Care Partners for care coordination without extra consent.', basis: 'ab133', consent_id: ascmi.id ?? null, next: null };
   }
+  // The form lets partners share for care. A lawyer, an employer or a court needs a release of their own.
+  if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
   const answer = ascmi.choices?.[permission];
   if (answer !== 'Yes') return no(answer ? 'The member answered “No / Does not apply to me” for this kind of information.' : 'The form on file has no answer for this kind of information.');
   return { allowed: true, reason: `The member gave permission on the ${ascmiForms[type].number} form signed ${ascmi.signed_on}.`, basis: 'ascmi_permission', consent_id: ascmi.id ?? null, next: null };

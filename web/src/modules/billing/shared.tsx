@@ -1,7 +1,6 @@
 // Words, tags and small building blocks shared by every billing screen.
-import { ClockCircleOutlined, ExclamationCircleFilled, ExperimentOutlined, FilterOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Alert, Button, Empty, Form, Grid, Input, Modal, Result, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -9,10 +8,15 @@ import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney, agencyDay } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
-import type { Adjustment, Charge, Finding } from './types';
+import type { Adjustment } from './types';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Head, Nothing, Page, Status } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { toneOf } from '../../ui/tone';
 
 // ----- Words -----
-export const errorText = (error: unknown, fallback = 'Something went wrong. Please try again.') => (error instanceof Error && error.message ? error.message : fallback);
+export const errorText = (error: unknown, fallback = 'Something went wrong. Try again.') => (error instanceof Error && error.message ? error.message : fallback);
 export const isForbidden = (error: unknown) => error instanceof ApiError && error.status === 403;
 export const money = (value: unknown) => (value === null || value === undefined || value === '' ? '—' : formatMoney(value));
 export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;
@@ -40,9 +44,9 @@ export const paths = {
 /** A dropdown value shown with the agency's own label and color. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
   const { option } = useMeta();
-  if (value === null || value === undefined || value === '') return fallback ? <Tag variant="filled">{fallback}</Tag> : <span className="ss-empty">—</span>;
+  if (value === null || value === undefined || value === '') return fallback ? <Status tone="none">{fallback}</Status> : null;
   const opt = option(list, value);
-  return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
+  return <Status tone={toneOf(opt?.color)}>{opt?.label ?? String(value).replace(/_/g, ' ')}</Status>;
 }
 export function usePickLabel() {
   const { option } = useMeta();
@@ -51,15 +55,15 @@ export function usePickLabel() {
 
 /** Shown wherever a filing rule, rate or unit rule is used before the signed contract has been checked. */
 export function NotConfirmedTag({ what = 'These terms' }: { what?: string }) {
-  return <Tooltip title={`${what} have not been checked against the signed contract. Confirm in Billing setup, under Payer contracts.`}><Tag color="orange" variant="filled" icon={<ExclamationCircleFilled />}>Not confirmed</Tag></Tooltip>;
+  return <Tooltip title={`${what} have not been checked against the signed contract. Confirm in Billing setup, under Payer contracts.`}><span><Status tone="warn">Not confirmed</Status></span></Tooltip>;
 }
 /** Files are marked as tests until an administrator switches to production. */
 export function TestModeTag({ mode }: { mode: string | null | undefined }) {
   if (!mode) return null;
   const test = mode === 'test' || mode === 'T' || mode === 'Test';
   return test
-    ? <Tooltip title="Payers don’t pay claims in test files. An administrator changes the mode in Billing setup, under Connections."><Tag color="gold" variant="filled" icon={<ExperimentOutlined />}>Test files</Tag></Tooltip>
-    : <Tag color="green" variant="filled">Production files</Tag>;
+    ? <Tooltip title="Payers don’t pay claims in test files. An administrator changes the mode in Billing setup, under Connections."><span><Status tone="warn">Test files</Status></span></Tooltip>
+    : <Status tone="good">Production files</Status>;
 }
 
 /** Days left to a date, in words and color (never color alone). */
@@ -72,21 +76,20 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
 }
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);
-  if (info.tone === 'none') return <Tag variant="filled">{info.text}</Tag>;
-  const color = info.tone === 'late' ? 'red' : info.tone === 'warn' ? 'orange' : undefined;
+  if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
   return (
     <span className="bl-deadline">
-      {showDate && <span>{formatDate(date)}</span>}
-      <Tag color={color} variant="filled" icon={info.tone === 'late' ? <WarningFilled /> : info.tone === 'warn' ? <ClockCircleOutlined /> : undefined}>{info.text}</Tag>
+      {showDate && <span className="ss-keep">{formatDate(date)}</span>}
+      {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
     </span>
   );
 }
 /** Age of an open item, with the color bands billers use (0–30, 31–60, 61–90, over 90 days). */
 export function AgeTag({ since }: { since: string | null | undefined }) {
-  if (!since) return <span className="ss-empty">—</span>;
+  if (!since) return null;
   const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
-  const color = days > 90 ? 'red' : days > 60 ? 'volcano' : days > 30 ? 'orange' : undefined;
-  return <Tag color={color} variant="filled">{days === 0 ? 'Today' : count(days, 'day')}</Tag>;
+  const words = days === 0 ? 'Today' : count(days, 'day');
+  return days > 30 ? <Status tone={days > 60 ? 'bad' : 'warn'}>{words}</Status> : <span className="ss-keep">{words}</span>;
 }
 
 // ----- Payer reason codes in plain words -----
@@ -111,37 +114,13 @@ export function AdjustmentLine({ adjustment }: { adjustment: Adjustment }) {
   );
 }
 
-// ----- Check results -----
-const LEVELS: Record<string, { label: string; color: string }> = {
-  refuse: { label: 'Blocked', color: 'red' }, hold: { label: 'Hold', color: 'orange' }, warning: { label: 'Warning', color: 'gold' }, info: { label: 'Overridden', color: 'blue' },
-};
-export const levelMeta = (level: string) => LEVELS[level] ?? { label: level, color: 'default' };
-export const OVERRIDABLE = ['possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
-
-/** Where a person goes to fix what a check found. Null when the fix is on the charge itself. */
-export function fixFor(finding: Finding, charge: Pick<Charge, 'id' | 'member_id' | 'note_id' | 'authorization_id' | 'contract_id' | 'rendering_user_id'>): { label: string; to: string } | null {
-  switch (finding.code) {
-    case 'note_not_signed': return charge.note_id ? { label: 'Open note', to: paths.record('note', charge.note_id) } : null;
-    case 'coverage_inactive': case 'coverage_not_verified': case 'no_payer': case 'other_coverage': case 'share_of_cost_unmet':
-      return { label: finding.code === 'coverage_not_verified' ? 'Check coverage' : 'Open coverage', to: `/eligibility?member=${charge.member_id}` };
-    case 'no_authorization': return { label: 'Open member authorizations', to: paths.record('member', charge.member_id) };
-    case 'outside_authorization_dates': case 'authorization_units_used_up':
-      return charge.authorization_id ? { label: 'Open authorization', to: paths.record('authorization', charge.authorization_id) } : { label: 'Open member authorizations', to: paths.record('member', charge.member_id) };
-    case 'rate_not_set': case 'no_contract': case 'unit_rule_missing': case 'no_filing_rule': case 'terms_not_confirmed': case 'late_filing_reduction':
-      return { label: finding.code === 'rate_not_set' ? 'Enter rate' : 'Open contract', to: charge.contract_id ? `${paths.setup}?tab=contracts&contract=${charge.contract_id}` : `${paths.setup}?tab=contracts` };
-    case 'missing_staff_classification': return { label: 'Open Staff > Directory', to: '/workforce/staff' };
-    case 'unknown_code': case 'unlisted_modifiers': case 'no_code': return { label: 'Open service codes', to: `${paths.setup}?tab=codes` };
-    default: return null;
-  }
-}
-
 // ----- States -----
 export function NoAccess({ what }: { what: string }) {
-  return <Result status="403" title={`Your role cannot ${what}`} subTitle="Ask an administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
+  return <Nothing title={`Your role cannot ${what}`} action={<Link to="/"><Button>Home</Button></Link>}>An administrator can change your role.</Nothing>;
 }
 export function LoadError({ error, onRetry, title = 'Could not load this' }: { error: unknown; onRetry?: () => void; title?: string }) {
-  if (isForbidden(error)) return <Alert type="info" showIcon title="Your role cannot see this" description="Ask an administrator for access." />;
-  return <Alert type="error" showIcon title={title} description={errorText(error)} action={onRetry ? <Button size="small" icon={<ReloadOutlined />} onClick={onRetry}>Retry</Button> : undefined} />;
+  if (isForbidden(error)) return <Nothing title="Your role cannot see this">An administrator can change your role.</Nothing>;
+  return <Nothing title={title} action={onRetry ? <Button onClick={onRetry}>Try again</Button> : undefined}>{errorText(error)}</Nothing>;
 }
 /** Loading, error and loaded states of one query in one place. */
 export function Loaded<T>({ query, children, rows = 4, title }: { query: UseQueryResult<T>; children: (data: T) => ReactNode; rows?: number; title?: string }) {
@@ -150,76 +129,68 @@ export function Loaded<T>({ query, children, rows = 4, title }: { query: UseQuer
   return <>{children(query.data)}</>;
 }
 export function NothingHere({ text, children }: { text: string; children?: ReactNode }) {
-  return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={text}>{children}</Empty>;
+  return <Nothing title={text} action={children} />;
 }
 /** True on a phone-sized screen. */
-export function usePhone() {
-  const screens = Grid.useBreakpoint();
-  return screens.md === false;
-}
+export const usePhone = () => useSize() === 'phone';
 
+/** The filters that do not stand in the row, behind one button that says how many are set. */
+export function MoreFilters({ active, children }: { active: number; children: ReactNode }) {
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
+}
 /** On a phone the filters fold behind one button so the list is visible; on larger screens they show in a row. */
 export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
-  const phone = usePhone();
-  const [open, setOpen] = useState(false);
-  if (!phone) return <>{children}</>;
-  return (
-    <>
-      <Button icon={<FilterOutlined />} onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide filters' : active ? `Filters (${active})` : 'Filters'}</Button>
-      {open && children}
-    </>
-  );
+  return usePhone() ? <MoreFilters active={active}>{children}</MoreFilters> : <>{children}</>;
 }
 
 // ----- Page frame -----
 /** The frame of every billing screen: title, subtitle and buttons. */
 export function BillingPage({ title, about, actions, children, tag, wide }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode; wide?: boolean }) {
-  return (
-    <div className={`ss-page bl-page${wide ? ' bl-page-wide' : ''}`}>
-      {/* The other billing screens are the Billing area tabs above the page. */}
-      <header className="ss-page-head">
-        <div className="bl-head-text">
-          <Typography.Title level={3} className="ss-page-title">{title} {tag}</Typography.Title>
-          {about && <Typography.Text type="secondary">{about}</Typography.Text>}
-        </div>
-        {actions && <div className="bl-head-actions">{actions}</div>}
-      </header>
-      {children}
-    </div>
-  );
+  return <Page className={`bl-page${wide ? ' bl-page-wide' : ''}`}><Head title={title} status={tag} about={about} actions={actions} />{children}</Page>;
 }
 
-// ----- Asking for a reason -----
+// ----- Dialogs -----
+/** The server's sentence at its field when the field is on this form, else over the buttons. */
+export function placeError(form: FormInstance, e: unknown): string | null {
+  const fields = e instanceof ApiError ? e.fields : []; const here = fields.filter((f) => form.getFieldInstance(f.path.split('.')) || form.getFieldInstance(f.path) || Object.keys(form.getFieldsValue(true) as object).includes(f.path));
+  if (!here.length) return errorText(e);
+  form.setFields(here.map((f) => ({ name: f.path, errors: [f.message] }))); return null;
+}
+export const FormError = ({ children }: { children: ReactNode }) => (children ? <p className="bl-form-error" role="alert"><Icon name="warning" />{children}</p> : null);
+/** A dialog with one question or a few fields. It stays open with the words in it when the server refuses, and asks before typed words are lost. */
+export function FormDialog<T extends object>({ open = true, title, ok, danger, wide, initial, about, disabled, extra, onSave, onClose, children }: {
+  open?: boolean; title: ReactNode; ok: string; danger?: boolean; /** 640 instead of 480. */ wide?: boolean; initial?: Partial<T>; about?: ReactNode; disabled?: boolean; /** A third button, at the left. */ extra?: ReactNode;
+  onSave: (values: T) => Promise<unknown>; onClose: () => void; children?: ReactNode | ((form: FormInstance<T>) => ReactNode);
+}) {
+  const [form] = Form.useForm<T>(); const { modal } = App.useApp(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
+  const save = async () => {
+    const values = await form.validateFields().catch(() => null); if (!values) return; setBusy(true); setError(null);
+    try { await onSave(values); setBusy(false); onClose(); } catch (e) { setError(placeError(form as FormInstance, e)); setBusy(false); }
+  };
+  return (
+    <Modal open={open} title={title} width={wide ? 640 : 480} onCancel={close} destroyOnHidden
+      footer={<div className="bl-dialog-foot"><span>{extra}</span><Button onClick={close}>Cancel</Button><Button type="primary" danger={danger} loading={busy} disabled={disabled} onClick={() => void save()}>{ok}</Button></div>}>
+      {about && <p className="bl-dialog-about">{about}</p>}
+      <Form form={form} layout="vertical" requiredMark="optional" preserve={false} initialValues={initial as Record<string, unknown>} onFinish={() => void save()}>{typeof children === 'function' ? children(form) : children}</Form>
+      <FormError>{error}</FormError>
+    </Modal>
+  );
+}
+export const required = (what: string) => ({ required: true, whitespace: true, message: `${what} is required.` });
+export const ReasonField = ({ name = 'reason', label: text = 'Reason', optional, placeholder }: { name?: string; label?: string; optional?: boolean; placeholder?: string }) => (
+  <Form.Item name={name} label={text} rules={optional ? undefined : [required(text), { min: 3, message: `${text} is too short.` }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={300} placeholder={placeholder} /></Form.Item>
+);
+
 export interface ReasonRequest { title: string; about?: ReactNode; label?: string; okText: string; danger?: boolean; options?: Array<{ value: string; label: string }>; optionLabel?: string; placeholder?: string; onSubmit: (reason: string, option?: string) => Promise<unknown> }
 /** One dialog for every action that must say why (hold, release, void, replace, write off, undo…). Pass null to close. */
 export function ReasonModal({ request, onClose }: { request: ReasonRequest | null; onClose: () => void }) {
-  const [form] = Form.useForm<{ reason: string; option?: string }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const close = () => { form.resetFields(); setError(null); onClose(); };
-  const submit = async () => {
-    if (!request) return;
-    const values = await form.validateFields();
-    setBusy(true); setError(null);
-    try { await request.onSubmit(values.reason.trim(), values.option); close(); }
-    catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  };
+  if (!request) return null;
   return (
-    <Modal open={Boolean(request)} title={request?.title} okText={request?.okText} okButtonProps={{ danger: request?.danger, loading: busy }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
-      {request?.about && <Typography.Paragraph type="secondary">{request.about}</Typography.Paragraph>}
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional">
-        {request?.options && (
-          <Form.Item name="option" label={request.optionLabel ?? 'Reason'} rules={[{ required: true, message: `${request.optionLabel ?? 'Reason'} is required.` }]}>
-            <Select options={request.options} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" />
-          </Form.Item>
-        )}
-        <Form.Item name="reason" label={request?.label ?? (request?.options ? 'Comments' : 'Reason')} rules={[{ required: true, whitespace: true, min: 3, message: `${request?.label ?? (request?.options ? 'Comments' : 'Reason')} is required.` }]}>
-          <Input.TextArea autoFocus={!request?.options} rows={3} maxLength={500} showCount placeholder={request?.placeholder} />
-        </Form.Item>
-      </Form>
-    </Modal>
+    <FormDialog<{ reason: string; option?: string }> title={request.title} ok={request.okText} danger={request.danger} about={request.about} onClose={onClose} onSave={(v) => request.onSubmit(v.reason.trim(), v.option)}>
+      {request.options && <Form.Item name="option" label={request.optionLabel ?? 'Reason'} rules={[{ required: true, message: `${request.optionLabel ?? 'Reason'} is required.` }]}><Select options={request.options} showSearch={searchBox(request.options.length)} placeholder="Select" /></Form.Item>}
+      <ReasonField label={request.label ?? (request.options ? 'Comments' : 'Reason')} placeholder={request.placeholder} />
+    </FormDialog>
   );
 }
 

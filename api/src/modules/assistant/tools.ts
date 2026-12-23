@@ -64,8 +64,10 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
   { name: 'delete_record', title: 'Delete a record', effect: 'final', contacts: false, description: 'Moves a record to the trash. Record types with their own cancel or void step refuse it.', input: { type: 'object', properties: { record_type: { type: 'string' }, id: { type: 'string' } }, required: ['record_type', 'id'] }, request: (i) => ({ method: 'DELETE', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}` }) },
   { name: 'restore_record', title: 'Restore a deleted record', effect: 'change', contacts: false, description: 'Brings a record back from the trash.', input: { type: 'object', properties: { record_type: { type: 'string' }, id: { type: 'string' } }, required: ['record_type', 'id'] }, request: (i) => ({ method: 'POST', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}/restore`, body: {} }) },
 ];
+/** Steps of billing that decide whether money is asked for: a person holds, releases, codes and approves on the billing pages (BILL-286). */
+const BILLER = ['hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule'];
 /** Actions about the assistant itself stay with the person. */
-const OWN = ['get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
+const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
   /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 export function doables(ctx: Ctx): Map<string, Doable> {
   if (!routeList.length) routeList.push(...routeActions.map(routeDoable));

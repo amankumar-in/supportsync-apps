@@ -1,29 +1,40 @@
-// The Documents workspace, laid out like Google Drive: places down the left (the agency's files and folders, all
-// files, recent, starred, mine, expiring, trash) with the folder tree and how much space is used; the file browser
-// on the right with the path to the open folder.
-import { ClockCircleOutlined, DeleteOutlined, FieldTimeOutlined, FolderOpenOutlined, HomeOutlined, StarOutlined, UnorderedListOutlined, UserOutlined } from '@ant-design/icons';
-import { Alert, Breadcrumb, Progress, Skeleton, Tree, Typography } from 'antd';
-import { useMemo, type ReactNode } from 'react';
+// The Documents workspace, laid out like Google Drive: places down the left (the agency's files and folders, what is
+// shared with you, each member's folders, the unfiled queue, Trash), the folder tree and the space used; the file
+// browser on the right with the path to the open folder.
+import { Button, Progress, Select, Skeleton, Tree } from 'antd';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
+import { LookupInput } from '../../../platform/FieldInput';
+import { Icon, type IconName } from '../../../ui/Icon';
+import { Count, Head, Nothing, Page } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
 import { errorText, formatBytes, type Folder } from '../api';
-import { Browser } from './Browser';
-import { useOverview, type Scope } from './data';
+import { Browser, DRAG_TYPE } from './Browser';
+import { bulkDocuments } from '../api';
+import { count, useOverview, useRefreshDocuments, type Scope } from './data';
 import { Details } from './Details';
 import { FolderIcon } from './FileIcon';
 import { folderTree } from './MoveDialog';
+import { RecordFiles } from './RecordFiles';
+import { RequestDialog } from './Share';
+import { Unfiled } from './Unfiled';
 import { UploadProvider } from './uploads';
 
-const VIEWS: Array<{ key: Scope['view']; label: string; icon: ReactNode; title: string }> = [
-  { key: 'folder', label: 'Agency documents', icon: <HomeOutlined />, title: 'Agency documents' },
-  { key: 'all', label: 'All documents', icon: <UnorderedListOutlined />, title: 'All documents' },
-  { key: 'recent', label: 'Recent', icon: <ClockCircleOutlined />, title: 'Recent' },
-  { key: 'starred', label: 'Starred', icon: <StarOutlined />, title: 'Starred' },
-  { key: 'mine', label: 'My documents', icon: <UserOutlined />, title: 'My documents' },
-  { key: 'expiring', label: 'Expiring', icon: <FieldTimeOutlined />, title: 'Expiring' },
-  { key: 'trash', label: 'Trash', icon: <DeleteOutlined />, title: 'Trash' },
+type Place = Scope['view'] | 'members' | 'unfiled';
+const PLACES: Array<{ key: Place; label: string; icon: IconName }> = [
+  { key: 'mine', label: 'My documents', icon: 'person' },
+  { key: 'shared', label: 'Shared with me', icon: 'group' },
+  { key: 'folder', label: 'Agency documents', icon: 'documents' },
+  { key: 'members', label: 'Member folders', icon: 'members' },
+  { key: 'all', label: 'All documents', icon: 'list' },
+  { key: 'recent', label: 'Recent', icon: 'history' },
+  { key: 'starred', label: 'Starred', icon: 'star' },
+  { key: 'expiring', label: 'Expiring', icon: 'late' },
+  { key: 'unfiled', label: 'Unfiled', icon: 'inbox' },
+  { key: 'trash', label: 'Trash', icon: 'trash' },
 ];
 
 function pathTo(folders: Folder[], id: string | null): Folder[] {
@@ -37,56 +48,77 @@ export function DocumentsPage() {
   const { can } = useMeta();
   const [params, setParams] = useSearchParams();
   const overview = useOverview();
-  const viewKey = (VIEWS.find((v) => v.key === params.get('view'))?.key ?? 'folder') as Scope['view'];
-  const folderId = viewKey === 'folder' ? params.get('folder') : null;
-  const view = VIEWS.find((v) => v.key === viewKey)!;
+  const refresh = useRefreshDocuments();
+  const narrow = ['phone', 'upright'].includes(useSize());
+  const [member, setMember] = useState<string | null>(null);
+  const key = (PLACES.find((v) => v.key === params.get('view'))?.key ?? 'folder') as Place;
+  const folderId = key === 'folder' ? params.get('folder') : null;
+  const place = PLACES.find((v) => v.key === key)!;
   const folders = useMemo(() => overview.data?.folders ?? [], [overview.data]);
   const path = pathTo(folders, folderId);
   const here = path[path.length - 1];
-  const go = (next: Scope['view'], folder?: string | null) => setParams(next === 'folder' ? (folder ? { folder } : {}) : { view: next });
+  const go = (next: Place, folder?: string | null) => setParams(next === 'folder' ? (folder ? { folder } : {}) : { view: next });
+  const drop = (name: string) => { const next = new URLSearchParams(params); next.delete(name); setParams(next, { replace: true }); };
   const usage = overview.data?.usage;
-  const scope: Scope = { view: viewKey, folderId };
-  const showTrash = can('document.delete') || can('data.restore');
+  const places = PLACES.filter((v) => (v.key !== 'trash' || can('document.delete') || can('data.restore')) && (v.key !== 'unfiled' || overview.data?.unfiled !== null) && (v.key !== 'members' || can('member.view')));
+  const full = usage?.limitBytes ? Math.round((usage.bytes / usage.limitBytes) * 100) : null;
+  const move = (id: string | null) => ({
+    onDragOver: (e: React.DragEvent) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) e.preventDefault(); },
+    onDrop: (e: React.DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); void bulkDocuments({ ids: JSON.parse(data) as string[], action: 'move', folder_id: id }).then(refresh); } },
+  });
 
-  if (!can('document.view')) return <div className="ss-page"><Alert type="info" showIcon title="Your role can't view Documents." /></div>;
+  if (!can('document.view')) return <Page><Head title="Documents" /><Nothing title="Your role can’t open Documents">An administrator can give you access.</Nothing></Page>;
   return (
     <UploadProvider>
-      <div className="ss-page dx-page">
-        <header className="ss-page-head">
-          <div>
-            <Typography.Title level={3} className="ss-page-title">Documents</Typography.Title>
-            {here?.description && <Typography.Text type="secondary">{here.description}</Typography.Text>}
-          </div>
-        </header>
+      <Page className="dx-page">
+        <Head title="Documents" about={full !== null && overview.data && full >= overview.data.library.storage_warn_percent ? `Storage is ${full}% full` : undefined} />
         <div className="dx-layout">
           <nav className="dx-rail" aria-label="Places">
-            {VIEWS.filter((v) => v.key !== 'trash' || showTrash).map((v) => (
-              <button key={v.key} type="button" className={`dx-place${viewKey === v.key && !folderId ? ' is-on' : ''}`} aria-current={viewKey === v.key && !folderId ? 'page' : undefined} onClick={() => go(v.key)}>{v.icon}<span>{v.label}</span></button>
-            ))}
-            <Typography.Text type="secondary" className="dx-rail-head">Folders</Typography.Text>
-            {overview.isLoading ? <Skeleton active paragraph={{ rows: 3 }} title={false} /> : overview.error ? <Typography.Text type="danger">{errorText(overview.error)}</Typography.Text> : folders.length === 0 ? <Typography.Text type="secondary" className="dx-rail-empty">No folders</Typography.Text> : (
-              <Tree className="dx-tree" blockNode selectedKeys={folderId ? [folderId] : []} expandedKeys={undefined} defaultExpandedKeys={path.map((f) => f.id)} onSelect={(keys) => go('folder', keys[0] ? String(keys[0]) : folderId)}
-                treeData={folderTree(folders)} titleRender={(node) => <span className="dx-tree-node"><FolderIcon color={node.color} /> {node.title}</span>} />
-            )}
-            {usage && (
-              <div className="dx-usage">
-                <Typography.Text type="secondary">Storage</Typography.Text>
-                {usage.limitBytes ? <Progress percent={Math.min(100, Math.round((usage.bytes / usage.limitBytes) * 100))} size="small" status={usage.bytes / usage.limitBytes > 0.9 ? 'exception' : 'normal'} aria-label="Storage used" /> : null}
-                <Typography.Text className="dx-usage-text">{formatBytes(usage.bytes)}{usage.limitBytes ? ` of ${formatBytes(usage.limitBytes)}` : ''} · {usage.documents} {usage.documents === 1 ? 'document' : 'documents'}</Typography.Text>
-                {overview.data && !overview.data.limits.scanner.connected && <Typography.Text type="secondary" className="dx-usage-text">{overview.data.limits.scanner.label}</Typography.Text>}
-              </div>
+            {narrow ? (
+              <Select className="ss-full" aria-label="Place" value={key} onChange={(v) => go(v)} options={places.map((v) => ({ value: v.key, label: v.key === 'unfiled' && overview.data?.unfiled ? `${v.label} (${overview.data.unfiled})` : v.label }))} />
+            ) : (
+              <>
+                {places.map((v) => (
+                  <button key={v.key} type="button" className={`dx-place${key === v.key && !folderId ? ' is-on' : ''}`} aria-current={key === v.key && !folderId ? 'page' : undefined} onClick={() => go(v.key)} {...(v.key === 'folder' ? move(null) : {})}>
+                    <Icon name={v.icon} /><span>{v.label}</span>{v.key === 'unfiled' && Boolean(overview.data?.unfiled) && <Count n={overview.data!.unfiled!} tone="fresh" />}
+                  </button>
+                ))}
+                {overview.isLoading ? <Skeleton active paragraph={{ rows: 3 }} title={false} /> : overview.error ? <p role="alert">{errorText(overview.error)}</p> : folders.length > 0 && (
+                  <>
+                    <h2 className="dx-rail-head">Folders</h2>
+                    <Tree className="dx-tree" blockNode selectedKeys={folderId ? [folderId] : []} defaultExpandedKeys={path.map((f) => f.id)} onSelect={(keys) => go('folder', keys[0] ? String(keys[0]) : folderId)} treeData={folderTree(folders)}
+                      titleRender={(node) => <span className="dx-tree-node" {...move(node.key)}><FolderIcon color={node.color} /> {node.title}</span>} />
+                  </>
+                )}
+                {usage && (
+                  <div className="dx-usage">
+                    {full !== null && <Progress percent={Math.min(100, full)} size="small" showInfo={false} status={full >= (overview.data?.library.storage_warn_percent ?? 90) ? 'exception' : 'normal'} aria-label="Storage used" />}
+                    <small>{formatBytes(usage.bytes)}{usage.limitBytes ? ` of ${formatBytes(usage.limitBytes)}` : ''} used · {count(usage.documents, 'document')}</small>
+                    {overview.data && !overview.data.limits.scanner.connected && <small>No virus scanner connected</small>}
+                  </div>
+                )}
+              </>
             )}
           </nav>
-          <section className="dx-main" aria-label={here?.name ?? view.title}>
-            <Breadcrumb className="dx-crumbs" items={viewKey === 'folder'
-              ? [{ title: path.length ? <button type="button" className="dx-crumb" onClick={() => go('folder')}><FolderOpenOutlined /> Agency documents</button> : <span><FolderOpenOutlined /> Agency documents</span> },
-                ...path.map((f, i) => ({ title: i === path.length - 1 ? <span>{f.name}</span> : <button type="button" className="dx-crumb" onClick={() => go('folder', f.id)}>{f.name}</button> }))]
-              : [{ title: <span>{view.icon} {view.title}</span> }]} />
-            {params.get('doc') && <Details id={params.get('doc')!} folders={folders} onClose={() => { const next = new URLSearchParams(params); next.delete('doc'); setParams(next, { replace: true }); }} />}
-            <Browser key={`${viewKey}-${folderId ?? ''}`} scope={scope} target={{ folderId, label: here?.name ?? 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} />
+          <section className="dx-main" aria-label={here?.name ?? place.label}>
+            {key === 'folder' && path.length > 0 && (
+              <ol className="dx-crumbs" aria-label="Folder path">
+                <li><button type="button" onClick={() => go('folder')}>Agency documents</button></li>
+                {path.map((f, i) => <li key={f.id}>{i === path.length - 1 ? <b>{f.name}</b> : <button type="button" onClick={() => go('folder', f.id)}>{f.name}</button>}</li>)}
+              </ol>
+            )}
+            {here?.description && <p className="dx-quiet">{here.description}</p>}
+            {key === 'unfiled' ? <Unfiled /> : key === 'members' ? (
+              <>
+                <div className="dx-member-pick"><LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Search members" /></div>
+                {member ? <RecordFiles key={member} object="member" id={member} label="Member" /> : <Nothing title="Select a member" />}
+              </>
+            ) : <Browser key={`${key}-${folderId ?? ''}`} scope={{ view: key, folderId }} target={{ folderId, label: here?.name ?? 'Agency documents' }} onOpenFolder={(id) => go('folder', id)} toolbarExtra={narrow && key === 'folder' && path.length ? <Button onClick={() => go('folder', here?.parent_id ?? null)} icon={<Icon name="back" />} aria-label="Up one folder" /> : undefined} />}
           </section>
         </div>
-      </div>
+        {params.get('doc') && <Details key={params.get('doc')!} id={params.get('doc')!} initialTab={params.get('tab') ?? undefined} folders={folders} onClose={() => drop('doc')} />}
+        {params.get('request') && <RequestDialog id={params.get('request')!} onClose={() => drop('request')} />}
+      </Page>
     </UploadProvider>
   );
 }

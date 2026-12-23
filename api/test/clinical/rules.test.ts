@@ -303,6 +303,8 @@ describe('may-share check', () => {
     const non: ConsentFacts = { id: 'c3', type: 'ascmi_non_ab133', signed_on: '2026-12-15', expires_on: '2027-12-15', choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'No / Does not apply to me', MENTAL_HEALTH: 'No / Does not apply to me', IDD: 'No / Does not apply to me', HIV: 'Yes', GENETIC: 'No / Does not apply to me' } };
     expect(share([non], 'mental_health', '2027-01-10').allowed).toBe(false);
     expect(share([non], 'hiv', '2027-01-10')).toMatchObject({ allowed: true, basis: 'ascmi_permission' });
+    // The form is for care among partners. It never opens records to a lawyer or a court.
+    expect(mayShare([non], { category: 'hiv', on: '2027-01-10', purpose: 'legal', recipient_name: 'ZZTEST Law Office' })).toMatchObject({ allowed: false });
     expect(share([non], 'genetic', '2027-01-10').allowed).toBe(false);
   });
   it('general medical information may be shared for care coordination without a separate consent, but not for other purposes', () => {

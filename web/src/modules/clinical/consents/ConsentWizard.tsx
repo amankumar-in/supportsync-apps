@@ -283,7 +283,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 )}
                 {!ascmi && (
                   <div className="clc-form-grid">
-                    <Form.Item required={release && !draft.expiry_event.trim()} label={'Expiration date'} htmlFor="clc-consent-expires"><DateInput id="clc-consent-expires" value={draft.expires_on ?? undefined} onChange={(v) => set({ expires_on: v })} /></Form.Item>
+                    <Form.Item label={'Expiration date'} required={draft.type === 'release_of_information' && !draft.expiry_event?.trim()} htmlFor="clc-consent-expires"><DateInput id="clc-consent-expires" value={draft.expires_on ?? undefined} onChange={(v) => set({ expires_on: v })} /></Form.Item>
                     <Form.Item label="Expiration event" htmlFor="clc-consent-event"><Input id="clc-consent-event" maxLength={200} value={draft.expiry_event} onChange={(e) => set({ expiry_event: e.target.value })} /></Form.Item>
                   </div>
                 )}

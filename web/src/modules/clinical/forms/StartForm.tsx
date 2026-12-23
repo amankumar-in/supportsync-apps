@@ -5,10 +5,11 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { RecordSelect } from '../../calendar/shared';
 import { cPost, errorText, useClinical, useMemberEpisodes, useRefreshClinical, type FormRow, type ResponseView } from '../api';
-import { CATEGORY_LABELS } from '../builder/defs';
+import { useMeta } from '../../../lib/meta';
 
 export function StartFormModal({ open, onClose, memberId, memberName, formId, episodeId, hideKeys }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string; hideKeys?: string[] }) {
   const navigate = useNavigate();
+  const { picklist } = useMeta();
   const { message } = App.useApp();
   const refresh = useRefreshClinical();
   const [form] = Form.useForm();
@@ -36,7 +37,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
         {!memberId && <Form.Item name="memberId" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><RecordSelect object="member" placeholder="Search members" /></Form.Item>}
         <Form.Item name="formId" label="Form" rules={[{ required: true, message: 'Form is required.' }]}>
           <Select showSearch={{ optionFilterProp: 'label' }} loading={forms.isLoading} placeholder="Select form"
-            options={Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([key, label]) => ({ label, options: startable.filter((f) => f.category === key).map((f) => ({ value: f.id, label: f.name, disabled: Boolean(f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at)) })) })).filter((g) => g.options.length)} />
+            options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map(({ value: key, label }) => ({ label, options: startable.filter((f) => f.category === key).map((f) => ({ value: f.id, label: f.name, disabled: Boolean(f.wording_pending || (f.license_confirm_needed && !f.license_confirmed_at)) })) })).filter((g) => g.options.length)} />
         </Form.Item>
         {chosen && (chosen.wording_pending || (chosen.license_confirm_needed && !chosen.license_confirmed_at)) && <Typography.Paragraph type="warning">An administrator must confirm the form license before use.</Typography.Paragraph>}
         {chosen?.description && <Typography.Paragraph type="secondary">{chosen.description}</Typography.Paragraph>}

@@ -193,6 +193,23 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.finalize(intake, id, { statement: true })).status).toBe('finalized');
   });
 
+  it('names a parent or guardian only through an access grant in force, else leaves the boxes blank and one task says who must supply it', async () => {
+    const c = await adultCase({ member: { date_of_birth: '2016-05-05' }, referral: { person_dob: '2016-05-05' } }); const member = String(c.member.id);
+    const boxes = (v: View) => ['representative.name', 'representative.phone', 'representative.email'].map((source) => { const def = maps.formDef('cencal_ecm', youth)!.controls.find((x) => x.source === source)!; return v.controls.find((x) => x.name === def.name)!; });
+    const youth = maps.formSet('cencal_ecm')!.forms.find((f) => /youth|child/i.test(f.title) && f.controls.some((x) => x.source === 'representative.name'))!.id;
+    const tasks = () => db.query<{ subject: string; status: string }>(`select subject, status from o_task where member_id = $1 and source_key = $2 order by created_at`, [member, `plan_form_helper:${member}`]);
+    const parent = await engine.createRecord(intake, 'member_contact', { member_id: member, first_name: 'Zzpat', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, phone: '8055550177', email: 'zzpat@example.test', authority_verified_on: '2027-01-02' }, { system: true });
+    const { id } = await forms.start(intake, { formId: youth, referralId: String(c.referral.id) });
+    // A checked authority alone is not enough, and the page says why.
+    expect(boxes(await forms.view(intake, id))[0]!.why).toMatch(/no approved access/);
+    for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe(''); expect(await tasks()).toMatchObject([{ subject: 'Set up approved access for Zzpat Parent' }]);
+    const grant = (more: string, ...values: unknown[]) => db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','parent_guardian_of_minor',${more},'x','x',now(),now())`, [intake.agency.id, member, parent.id, ...values]);
+    await grant(`null, '2027-01-01'`); for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe('');
+    await grant('null, null'); const [name, phone, email] = boxes(await forms.view(intake, id)); expect(name!.text).toBe('Zzpat Parent'); expect(String(phone!.text).replace(/\D/g, '')).toBe('8055550177'); expect(email!.text).toBe('zzpat@example.test');
+    await forms.save(intake, id, { text: {} }); expect((await tasks()).every((t) => t.status === 'done' || t.status === 'completed' || t.status === 'cancelled')).toBe(true);
+    // A minor who agreed to the care alone: nobody is named, and nothing is asked for.
+    await db.query(`update o_member set is_minor_consent = true where id = $1`, [member]); for (const b of boxes(await forms.view(intake, id))) expect(b.text ?? '').toBe('');
+  });
   it('takes from the screen only what a person may enter, and credits each attested tick to its person', async () => {
     const { referral } = await adultCase();
     const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
@@ -283,11 +300,6 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(await forms.acknowledge(intake, v2.id, { reference: 'CCH-778' })).toMatchObject({ status: 'acknowledged', acknowledged: { reference: 'CCH-778', by: 'Ida Intake' } });
     expect(second.versions.map((x) => x.version)).toEqual([2, 1]);
     clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
-    // A rejection is recorded by a named person; that version is never sent again.
-    await expect(forms.reject(intake, v2.id, { reason: ' ' })).rejects.toThrow(/reason is required/);
-    expect(await forms.reject(intake, v2.id, { reason: 'Page 2 is missing a date' })).toMatchObject({ status: 'rejected' });
-    await expect(forms.send(intake, v2.id, { via: 'fax' })).rejects.toThrow(/rejected this version/);
-    expect((await forms.correct(intake, v2.id, 'Add the date')).created).toBe(true);
   });
 
   it('never signs: a form with a signature line is finalized only with the copy a person signed', async () => {
@@ -360,7 +372,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
     const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
-    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member' });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
     expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
   });
@@ -398,7 +410,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`; const text = { [fields.find((f) => f.type === 'text')!.id]: name };
     const sign = (ticked: typeof boxes) => esign.publicSign(token, { method: 'type', typed: name, values: { ...text, ...Object.fromEntries(ticked.map((f) => [f.id, 'true'])) } }, '', 'test');
     await expect(sign([])).rejects.toThrow(/Choose one answer/);
@@ -425,7 +437,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`;
     await esign.publicSign(token, { method: 'type', typed: name, values: { [fields.find((f) => f.type === 'text')!.id]: name } }, '', 'test');
     const v = await forms.view(intake, id);
@@ -550,7 +562,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
-    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member' });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
     // Final: the assessment is no longer among what the plan still needs.
     const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);

@@ -7,6 +7,7 @@ import { badRequest } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
 import { SYSTEM_USER_ID } from '../workflow/store.js';
 import { asksCoverage, rulesFor } from './program-rules.js';
+import { serviceOfCase } from '../programs/services.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -24,7 +25,7 @@ export async function isFosterCase(query: Q, agencyId: string, programId: unknow
   return Boolean(programId) && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'foster'`, [programId, agencyId])).length > 0;
 }
 
-export type GapKey = 'member' | 'placement' | 'agreement' | 'consent' | 'coverage' | 'service' | 'authorization';
+export type GapKey = 'member' | 'placement' | 'agreement' | 'consent' | 'coverage' | 'service' | 'authorization' | 'contract' | 'qualification' | 'exclusion';
 /** What still stands between an episode and Enrolled. Empty when it may be enrolled. */
 export const enrollmentGaps = async (query: Q, agencyId: string, episode: Record<string, unknown>, on: string): Promise<string[]> => (await enrollmentNeeds(query, agencyId, episode, on)).map((g) => g.words);
 /** The same, each with a key, so that a screen can offer the step that settles it. */
@@ -38,6 +39,10 @@ export async function enrollmentNeeds(query: Q, agencyId: string, episode: Recor
     return placed.length ? [] : [{ key: 'placement', words: 'no placement has started' }];
   }
   const rules = await rulesFor(query, agencyId, episode.program_id);
+  // A contracted service is given only under a contract that names it for this plan, county and day (modules/programs/services.ts).
+  const contract = await serviceOfCase(query, agencyId, episode, on); if (!contract.ok) gap('contract', contract.why!);
+  if (rules.type === 'cs' && !String(episode.qualification ?? '').trim()) gap('qualification', 'the evidence that the member qualifies for this service is not recorded');
+  if (rules.type === 'ccm' && !episode.exclusion_screened_on) gap('exclusion', 'the check for another care management program is not recorded');
   if (rules.agreement && episode.engagement_status !== 'accepted') gap('agreement', `the member’s agreement to take part in ${rules.name} is not recorded`);
   // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
   // optional for ECM, but the choice must be on file before services start.

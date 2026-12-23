@@ -58,7 +58,7 @@ export function WriteOffsQueue() {
     if (own && twoPeople) return <Typography.Text type="secondary">A second person must decide</Typography.Text>;
     return (
       <span className="bl-row">
-        <Button size="small" type="primary" icon={<CheckOutlined />} onClick={() => { setError(null); setApproving(row); }}>Approve</Button>
+        <Button size="small" icon={<CheckOutlined />} onClick={() => { setError(null); setApproving(row); }}>Approve</Button>
         <Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Deny ${row.number}`, okText: 'Deny', danger: true, label: 'Reason', onSubmit: async (why) => { await billingPost(`/write-offs/${row.id}/reject`, { note: why }); message.success('Request denied'); refresh(); } })}>Deny</Button>
       </span>
     );
@@ -67,7 +67,7 @@ export function WriteOffsQueue() {
   return (
     <div className="bl-stack">
       <Alert type="info" showIcon title={twoPeople ? 'Write-offs and refunds need a second approver' : 'Single-approver exception is on'} description={twoPeople ? undefined : 'Every decision is still recorded with the person and time.'} />
-      {chosen.length > 0 && <div className="bl-toolbar"><span>{chosen.length} selected · {money((query.data?.requests ?? []).filter((r) => chosen.includes(r.id)).reduce((s, r) => s + Math.abs(Number(r.amount ?? 0)), 0))}</span><Button type="primary" size="small" icon={<CheckOutlined />} onClick={() => modal.confirm({ title: `Approve ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}?`, content: 'Approving posts to the ledger under your name. Only a reversing entry can undo it.', okText: 'Approve', onOk: () => decide(true) })}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Deny ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}`, okText: 'Deny', danger: true, label: 'Reason', onSubmit: (why) => decide(false, why) })}>Deny</Button></div>}
+      {chosen.length > 0 && <div className="bl-toolbar"><span>{chosen.length} selected · {money((query.data?.requests ?? []).filter((r) => chosen.includes(r.id)).reduce((s, r) => s + Math.abs(Number(r.amount ?? 0)), 0))}</span><Button size="small" icon={<CheckOutlined />} onClick={() => modal.confirm({ title: `Approve ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}?`, content: 'Approving posts to the ledger under your name. Only a reversing entry can undo it.', okText: 'Approve', onOk: () => decide(true) })}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => setReject({ title: `Deny ${chosen.length} ${chosen.length === 1 ? 'request' : 'requests'}`, okText: 'Deny', danger: true, label: 'Reason', onSubmit: (why) => decide(false, why) })}>Deny</Button></div>}
       <Loaded query={query} title="Could not load write-off requests">
         {(data) => {
           if (!data.requests.length) return <NothingHere text="No pending write-offs or refunds" />;

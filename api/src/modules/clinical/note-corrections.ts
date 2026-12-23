@@ -11,6 +11,7 @@ import { defineAction } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { assertMaySee, closeReview, closeTask, createTask, logEvent, sysUpdate } from './common.js';
+import { copyWords } from '../documents/words.js';
 import { signedNoteFields, toDay } from './rules.js';
 
 const SIGNED = ['signed', 'amended'];
@@ -29,6 +30,7 @@ defineAction({
     // The person who makes the correction writes and signs the new note, and stands on it as its author.
     const copy = Object.fromEntries(signedNoteFields.filter((k) => !['template_version', 'copied_from_note_id', 'group_session_id'].includes(k)).map((k) => [k, note[k] ?? null]));
     const made = await createRecord(ctx, 'note', { ...copy, sensitive: note.sensitive ?? false, status: 'draft', author_id: ctx.user.id, corrects_id: note.id, correction_reason: i.reason, template_version: note.template_version ?? null, calendar_event_id: note.calendar_event_id ?? null }, { system: true, reason: `Correction of ${String(note.number)}: ${i.reason}` });
+    await copyWords(ctx, 'note', note.id, made.id, new Map());
     await logEvent(ctx, 'note', note, 'correct', `Correction ${String(made.number)} started`, i.reason); return { id: made.id, number: made.number, existing: false };
   },
 });

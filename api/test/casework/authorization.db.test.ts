@@ -201,7 +201,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     const out = await auth.decideContinue(admin, memberId, { decision: 'step_down', note: 'ZZTEST: all goals met; the member agrees ECM can end.' });
     expect(out.decision).toBe('step_down');
     expect((await db.query<{ status: string }>(`select status from o_authorization where agency_id = $1 and member_id = $2 and type = 'reauthorization'`, [admin.agency.id, memberId]))[0]!.status).toBe('cancelled');
-    expect((await db.query<{ subject: string }>(`select subject from o_task where id = $1`, [out.taskId]))[0]!.subject).toContain('Start closing');
+    expect((await db.query<{ subject: string }>(`select subject from o_task where id = $1`, [out.taskId]))[0]!.subject).toContain('Finish the graduation review');
     // The earlier authorization and the note after its end are untouched.
     expect((await db.query(`select 1 from o_note where agency_id = $1 and member_id = $2 and deleted_at is null`, [admin.agency.id, memberId])).length).toBe(1);
   });

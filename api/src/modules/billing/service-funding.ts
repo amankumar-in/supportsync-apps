@@ -27,29 +27,33 @@ async function shares(ctx: Ctx, line: RecordRow, given: Array<{ source_id: strin
   }
   const total = Math.round(out.reduce((n, s) => n + s.percent, 0) * 100) / 100; if (total !== 100) throw fieldError('shares', `The shares add up to ${total}%. They must add up to 100%.`); return out;
 }
-/** Claims this charge was ever sent on, and the one it is on now. */
+/** The claim this charge is on, unless it was voided or its payment is being returned, and whether a claim with it was ever sent. */
 async function claimState(ctx: Ctx, line: RecordRow): Promise<{ live: string | null; sentBefore: boolean }> {
-  const [c] = line.claim_id ? await rows(ctx, 'claim', 't.id = $2', [line.claim_id], 'limit 1') : []; if (c) return { live: String(c.number), sentBefore: true };
+  const [c] = line.claim_id ? await rows(ctx, 'claim', 't.id = $2', [line.claim_id], 'limit 1') : [];
+  if (c && ['voided', 'superseded'].includes(String(c.status))) return { live: null, sentBefore: true };
+  if (c) { const returning = (await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [c.id], 'limit 1')).length > 0; return { live: returning ? null : String(c.number), sentBefore: true }; }
   const [past] = await rows(ctx, 'claim', `t.status in ('voided', 'superseded') and t.snapshot::text like $2`, [`%${String(line.number)}%`], 'limit 1'); return { live: null, sentBefore: Boolean(past) };
 }
 async function apply(ctx: Ctx, line: RecordRow, s: Share[], reason: string): Promise<void> {
   await update(ctx, 'service_line', line.id, { funding: wholePlan(s) ? null : s, funding_request: null }, `Funding: ${fundingWords(s)}. ${reason}`);
+  // On a claim that was voided, or whose payment is being returned, only the record of who paid changes.
+  if (line.claim_id || line.voided_at) return;
   if (!wholePlan(s)) { if (line.status === 'non_billable') await update(ctx, 'service_line', line.id, { non_billable_reason: `${PREFIX}${fundingWords(s)}` }); else await setNonBillable(ctx, line.id, `${PREFIX}${fundingWords(s)}`); } else if (line.status === 'non_billable' && String(line.non_billable_reason ?? '').startsWith(PREFIX)) await restoreBillable(ctx, line.id);
 }
 
 defineAction({
-  name: 'set_service_funding', title: 'Set what pays for a service', effect: 'change', permission: ['service_line.edit'], description: 'Says which funding sources pay for a charge and their shares. A charge that is not wholly the health plan’s is not billed to it. After a claim was sent and voided, a second person must agree.',
+  name: 'set_service_funding', title: 'Set what pays for a service', effect: 'final', permission: ['service_line.edit'], description: 'Says which funding sources pay for a charge and their shares. A charge that is not wholly the health plan’s is not billed to it. After a claim was sent and voided, a second person must agree.',
   input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), shares: z.array(z.object({ source_id: z.uuid('Funding source is required.').describe('The funding source.'), percent: z.number().gt(0, 'Share must be more than 0.').max(100).describe('Its share in percent.') })).min(1, 'Choose at least one funding source.').max(5).describe('Shares that add up to 100.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why the funding changes.') }),
   run: async (ctx, i) => {
-    const line = await getRecord(ctx, 'service_line', i.charge_id); if (line.voided_at) throw badRequest('This charge was voided.'); const s = await shares(ctx, line, i.shares); const { live, sentBefore } = await claimState(ctx, line);
-    if (live) throw conflict(`This charge is on claim ${live}. Void the claim, or take the charge off it, first.`);
+    const line = await getRecord(ctx, 'service_line', i.charge_id); if (line.voided_at && !line.claim_id) throw badRequest('This charge was voided.'); const s = await shares(ctx, line, i.shares); const { live, sentBefore } = await claimState(ctx, line);
+    if (live) throw conflict(`This charge is on claim ${live}. Void the claim, take the charge off it, or open an overpayment for it first.`);
     if (!sentBefore) { await apply(ctx, line, s, i.reason); return { applied: true }; }
     const request: FundingRequest = { shares: s, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() }; await update(ctx, 'service_line', line.id, { funding_request: request }, `Funding change asked for: ${fundingWords(s)}. ${i.reason}`);
     await createTask(ctx, { subject: `Approve a funding change on charge ${String(line.number)}`, assignee_id: await supervisorOf(ctx, ctx.user.id), due_date: todayOf(ctx), source: 'Billing', source_key: `service_line:${line.id}:funding` }); return { applied: false };
   },
 });
 defineAction({
-  name: 'decide_service_funding', title: 'Approve or return a funding change', effect: 'change', permission: ['service_line.edit'], description: 'A second person approves or returns the funding change of a service whose claim was sent before.',
+  name: 'decide_service_funding', title: 'Approve or return a funding change', effect: 'final', permission: ['service_line.edit'], description: 'A second person approves or returns the funding change of a service whose claim was sent before.',
   input: z.object({ charge_id: z.uuid('Charge is required.').describe('The charge.'), approve: z.boolean().describe('True approves it.'), note: z.string().trim().max(500).nullish().describe('Needed when it is returned.') }),
   run: async (ctx, i) => {
     const line = await getRecord(ctx, 'service_line', i.charge_id); const r = line.funding_request as FundingRequest | null; if (!r) throw conflict('No funding change is waiting on this charge.'); if (r.by === ctx.user.id) throw forbidden('You asked for this change, so someone else must decide it.');

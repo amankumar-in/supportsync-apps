@@ -23,15 +23,12 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
-import { dueDatePatch } from './due-dates.js';
+import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
+import { outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
-/** CenCal Health ECM FAQ (P-CS-ECMFAQ-0125 E, page 7): at least three attempts, one of them in person; at least four for
- *  homeless or other hard-to-reach members (literacy or language barriers, addiction or serious mental illness, remote locations). */
-const HARD_TO_REACH_POPULATIONS = ['homeless_adult', 'homeless_child', 'smi_sud_adult', 'smi_sud_child'];
-const IN_PERSON_METHODS = ['in_person', 'street'];
 const NEXT_CONTACT_DAYS = 30;
 /** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
 const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
@@ -107,16 +104,10 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
   }
 }
 
-/** Three attempts, or four for hard-to-reach members (see HARD_TO_REACH_POPULATIONS). */
-async function attemptsRequired(ctx: Ctx, episode: RecordRow): Promise<number | null> {
-  if ((await rulesFor(query, ctx.agency.id, episode.program_id)).type !== 'ecm') return null; // the plan's minimum is for ECM outreach
-  const populations = Array.isArray(episode.populations) ? (episode.populations as string[]) : [];
-  let hard = episode.hard_to_reach === true || populations.some((p) => HARD_TO_REACH_POPULATIONS.includes(p));
-  if (!hard && typeof episode.member_id === 'string') {
-    const [m] = await query<{ interpreter_needed: boolean | null }>(`select interpreter_needed from o_member where id = $1 and agency_id = $2`, [episode.member_id, ctx.agency.id]);
-    hard = m?.interpreter_needed === true;
-  }
-  return hard ? 4 : 3;
+/** What the plan's rules ask of outreach on this case, and what was made of it so far. */
+async function outreachState(ctx: Ctx, episode: RecordRow) {
+  const rule = await outreachRule(query, ctx.agency.id, episode, todayIn(ctx)); const made = await outreachMade(query, ctx.agency.id, String(episode.id));
+  return { made, patch: { outreach_attempts_required: rule?.attempts ?? null, outreach_minimum_met: outreachMet(rule, made) } };
 }
 
 async function memberCareManager(ctx: Ctx, memberId: string): Promise<string | null> {
@@ -197,11 +188,10 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
   if (created && typeof episode.member_id === 'string') await adoptIntakeWork(ctx, episode, patch);
-  if (created || changes.populations || changes.hard_to_reach) {
-    const required = await attemptsRequired(ctx, episode);
-    patch.outreach_attempts_required = required;
-    patch.outreach_minimum_met = required === null ? null : Number(episode.outreach_attempts ?? 0) >= required && Number(episode.outreach_in_person ?? 0) >= 1;
-  }
+  if (created && stage === 'referral' && !patch.stage) { const { askForCoverage, outreachGaps } = await import('./care-rules.js'); if ((await outreachGaps(query, ctx.agency.id, { ...episode, ...patch })).includes('check the member’s coverage')) await askForCoverage(ctx, episode); }
+  // A new lead: somebody tells the member who it is and how to reach them.
+  if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && stage === 'enrolled') await createTask(ctx, { subject: 'Tell the member who their new care manager is', assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
+  if (created || changes.populations || changes.hard_to_reach) Object.assign(patch, (await outreachState(ctx, episode)).patch);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
   if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
@@ -220,12 +210,12 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   if (!episode) return;
   // Link first, so the count below includes this attempt.
   if (!attempt.episode_id) await updateRecord(ctx, 'outreach_attempt', String(attempt.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
-  const [stats] = await query<{ n: number; in_person: number; first: string | null; reached: string | null }>(
-    `select count(*)::int as n, count(*) filter (where method = any($4::text[]))::int as in_person, to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
+  const [stats] = await query<{ first: string | null; reached: string | null }>(
+    `select to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
-       from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and corrects_id is null`, [ctx.agency.id, episode.id, ctx.agency.timezone, IN_PERSON_METHODS]);
-  const required = await attemptsRequired(ctx, episode);
-  const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_in_person: stats?.in_person ?? 0, outreach_attempts_required: required, outreach_minimum_met: required === null ? null : (stats?.n ?? 0) >= required && (stats?.in_person ?? 0) >= 1, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
+       from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and corrects_id is null`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
+  const { made, patch: standing } = await outreachState(ctx, episode);
+  const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
   if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
@@ -262,9 +252,16 @@ export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record
   // with the first ECM service after the member agrees (see onNote), so they are not copied to benefit start or end.
   if (!auth.episode_id) await updateRecord(ctx, 'authorization', String(auth.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
   // The plan's decision starts the assessment and care plan clocks, however the case was enrolled.
+  if (String(auth.type) === 'reauthorization' && (changes.status || changes.decision_on)) await planAfterRenewal(ctx, episode, auth);
   if (['outreach', 'reauthorization', 'extension'].includes(String(auth.type ?? 'initial'))) return;
   const patch = await dueDatePatch(ctx, episode, Boolean(changes.decision_on));
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, `Due dates from the plan’s decision on ${String(auth.number ?? 'the authorization')}`);
+}
+
+/** The plan asks for the care management plan again with each renewal: one task, due by the same clock as the first one, counted from the renewal's decision (PROG-077). */
+async function planAfterRenewal(ctx: Ctx, episode: RecordRow, auth: RecordRow): Promise<void> {
+  const due = await renewedPlanDue(ctx, episode, day(auth.decision_on)); if (!due) return;
+  await createTask(ctx, { subject: 'Update the care plan for the renewed authorization', assignee_id: (episode.care_manager_id as string | null) ?? null, due_date: due, member_id: String(episode.member_id), episode_id: String(episode.id), source: 'Authorization', source_key: `authorization:${String(auth.id)}:care-plan` });
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {

@@ -12,6 +12,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
 import { todayOf } from '../clinical/common.js';
 import { ascmiForms, type AscmiType } from '../clinical/rules.js';
+import { signableMissing } from '../documents/signable.js';
 import { fieldsUsed, parseTemplate } from '../documents/template.js';
 import { mustBeFictional } from '../platform-console/tenant-info.js';
 import { checkQuestions, CONTACT_KEY, isStateForm, OURS, STARTER_FORMS, stateEntries, stateFormNumber, STATE_FORMS, type Entry, type SignerQuestion, type Texts } from './standard.js';
@@ -127,13 +128,20 @@ export async function addStarterForms(ctx: Ctx): Promise<{ added: string[] }> {
   for (const s of STARTER_FORMS) {
     if (have.has(s.name)) continue;
     const saved = await createRecord(ctx, 'document_template', {
-      name: s.name, kind: 'signable', status: 'active', category: 'consent', language: 'English', font_size: 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means, check_question: s.check_question ?? null, check_options: s.check_options ?? null, check_answer: s.check_answer ?? null,
+      name: s.name, kind: 'signable', status: 'active', category: s.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: s.consent_type === 'release_of_information' ? 14 : 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means, check_question: s.check_question ?? null, check_options: s.check_options ?? null, check_answer: s.check_answer ?? null,
       verbal_allowed: Boolean(s.verbal_script), verbal_script: s.verbal_script ?? null, consent_type: s.consent_type, valid_months: s.valid_months ?? null, questions: s.questions ?? null, wording_source: s.source,
     }, { system: true });
     if (s.spanish) await writeText(ctx, saved.id, 'spanish', s.spanish, { source: 'starter', publication: OURS });
     added.push(s.name);
   }
   return { added };
+}
+
+/** An agency without a consent form of its own starts with the drafts, so that no request waits for a form nobody has. They go to real members only once approved. */
+export async function ensureStarterConsentForms(agencyId?: string): Promise<number> {
+  const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and not exists (select 1 from o_document_template t where t.agency_id = a.id and t.consent_type is not null)`, [agencyId ?? null]);
+  const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterForms(await systemCtx(a.id));
+  return agencies.length;
 }
 
 async function writeText(ctx: Ctx, key: string, language: FormLanguage, texts: Texts, facts: { source: string; translator_name?: string | null; translator_qualification?: string | null; publication?: string | null }) {
@@ -155,7 +163,7 @@ export async function saveForm(ctx: Ctx, input: FormInput) {
   const patch = { ...values, valid_months: input.valid_months ?? null, questions: input.questions?.length ? checkQuestions(input.questions) : null, check_question: input.check_question || null, check_options: input.check_question ? input.check_options ?? null : null, check_answer: input.check_question ? input.check_answer ?? null : null, status: in_use === false ? 'draft' : 'active' };
   const saved = form_key
     ? await updateRecord(ctx, 'document_template', (await getForm(ctx.agency.id, form_key)).template_id!, patch, { system: true })
-    : await createRecord(ctx, 'document_template', { ...patch, kind: 'signable', category: input.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: 12 }, { system: true });
+    : await createRecord(ctx, 'document_template', { ...patch, kind: 'signable', category: input.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: input.consent_type === 'release_of_information' ? 14 : 12 }, { system: true });
   return viewForm(ctx, saved.id);
 }
 export async function retireForm(ctx: Ctx, key: string) {
@@ -185,6 +193,12 @@ export async function approveWording(ctx: Ctx, input: ApproveInput) {
   const missing = form.entries.filter((e) => !w.texts[e.key]?.trim());
   if (missing.length) throw fieldError(`texts.${missing[0]!.key}`, `${missing[0]!.label} is required.`);
   const blanks = blanksIn(w.texts); if (blanks.length) throw fieldError('texts.body', `Fill in ${blanks.join(', ')} before approving.`);
+  // The same rules as any other document to sign (documents/signable.ts). The agreement to electronic records is not itself signed.
+  if (!form.state && form.consent_type !== 'electronic_records') {
+    const facts = { title: form.name, body: w.texts.body, summary: w.texts.summary, what_it_means: w.texts.what_it_means, check_question: w.texts.check_question, check_options: Object.keys(w.texts).filter((k) => k.startsWith('check_option_')).map((k) => w.texts[k]), check_answer: form.check_answer === null ? null : w.texts[`check_option_${form.check_answer}`], font_size: form.font_size ?? 11, release: false, questions: form.questions };
+    const missing = signableMissing(facts);
+    if (missing.length) throw fieldError(missing[0] === 'Comprehension question' || missing[0] === 'Correct answer' ? 'check_question' : missing[0] === 'Summary' ? 'summary' : 'what_it_means', `Add ${missing.join(', ')} before approving.`);
+  }
   if (input.language !== 'english') {
     if (w.source === 'publisher' ? !w.publication : !w.translator_name || !w.translator_qualification) throw fieldError(w.source === 'publisher' ? 'publication' : 'translator_name', w.source === 'publisher' ? 'Publication is required.' : 'Translator and qualification are required.');
     if (!form.state && form.wording.english.status !== 'approved') throw badRequest('Approve the English wording first.');

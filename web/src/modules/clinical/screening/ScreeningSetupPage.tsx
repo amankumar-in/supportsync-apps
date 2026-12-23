@@ -109,7 +109,7 @@ function Destinations() {
   const invalidate = useInvalidateRecords();
   const [verifying, setVerifying] = useState<string | null>(null);
   const [source, setSource] = useState('');
-  const verify = async () => { try { await act('verify_destination_contact', { contact_id: verifying, source }); invalidate('destination_contact'); setVerifying(null); void message.success('Contact verified'); } catch (e) { void message.error(errorText(e)); } };
+  const verify = async () => { try { await act('mark_destination_contact_verified', { contact_id: verifying, source }); invalidate('destination_contact'); setVerifying(null); void message.success('Contact verified'); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
       <Records object="destination_contact" add="Add contact" empty="No destination contacts" columns={[['name', 'Plan name'], ['kind', 'Delivery system'], ['phone', 'Phone'], ['fax', 'Fax']]}

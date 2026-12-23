@@ -2,12 +2,14 @@
 // large type, English or Spanish, a "leave quickly" button on every screen, and nothing that names a diagnosis in a
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (quick exit, neutral messages) follow domestic-violence service sites.
+import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { FormFillPage } from './forms';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
@@ -19,7 +21,8 @@ import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
-import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
+import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, MessagesPage, SettingsPage } from './pages';
+import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
 import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
@@ -27,6 +30,9 @@ import { STRINGS, type Lang } from './strings';
 
 const PublicSignPage = lazy(() => import('../modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: true, staleTime: 15_000 } } });
+
+/** Members are often on a phone and new to websites: every control is a large target and body text is 16 px (inputs do not zoom on focus). */
+const LARGE = { token: { controlHeight: 44, controlHeightSM: 44, controlHeightLG: 48, fontSize: 16, fontSizeSM: 14, fontSizeLG: 16 } };
 
 function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const { t, setLang, lang } = usePortal();
@@ -46,7 +52,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     { to: '/my/settings', label: t.settings, icon: 'settings', show: true },
   ];
   const tabs = all.filter((x) => x.show);
-  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
+  const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   const leave = () => leaveQuickly(me.quick_exit_url); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
   // every page at every width: it is a safety control.
@@ -107,6 +113,9 @@ function SignedIn() {
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
+        <Route path="todo/:id" element={<TodoPage />} />
+        <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
+        <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
         <Route path="appointments" element={<AppointmentsPage />} />
         <Route path="appointments/book" element={<BookPage />} />
@@ -118,6 +127,7 @@ function SignedIn() {
         <Route path="insurance" element={<InsurancePage />} />
         <Route path="bills" element={<BillsPage />} />
         <Route path="settings" element={<SettingsPage me={data} />} />
+        <Route path="forms/:id" element={<FormFillPage />} />
         <Route path="*" element={<Navigate to="/my" replace />} />
       </Routes>
     </Shell>
@@ -135,7 +145,7 @@ export function PortalApp() {
   return (
     <QueryClientProvider client={client}>
       <PortalContext.Provider value={value}>
-        <ConfigProvider locale={lang === 'es' ? esES : enUS}>
+        <ConfigProvider locale={lang === 'es' ? esES : enUS} theme={LARGE}>
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
