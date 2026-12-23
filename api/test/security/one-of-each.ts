@@ -38,7 +38,7 @@ export async function oneOfEach(sys: any, known: Record<string, string>, by: str
     const fill = cols.flatMap(({ n, k, must }): Array<[string, unknown]> => {
       if (n === 'agency_id') return [[n, sys.agency.id]]; if (n === 'member_id') return [[n, known.member]]; if (['user_id', 'owner_id', 'created_by', 'made_by'].includes(n)) return [[n, by]]; const at = known[n.replace(/_id$/, '')]; if (k === 'uuid' && at) return [[n, at]];
       if (!must) return []; return [[n, k === 'uuid' ? crypto.randomUUID() : /^(int|float|numeric)/.test(k) ? 1 : k === 'bool' ? false : k === 'date' || k.startsWith('timestamp') ? today : k === 'jsonb' ? '{}' : k.startsWith('_') ? '{}' : k === 'bytea' ? Buffer.from('x') : `${mark} ${n}`]]; });
-    await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')})`, fill.map(([, v]) => v)).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
+    await query(`insert into "${t}" (${fill.map(([n]) => `"${n}"`).join(', ')}) values (${fill.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, fill.map(([, v]) => v)).then(([row]) => { const id = (row as { id?: unknown } | undefined)?.id; if (typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id)) known[t] ??= id; }).catch((e: Error) => { failed.push(`${t}: ${e.message}`); });
   }
   delete known.definition; delete known.version; return { all, failed };
 }
