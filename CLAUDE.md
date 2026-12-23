@@ -152,8 +152,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
-- **Safe contact**: while the check of a domestic violence referral is out of date, nothing reaches the person. Any other way to reach a member (a call, a visit) asks `safeContactProblem` (`programs/groups.ts`). A message is checked again
-  as it leaves against every phone and email field of the member's records (`programs/reach.ts`); a new field there that holds a professional's number is named in `PROFESSIONAL`.
+- **Safe contact**: a member of a domestic violence group is asked about each phone number, email and address (`programs/safe-contact.ts`). Without a check in the last 30 days, or after any of them changed, nothing reaches the person and a task asks for a new check.
+  Any other way to reach a member (a call, a visit) asks `safeContactProblem(agency, member, today, address?)`; with the number or address it also says whether that one is safe. A message is checked again as it leaves. The places a contact detail can stand are in
+  `programs/reach.ts`; a new field that holds a professional's number is named in `PROFESSIONAL`. The dialog is `modules/county/SafetyCheck.tsx`.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
@@ -171,6 +172,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
   A page that prints calls `usePrintRecord`, so the print is in the audit log.
+- **Attendance in a group**: who was not there is `ABSENT` in `scheduling/visit-rules.ts` (absent, no-show, excused). Dates of a repeating class that nobody marked are not stored on their own: expand them.
 - **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
   `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.

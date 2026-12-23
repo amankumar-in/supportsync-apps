@@ -1,4 +1,4 @@
-// New modules of the catalog reach the agencies and packages that existed before them, once, so that nobody loses a feature by a release.
+// A module that comes with a later version reaches the agencies and packages that existed before it, once, so that nobody loses a feature by a release.
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -6,10 +6,11 @@ import { consoleAudit } from './access.js';
 import { MODULE_CATALOG } from './entitlements.js';
 
 registerDdl(`create table if not exists pc_catalog_key (key text primary key, added_at timestamptz not null)`);
-/** Keys that were there before the list was kept. */
-const FIRST = new Set(['core', 'safety', 'export', 'language_es', 'crm', 'scheduling', 'clinical', 'documents', 'messaging', 'eligibility', 'billing', 'exchange', 'workflow', 'reports', 'portal', 'compliance', 'workforce', 'telehealth', 'forms.statewide_prefill', 'forms.plan_pack', 'route.electronic']);
 export async function syncCatalog(): Promise<string[]> {
-  const known = new Set((await query<{ key: string }>(`select key from pc_catalog_key`)).map((r) => r.key)); const fresh = MODULE_CATALOG.filter((m) => !known.has(m.key)); if (!fresh.length) return []; const add = fresh.filter((m) => m.scope === 'tenant' && !FIRST.has(m.key)).map((m) => m.key);
+  const known = new Set((await query<{ key: string }>(`select key from pc_catalog_key`)).map((r) => r.key));
+  // The list begins with the modules of today. What an agency lacks from its package before that is shown in the console (Package), where an Operator adds it on purpose.
+  if (!known.size) { await query(`insert into pc_catalog_key (key, added_at) select unnest($1::text[]), $2 on conflict do nothing`, [MODULE_CATALOG.map((m) => m.key), now()]); return []; }
+  const fresh = MODULE_CATALOG.filter((m) => !known.has(m.key)); if (!fresh.length) return []; const add = fresh.filter((m) => m.scope === 'tenant').map((m) => m.key);
   const done = await transaction(async (q) => {
     const mine = (await q<{ key: string }>(`insert into pc_catalog_key (key, added_at) select unnest($1::text[]), $2 on conflict do nothing returning key`, [fresh.map((m) => m.key), now()])).map((r) => r.key); const keys = add.filter((k) => mine.includes(k));
     for (const key of keys) {
