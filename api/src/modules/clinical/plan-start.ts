@@ -15,6 +15,7 @@ import { asksAreas, createCarePlan, getCarePlan } from './careplans.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
 import { addDays, carePlanDomains, planArea, toDay } from './rules.js';
+import { assistantScope } from '../assistant/scope.js';
 
 type Row = Record<string, any>;
 const areaName = new Map<string, string>(carePlanDomains.map(([k, l]) => [k, l])); const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
@@ -38,7 +39,7 @@ const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new
 /** Each area of the assessment, the plan area it belongs to, and the library goal that fits best. */
 const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
   physical: { domain: 'physical_developmental', name: 'Physical health', goal: (a) => (yes(a.er_past_6_months) ? 'avoid_ed' : a.physical_conditions ? 'chronic_condition' : 'primary_care') }, behavioral: { domain: 'mental_health', name: 'Behavioral health', goal: () => 'mental_health_care' },
-  substance: { domain: 'substance_use', name: 'Substance use', goal: () => 'sud_treatment' }, medications: { domain: 'medications', name: 'Medications', goal: () => 'medicines' }, cognitive: { domain: 'dementia', name: 'Memory and thinking', goal: (a) => (yes(a.dementia_diagnosis) ? 'dementia_support' : 'memory_evaluation') },
+  oral: { domain: 'oral_health', name: 'Oral health', goal: () => 'dental' }, substance: { domain: 'substance_use', name: 'Substance use', goal: () => 'sud_treatment' }, medications: { domain: 'medications', name: 'Medications', goal: () => 'medicines' }, cognitive: { domain: 'dementia', name: 'Memory and thinking', goal: (a) => (yes(a.dementia_diagnosis) ? 'dementia_support' : 'memory_evaluation') },
   palliative: { domain: 'palliative', name: 'Serious illness and palliative needs', goal: () => 'palliative_care' }, housing: { domain: 'housing', name: 'Housing', goal: (a) => (/stable/i.test(String(a.housing_situation ?? '')) || /at_risk|at risk/i.test(String(a.housing_situation ?? '')) ? 'keep_housing' : 'find_housing') },
   food: { domain: 'food', name: 'Food', goal: () => 'food' }, transportation: { domain: 'transportation', name: 'Transportation', goal: () => 'transport' }, income: { domain: 'community_social', name: 'Income and benefits', goal: () => 'benefits' }, legal: { domain: 'legal', name: 'Legal', goal: () => 'legal' },
   functional: { domain: 'ltss', name: 'Daily living', goal: (a) => (yes(a.ihss) ? 'stay_home' : 'ihss') }, social: { domain: 'social_supports', name: 'Social supports', goal: () => 'connections' }, caregiver: { domain: 'caregiver', name: 'Caregiver', goal: () => 'caregiver' }, safety: { domain: 'safety', name: 'Safety', goal: () => 'safety_home' },
@@ -103,7 +104,7 @@ async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): P
   return { no_need: none, made_from: [notes.length ? count(notes.length, 'signed note') : '', talks.length ? count(talks.length, 'transcript') : '', assessment ? 'the signed assessment' : ''].filter(Boolean).join(', '), goals: r.goals.map((g, i) => ({ key: `n${i + 1}`, title: g.title, text: g.text, domain: g.domain, problem: g.problem, measurable: g.measurable, target_days: null, objectives: g.objectives.map((t) => ({ text: t, days: null })), interventions: g.actions.map((a) => ({ description: a.what, responsible_type: a.who, frequency: null })), core_services: [], sources: g.sources.map((s) => { const x = sources.find((y) => y.key === s.source)!; return { kind: x.kind, label: x.label, quote: s.quote.trim(), path: x.path }; }) })) };
 }
 /** Assessment answers that only people with access to sensitive information read. They never go to the AI. */
-const SENSITIVE = /suicide|substance|overdose|feels_safe|abuse|safety|weapons|legal/i;
+const SENSITIVE = /ltss_6|suicide|substance|overdose|feels_safe|abuse|safety|weapons|legal/i;
 
 defineAction({
   name: 'propose_care_plan', title: 'Propose a care plan', effect: 'read', permission: ['care_plan.create'], description: 'Proposes the goals of a care plan from the signed assessment, from a template, or with AI from signed notes and transcripts. Nothing is saved.',
@@ -131,6 +132,11 @@ defineAction({
   input: z.object({ episode_id: z.uuid().describe('The case.'), care_plan_id: z.uuid().nullish().describe('A draft to add the goals to.'), assessment_id: z.uuid().nullish().describe('The signed assessment.'), start_date: z.iso.date().nullish().describe('Plan start.'), review_cycle_months: z.number().int().min(1).max(36).nullish().describe('Months between reviews.'), started_from: z.string().trim().max(300).nullish().describe('What it was started from.'), goals: z.array(Goal).max(30).default([]).describe('The goals to keep, as edited.'), no_need: z.array(z.string().max(60)).max(9).default([]).describe('Areas where the assessment found no need.') }),
   run: async (ctx, i) => {
     const episode = await getRecord(ctx, 'episode', i.episode_id); let plan: Row;
+    // "No need" is a finding. The assistant may pass on only what the signed assessment found; a person marks the rest on the plan.
+    if (assistantScope() && i.no_need.length) {
+      const a = await signedAssessment(ctx, episode, i.assessment_id); const found = new Set(a ? goalsFromAssessment(a.answers, a).no_need.map((n) => n.domain) : []); const made = i.no_need.filter((d) => !found.has(d));
+      if (made.length) throw badRequest(`The signed assessment does not say that there is no need in: ${made.map((d) => areaName.get(d) ?? d).join(', ')}. Leave these areas open.`);
+    }
     if (i.care_plan_id) { plan = await getRecord(ctx, 'care_plan', i.care_plan_id); if (plan.episode_id !== i.episode_id) throw notFound('Care plan'); if (!['draft', 'returned'].includes(String(plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.'); }
     else plan = (await createCarePlan(ctx, { episodeId: i.episode_id, assessmentId: i.assessment_id ?? null, ...(i.start_date ? { startDate: i.start_date } : {}), ...(i.review_cycle_months ? { reviewCycleMonths: i.review_cycle_months } : {}) })).plan as Row;
     await addGoals(ctx, String(plan.id), String(episode.member_id), i.goals, (episode.care_manager_id as string | null) ?? null);

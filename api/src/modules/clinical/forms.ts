@@ -18,7 +18,7 @@ import { ownWords } from '../ai/own-words.js';
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
-import { noteTemplates, standardAssessments } from './standard-forms.js';
+import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard-forms.js';
 import { assertMaySee, closeReview, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 
@@ -49,8 +49,20 @@ export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ crea
     if (!pending) await publishVersion(ctx, record, def, 'Standard form as shipped');
     created.push(def.key);
   }
+  await newEditions(ctx);
   seeded.add(ctx.agency.id);
   return { created };
+}
+
+/** A standard form that the agency never changed gets the next edition as a new version. Forms being filled keep theirs. One the agency changed stays as it is. */
+async function newEditions(ctx: Ctx): Promise<void> {
+  for (const [key, earlier] of Object.entries(EARLIER_EDITIONS)) {
+    const def = standardForms.find((f) => f.definition.key === key)!.definition;
+    const [form] = await query<RecordRow & { checksum: string | null }>(`select f.*, (select v.checksum from o_form_version v where v.form_id = f.id and v.version = f.published_version and v.deleted_at is null limit 1) as checksum from o_form_definition f where f.agency_id = $1 and f.key = $2 and f.standard and f.status = 'published' and f.deleted_at is null`, [ctx.agency.id, key]);
+    if (!form || !form.checksum || !earlier.includes(form.checksum) || hashOf(form.draft) !== form.checksum) continue;
+    const problems = checkDefinition(def); if (problems.length) throw new Error(`Standard form ${key} is not valid: ${problems.join(' ')}`);
+    await sysUpdate(ctx, 'form_definition', form.id, { draft: def, source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null }); await publishVersion(ctx, form, def, 'New edition of the standard form');
+  }
 }
 
 async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, changeNote: string | null): Promise<RecordRow> {

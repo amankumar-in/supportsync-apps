@@ -90,6 +90,14 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/wording of this form is not loaded/);
     });
 
+    it('brings a new edition to an agency that never changed the form, and leaves a changed one alone', async () => {
+      await forms.seedStandardForms(admin, true); const { EARLIER_EDITIONS, ecmAssessment } = await import('../../src/modules/clinical/standard-forms.js'); const { hashOf } = await import('../../src/modules/clinical/rules.js'); const key = 'ecm_comprehensive_assessment';
+      const old = { ...ecmAssessment, title: 'ZZTEST earlier edition' }; const hash = hashOf(old); EARLIER_EDITIONS[key]!.push(hash); const [f] = await db.query<{ id: string }>(`select id from o_form_definition where agency_id = $1 and key = $2`, [admin.agency.id, key]);
+      const back = (draft: unknown) => db.query(`with v as (update o_form_version set definition = $2::jsonb, checksum = $4 where form_id = $1 and version = (select published_version from o_form_definition where id = $1)) update o_form_definition set draft = $3::jsonb where id = $1`, [f!.id, JSON.stringify(old), JSON.stringify(draft), hash]); const now = async () => (await db.query<{ v: number; title: string }>(`select published_version::int as v, draft->>'title' as title from o_form_definition where id = $1`, [f!.id]))[0]!;
+      const start = await now(); await back({ ...old, title: 'ZZTEST our own' }); await forms.seedStandardForms(admin, true); expect(await now()).toEqual({ v: start.v, title: 'ZZTEST our own' });
+      await back(old); await forms.seedStandardForms(admin, true); expect(await now()).toEqual({ v: start.v + 1, title: ecmAssessment.title }); await forms.seedStandardForms(admin, true); expect((await now()).v).toBe(start.v + 1); EARLIER_EDITIONS[key]!.pop();
+    });
+
     it('a PHQ-9 is scored, flags item 9, creates the follow-up task, and locks', async () => {
       const started = await forms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id });
       const id = started.response.id;
@@ -847,6 +855,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const started = await forms.startResponse(manager, { formKey: 'ecm_comprehensive_assessment', memberId: person.id, episodeId: ep.id });
       expect(started.response.answers).toMatchObject({ member_name: expect.stringContaining('Zztest'), date_of_birth: '1958-09-09', assessment_date: today });
       const needs = Object.fromEntries(['physical', 'behavioral', 'substance', 'housing', 'food', 'transportation', 'income', 'legal', 'social', 'functional', 'medications', 'cognitive', 'safety', 'caregiver', 'palliative'].map((d) => [`${d}_need`, 'no']));
+      expect((await error(() => forms.completeResponse(manager, started.response.id, { ...(started.response.answers as Record<string, unknown>), ...needs }))).message).toMatch(/Oral health, Is there a need in this area/); Object.assign(needs, { oral_need: 'no', ltss_before: 'yes', ltss_before_on: today, ltss_before_where: 'ZZTEST plan, on file' });
       const answers = { ...(started.response.answers as Record<string, unknown>), ...needs, housing_need: 'yes', housing_summary: 'Wants her own place.', assessment_type: 'initial', method: 'in_person', member_priorities: 'A place of my own.', housing_situation: 'staying_with_others', strengths: 'Persistent.', member_goals: 'My own key.', assessor_summary: 'Housing is the main need.', adl: { bathing: 0, walking: 1, shopping: 2 } };
       const done = await forms.completeResponse(manager, started.response.id, answers);
       expect(done.needsSignature).toBe(true);
