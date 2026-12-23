@@ -112,6 +112,7 @@ describe.skipIf(!url)('working through charges', () => {
 
   afterAll(async () => { await db?.pool.end(); });
 
+  const sameDay = (v: string) => sql(`update o_payer_contract set same_day_lines = $2 where id = $1`, [contract.id, v]);
   const act = <T = any>(who: Ctx, name: string, input: Record<string, unknown>): Promise<T> => actions.runAction(who, name, input) as Promise<T>;
   const codesOf = (l: RecordRow) => ((l.check_results as any)?.findings ?? []).map((f: any) => `${f.code}:${f.level}`) as string[];
 
@@ -186,7 +187,7 @@ describe.skipIf(!url)('working through charges', () => {
     await lines.recheckLine(ctx, ids[1]!); expect((await read('service_line', ids[1])).approved_at).toBeTruthy();
     expect(await act(ctx, 'correct_charges', { charge_ids: ids, reason: 'Seen at the clinic', place_of_service: '11' })).toMatchObject({ done: 2 }); expect((await read('service_line', ids[0])).approved_at).toBeNull();
     const settings = await import('../../src/modules/billing/store.js'); await settings.saveBillingSettings(ctx, { chargeApproval: true } as never); const [row] = await sql(`select * from agency where id = $1`, [ctx.agency.id]); const strict: Ctx = { ...ctx, agency: row as Ctx['agency'] };
-    expect((await claims.buildClaims(strict, { lineIds: ids })).claims).toHaveLength(0); await act(strict, 'approve_charges', { charge_ids: [ids[0]] }); expect((await claims.buildClaims(strict, { lineIds: ids })).claims).toHaveLength(1); await settings.saveBillingSettings(strict, { chargeApproval: false } as never);
+    expect((await claims.buildClaims(strict, { lineIds: ids })).claims).toHaveLength(0); await act(strict, 'approve_charges', { charge_ids: [ids[0]] }); expect((await claims.buildClaims(strict, { lineIds: ids })).claims).toHaveLength(1); await settings.saveBillingSettings(strict, { chargeApproval: false } as never); await settings.saveBillingSettings(ctx, { chargeApproval: false } as never);
     expect(await act(ctx, 'mark_charges_not_billable', { charge_ids: ids, reason: 'ZZTEST not a service' })).toMatchObject({ done: 1, skipped: [{ id: ids[0] }] });
     const { today } = settings; const list = await act(ctx, 'get_not_billable_decisions', { month: today(ctx).slice(0, 7) }); expect(list.decisions.find((d: any) => d.id === ids[1])).toMatchObject({ reason: 'ZZTEST not a service', person: 'Avery Admin' });
     expect(await act(ctx, 'restore_charges', { charge_ids: [ids[1]] })).toMatchObject({ done: 1, ready: 1 }); expect((await read('service_line', ids[1])).non_billable_by).toBeNull();
@@ -205,5 +206,30 @@ describe.skipIf(!url)('working through charges', () => {
     await act(ctx, 'finish_staff_review', { month: '2026-11', user_id: clinicianId }); expect((await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId })).review).toMatchObject({ by: 'Avery Admin' }); await expect(act(ctx, 'finish_staff_review', { month: '2026-11', user_id: ctx.user.id })).rejects.toThrow('Someone else');
     await sql(`update o_service_line set deleted_at = now() where id = $1`, [line!.id]); await sql(`update o_note set service_line_id = null where id = $1`, [note.id]);
     expect((await act(ctx, 'get_missing_charges', { from: '2026-11-01', to: '2026-11-30' })).notes.map((x: any) => x.id)).toContain(note.id);
+  });
+
+  it('shows dots for a restricted diagnosis to a biller, in fields and in words, and the code to people who may read it', async () => {
+    const { hideRestricted, withoutDots, DOTS } = await import('../../src/modules/billing/restricted.js');
+    const m = await member(); const { line } = await signedNote(m.member.id, { sensitive: true, restriction_reason: 'part2', diagnosis_code: 'F11.20' }); const { charge } = await act(ctx, 'record_disclosure_basis', { charge_id: line!.id, basis: 'part2_payment_consent', detail: 'ZZTEST consent of 2026-10-01' });
+    const biller: Ctx = { ...approver, can: (p: string) => p !== 'phi.sensitive' }; const answer = { charge, note: 'Diagnosis F11.20, also written F1120, not F11.201' };
+    const seen = await hideRestricted(async () => biller, '/api/billing/charges/x', answer); expect(seen.charge.diagnosis_1).toBe(DOTS); expect(seen.charge.restricted_diagnoses).toEqual([]); expect(seen.note).toBe(`Diagnosis ${DOTS}, also written ${DOTS}, not F11.201`); expect(await hideRestricted(async () => ctx, '/api/billing/charges/x', answer)).toBe(answer);
+    const built = await claims.buildClaims(ctx, { lineIds: [line!.id] }); expect(JSON.stringify(await claims.buildClaimDoc(ctx, built.claims[0]!))).toContain('F11'); const claim = await read('claim', built.claims[0]!.id); expect(JSON.stringify(await hideRestricted(async () => biller, `/api/o/claim/${claim.id}`, claim))).not.toMatch(/F11\.?20/);
+    expect(withoutDots({ diagnosis_1: DOTS, units: 2 })).toEqual({ units: 2 });
+  });
+
+  it('puts the same service twice in a day on one line when the contract says so', async () => {
+    const m = await member(); const a = await signedNote(m.member.id, { service_date: '2026-11-18', start_time: '09:00', end_time: '09:30', duration_minutes: 30 }); const b = await signedNote(m.member.id, { service_date: '2026-11-18', start_time: '13:00', end_time: '13:30', duration_minutes: 30 });
+    for (const l of [a, b]) if ((await read('service_line', l.line!.id)).status === 'held') await lines.overrideCheck(approver, l.line!.id, 'possible_duplicate', 'ZZTEST: morning and afternoon');
+    await sameDay('combined'); const built = await claims.buildClaims(ctx, { lineIds: [a.line!.id, b.line!.id] }); await sameDay('separate'); expect(built.claims).toHaveLength(1);
+    const doc = await claims.buildClaimDoc(ctx, await read('claim', built.claims[0]!.id)); expect(doc.lines.map((l) => l.units)).toEqual([4]);
+  });
+
+  it('lets two people change what pays for a service whose payment is being returned', async () => {
+    const m = await member(); const { line } = await signedNote(m.member.id, { service_date: '2026-11-19' }); const [claim] = (await claims.buildClaims(ctx, { lineIds: [line!.id] })).claims;
+    await import('../../src/modules/billing/service-funding.js'); const { sources } = await import('../../src/modules/time/funding.js'); let grant = (await sources(ctx)).find((s) => s.active && s.type !== 'medi_cal_plan')?.id; if (!grant) grant = String((await make('funding_source', { name: 'ZZTEST County grant', type: 'county', active: true, status: 'active' })).id);
+    const change = { charge_id: line!.id, shares: [{ source_id: grant, percent: 100 }], reason: 'The county grant pays for this' };
+    await expect(act(ctx, 'set_service_funding', change)).rejects.toThrow('open an overpayment'); await make('overpayment_case', { status: 'open', cause: 'paid_by_another_payer_or_grant', amount: 75, claim_id: claim!.id, member_id: m.member.id, payer_id: payer.id, identified_on: '2026-12-01' });
+    expect(await act(ctx, 'set_service_funding', change)).toEqual({ applied: false }); await expect(act(ctx, 'decide_service_funding', { charge_id: line!.id, approve: true })).rejects.toThrow('someone else'); await act(approver, 'decide_service_funding', { charge_id: line!.id, approve: true });
+    const after = await read('service_line', line!.id); expect((after.funding as any[])[0]).toMatchObject({ percent: 100, plan: false }); expect(after.claim_id).toBe(claim!.id);
   });
 });

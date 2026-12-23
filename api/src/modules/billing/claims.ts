@@ -290,6 +290,9 @@ export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordR
 
 export interface BuildOptions { lineIds?: string[]; payerId?: string; programId?: string; memberId?: string; through?: string }
 
+/** Lines that say the same service of the same person on the same day. */
+const dayKey = (l: Row): string => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
+
 export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise<{ claims: RecordRow[]; skipped: Array<{ line: string; reason: string }> }> {
   const settings = billingSettings(ctx);
   const where = [`t.status in ('ready', 'encounter_only')`, 't.claim_id is null']; if (settings.chargeApproval) where.push('t.approved_at is not null');
@@ -336,6 +339,8 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
       for (const line of chunk) await update(ctx, 'service_line', line.id, { claim_id: claim.id, status: 'on_claim', hold_reason: null, hold_detail: null });
       await recomputeClaim(ctx, claim.id);
       await scrub(ctx, claim.id);
+      // The contract says whether the same service twice in a day goes as one line (BILL-054).
+      if (group.contract?.same_day_lines === 'combined' && new Set(chunk.map(dayKey)).size < chunk.length) await combineLines(ctx, claim.id);
       claims.push(await get(ctx, 'claim', claim.id));
     }
   }
@@ -958,7 +963,7 @@ export async function combineLines(ctx: Ctx, claimId: string, lineIds?: string[]
   const claim = await get(ctx, 'claim', claimId);
   assertSplittable(claim);
   const lines = await loadClaimLines(ctx, claim);
-  const keyOf = (l: Row) => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
+  const keyOf = dayKey;
   const pool = lineIds?.length ? lines.filter((l) => lineIds.includes(l.id)) : lines;
   const groups = new Map<string, Row[]>();
   for (const l of pool) groups.set(keyOf(l), [...(groups.get(keyOf(l)) ?? []), l]);

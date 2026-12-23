@@ -17,6 +17,7 @@ import { assertCan, requireMember } from '../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
+import { withoutDots } from '../modules/billing/restricted.js';
 import * as claims from '../modules/billing/claims.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
@@ -362,7 +363,7 @@ export async function billingRoutes(app: FastifyInstance) {
       diagnosis_1: z.string().max(8).nullable().optional(), diagnosis_2: z.string().max(8).nullable().optional(), diagnosis_3: z.string().max(8).nullable().optional(), diagnosis_4: z.string().max(8).nullable().optional(), authorization_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(),
       service_to: date.nullable().optional(), line_note: z.string().trim().max(80).nullable().optional(), start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
     }).parse(request.body);
-    const { reason: why, ...patch } = body;
+    const { reason: why, ...given } = body; const patch = withoutDots(given);
     return { charge: await claims.correctLine(ctx, params(request), patch, why) };
   });
 
