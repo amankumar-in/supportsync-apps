@@ -725,7 +725,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!input.purpose) purpose = rendered.template.purpose;
     if (missing.length && !input.dryRun && (locked || body === rendered.body)) throw badRequest(missingText(missing));
   }
-  if (thread.sensitive && input.channel !== 'note' && input.channel !== 'secure') purpose = 'sensitive';
+  // What a helper would read about a sensitive matter is refused on every channel (COMM-115).
+  if (thread.sensitive && input.channel !== 'note' && (input.channel !== 'secure' || person?.kind === 'helper')) purpose = 'sensitive';
 
   const files = await filesFor(ctx, threadId, input, person, aboutMember(thread, person), purpose);
 

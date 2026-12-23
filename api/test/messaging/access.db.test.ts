@@ -64,4 +64,16 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     await svc.unlinkThread(admin, threadId, 'episode', episode.id);
     await expect(svc.updateThread(admin, threadId, { sensitive: false })).resolves.toBeUndefined();
   });
+
+  it('sends a helper nothing on a sensitive matter, on any channel', async () => {
+    const engine = await import('../../src/platform/engine.js'); const svc = await import('../../src/modules/messaging/service.js'); const admin = await ctxOf('agency_admin');
+    const memberId = (await svc.threadFor(admin, threadId)).member_id!;
+    const helper = await engine.createRecord(admin, 'member_contact', { member_id: memberId, first_name: 'ZZTEST', last_name: 'Helper', relationship: 'sibling', email: 'zz-helper@example.test', may_receive_messages: true }, { incomplete: true } as never);
+    const thread = await svc.createThread(admin, { memberId, person: { object: 'member_contact', id: helper.id }, subject: 'ZZTEST private matter', sensitive: true });
+    for (const channel of ['secure', 'email'] as const) {
+      const sent = await svc.sendMessage(admin, thread.id, { channel, subject: 'ZZTEST', body: 'About the treatment plan.' });
+      expect(sent.outcome).toBe('blocked');
+      expect(sent.reasons.join(' ')).toContain('Sensitive messages never go to a helper');
+    }
+  });
 });
