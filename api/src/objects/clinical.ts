@@ -127,7 +127,7 @@ list('disclosure_category', 'Information category', [
   c('sud_other', 'Substance use information not under Part 2'), c('housing', 'Housing information'), c('idd', 'Intellectual and developmental disability information'), c('hiv', 'HIV test results'),
   c('genetic', 'Genetic test results'), c('criminal_legal', 'Criminal legal information'), c('minor_consent_service', 'Service a minor consented to'), c('reproductive_health', 'Reproductive health'), c('gender_affirming_care', 'Gender-affirming care'),
 ], true);
-list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('other', 'Other')]);
+list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('mistake', 'Sent by mistake'), c('other', 'Other')]);
 list('disclosure_basis', 'Legal basis', [c('ascmi_permission', 'ASCMI permission'), c('ab133', 'AB 133 (no extra consent needed)'), c('treatment_payment_operations', 'Treatment, payment, operations'), c('release_of_information', 'Signed release'), c('required_by_law', 'Required by law'), c('member_request', 'Member’s own request'), c('none', 'None')], true);
 list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
 

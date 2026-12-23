@@ -134,6 +134,25 @@ export async function accountingRows(ctx: Ctx, memberId: string, o: { from?: str
   return { rows, from, to, suspended: held.length };
 }
 
+export interface EntryDecision { disclosure_id: string; number: string; list: boolean; reason: string | null; by: string; by_name: string; at: string }
+/**
+ * Entries that the privacy officer decides on before an accounting goes out, each with what there is to weigh.
+ * - A disclosure required by law can be a report of suspected abuse. Those reports are confidential and may go only to the people the law names (Welfare and Institutions Code 15633, Penal Code 11167.5),
+ *   and the person is not told when that would put them at risk, or when it would tell a personal representative who may be the one responsible (45 CFR 164.512(c)(2)).
+ * - Something sent without a legal basis can be a breach, which has its own decision and its own letter.
+ */
+export async function entriesToDecide(ctx: Ctx, rows: Accounted[], representative: boolean): Promise<Array<Accounted & { why: string }>> {
+  const out: Array<Accounted & { why: string }> = [];
+  for (const d of rows) {
+    if (d.legal_basis === 'required_by_law') out.push({ ...d, why: `A report of suspected abuse is confidential (Welfare and Institutions Code 15633, Penal Code 11167.5). Leave it out if telling the ${representative ? 'representative, who may be the person responsible,' : 'member'} could put the member at risk (45 CFR 164.512(c)(2)).` });
+    if (d.legal_basis === 'none') {
+      const [i] = await query<{ number: string; decision: string | null }>(`select number, decision from o_privacy_incident where agency_id = $1 and deleted_at is null and (disclosure_ids ? $2 or what_happened like '%' || $3 || '%') order by created_at desc limit 1`, [ctx.agency.id, d.id, d.number]);
+      out.push({ ...d, why: `Sent without a consent or other legal basis. ${i ? `${i.number}: ${i.decision ? 'breach decision made' : 'breach decision not made yet'}.` : 'No privacy incident names this entry.'}` });
+    }
+  }
+  return out;
+}
+
 // ---------- Actions ----------
 
 const entryId = z.uuid('Entry is required.').describe('The entry of the disclosure log.');
@@ -142,7 +161,7 @@ defineAction({
   description: 'Writes a corrected entry that replaces an earlier one, or marks it as entered in error. The earlier entry stays in the log.',
   input: z.object({
     id: entryId, reason: z.string().trim().min(1, 'Reason is required.').max(2000).describe('What was wrong.'), entered_in_error: z.boolean().optional().describe('The disclosure never took place.'),
-    recipient_name: z.string().trim().min(2, 'Recipient is required.').max(250).optional().describe('Who received it.'), recipient_state: z.string().length(2).nullish().describe('The recipient’s state, two letters.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why.'), purpose_detail: z.string().max(500).nullish().describe('Purpose details.'),
+    recipient_name: z.string().trim().min(2, 'Recipient is required.').max(250).optional().describe('Who received it.'), recipient_state: z.string().length(2).nullish().describe('The recipient’s state, two letters.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why.'), purpose_detail: z.string().max(500).nullish().describe('Purpose details.'),
     categories: z.array(z.enum(disclosureCategories)).min(1, 'Information categories is required.').optional().describe('Kinds of information.'), description: z.string().trim().min(3, 'Description is required.').max(10000).optional().describe('What was shared.'), route: z.string().max(60).nullish().describe('How it was sent, a value of the list share_route.'), disclosed_at: z.iso.datetime({ offset: true }).optional().describe('When it was shared.'),
   }),
   run: async (ctx, { id, ...c }) => { const made = await correctDisclosure(ctx, id, c); return { id: made.id, number: made.number }; },

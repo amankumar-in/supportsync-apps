@@ -82,11 +82,15 @@ describe.skipIf(!url)('disclosure log', () => {
   });
 
   it('answers a request for an accounting with the address, the purpose in words and nothing left out in silence', async () => {
-    await say({ requiredByLaw: 'Welfare and Institutions Code 15630' });
+    const { disclosure: listed } = await say({ requiredByLaw: 'Welfare and Institutions Code 15630' }); const { disclosure: kept } = await say({ requiredByLaw: 'Penal Code 11166', recipientName: 'ZZTEST Protective Services', recipientOrganizationId: null });
     const r = await engine.createRecord(officer, 'records_request', { member_id: member, kind: 'accounting', requester: 'member', received_on: '2026-12-22', method: 'mail' });
-    const done = await f.steps(officer, 'records_request', r.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' });
+    const accounting = () => f.steps(officer, 'records_request', r.id, 'accounting', { delivery: 'pickup', released_on: '2026-12-22' });
+    // A report required by law can be a report of abuse: a person decides on each one before the letter exists.
+    await expect(accounting()).rejects.toThrow(/privacy officer still has to decide on 2 entries/); const answers = { [`entry_${listed.id}`]: 'list', [`entry_${kept.id}`]: 'leave_out' };
+    await expect(f.steps(officer, 'records_request', r.id, 'entries', answers)).rejects.toThrow(/Reason is required/); await f.steps(officer, 'records_request', r.id, 'entries', { ...answers, entries_reason: 'ZZTEST the member could be at risk' });
+    const done = await accounting();
     const [doc] = await db.query<{ text: string }>(`select content as text from doc_text where document_id = $1`, [done.packet_id]);
-    expect(done.status).toBe('completed'); expect(doc!.text).toContain('Address: 10 Test St, Reno, NV 89501'); expect(doc!.text).toContain('Why: Required by law'); expect(doc!.text).toMatch(/Legal basis: .*Welfare and Institutions Code 15630/);
+    expect(done.status).toBe('completed'); expect(doc!.text).toContain('Address: 10 Test St, Reno, NV 89501'); expect(doc!.text).toContain('Why: Required by law'); expect(doc!.text).not.toMatch(/Protective Services|at risk|left out/); expect(doc!.text).toMatch(/Legal basis: .*Welfare and Institutions Code 15630/);
     // The person to call and the way to complain, 45 CFR 164.528 and 164.530(d).
     expect(doc!.text).toContain('Zztest Officer, Privacy Officer, (805) 555-0100'); expect(doc!.text).toContain('Office for Civil Rights'); expect(doc!.text).not.toMatch(/\[|required_by_law|undefined/);
     expect(await f.get('disclosure', String(done.disclosure_id))).toMatchObject({ route: 'in_person', legal_basis: 'member_request' });

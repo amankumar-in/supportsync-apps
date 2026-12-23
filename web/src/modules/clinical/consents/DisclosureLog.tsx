@@ -54,7 +54,7 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
       refresh(); onClose();
       if (!refused) { void message.success('Disclosure logged'); return; }
       const why = check!.decisions.filter((d) => !d.allowed).map((d) => d.reason).filter((r, i, all) => all.indexOf(r) === i).join(' ');
-      wrong.ask({ number: made.disclosure.number, memberId, on: x.at ? zoned(x.at).format('YYYY-MM-DD') : undefined, why });
+      wrong.ask({ number: made.disclosure.number, memberId, on: x.at ? zoned(x.at).format('YYYY-MM-DD') : undefined, why, mistake: x.purpose === 'mistake' });
     } catch (e) { setProblem(e instanceof ApiError && e.status === 403 ? `${errorText(e)} Nothing was logged.` : errorText(e)); } finally { setSaving(false); }
   };
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
@@ -77,7 +77,7 @@ export function NewDisclosureDrawer({ open, onClose, memberId: fixed, preset }: 
         </div>
         <Form.Item name="categories" label="Information categories" rules={pick('Information categories')}><Checkbox.Group className="cp-kinds" options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         {check && <div className="ss-gap-bottom"><ShareDecisions check={check} /></div>}
-        {refused && <Form.Item name="happened" valuePropName="checked"><Checkbox>The information was already sent</Checkbox></Form.Item>}
+        {refused && <Form.Item name="happened" valuePropName="checked"><Checkbox onChange={(e) => { if (e.target.checked && !form.isFieldTouched('purpose')) form.setFieldValue('purpose', 'mistake'); }}>The information was already sent</Checkbox></Form.Item>}
         {part2 && memberId && <Form.Item name="part2" valuePropName="value" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Confirm that the notice page went with the records.'))) }]}><Part2Notice memberId={memberId} recipientName={v.recipient} organizationId={v.organization} purpose={v.purpose} /></Form.Item>}
         <Form.Item name="description" label="Description" extra="Documents or facts sent, without clinical detail" rules={need('Description')}><Input.TextArea rows={3} maxLength={10000} /></Form.Item>
         <Form.Item name="document" label="Document"><Input maxLength={250} /></Form.Item>

@@ -34,7 +34,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
       const result = await act<{ number: string; notice: string | null; without_basis?: string | null }>(mode === 'fax' ? 'fax_document' : 'send_document_outside', body);
       void message.success(`${mode === 'fax' ? 'Fax sent' : 'Send recorded'}: ${result.number}`);
       await refresh();
-      if (result.without_basis) { wrong.ask({ number: result.without_basis, memberId: doc.member_id }, onClose); return; }
+      if (result.without_basis) { wrong.ask({ number: result.without_basis, memberId: doc.member_id, mistake: values.purpose === 'mistake' }, onClose); return; }
       onClose();
     } catch (error) { setProblem(errorText(error)); setRefused(mode === 'record' && error instanceof ApiError && error.status === 403 && member); }
     finally { setBusy(false); }

@@ -353,7 +353,7 @@ defineAction({
   description: 'Records a document sent outside the agency. For a member’s document a recipient, purpose, and information shared are required, the sharing check runs, and the disclosure is logged.',
   input: z.object({
     document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), detail: z.string().max(300).optional().describe('Address, fax number, or portal.'),
-    route: z.enum(['portal', 'secure_email', 'fax', 'mail', 'sftp', 'hand', 'other']).describe('How it was sent.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why (member documents).'),
+    route: z.enum(['portal', 'secure_email', 'fax', 'mail', 'sftp', 'hand', 'other']).describe('How it was sent.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why (member documents).'),
     categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information in it (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'), note: z.string().max(1000).optional().describe('Note.'),
     part2_notice: z.boolean().optional().describe('The person confirms that the federal notice page and the scope of the consent went with substance use treatment records.'),
     already_sent: z.boolean().optional().describe('The document already left, although the sharing check does not allow it: the entry then says that there was no legal basis.'),
@@ -364,7 +364,7 @@ defineAction({
   name: 'fax_document', title: 'Send a document by fax', effect: 'final', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. A health plan is faxed only at its approved number.',
   input: z.object({
     document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), number: z.string().max(30).optional().describe('Fax number.'), payer_id: z.string().uuid().optional().describe('Health plan, instead of a number.'),
-    purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why (member documents).'), categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'),
+    purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'mistake', 'other']).optional().describe('Why (member documents).'), categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'),
   }),
   run: (ctx, i) => faxDocument(ctx, { documentId: i.document_id, recipient: i.recipient, number: i.number, payerId: i.payer_id, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason }),
 });

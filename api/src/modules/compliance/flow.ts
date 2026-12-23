@@ -23,7 +23,7 @@ export interface Step<S = ComplianceSettings> {
   asks?: (r: RecordRow, ctx: Ctx, s: S) => Ask[] | Promise<Ask[]>;
   /** Shown under the title when the step cannot be undone or reaches someone outside. */
   warning?: string;
-  open: (r: RecordRow, ctx: Ctx, s: S) => boolean;
+  open: (r: RecordRow, ctx: Ctx, s: S) => boolean | Promise<boolean>;
   run: (ctx: Ctx, r: RecordRow, v: Record<string, unknown>, s: S) => Promise<{ patch?: Record<string, unknown>; note?: string | null; go?: string } | void>;
 }
 
@@ -88,7 +88,7 @@ export async function takeStep<S>(ctx: Ctx, object: string, steps: Step<S>[], id
   const step = steps.find((x) => x.key === key);
   if (!step) throw badRequest('This step does not exist.');
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) throw forbidden('You cannot work on an item about yourself.');
-  if (!step.open(r, ctx, s)) throw conflict('This step is not open. Reload to see where the item is now.');
+  if (!(await step.open(r, ctx, s))) throw conflict('This step is not open. Reload to see where the item is now.');
   const v = await readAnswers(ctx, step.asks ? await step.asks(r, ctx, s) : [], raw);
   const result = (await step.run(ctx, r, v, s)) ?? {};
   const line: StepLine = { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, step: key, label: step.label, note: result.note ?? null };
@@ -101,7 +101,7 @@ export const openSteps = async (ctx: Ctx, steps: Step[], r: RecordRow) => listSt
 export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: S) {
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) return [];
   const out = [];
-  for (const x of steps) if (x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
+  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
   return out;
 }
 
