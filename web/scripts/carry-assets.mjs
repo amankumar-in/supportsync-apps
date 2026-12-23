@@ -9,11 +9,12 @@
 // succeeds: the app then falls back to reloading the page once (src/lib/crash.ts).
 import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const KEEP_DAYS = Number(process.env.CARRY_ASSET_DAYS ?? 14);
 const MAX_TOTAL_BYTES = 400 * 1024 * 1024;
 const SAFE_NAME = /^[\w.-]+$/;
-const dist = new URL('../dist/', import.meta.url).pathname;
+const dist = fileURLToPath(new URL('../dist/', import.meta.url));
 const assets = join(dist, 'assets');
 const site = (process.env.PREVIOUS_SITE_URL ?? '').replace(/\/+$/, '');
 const now = new Date();
