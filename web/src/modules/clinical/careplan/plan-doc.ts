@@ -14,7 +14,7 @@ export const keyOf = (object: 'care_plan' | 'care_plan_goal' | 'care_plan_interv
 export const splitKey = (key: string) => { const [object, id, field] = key.split(':') as [string, string, string]; return { object, id, field }; };
 /** What each part holds on its record now: a save says what it started from, so that nothing written elsewhere is lost. */
 export function plainParts(view: PlanView): Map<string, string> {
-  const out = new Map<string, string>(); const put = (k: string, v: unknown) => out.set(k, String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\s+$/g, ''));
+  const out = new Map<string, string>(); const put = (k: string, v: unknown) => out.set(k, String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\s+|\s+$/g, ''));
   for (const f of ['member_words', 'summary', 'strengths', 'barriers'] as const) put(keyOf('care_plan', view.plan.id, f), view.plan[f]);
   for (const g of view.goals) { put(keyOf('care_plan_goal', g.id, 'goal'), g.goal); put(keyOf('care_plan_goal', g.id, 'problem'), g.problem); (g.objectives ?? []).forEach((o, i) => put(keyOf('care_plan_goal', g.id, `objectives.${i}`), o.text)); for (const a of g.interventions) put(keyOf('care_plan_intervention', a.id, 'description'), a.description); }
   return out;

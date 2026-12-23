@@ -155,7 +155,7 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
                   {(t.interventions ?? []).length > 0 && <div className="cl-muted cl-small">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'action' : 'actions'}: {(t.interventions ?? []).map((a) => a.description).join(', ')}</div>}
                   {t.frequency && <div className="cl-muted cl-small">Frequency: {t.frequency}</div>}
                 </div>
-                <Button type="primary" ghost loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button>
+                <Button loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button>
               </li>
             ))}
           </ul>

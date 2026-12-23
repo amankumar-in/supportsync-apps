@@ -181,3 +181,6 @@
 /* The steps of a reworded goal, to be looked at once more. */
 .pl-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: 0; }
 .pl-steps > :first-child { color: var(--ss-warn); }
+/* Pressing the main button with something still missing leads here. */
+.pl-next { border-radius: var(--ss-radius); outline-offset: var(--ss-8); }
+.pl-next:focus { outline: 2px solid var(--ss-focus); }

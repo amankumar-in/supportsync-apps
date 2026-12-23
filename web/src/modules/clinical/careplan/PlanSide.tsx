@@ -16,10 +16,10 @@ const step = (title: ReactNode, detail?: ReactNode, tone?: 'late' | 'warn') => <
 
 const see = (selector: string) => { const el = document.querySelector<HTMLElement>(`.pl ${selector}`); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); };
 /** What is missing, as the way to where it is put right. */
-export function Fix({ words, view, onGo }: { words: string; view: PlanView; onGo?: () => void }) {
+function Fix({ words, view }: { words: string; view: PlanView }) {
   if (/assessment/i.test(words)) return <Link to={`/o/member/${view.plan.member_id}?tab=chart-assessments`}>{words}</Link>;
   const goal = view.goals.find((g) => words.startsWith(`“${g.goal.slice(0, 60)}”`)); const to = goal && /another wording/.test(words) ? `[data-part="care_plan_goal:${goal.id}:goal"] ~ .is-steps` : goal ? `[data-part="care_plan_goal:${goal.id}:goal"]` : /participation/i.test(words) ? '.is-participation' : /suggestion/i.test(words) ? '.dc-insertion, .dc-deletion' : /area/i.test(words) ? '.pl-missing' : '.pl-add.is-goal';
-  return <button type="button" className="pl-fix" onClick={() => { onGo?.(); setTimeout(() => see(to), onGo ? 350 : 0); }}>{words}</button>;
+  return <button type="button" className="pl-fix" onClick={() => see(to)}>{words}</button>;
 }
 
 /** What this version needs now, and what only the member can clear up. */
@@ -32,7 +32,7 @@ export function PlanNext({ view, blockers, soon, asks }: { view: PlanView; block
     : plan.status === 'superseded' ? step('A newer version is in effect', plan.superseded_on ? `Since ${formatDate(plan.superseded_on)}` : undefined) : null;
   return (
     <>
-      {next && <Side title="Next step">{next}{late > 0 && step(late === 1 ? '1 goal is past its target date' : `${late} goals are past their target date`, undefined, 'late')}</Side>}
+      {next && <div className="pl-next" tabIndex={-1}><Side title="Next step">{next}{late > 0 && step(late === 1 ? '1 goal is past its target date' : `${late} goals are past their target date`, undefined, 'late')}</Side></div>}
       {asks.length > 0 && <Side title="Ask the member">{asks.map((a, i) => <div key={i} className="pl-ask">{a}</div>)}</Side>}
     </>
   );
@@ -42,7 +42,7 @@ export function PlanRest({ view, run, onOpenPlan, onCompare, onRecord }: { view:
   const { plan } = view; const { can } = useMeta(); const label = usePickLabel(); const current = !['superseded', 'closed'].includes(plan.status);
   return (
     <>
-      {view.goals.length > 0 && <Side title="Progress"><ul className="pl-progress">{view.goals.map((g, i) => { const pct = Math.round(Number(g.progress_pct ?? 0)); const words = <><span>Goal {i + 1}</span><span>{g.status === 'met' ? 'Met' : `${pct}%`}</span><Progress percent={pct} size="small" showInfo={false} aria-label={`Goal ${i + 1}: ${pct} percent`} /></>; return <li key={g.id}>{plan.status === 'active' && can('care_plan_goal.edit') ? <button type="button" title={`Record progress: ${g.goal}`} onClick={() => onRecord(g)}>{words}</button> : <div title={g.goal}>{words}</div>}</li>; })}</ul></Side>}
+      {view.goals.some((g) => plan.status !== 'draft' || Number(g.progress_pct ?? 0) > 0 || g.status === 'met') && <Side title="Progress"><ul className="pl-progress">{view.goals.map((g, i) => { const pct = Math.round(Number(g.progress_pct ?? 0)); const words = <><span>Goal {i + 1}</span><span>{g.status === 'met' ? 'Met' : `${pct}%`}</span><Progress percent={pct} size="small" showInfo={false} aria-label={`Goal ${i + 1}: ${pct} percent`} /></>; return <li key={g.id}>{plan.status === 'active' && can('care_plan_goal.edit') ? <button type="button" title={`Record progress: ${g.goal}`} onClick={() => onRecord(g)}>{words}</button> : <div title={g.goal}>{words}</div>}</li>; })}</ul></Side>}
       <Side title="Member copy" extra={<Link to={`/care-plans/${plan.id}/print`}>Print</Link>}>
         {plan.summary_shared_at ? step(String(plan.summary_shared_how), formatDateTime(plan.summary_shared_at)) : step('Not given yet')}
         {current && can('care_plan.edit') && <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}><Button size="small">Record delivery<Icon name="down" size={12} /></Button></Dropdown>}

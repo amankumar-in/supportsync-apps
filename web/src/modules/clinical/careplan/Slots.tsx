@@ -33,7 +33,7 @@ function Chip({ label, children, on, menu }: { label: string; children: ReactNod
 function DateChip({ label, value, empty, on, late, save }: { label: string; value: string | null | undefined; empty: string; on: boolean; late?: boolean; save: (v: string | null) => void }) {
   const [open, setOpen] = useState(false); const words = <span className={late ? 'pl-late' : value ? undefined : 'pl-none'}>{late && <Icon name="late" label="Late" />}{value ? formatDate(value) : empty}</span>;
   if (!on) return value ? <span className="pl-value">{words}</span> : <span className="pl-value pl-none">{empty}</span>;
-  return <Popover trigger="click" open={open} onOpenChange={setOpen} title={label} content={<DateInput value={value ?? undefined} onChange={(v) => { save((v as string | null) ?? null); setOpen(false); }} />}><button type="button" className="pl-chip" aria-label={`${label}: ${value ? formatDate(value) : empty}`}>{words}<Down /></button></Popover>;
+  return <Popover trigger="click" open={open} onOpenChange={setOpen} title={label} content={<DateInput open value={value ?? undefined} onChange={(v) => { save((v as string | null) ?? null); setOpen(false); }} />}><button type="button" className="pl-chip" aria-label={`${label}: ${value ? formatDate(value) : empty}`}>{words}<Down /></button></Popover>;
 }
 const More = ({ items, label }: { items: MenuProps['items']; label: string }) => (items?.length ? <Dropdown trigger={['click']} menu={{ items }} placement="bottomRight"><Button type="text" size="small" className="pl-more" icon={<Icon name="more" />} aria-label={label} /></Dropdown> : null);
 

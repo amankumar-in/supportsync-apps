@@ -627,3 +627,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 @supports (-webkit-touch-callout: none) {
   :is(input:not([type='checkbox'], [type='radio']), textarea, select) { font-size: max(16px, 1em) !important; }
 }
+
+/* A long answer in a drop-down wraps, and a long menu scrolls inside the screen. */
+.ant-select-dropdown .ant-select-item-option-content { white-space: normal; overflow-wrap: anywhere; }
+.ant-dropdown .ant-dropdown-menu { max-height: min(480px, calc(100dvh - 96px)); overflow-y: auto; }

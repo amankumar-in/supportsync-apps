@@ -38,6 +38,12 @@ describe.skipIf(!url)('a care plan written as a document', () => {
     expect(r.refused).toEqual([]); const v = await view(); expect(v.plan.summary).toBe('First words.\nSecond.'); expect(v.goals[0]).toMatchObject({ problem: 'She shares a room with two relatives.', objectives: [{ text: 'Sign a lease by April', status: 'not_started' }] }); expect(v.goals[0].interventions[0].description).toBe('Collect income papers');
     expect(v.words.parts[`care_plan:${plan.id}:summary`][1].content[0].marks).toEqual([{ type: 'bold' }]); expect(v.head).toMatchObject({ agency: 'ZZTEST Words', program: 'ZZTEST ECM', member: 'ZZTEST Lina Words', lead: 'ZZTEST Ana Rios', allergies: 'Not recorded' });
   });
+  it('keeps the form of words that begin with an empty table or a space', async () => {
+    const cell = (t: string): DocNode => ({ type: 'tableCell', content: [t ? p(t) : { type: 'paragraph' }] }); const table = (...rows: string[][]): DocNode => ({ type: 'table', content: rows.map((r) => ({ type: 'tableRow', content: r.map(cell) })) });
+    expect(words.plainOf([table(['', ''], ['', '']), p(' First words.'), p('Second.')])).toBe('First words.\nSecond.'); expect(words.plainOf([table(['', 'b'], ['c', ''])])).toBe('| b\nc |');
+    const r = await save(ana, [{ object: 'care_plan', id: plan.id, field: 'barriers', was: String((await view()).plan.barriers ?? ''), doc: [table(['', ''], ['', '']), p(' Rides are hard to find.')] }]); expect(r.refused).toEqual([]);
+    const v = await view(); expect(v.plan.barriers).toBe('Rides are hard to find.'); expect(v.words.parts[`care_plan:${plan.id}:barriers`][0].type).toBe('table');
+  });
   it('writes nothing over words that changed elsewhere, and drops a kept form that no longer fits', async () => {
     await engine.updateRecord(ana, 'care_plan', plan.id, { summary: 'Changed in another place.' });
     expect((await save(ana, [{ object: 'care_plan', id: plan.id, field: 'summary', was: 'First words.\nSecond.', doc: [p('Mine')] }])).refused).toMatchObject([{ stale: true }]); const v = await view(); expect(v.plan.summary).toBe('Changed in another place.'); expect(v.words.parts[`care_plan:${plan.id}:summary`]).toBeUndefined();

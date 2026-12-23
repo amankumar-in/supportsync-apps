@@ -1,6 +1,6 @@
 // Opens everything that opens on a page: dialogs, side panels, menus, drop-downs, popovers and confirmations, up to three deep, takes a picture of each and closes
 // it again. Nothing is saved: every request that could change something is stopped before it leaves the browser.
-//   node --env-file=api/.env e2e/open-all.mjs <out folder> <path> [<path> …]      env: BASE, SIZES=web,phone  THEMES=light,dark  N=2  SHELL_TOO=1  STATE=<storage state>
+//   node --env-file=api/.env e2e/open-all.mjs <out folder> <path> [<path> …]      env: BASE, SIZES=web,phone  THEMES=light,dark  N=1  SHELL_TOO=1  STATE=<storage state>
 // Writes <out>/opened.json: per page and size what was opened, how, its picture and what looks wrong; prints the counts.
 import { chromium } from 'playwright';
 import fs from 'node:fs';
@@ -50,10 +50,15 @@ const res = {}; const jobs = sizes.flatMap((size) => paths.map((path) => ({ path
 const work = async () => {
   for (let j; (j = jobs.shift());) {
     const rec = { path: j.path, size: j.size, pressed: 0, opened: [], goes: [], saves: [], dead: [], errors: [] }; res[`${j.path} ${j.size}`] = rec; const key = `${j.path.replace(/[^a-z0-9]+/gi, '_').replace(/^_|_$/g, '').slice(0, 60) || 'home'}--${j.size}`;
-    const c = await b.newContext({ storageState: state, viewport: { width: VIEW[j.size][0], height: VIEW[j.size][1] }, reducedMotion: 'reduce', colorScheme: themes[0] }); await c.addInitScript(() => localStorage.setItem('supportsync.appearance', 'system')); const p = await c.newPage(); let stopped = 0;
+    const c = await b.newContext({ storageState: state, viewport: { width: VIEW[j.size][0], height: VIEW[j.size][1] }, reducedMotion: 'reduce', colorScheme: themes[0] }); await c.addInitScript((reads) => {
+      localStorage.setItem('supportsync.appearance', 'system');
+      // A page that is left saves in the background, past the block below: such a request is stopped before it is made.
+      const ask = window.fetch.bind(window); const re = new RegExp(reads); window.fetch = (input, init) => { const url = typeof input === 'string' ? input : input.url ?? String(input); const method = (init?.method ?? input.method ?? 'GET').toUpperCase(); return init?.keepalive && method !== 'GET' && !re.test(new URL(url, location.href).pathname) ? Promise.reject(new Error('Not saved: this is a check.')) : ask(input, init); };
+      navigator.sendBeacon = () => true;
+    }, READS.source); const p = await c.newPage(); let stopped = 0;
     await p.route('**/api/**', (r) => { const q = r.request(); if (q.method() === 'GET' || READS.test(new URL(q.url()).pathname)) return r.continue(); stopped++; return r.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Not saved: this is a check.' }) }); });
     p.on('pageerror', (e) => rec.errors.push(String(e).slice(0, 160))); p.on('dialog', (d) => void d.accept().catch(() => {})); p.on('popup', (w) => void w.close());
-    const load = async () => { await p.goto(base + j.path, { timeout: 25000 }); await p.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning,.ant-skeleton-active'), null, { timeout: 5000 }).catch(() => {}); await p.waitForTimeout(200); };
+    const load = async () => { await p.goto(base + j.path, { timeout: 25000 }); await p.waitForSelector('h1, [role=heading]', { timeout: 25000 }).catch(() => { rec.fail = 'The page did not come up.'; }); await p.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => {}); await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning,.ant-skeleton-active'), null, { timeout: 5000 }).catch(() => {}); await p.waitForTimeout(200); };
     const args = { over: OVER, shell: process.env.SHELL_TOO === '1' }; const here = () => new URL(p.url()).pathname; const seen = new Set(); let clean = true;
     const still = async () => { for (let i = 0, was = ''; i < 12; i++) { const at = await p.evaluate((o) => JSON.stringify([...document.querySelectorAll(o)].map((e) => { const r = e.getBoundingClientRect(); return [r.x | 0, r.y | 0, r.width | 0, r.height | 0]; })), OVER); if (at === was) return; was = at; await p.waitForTimeout(120); } };
     const press = async (sig, kind) => { await p.evaluate(collect, args); const el = p.locator(`[data-oa=${JSON.stringify(sig)}]`).first(); if (!(await el.count())) return false; await el.click({ timeout: 2500, force: kind === 'drop-down' }).catch(() => el.dispatchEvent('click').catch(() => {})); await p.waitForTimeout(kind === 'menu item' ? 420 : 200); await still(); return true; };
@@ -68,8 +73,8 @@ const work = async () => {
       for (const t of list) {
         if (rec.pressed >= LIMIT) { rec.more = true; return; } if (/^(cancel|close|done|sign out|leave quickly|take over|undo|redo|bold|italic)$/i.test(t.label) || (path.length && t.kind === 'tab')) continue;
         if (!(await back(path))) continue; const was = here(); const before = await p.evaluate(look, OVER); stopped = 0; rec.pressed++; if (!(await press(t.sig, t.kind))) continue; const now = await p.evaluate(look, OVER); const name = [...path, t].map((x) => x.label).join(' > ');
-        if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); clean = false; if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
-        if (!now.n || now.sum === before.sum) { if (!stopped) rec.dead.push(name); clean = false; continue; } if (seen.has(now.sum)) continue; seen.add(now.sum);
+        if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
+        if (!now.n || now.sum === before.sum) { if (!stopped) rec.dead.push(name); continue; } if (seen.has(now.sum)) continue; seen.add(now.sum);
         const pic = `${key}--${rec.opened.length + 1}`; await p.waitForTimeout(150); for (const th of themes) { if (themes.length > 1) { await p.emulateMedia({ colorScheme: th }); await p.waitForTimeout(250); } await p.screenshot({ path: `${out}/${pic}-${th}.jpg`, type: 'jpeg', quality: 70 }); } if (themes.length > 1) await p.emulateMedia({ colorScheme: themes[0] });
         rec.opened.push({ name, kind: now.kind, title: now.title, foot: now.foot, wrong: now.wrong, pic }); if (now.kind !== 'drop-down' && now.kind !== 'calendar') { await walk([...path, { ...t, sum: now.sum }]); }
       }
@@ -78,5 +83,5 @@ const work = async () => {
     const kinds = Object.entries(rec.opened.reduce((a, x) => ({ ...a, [x.kind]: (a[x.kind] ?? 0) + 1 }), {})).map(([k, n]) => `${n} ${k}`).join(', '); console.log(`${j.path} ${j.size}: pressed ${rec.pressed}${rec.more ? '+' : ''}, opened ${rec.opened.length} (${kinds}), leaves ${rec.goes.length}, saves at once ${rec.saves.length}${rec.fail ? ` FAILED ${rec.fail}` : ''}${rec.errors.length ? ` errors ${rec.errors.length}` : ''}`); for (const x of rec.opened) if (x.wrong.length) console.log(`   ${x.pic} ${x.name}: ${x.wrong.join('; ')}`);
   }
 };
-await Promise.all(Array.from({ length: Number(process.env.N ?? 2) }, work)); await b.close();
+await Promise.all(Array.from({ length: Number(process.env.N ?? 1) }, work)); await b.close();
 const f = `${out}/opened.json`; fs.writeFileSync(f, JSON.stringify({ ...(fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : {}), ...res }, null, 1));

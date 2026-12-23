@@ -44,11 +44,11 @@ export function plainOf(blocks: DocNode[]): string {
   const lines = (n: DocNode, indent = ''): string[] => {
     if (has(n, 'insertion') || n.type === 'horizontalRule') return [];
     if (n.type === 'bulletList' || n.type === 'orderedList') return (n.content ?? []).filter((x) => !has(x, 'insertion')).flatMap((item, i) => { const [first = '', ...rest] = (item.content ?? []).flatMap((c) => lines(c, `${indent}  `)); return [`${indent}${n.type === 'orderedList' ? `${i + 1}.` : '-'} ${first.trimStart()}`, ...rest]; });
-    if (n.type === 'tableRow') return [(n.content ?? []).map((c) => inline(c).trim()).join(' | ')];
+    if (n.type === 'tableRow') { const cells = (n.content ?? []).map((c) => inline(c).trim()); return cells.some(Boolean) ? [cells.join(' | ')] : []; }
     if (n.type === 'table' || n.type === 'blockquote') return (n.content ?? []).flatMap((c) => lines(c, indent));
     return [`${indent}${inline(n)}`];
   };
-  return blocks.flatMap((b) => lines(b)).join('\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\s+$/g, '');
+  return blocks.flatMap((b) => lines(b)).join('\n').replace(/[ \t]+$/gm, '').replace(/^\s+|\s+$/g, '');
 }
 /** Suggested and commented places taken out, so that two forms can be compared by their words and looks alone. */
 const without = (blocks: DocNode[], drop: string[]): DocNode[] => {
@@ -61,7 +61,7 @@ const idsIn = (blocks: DocNode[], types: string[], out = new Set<string>()): Set
 const SUGGESTED = ['insertion', 'deletion', 'modification'];
 
 /** `objectives.2` is the third line of a list kept on the record. */
-const valueOf = (r: RecordRow, field: string): string => { const [name, index] = field.split('.'); const v = index === undefined ? r[name!] : ((r[name!] as Array<{ text?: string }> | null) ?? [])[Number(index)]?.text; return String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\n+|\s+$/g, ''); };
+const valueOf = (r: RecordRow, field: string): string => { const [name, index] = field.split('.'); const v = index === undefined ? r[name!] : ((r[name!] as Array<{ text?: string }> | null) ?? [])[Number(index)]?.text; return String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\s+|\s+$/g, ''); };
 export const partKey = (object: string, id: unknown, field: string) => `${object}:${String(id)}:${field}`;
 
 export interface Words { parts: Record<string, DocNode[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> }

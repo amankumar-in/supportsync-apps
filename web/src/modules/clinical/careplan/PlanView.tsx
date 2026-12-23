@@ -24,7 +24,7 @@ import { GoalSteps, type StepObjective } from './GoalSteps';
 import { lastPlace, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
 import { planDoc, plainParts, splitKey, type Ghosts } from './plan-doc';
 import { PlanFoot, PlanHead } from './PlanFoot';
-import { Fix, PlanNext, PlanRest } from './PlanSide';
+import { PlanNext, PlanRest } from './PlanSide';
 import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
 import { useWords } from './useWords';
 import '../../../styles/careplan.css';
@@ -87,7 +87,8 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   const participationMissing = plan.member_participated === null || plan.member_participated === undefined; const blockers = [...view.problems, ...(participationMissing ? ['Member participation is required.'] : [])];
   const soon = plan.status === 'active' && Boolean(view.review.due) && !view.review.overdue && view.review.due! <= new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10);
   const submit = async () => { if (await run(() => cPost(`/care-plans/${plan.id}/submit`, { reviewerId: reviewer }), 'Submitted for approval')) setSubmitOpen(false); };
-  const openSubmit = async () => { if (await words.flush()) { reload(); setSubmitOpen(true); } else message.error('Some words are not saved yet. See the notice over the page.'); };
+  /** With something missing there is one list of it, beside the page: the button leads there. */
+  const openSubmit = async () => { if (blockers.length) { const el = document.querySelector<HTMLElement>('.pl-next'); el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); el?.focus({ preventScroll: true }); return; } if (await words.flush()) { reload(); setSubmitOpen(true); } else message.error('Some words are not saved yet. See the notice over the page.'); };
   const approve = async () => {
     const comment = await ask({ title: 'Approve care plan', label: 'Comment', okText: 'Approve', intro: <p>Approving locks this version. It is not the member’s signature.</p> }); if (comment === null) return; setBusy(true);
     try { const r = await cPost<PlanView>(`/care-plans/${plan.id}/review`, { decision: 'approved', comment: comment || null }); message.success(`Care plan approved${r.tasksCreated ? `. ${r.tasksCreated} ${r.tasksCreated === 1 ? 'task' : 'tasks'} created` : ''}`); done(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
@@ -160,15 +161,13 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <CompareDrawer open={compareOpen} onClose={() => setCompareOpen(false)} planId={plan.id} versions={view.versions} />
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
       <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} run={run} />
-      <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ disabled: blockers.length > 0, loading: busy }} onOk={() => void submit()} destroyOnHidden>
-        {blockers.length > 0 ? <><p>Finish these first:</p><ul className="pl-todo">{blockers.map((b) => <li key={b}><Fix words={b} view={view} onGo={() => setSubmitOpen(false)} /></li>)}</ul></> : (
-          <div className="cl-stack-sm">
-            <label htmlFor="clp-reviewer" className="cl-ask-label">Approver (optional)</label>
-            <UserInput id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
-            <span className="pl-none">If empty, the episode supervisor approves.</span>
-            {!plan.member_signed_at && !plan.member_declined_signature && <Alert type="info" showIcon title="Member signature is not recorded." />}
-          </div>
-        )}
+      <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ loading: busy }} onOk={() => void submit()} destroyOnHidden>
+        <div className="cl-stack-sm">
+          <label htmlFor="clp-reviewer" className="cl-ask-label">Approver (optional)</label>
+          <UserInput id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
+          <span className="pl-none">If empty, the episode supervisor approves.</span>
+          
+        </div>
       </Modal>
     </div>
   );

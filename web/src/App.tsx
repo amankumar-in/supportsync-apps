@@ -50,6 +50,8 @@ export type Appearance = 'light' | 'dark' | 'system';
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
+/** What may stay empty says so; no stars. One way in every form. */
+const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
 
@@ -111,7 +113,7 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
       <DarkContext value={dark}>
       <AntApp className="ss-app">
         <RouteBoundary whole>
