@@ -7,6 +7,7 @@ import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
 import '../modules/messaging/mailboxes.js';
+import '../modules/messaging/outside-summary.js';
 import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';

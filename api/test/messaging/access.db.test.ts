@@ -216,4 +216,20 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const [t] = await db.query<{ queue_id: string }>(`select queue_id from o_conversation where id = $1`, [first.threadId]);
     expect(t!.queue_id).toBe(queue.id);
   });
+
+  it('sends an outside care team member a secure summary only after the may-share check', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/messaging/outside-summary.js');
+    const admin = await ctxOf('agency_admin');
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Summary', date_of_birth: '1980-01-01' });
+    const doctor = await engine.createRecord(admin, 'care_team_member', { member_id: member.id, kind: 'outside', name: 'ZZTEST Doctor', role: 'other', email: 'zz.doctor@example.test' });
+    const input = { address_confirmed: true, care_team_member_id: doctor.id, purpose: 'care_coordination', subject: 'An update', message: 'ZZTEST summary words.', days: 7, password: 'zz-secret-1' };
+    await expect(runAction(admin, 'send_outside_summary', { ...input, categories: ['sud_part2'] })).rejects.toThrow(/cannot be shared/);
+    const none = await db.query(`select 1 from o_disclosure where member_id = $1`, [member.id]);
+    expect(none).toHaveLength(0);
+    const done = await runAction(admin, 'send_outside_summary', { ...input, categories: ['general_medical'] }) as { sent: boolean; reasons: string[] };
+    expect(done.sent, done.reasons.join(' ')).toBe(true);
+    const logged = await db.query<{ recipient_name: string; route: string }>(`select recipient_name, route from o_disclosure where member_id = $1`, [member.id]);
+    expect(logged).toEqual([{ recipient_name: 'ZZTEST Doctor', route: 'secure_email' }]);
+  });
 });

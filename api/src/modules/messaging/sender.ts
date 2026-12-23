@@ -13,6 +13,7 @@ import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
+import { vendorMissing } from '../platform-console/tenant-info.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { askedFor, discreetWords, NO_NAME } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -153,6 +154,11 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
   const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
   const adapter = held ? simulators[channel] : adapterFor(channel);
+  // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
+  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true && !setup) {
+    const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel);
+    if (without) return finish(row, 'blocked', { error: without });
+  }
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const thread = channel === 'email' && typeof row.meta.thread_id === 'string' ? (await query<{ id: string; queue_id: string | null }>(`select id, queue_id from o_conversation where id = $1`, [row.meta.thread_id]))[0] : null; const agency = thread ? await loadAgency(row.agency_id) : null;
   const sender = thread && agency ? await senderOf(agency, thread) : null;
