@@ -2,7 +2,7 @@
 // the records and save to them at once; the words around them are saved by the editor. Precedents: Notion (properties), Google Docs (smart chips).
 import { Node } from '@tiptap/core';
 import { NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react';
-import { Button, Dropdown, Popover, Select, type MenuProps } from 'antd';
+import { Button, Checkbox, Dropdown, Popover, Select, type MenuProps } from 'antd';
 import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -19,7 +19,7 @@ import { isOpenGoal, OBJECTIVE_STATUS, overdue, responsibleText, saveRow, type A
 export interface PlanTools {
   view: PlanView; edit: boolean; /** Progress may be recorded although the words are locked. */ progress: boolean; proposals: Proposals; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
   goalForm: (goal?: GoalRow) => void; actionForm: (action?: ActionRow, goalId?: string) => void; record: (goal: GoalRow) => void; refer: (goal: GoalRow) => void; add: (kind: 'objective' | 'action', goalId: string) => void; drop: (id: string) => void;
-  /** Objectives and actions made for an earlier wording of the goal. */ steps: (goal: GoalRow) => void; move: (goal: GoalRow, by: -1 | 1) => void; remove: (what: { goal: GoalRow } | { action: ActionRow } | { goal: GoalRow; objective: number }) => void; task: (action: ActionRow) => void; library: () => void;
+  /** Objectives and actions made for an earlier wording of the goal. */ steps: (goal: GoalRow) => void; rate: (goal: GoalRow, objective: number) => void; move: (goal: GoalRow, by: -1 | 1) => void; remove: (what: { goal: GoalRow } | { action: ActionRow } | { goal: GoalRow; objective: number }) => void; task: (action: ActionRow) => void; library: () => void;
 }
 export const PlanToolsContext = createContext<PlanTools | null>(null);
 const useTools = () => useContext(PlanToolsContext)!;
@@ -50,23 +50,35 @@ function GoalLine({ goal }: { goal: GoalRow }) {
         : t.edit ? <Chip label="Status" on menu={list('goal_status', (s) => set({ status: s }))}>{status}</Chip> : t.progress ? <button type="button" className="pl-chip" aria-label="Record progress" onClick={() => t.record(goal)}>{status}<Down /></button> : status}
       {pct > 0 && <span>{pct}%</span>}
       {goal.priority && goal.priority !== 'normal' && <Chip label="Priority" on={t.edit} menu={list('priority', (priority) => set({ priority }))}><Status tone="warn">{`${label('priority', goal.priority)} priority`}</Status></Chip>}
+      {t.view.ecm && (goal.core_services ?? []).length === 0 && t.edit && open && <CoreServices goal={goal} />}
+      {goal.withheld && <span className="pl-pair"><Icon name="lock" />Not in the member’s copy</span>}
       {goal.met_on && <span>Met {formatDate(goal.met_on)}</span>}
       <More label={`More for goal ${index + 1}`} items={[
         ...(t.progress ? [{ key: 'p', label: 'Record progress', onClick: () => t.record(goal) }] : []), ...(can('referral_out.create') && open ? [{ key: 'r', label: 'Refer out', onClick: () => t.refer(goal) }] : []),
-        ...(t.edit ? [{ key: 'e', label: 'Edit all details', onClick: () => t.goalForm(goal) }, { key: 'pr', label: 'Priority', children: list('priority', (priority) => set({ priority })) }, { key: 'u', label: 'Move up', disabled: index === 0, onClick: () => t.move(goal, -1) }, { key: 'd', label: 'Move down', disabled: index === t.view.goals.length - 1, onClick: () => t.move(goal, 1) }, { type: 'divider' as const }, { key: 'x', label: 'Remove goal', danger: true, onClick: () => t.remove({ goal }) }] : []),
+        ...(t.edit ? [{ key: 'e', label: 'Edit all details', onClick: () => t.goalForm(goal) }, { key: 'w', label: goal.withheld ? 'Put in the member’s copy' : 'Leave out of the member’s copy', onClick: () => set({ withheld: !goal.withheld }) }, { key: 'pr', label: 'Priority', children: list('priority', (priority) => set({ priority })) }, { key: 'u', label: 'Move up', disabled: index === 0, onClick: () => t.move(goal, -1) }, { key: 'd', label: 'Move down', disabled: index === t.view.goals.length - 1, onClick: () => t.move(goal, 1) }, { type: 'divider' as const }, { key: 'x', label: 'Remove goal', danger: true, onClick: () => t.remove({ goal }) }] : []),
       ]} />
       {goal.member_words && <blockquote className="pl-words">{quoted(goal.member_words)}</blockquote>}
     </div>
   );
 }
+/** An ECM goal names the core service it belongs to. Asked where the goal stands, until it has one. */
+function CoreServices({ goal }: { goal: GoalRow }) {
+  const t = useTools(); const { picklist } = useMeta(); const [open, setOpen] = useState(false); const [chosen, setChosen] = useState<string[]>([]);
+  return (
+    <Popover trigger="click" open={open} onOpenChange={setOpen} title="ECM core services" content={<div className="pl-core"><Checkbox.Group value={chosen} onChange={(v) => setChosen(v as string[])} options={(picklist('ecm_core_service')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /><Button size="small" disabled={!chosen.length} onClick={() => { setOpen(false); void t.run(() => saveRow('care_plan_goal', goal.id, { core_services: chosen })); }}>Save</Button></div>}>
+      <button type="button" className="pl-chip pl-open"><Icon name="warning" />Choose core service<Down /></button>
+    </Popover>
+  );
+}
 function ObjectiveLine({ id }: { id: string }) {
   const t = useTools(); const [goalId, n] = id.split('/') as [string, string]; const i = Number(n); const goal = t.view.goals.find((g) => g.id === goalId); const o = goal?.objectives?.[i]; if (!goal || !o) return null;
   const set = (v: Record<string, unknown>) => void t.run(() => saveRow('care_plan_goal', goal.id, { objectives: goal.objectives!.map((x, j) => (j === i ? { ...x, ...v } : x)) }));
+  const last = o.ratings?.at(-1); const rated = `${OBJECTIVE_STATUS.find((s) => s.value === (o.status ?? 'not_started'))?.label ?? ''}${last ? `, rated ${formatDate(last.at)}` : ''}`;
   const facts = [o.baseline && `Baseline ${o.baseline}`, o.target && `Target ${o.target}`, o.measure && `Measure ${o.measure}`].filter(Boolean);
   return (
     <div className="pl-goal is-objective">
       <span className="pl-pair"><span>By</span><DateChip label="Date for this objective" value={o.target_date} empty="No date" on={t.edit} save={(target_date) => set({ target_date })} /></span>
-      <Chip label="Status of this objective" on={t.edit || t.progress} menu={OBJECTIVE_STATUS.map((s) => ({ key: s.value, label: s.label, onClick: () => set({ status: s.value }) }))}>{OBJECTIVE_STATUS.find((s) => s.value === (o.status ?? 'not_started'))?.label}</Chip>
+      {t.edit || t.progress ? <button type="button" className="pl-chip" aria-label="Rate this objective" onClick={() => t.rate(goal, i)}>{rated}<Down /></button> : <span className="pl-value">{rated}</span>}
       {facts.map((f) => <span key={String(f)}>{f}</span>)}
       <More label={`More for objective ${i + 1}`} items={t.edit ? [{ key: 'e', label: 'Baseline, target and measure', onClick: () => t.goalForm(goal) }, { key: 'x', label: 'Remove objective', danger: true, onClick: () => t.remove({ goal, objective: i }) }] : []} />
     </div>
@@ -87,7 +99,7 @@ function ActionCells({ action }: { action: ActionRow }) {
         ...(t.edit || live ? [{ key: 'e', label: t.edit ? 'Edit all details' : 'Update status and notes', onClick: () => t.actionForm(action) }] : []), ...(action.task_id ? [{ key: 't', label: <Link to={`/o/task/${action.task_id}`}>Open task</Link> }] : open && action.responsible_type === 'staff' && can('task.create') ? [{ key: 'c', label: 'Create task', onClick: () => t.task(action) }] : []),
         ...(t.edit ? [{ type: 'divider' as const }, { key: 'x', label: 'Remove action', danger: true, onClick: () => t.remove({ action }) }] : []),
       ]} />
-      {((action.frequency && action.due_date) || action.completed_on || action.notes) && <span className="pl-row-more">{[action.due_date && action.frequency, action.completed_on && `Done ${formatDate(action.completed_on)}`, action.notes].filter(Boolean).join('. ')}</span>}
+      {((action.frequency && action.due_date) || action.service_type || action.duration || action.completed_on || action.notes) && <span className="pl-row-more">{[action.service_type && label('action_service_type', action.service_type), action.due_date && action.frequency, action.duration && `For: ${action.duration}`, action.completed_on && `Done ${formatDate(action.completed_on)}`, action.notes].filter(Boolean).join('. ')}</span>}
     </div>
   );
 }
@@ -95,10 +107,17 @@ function ActionCells({ action }: { action: ActionRow }) {
 function GoalMore({ goal }: { goal: GoalRow }) {
   const label = usePickLabel(); const smart = ([['Specific', goal.specific], ['Measurable', goal.measurable], ['Achievable', goal.achievable], ['Relevant', goal.relevant], ['Time-bound', goal.time_bound], ['Strengths', goal.strengths], ['Barriers', goal.barriers]] as Array<[string, string | null]>).filter(([, v]) => v);
   const log = [...(goal.progress_log ?? [])].reverse(); const notes = goal.notes ?? []; const services = goal.core_services ?? []; const about = [...smart, ...(goal.diagnosis_id ? [['Diagnosis', goal._labels?.diagnosis_id ?? 'On the problem list'] as [string, string]] : []), ...(services.length ? [['ECM core services', services.map((s) => label('ecm_core_service', s)).join(', ')] as [string, string]] : [])];
-  if (!about.length && !log.length && !notes.length) return null;
+  const { personName } = useMeta(); if (goal.owner_id) about.unshift(['Responsible', personName(goal.owner_id)]); if (goal.need_status && goal.need_status !== 'open') about.unshift(['Need', label('need_status', goal.need_status)]);
+  const plans = goal.barrier_plans ?? []; const found = goal.found_in ?? []; const work = [...(goal.tasks ?? []).map((x) => ({ id: x.id, to: `/o/task/${x.id}`, name: x.subject, facts: [label('task_status', x.status), x.due_date && `due ${formatDate(x.due_date)}`] })), ...(goal.referrals ?? []).map((x) => ({ id: x.id, to: `/referrals-out/${x.id}`, name: `${label('referral_out_service', x.service)}${x.organization ? `, ${x.organization}` : ''}`, facts: [label('referral_loop_status', x.loop_status), x.follow_up_date && `follow up ${formatDate(x.follow_up_date)}`] }))];
+  const rated = (goal.objectives ?? []).flatMap((o) => (o.ratings ?? []).map((r) => ({ ...r, text: o.text }))).sort((x, y) => (x.at < y.at ? 1 : -1));
+  if (!about.length && !log.length && !notes.length && !plans.length && !found.length && !work.length && !rated.length) return null;
   return (
     <Folds>
       {about.length > 0 && <Fold title="Goal details" summary={about.map(([k]) => k).join(', ')}><dl className="pl-facts">{about.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl></Fold>}
+      {found.length > 0 && <Fold title="Found in" summary={found.map((f) => f.label).join(', ')}><ul className="pl-log">{found.map((f, i) => <li key={i}><span>{f.path ? <Link to={f.path}>{f.label}</Link> : f.label}</span>{f.quote && <p>{quoted(f.quote)}</p>}</li>)}</ul></Fold>}
+      {plans.length > 0 && <Fold title="Barriers" summary={plans.map((p) => p.barrier).join(', ')}><dl className="pl-facts">{plans.map((p, i) => <div key={i}><dt>{p.barrier}</dt><dd>{p.plan || <span className="pl-none">Nothing written yet</span>}</dd></div>)}</dl></Fold>}
+      {work.length > 0 && <Fold title="Tasks and referrals" summary={work.map((w) => w.name).join(', ')}><ul className="pl-log">{work.map((w) => <li key={w.id}><Link to={w.to}>{w.name}</Link><span>{w.facts.filter(Boolean).join(', ')}</span></li>)}</ul></Fold>}
+      {rated.length > 0 && <Fold title="Ratings" summary={`${rated.length === 1 ? '1 rating' : `${rated.length} ratings`}, the last on ${formatDate(rated[0]!.at)}`}><ul className="pl-log">{rated.map((r, i) => <li key={i}><span>{[formatDateTime(r.at), r.by_name, OBJECTIVE_STATUS.find((s) => s.value === r.status)?.label, r.value].filter(Boolean).join(', ')}</span><p>{r.text}{r.note ? `. ${r.note}` : ''}</p></li>)}</ul></Fold>}
       {log.length > 0 && <Fold title="Progress" summary={log[0]!.progress_note ?? formatDateTime(log[0]!.at)}><ul className="pl-log">{log.map((e, i) => <li key={`${e.at}${i}`}><span>{[formatDateTime(e.at), e.by_name, e.progress_pct != null && `${e.progress_pct}%`, e.status && label('goal_status', e.status)].filter(Boolean).join(', ')}{e.note_id && <> <Link to={`/notes/${e.note_id}`}>Note</Link></>}</span>{e.progress_note && <p>{e.progress_note}</p>}</li>)}</ul></Fold>}
       {notes.length > 0 && <Fold title="Notes" summary={notes.length === 1 ? '1 note worked on this goal' : `${notes.length} notes worked on this goal`}><ul className="pl-log">{notes.map((n) => <li key={n.id}><span><Link to={`/notes/${n.id}`}>{n.number}</Link> {formatDate(n.service_date)}{n.progress_pct != null ? `, ${n.progress_pct}%` : ''}</span>{n.progress_note && <p>{n.progress_note}</p>}</li>)}</ul></Fold>}
     </Folds>
@@ -116,12 +135,12 @@ function SlotBody({ kind, id }: { kind: string; id: string }): ReactNode {
     case 'goal': return goal ? <GoalLine goal={goal} /> : null;
     case 'steps': return goal ? <p className="pl-steps"><Icon name="warning" /><span>The objectives and actions were made for “{goal.steps_for}”</span><Button size="small" onClick={() => t.steps(goal)}>Review them</Button></p> : null;
     case 'objective': return <ObjectiveLine id={id} />;
-    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">Action</span><span className="pl-cell">Who</span><span className="pl-cell">By</span><span className="pl-cell">Status</span></div>;
+    case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">{t.view.levels.action.label}</span><span className="pl-cell">Who</span><span className="pl-cell">By</span><span className="pl-cell">Status</span></div>;
     case 'row': { const a = t.view.goals.flatMap((g) => g.interventions).find((x) => x.id === id); return a ? <ActionCells action={a} /> : null; }
     case 'fresh': return <div className="pl-cells"><span className="pl-cell pl-none">New</span><span className="pl-cell" /><span className="pl-cell" /><Button type="text" size="small" className="pl-more" icon={<Icon name="close" />} aria-label="Remove this line" onClick={() => t.drop(id)} /></div>;
-    case 'add': return <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('action', id)}>Action</Button><Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('objective', id)}>Objective</Button></div>;
+    case 'add': return <div className="pl-add"><Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('action', id)}>{t.view.levels.action.label}</Button>{t.view.levels.objective.shown && <Button type="text" size="small" icon={<Icon name="plus" />} onClick={() => t.add('objective', id)}>{t.view.levels.objective.label}</Button>}</div>;
     case 'more': return goal ? <GoalMore goal={goal} /> : null;
-    case 'addGoal': return <div className="pl-add is-goal"><Button icon={<Icon name="plus" />} onClick={() => t.goalForm()}>Add goal</Button><Button type="text" onClick={t.library}>Add from library</Button></div>;
+    case 'addGoal': return <div className="pl-add is-goal"><Button icon={<Icon name="plus" />} onClick={() => t.goalForm()}>Add {t.view.levels.goal.label.toLowerCase()}</Button><Button type="text" onClick={t.library}>Add from library</Button></div>;
     case 'aiRow': return change ? <div className={`pl-ai-row${taken ? ' is-taken' : ''}`} data-note={change.key}><span><ins className="dc-insertion">{change.title}</ins></span><ins className="dc-insertion">{meta.user.name}</ins><ins className="dc-insertion">{label('intervention_status', 'planned')}</ins></div> : null;
     case 'aiGoal': return change ? <div className={`pl-ai-goal${taken ? ' is-taken' : ''}`} data-note={change.key}><h2><ins className="dc-insertion">{change.title}</ins></h2><p><ins className="dc-insertion">{label('care_domain', change.domain)}</ins></p>{change.action && <p><ins className="dc-insertion">First action: {change.action}</ins></p>}</div> : null;
     default: return null;

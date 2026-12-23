@@ -575,11 +575,13 @@ export function diffCarePlans(before: PlanSnapshot, after: PlanSnapshot): PlanDi
 
 /** What must be true before a care plan is sent for approval. */
 /** `areas`: the program asks for every one of the state's areas (ECM); a plan of another program has goals only. */
+/** A goal named in a sentence: cut after a whole word. The page finds the goal again by this name. */
+export const shortGoal = (goal: unknown): string => { const g = String(goal ?? '').trim(); return g.length <= 60 ? g : `${g.slice(0, 60).replace(/\s+\S*$/, '')}…`; };
 export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[] {
   const problems: string[] = [];
   if (!snapshot.goals.length) problems.push('Add at least one goal.');
   for (const goal of snapshot.goals) {
-    const name = String(goal.goal ?? '').slice(0, 60) || 'A goal';
+    const name = shortGoal(goal.goal) || 'A goal';
     if (!String(goal.goal ?? '').trim()) problems.push('Every goal needs a goal statement.');
     if (areas && !(Array.isArray(goal.core_services) && goal.core_services.length) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: choose at least one ECM core service.`);
     if (!goal.domain) problems.push(`“${name}”: choose the area of need.`);

@@ -1,9 +1,8 @@
 // The fields of a goal (with its objectives and interventions) or of a single intervention, inside a form. The library, the plan templates and the
 // page where a plan is started all use them.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { AutoComplete, Button, Form, Input, InputNumber, Typography } from 'antd';
-import { PicklistInput } from '../../../platform/FieldInput';
-import { FREQUENCIES } from './data';
+import { Button, Form, Input, InputNumber, Typography } from 'antd';
+import { ListWords, PicklistInput } from '../../../platform/FieldInput';
 
 export interface GoalDraft { title?: string | null; text: string; domain: string; problem?: string | null; measurable?: string | null; target_days?: number | null; objectives: Array<{ text: string; days?: number | null }>; interventions: Array<{ description: string; responsible_type?: string | null; frequency?: string | null }>; core_services: string[] }
 /** Takes the empty rows of the form away. */
@@ -48,7 +47,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                       <Form.Item name={[field.name, 'description']} label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
                       <div className="clp-form-grid">
                         <Form.Item name={[field.name, 'responsible_type']} label="Responsible party" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
-                        <Form.Item name={[field.name, 'frequency']} label="Frequency"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
+                        <Form.Item name={[field.name, 'frequency']} label="Frequency"><ListWords picklist="action_frequency" /></Form.Item>
                       </div>
                     </div>
                   ))}
@@ -60,7 +59,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
         ) : (
           <div className="clp-form-grid">
             <Form.Item name="responsible_type" label="Responsible party"><PicklistInput picklist="responsible_type" /></Form.Item>
-            <Form.Item name="frequency" label="Frequency"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
+            <Form.Item name="frequency" label="Frequency"><ListWords picklist="action_frequency" /></Form.Item>
           </div>
         )}
     </>

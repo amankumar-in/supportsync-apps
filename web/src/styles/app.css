@@ -631,3 +631,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* A long answer in a drop-down wraps, and a long menu scrolls inside the screen. */
 .ant-select-dropdown .ant-select-item-option-content { white-space: normal; overflow-wrap: anywhere; }
 .ant-dropdown .ant-dropdown-menu { max-height: min(480px, calc(100dvh - 96px)); overflow-y: auto; }
+
+/* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
+.ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
+.ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; }

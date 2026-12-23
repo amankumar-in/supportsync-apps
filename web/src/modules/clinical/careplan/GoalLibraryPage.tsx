@@ -12,7 +12,8 @@ import { PlanSets } from './PlanSets';
 import { queryRows, removeRow, saveRow, type TemplateRow } from './data';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { Head, Page, Status } from '../../../ui/Page';
+import { Head, MoreActions, Page, Status } from '../../../ui/Page';
+import { PlanSettings } from './PlanSettings';
 
 function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: boolean; template: TemplateRow | null; kind: 'goal' | 'intervention'; onClose: () => void; onSaved: () => void }) {
   const [form] = Form.useForm();
@@ -57,7 +58,7 @@ export function GoalLibraryPage() {
   const [domain, setDomain] = useState<string | undefined>();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<{ template: TemplateRow | null; kind: 'goal' | 'intervention' } | null>(null);
-  const [seeding, setSeeding] = useState(false); const [params, setParams] = useSearchParams(); const plans = params.get('tab') === 'plans'; const navigate = useNavigate();
+  const [settings, setSettings] = useState(false); const [seeding, setSeeding] = useState(false); const [params, setParams] = useSearchParams(); const plans = params.get('tab') === 'plans'; const navigate = useNavigate();
   const query = useQuery({ queryKey: ['records', 'care_plan_template', 'library'], queryFn: () => queryRows<TemplateRow>('care_plan_template', { pageSize: 500, sort: [{ field: 'title', dir: 'asc' }] }), retry: false });
   const all = useMemo(() => query.data ?? [], [query.data]);
   const shown = useMemo(() => all.filter((t) => (kind === 'all' || t.kind === kind) && (status === 'all' || (t.status ?? 'active') === status) && (!domain || t.domain === domain) && (!q.trim() || `${t.title} ${t.text} ${t.problem ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))), [all, kind, status, domain, q]);
@@ -73,9 +74,10 @@ export function GoalLibraryPage() {
   if (!can('care_plan_template.view')) return <LoadError page error={new Error('You don’t have access to the goal library.')} />;
   return (
     <Page>
-      <Head title="Care plan library" actions={canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
+      <Head title="Care plan library" actions={<>{can('setup.customize') && <MoreActions items={[{ key: 'settings', label: 'Care plan settings', onClick: () => setSettings(true) }]} />}{canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
         <Space.Compact><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="down" size={12} />} aria-label="Kind of template" /></Dropdown></Space.Compact>
-      ) : undefined} />
+      ) : null}</>} />
+      {settings && <PlanSettings onClose={() => setSettings(false)} />}
       <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
       {plans ? <PlanSets /> : <>
       <div className="cl-toolbar">

@@ -59,7 +59,7 @@ describe.skipIf(!url)('the work of a care plan', () => {
     await expect.poll(async () => (await q(`select subject from o_task where agency_id = $1 and source_key like 'care_plan_reauth:%'`, [agencyId])).map((t) => t.subject)).toEqual(['Update the care plan for the new authorization period']);
   });
   it('writes a summary without goals that are left out, and sends it for the member to read', async () => {
-    const es = await run(ana, 'propose_plan_summary', { care_plan_id: planId, language: 'es' }); expect(es.title).toBe('Su plan de atención'); expect(es.text).toContain('- Sign a lease');
+    const es = await run(ana, 'propose_plan_summary', { care_plan_id: planId, language: 'es' }); expect(es.title).toBe('Su plan de atención'); expect(es.text).toContain('- Sign a lease'); expect(es.text).toContain('(805) 555-0100');
     await q(`update o_care_plan_goal set withheld = true where id = $1`, [goalId]); const none = await run(ana, 'propose_plan_summary', { care_plan_id: planId }); expect(none.left_out).toBe(1); expect(none.text).not.toContain('lease'); await expect(run(ana, 'send_plan_summary', { care_plan_id: planId, language: 'en', text: 'Your plan in short words.' })).rejects.toThrow(/left out/);
     await q(`update o_care_plan_goal set withheld = false where id = $1`, [goalId]); await run(ana, 'send_plan_summary', { care_plan_id: planId, language: 'es', text: 'Lo que queremos lograr: firmar un contrato.' });
     expect((await q(`select kind, spanish ->> 'title' as es from portal_todo where source_key = $1`, [`care_plan_summary:${planId}`]))[0]).toEqual({ kind: 'review', es: 'Su plan de atención' }); expect((await q(`select summary_shared_how from o_care_plan where id = $1`, [planId]))[0].summary_shared_how).toMatch(/Spanish/);

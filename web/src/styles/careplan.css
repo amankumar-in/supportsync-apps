@@ -71,7 +71,7 @@
 .pl-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-12) var(--ss-24); margin: 0; }
 .pl-facts dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pl-facts dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.pl-log { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; }
+.dc-words .dc-slot .pl-log, .pl-log { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; }
 .pl-log span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 
 /* Proposed by AI, not part of the plan. */
@@ -180,7 +180,34 @@
 
 /* The steps of a reworded goal, to be looked at once more. */
 .pl-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: 0; }
+.pl-steps > span { flex: 1 1 60%; }
 .pl-steps > :first-child { color: var(--ss-warn); }
 /* Pressing the main button with something still missing leads here. */
 .pl-next { border-radius: var(--ss-radius); outline-offset: var(--ss-8); }
 .pl-next:focus { outline: 2px solid var(--ss-focus); }
+
+/* The dialogs that open from a plan, and its settings */
+.pl-about-it { display: grid; margin: 0 0 var(--ss-16); }
+.pl-about-it b { color: var(--ss-ink); font-weight: 600; }
+.pl-about-it span { color: var(--ant-color-text-secondary); }
+.pl-core { display: grid; justify-items: start; gap: var(--ss-12); max-width: var(--ss-card); }
+.pl-core .ant-checkbox-group { display: grid; gap: var(--ss-8); }
+.pl-funds { margin: 0; padding: 0; list-style: none; font-size: var(--ss-text-body); line-height: 1.5; }
+.pl-funds li { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 5fr) auto; gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
+.pl-funds li > div:not(.pl-do) { display: grid; justify-items: start; align-content: start; min-width: 0; overflow-wrap: anywhere; }
+.pl-funds li > div > span:not(.pg-tag) { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pl-funds b { color: var(--ss-ink); font-weight: 600; }
+.pl-set { margin: var(--ss-16) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.pl-levels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-24); }
+.pl-levels > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-12); }
+.pl-reviewers { display: grid; justify-items: start; gap: var(--ss-8); }
+.pl-reviewers > div { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; align-items: center; gap: var(--ss-12); width: 100%; }
+.pl-reviewers .ant-form-item { margin-bottom: var(--ss-8); }
+.pl-thread.pl-thread { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
+.pl-threads td { vertical-align: top; }
+.pl-thread b { font-weight: 600; }
+.pl-thread span:not(.pl-open) { color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) {
+  .pl-funds li, .pl-levels { grid-template-columns: minmax(0, 1fr); }
+  .pl-reviewers > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+}

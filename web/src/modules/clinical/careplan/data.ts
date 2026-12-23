@@ -5,14 +5,20 @@ import { formatDate } from '../../../lib/format';
 import type { RecordRow } from '../../../lib/types';
 import { useClinical } from '../api';
 
-export interface Objective { text: string; baseline?: string | null; target?: string | null; measure?: string | null; target_date?: string | null; status?: string | null }
+export interface Rating { at: string; by_name?: string | null; status: string; value?: string | null; note?: string | null }
+export interface Finding { label: string; quote?: string | null; path?: string | null; domain?: string }
+export type Levels = Record<'need' | 'goal' | 'objective' | 'action', { label: string; shown: boolean }>;
+export interface FundRow { id: string; number: string; category: string; amount: number; vendor: string; purpose: string | null; status: string; requested_on: string | null; requested_by: string | null; approver_name: string | null; approved_at: string | null; decision_note: string | null; paid_on: string | null; receipt_id: string | null; goal_id: string | null }
+export interface Objective { ratings?: Rating[] | null; text: string; baseline?: string | null; target?: string | null; measure?: string | null; target_date?: string | null; status?: string | null }
 export interface ProgressEntry { at: string; by?: string; by_name?: string; progress_pct?: number | null; status?: string | null; progress_note?: string | null; note_id?: string | null }
 export interface ActionRow extends RecordRow {
   care_plan_id: string; goal_id: string; description: string; responsible_type: string; responsible_user_id: string | null; responsible_user_name?: string | null; responsible_name: string | null;
-  care_team_member_id: string | null; frequency: string | null; start_date: string | null; due_date: string | null; status: string; completed_on: string | null; task_id: string | null; notes: string | null; position: number | null;
+  care_team_member_id: string | null; service_type: string | null; duration: string | null; frequency: string | null; start_date: string | null; due_date: string | null; status: string; completed_on: string | null; task_id: string | null; notes: string | null; position: number | null;
 }
 export interface GoalRow extends RecordRow {
   /** Reworded, and its steps are still those of `steps_for`. */ steps_to_review?: boolean; steps_for?: string | null;
+  owner_id: string | null; need_status: string | null; barrier_plans: Array<{ barrier: string; plan?: string | null }> | null; found_in: Finding[] | null; withheld: boolean | null;
+  tasks?: Array<{ id: string; subject: string; status: string; due_date: string | null }>; referrals?: Array<{ id: string; number: string; service: string; loop_status: string; sent_on: string | null; follow_up_date: string | null; organization: string | null }>;
   notes?: Array<{ id: string; number: string; service_date: string; type: string; status: string; progress_note: string | null; progress_pct: number | null }>;
   care_plan_id: string; domain: string; problem: string | null; goal: string; member_words: string | null; specific: string | null; measurable: string | null; achievable: string | null; relevant: string | null; time_bound: string | null;
   start_date: string | null; target_date: string | null; status: string; progress_pct: number | null; priority: string | null; strengths: string | null; barriers: string | null; objectives: Objective[] | null;
@@ -24,7 +30,7 @@ export interface TeamRow extends RecordRow {
 }
 export interface PlanRow extends RecordRow {
   number: string; member_id: string; episode_id: string; version: number; status: 'draft' | 'in_review' | 'returned' | 'active' | 'superseded' | 'closed'; prior_version_id: string | null; change_reason: string | null; assessment_id: string | null;
-  start_date: string | null; review_cycle_months: number | null; review_due: string | null; last_reviewed_on: string | null; summary: string | null; strengths: string | null; barriers: string | null; member_words: string | null;
+  start_date: string | null; review_cycle_months: number | null; review_due: string | null; last_reviewed_on: string | null; summary: string | null; strengths: string | null; barriers: string | null; member_words: string | null; preferences: string | null; culture: string | null; graduation: string | null; member_decline_reason: string | null;
   domains: Record<string, string> | null; member_participated: boolean | null; participation_method: string | null; participation_date: string | null; participants: string | null;
   member_signed_at: string | null; member_signer_name: string | null; member_signer_relationship: string | null; member_signature_method: string | null; member_signature_note: string | null; member_declined_signature: boolean | null;
   summary_shared_at: string | null; summary_shared_how: string | null; author_id: string | null; submitted_at: string | null; submitted_by: string | null; reviewer_id: string | null;
@@ -32,11 +38,11 @@ export interface PlanRow extends RecordRow {
 }
 export interface PlanVersion { id: string; number: string; version: number; status: string; approved_at: string | null; superseded_on: string | null; change_reason: string | null }
 export interface PlanView {
-  read_at: string; copy_id: string | null;
+  read_at: string; copy_id: string | null; funds: FundRow[]; levels: Levels;
   /** The plan of an ECM case: core services and the state's areas apply. */ ecm: boolean;
   plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'missing' }>; problems: string[];
   words: { parts: Record<string, JSONContent[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> };
-  head: { agency: string; program: string | null; member: string | null; born: string | null; cin: string | null; payer: string | null; language: string | null; interpreter: boolean; lead: string | null; allergies: string | null };
+  head: { /** The first plan of the case is due on this day. */ due: string | null; agency: string; program: string | null; member: string | null; born: string | null; cin: string | null; payer: string | null; language: string | null; interpreter: boolean; lead: string | null; allergies: string | null };
   review: { due: string | null; overdue: boolean }; locked: boolean; can: { edit: boolean; approve: boolean }; tasksCreated?: number;
 }
 export interface EpisodePlans { plans: Array<PlanVersion & { start_date: string | null; review_due: string | null; author_id: string | null; member_signed_at: string | null; member_declined_signature: boolean | null }>; current: { id: string } | null; draft: { id: string } | null }
@@ -59,7 +65,6 @@ export const removeRow = (object: string, id: string) => api<void>(`/api/o/${obj
 export const queryRows = <T extends RecordRow>(object: string, body: Record<string, unknown>) => api<{ records: T[]; total: number }>(`/api/o/${object}/query`, { json: body }).then((r) => r.records);
 
 export const OBJECTIVE_STATUS = [{ value: 'not_started', label: 'Not started' }, { value: 'in_progress', label: 'In progress' }, { value: 'met', label: 'Met' }, { value: 'not_met', label: 'Not met' }];
-export const FREQUENCIES = ['Once', 'Daily', 'Weekly', 'Every 2 weeks', 'Monthly', 'Every 3 months', 'As needed', 'After each hospital stay'];
 /** The place after all others. Older rows have no number and stand in the order they were made, after the numbered ones: a new one then has none either. */
 export const lastPlace = (rows: Array<{ position: number | null }>): number | null => (rows.some((r) => r.position === null || r.position === undefined) ? null : Math.max(-1, ...rows.map((r) => Number(r.position))) + 1);
 export const isOpenGoal = (goal: { status: string }) => !['met', 'discontinued'].includes(goal.status);

@@ -15,7 +15,7 @@ export const splitKey = (key: string) => { const [object, id, field] = key.split
 /** What each part holds on its record now: a save says what it started from, so that nothing written elsewhere is lost. */
 export function plainParts(view: PlanView): Map<string, string> {
   const out = new Map<string, string>(); const put = (k: string, v: unknown) => out.set(k, String(v ?? '').replace(/\r\n/g, '\n').replace(/[ \t]+$/gm, '').replace(/^\s+|\s+$/g, ''));
-  for (const f of ['member_words', 'summary', 'strengths', 'barriers'] as const) put(keyOf('care_plan', view.plan.id, f), view.plan[f]);
+  for (const f of ['member_words', 'summary', 'preferences', 'culture', 'strengths', 'barriers', 'graduation'] as const) put(keyOf('care_plan', view.plan.id, f), view.plan[f]);
   for (const g of view.goals) { put(keyOf('care_plan_goal', g.id, 'goal'), g.goal); put(keyOf('care_plan_goal', g.id, 'problem'), g.problem); (g.objectives ?? []).forEach((o, i) => put(keyOf('care_plan_goal', g.id, `objectives.${i}`), o.text)); for (const a of g.interventions) put(keyOf('care_plan_intervention', a.id, 'description'), a.description); }
   return out;
 }
@@ -31,15 +31,18 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
   const has = (key: string) => Boolean(plain.get(key)); const field = (f: string) => keyOf('care_plan', view.plan.id, f);
   slot('h', 'In my own words'); if (edit || has(field('member_words'))) part(field('member_words'), 'own', { hint: 'What the member wants, as they said it' }); else slot('none', 'Not recorded');
   if (edit || has(field('summary'))) { slot('h', 'Summary'); part(field('summary'), 'text', { hint: 'The plan in a few sentences' }); }
+  if (edit || has(field('preferences'))) { slot('h', 'Preferences'); part(field('preferences'), 'text', { hint: 'How the member wants care to be given' }); }
+  if (edit || has(field('culture'))) { slot('h', 'Culture, language and beliefs'); part(field('culture'), 'text', { hint: 'What the team should know and respect' }); }
   if (edit || has(field('strengths'))) { slot('h', 'Strengths'); part(field('strengths'), 'text', { hint: 'What helps: people, skills, routines' }); }
   if (edit || has(field('barriers'))) { slot('h', 'Barriers'); part(field('barriers'), 'text', { hint: 'What gets in the way' }); }
+  const names = view.levels; const steps = names.objective.shown;
   if (!view.goals.length && !ghosts.goals.length) { slot('h', 'Goals'); slot('noGoals', ''); }
   view.goals.forEach((g: GoalRow, i) => {
     const mine = (kind: 'objective' | 'action') => added.filter((a) => a.after === g.id && a.kind === kind);
-    part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `Goal ${i + 1}.`, hint: 'The goal' }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
-    const problem = keyOf('care_plan_goal', g.id, 'problem'); if (edit || has(problem)) part(problem, 'text', { hint: 'Why this goal matters now' });
-    (g.objectives ?? []).forEach((_, n) => { part(keyOf('care_plan_goal', g.id, `objectives.${n}`), 'objective', { line: true, before: 'Objective.', hint: 'A step that can be measured' }); slot('objective', `${g.id}/${n}`); });
-    for (const a of mine('objective')) { part(`new:${a.id}:objective/${g.id}`, 'objective', { line: true, before: 'Objective.', hint: 'A step that can be measured' }); slot('fresh', a.id); }
+    part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `${names.goal.label} ${i + 1}.`, hint: `The ${names.goal.label.toLowerCase()}` }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
+    const problem = keyOf('care_plan_goal', g.id, 'problem'); if ((edit && names.need.shown) || has(problem)) part(problem, 'text', { hint: 'Why this goal matters now' });
+    (g.objectives ?? []).forEach((_, n) => { part(keyOf('care_plan_goal', g.id, `objectives.${n}`), 'objective', { line: true, before: `${names.objective.label}.`, hint: 'A step that can be measured' }); slot('objective', `${g.id}/${n}`); });
+    if (steps) for (const a of mine('objective')) { part(`new:${a.id}:objective/${g.id}`, 'objective', { line: true, before: `${names.objective.label}.`, hint: 'A step that can be measured' }); slot('fresh', a.id); }
     const ai = ghosts.rows[g.id] ?? []; if (g.interventions.length || mine('action').length || ai.length) slot('head', g.id); else if (!edit) slot('noRows', g.id);
     for (const a of g.interventions) { part(keyOf('care_plan_intervention', a.id, 'description'), 'row', { line: true, hint: 'What will be done' }); slot('row', a.id); }
     for (const a of mine('action')) { part(`new:${a.id}:action/${g.id}`, 'row', { line: true, hint: 'What will be done' }); slot('fresh', a.id); }
@@ -48,5 +51,6 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
   });
   for (const key of ghosts.goals) slot('aiGoal', key);
   if (edit) slot('addGoal', '');
+  if (edit || has(field('graduation'))) { slot('h', 'Ready to leave the program when'); part(field('graduation'), 'text', { hint: 'What has to be in place before the member graduates' }); }
   return { type: 'doc', content: out };
 }

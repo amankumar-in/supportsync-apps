@@ -7,6 +7,7 @@ import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
 import { usePickLabel } from '../shared';
+import { Funds } from './PlanWork';
 import { saveRow, type PlanView, type TeamRow } from './data';
 
 type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
@@ -87,14 +88,14 @@ function Signatures({ view, onSign }: { view: PlanView; onSign: () => void }) {
       <h2>Signatures</h2>
       <div>
         {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${formatDateTime(plan.member_signed_at)}, ${label('consent_method', plan.member_signature_method).toLowerCase()}`, plan.member_signature_note && <span>{plan.member_signature_note}</span>)
-          : box(head.member, 'Member', plan.member_declined_signature ? 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && <Button size="small" onClick={onSign}>Record signature</Button>}</>)}
-        {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}
-        {plan.approved_at ? box(`${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''}`, 'Approved by', `Approved ${formatDateTime(plan.approved_at)}`) : box(plan.reviewer_id ? personName(plan.reviewer_id) : 'Supervisor', 'Approver', null, <span>Not approved</span>)}
+          : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && <Button size="small" onClick={onSign}>Record signature</Button>}</>)}
+        {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Signed and submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}
+        {plan.approved_at ? box(`${plan.approver_name ?? personName(plan.approved_by)}${plan.approver_credentials ? `, ${plan.approver_credentials}` : ''}`, 'Approved by', `Signed and approved ${formatDateTime(plan.approved_at)}`) : box(plan.reviewer_id ? personName(plan.reviewer_id) : 'Supervisor', 'Approver', null, <span>Not approved</span>)}
       </div>
     </section>
   );
 }
 
 export function PlanFoot(p: { view: PlanView; run: Run; onAddGoal: (domain: string) => void; onSign: () => void; onTeam: (person?: TeamRow) => void }) {
-  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} /></div>;
+  return <div className="pl-foot"><Domains view={p.view} run={p.run} onAddGoal={p.onAddGoal} /><Team view={p.view} run={p.run} onAdd={() => p.onTeam()} onEdit={p.onTeam} /><Participation view={p.view} run={p.run} /><Funds view={p.view} run={p.run} /><Signatures view={p.view} onSign={p.onSign} /></div>;
 }

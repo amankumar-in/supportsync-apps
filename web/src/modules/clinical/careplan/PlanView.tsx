@@ -25,6 +25,7 @@ import { lastPlace, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, t
 import { planDoc, plainParts, splitKey, type Ghosts } from './plan-doc';
 import { PlanFoot, PlanHead } from './PlanFoot';
 import { PlanNext, PlanRest } from './PlanSide';
+import { FundRequest, RateModal, SummaryModal } from './PlanWork';
 import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
 import { useWords } from './useWords';
 import '../../../styles/careplan.css';
@@ -41,7 +42,7 @@ export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string;
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
   const { plan } = view; const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
   const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null); const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null); const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
-  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [stepsGoal, setStepsGoal] = useState<GoalRow | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
+  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [stepsGoal, setStepsGoal] = useState<GoalRow | null>(null); const [rating, setRating] = useState<{ goal: GoalRow; index: number } | null>(null); const [asking, setAsking] = useState<'funds' | 'summary' | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
   const [reviewer, setReviewer] = useState<string | null>(plan.reviewer_id ?? null); const [busy, setBusy] = useState(false); const [suggesting, setSuggesting] = useState(false); const [added, setAdded] = useState<Array<{ after: string; id: string; kind: 'objective' | 'action'; record?: string }>>([]); const [wanted, setWanted] = useState<string | null>(null); const [core, setCore] = useState<Core | null>(null);
 
   // One person writes at a time; the others read along.
@@ -74,7 +75,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
     if (field.startsWith('action/')) { void words.flush().then(() => add('action', field.split('/')[1]!)); return true; } return false;
   };
   const tools: PlanTools = {
-    view, edit, progress: plan.status === 'active' && can('care_plan_goal.edit'), proposals, run, goalForm: (goal) => setGoalEdit(goal ? { goal } : {}), actionForm: (action, goalId) => setActionEdit({ action, goalId }), record: setProgressGoal, refer: setReferGoal, steps: setStepsGoal, add, drop, library: () => setLibraryOpen(true),
+    view, edit, progress: plan.status === 'active' && can('care_plan_goal.edit'), proposals, run, goalForm: (goal) => setGoalEdit(goal ? { goal } : {}), actionForm: (action, goalId) => setActionEdit({ action, goalId }), record: setProgressGoal, refer: setReferGoal, steps: setStepsGoal, rate: (goal, index) => setRating({ goal, index }), add, drop, library: () => setLibraryOpen(true),
     move: (goal, by) => { const order = view.goals.map((g) => g.id); const i = order.indexOf(goal.id); [order[i], order[i + by]] = [order[i + by]!, order[i]!]; void run(() => Promise.all(order.map((id, position) => (view.goals.find((g) => g.id === id)?.position === position ? null : saveRow('care_plan_goal', id, { position }))))); },
     task: (action) => void run(() => cPost(`/interventions/${action.id}/task`), 'Task created'),
     remove: (what) => {
@@ -111,7 +112,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <MoreActions items={[
         ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),
         ...(active && can('care_plan.edit') ? [{ key: 'review', label: 'Record review', onClick: () => void reviewed() }] : []), ...(mayVersion ? [{ key: 'version', label: 'Create new version', onClick: () => void newVersion() }] : []),
-        ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), ...(view.copy_id ? [{ key: 'pdf', label: <Link to={`/o/document/${view.copy_id}`}>Open approved PDF</Link> }] : []), { key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }, ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
+        ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), ...(view.copy_id ? [{ key: 'pdf', label: <Link to={`/o/document/${view.copy_id}`}>Open approved PDF</Link> }] : []), ...(can('flex_fund.create') && !['superseded', 'closed'].includes(plan.status) ? [{ key: 'funds', label: 'Request flexible funds', onClick: () => setAsking('funds') }] : []), { key: 'thread', label: <Link to={`/care-plans/${plan.id}/thread`}>From need to charge</Link> }, { key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }, ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
         ...(view.can.edit && can('care_plan.delete') ? [{ type: 'divider' as const }, { key: 'delete', danger: true, label: 'Delete draft', onClick: discard }] : []),
       ]}>{view.can.approve && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {main}
@@ -119,7 +120,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   );
   const [dates, setDates] = useState(false);
   const s = words.saving; const failed = s.state === 'failed'; const state = s.state === 'saving' || s.state === 'waiting' ? 'Saving…' : failed ? <span className="pl-unsaved"><Icon name="warning" />Not saved</span> : s.at ? `Saved ${formatClock(s.at)}` : `Saved ${formatDateTime(plan.updated_at)}`;
-  const nameOfPart = (key: string) => { const { object, id, field } = splitKey(key); if (object === 'care_plan') return ({ member_words: 'In my own words', summary: 'Summary', strengths: 'Strengths', barriers: 'Barriers' } as Record<string, string>)[field] ?? 'Plan'; const i = view.goals.findIndex((g) => g.id === id || g.interventions.some((a) => a.id === id)); return i < 0 ? 'A goal' : `Goal ${i + 1}`; };
+  const nameOfPart = (key: string) => { const { object, id, field } = splitKey(key); if (object === 'care_plan') return ({ member_words: 'In my own words', summary: 'Summary', preferences: 'Preferences', culture: 'Culture, language and beliefs', strengths: 'Strengths', barriers: 'Barriers', graduation: 'Ready to leave the program when' } as Record<string, string>)[field] ?? 'Plan'; const i = view.goals.findIndex((g) => g.id === id || g.interventions.some((a) => a.id === id)); return i < 0 ? 'A goal' : `Goal ${i + 1}`; };
   const lock = plan.status === 'in_review' ? 'Locked until it is approved or returned.' : plan.status === 'active' ? `Locked when it was approved on ${formatDateTime(plan.approved_at)}. Progress can still be recorded.` : plan.status === 'superseded' ? 'This is an earlier version. It cannot be changed.' : plan.status === 'closed' ? 'This plan is closed.' : null;
   const comments = view.words.comments.map((c) => ({ id: c.id, by: c.by, at: formatDateTime(c.at), text: c.words, mayResolve: c.mayResolve, replies: c.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) })); const root = { object: 'care_plan', record_id: plan.id };
   return (
@@ -145,11 +146,14 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
           onComment={can('care_plan.view') && (edit || !view.can.edit) ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
           head={<PlanHead view={view} />} foot={<ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => setSignOpen(true)} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>}
           about={<PlanNext view={view} blockers={blockers} soon={soon} asks={proposals.asks} />}
-          rest={<PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} />}
+          rest={<PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} onSend={() => setAsking('summary')} />}
         />
       </PlanToolsContext>
 
       {proposals.dialog}
+      {rating && <RateModal goal={rating.goal} index={rating.index} run={run} onClose={() => setRating(null)} />}
+      {asking === 'funds' && <FundRequest view={view} run={run} onClose={() => setAsking(null)} />}
+      {asking === 'summary' && <SummaryModal view={view} run={run} onClose={() => setAsking(null)} />}
       {referGoal && <NewReferralDrawer open onClose={() => setReferGoal(null)} member={{ id: String(plan.member_id), name: String(plan._labels?.member_id ?? '') }} from={{ goalId: referGoal.id, episodeId: String(plan.episode_id ?? '') || null, reason: [referGoal.problem, referGoal.goal].filter(Boolean).join('\n') }} />}
       {stepsGoal && <GoalSteps episodeId={plan.episode_id} goal={{ text: stepsGoal.goal, domain: stepsGoal.domain, problem: stepsGoal.problem, measurable: stepsGoal.measurable }} objectives={(stepsGoal.objectives ?? []) as StepObjective[]} interventions={stepsGoal.interventions.filter((a) => a.status !== 'cancelled')} madeFor={stepsGoal.steps_for} onClose={() => setStepsGoal(null)}
         onSave={async (s) => { const ok = await run(() => act('set_goal_steps', { goal_id: stepsGoal.id, objectives: s.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? null, status: o.status ?? null, days: o.days ?? null })), add_actions: s.interventions.filter((a) => !a.id).map((a) => ({ description: a.description, responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), remove_action_ids: s.removed.map((a) => a.id!) }), 'Saved'); if (!ok) throw new Error('Not saved.'); }} />}

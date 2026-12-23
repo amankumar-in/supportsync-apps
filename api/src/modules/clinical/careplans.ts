@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js'
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
-import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
+import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, shortGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 import { rulesOf } from '../casework/program-rules.js';
 import { copyWords, documentKind, openSuggestions, withoutComments, wordsOf } from '../documents/words.js';
 import { refuseOthersPen } from './pen.js';
@@ -72,7 +72,7 @@ async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; inter
 const stepsToReview = (g: Row, actions: Row[]): boolean => Boolean(g.steps_for) && !['met', 'discontinued'].includes(String(g.status)) && !sameGoal(String(g.steps_for), String(g.goal ?? ''))
   && ((Array.isArray(g.objectives) && g.objectives.length > 0) || actions.some((a) => a.goal_id === g.id && a.status !== 'cancelled'));
 
-const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${String(g.goal).slice(0, 60)}”: review its objectives and actions. They were made for another wording.`);
+const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g) => stepsToReview(g, actions)).map((g) => `“${shortGoal(g.goal)}”: review its objectives and actions. They were made for another wording.`);
 
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
   const lineageOfGoal = new Map(goals.map((g) => [String(g.id), String(g.lineage_id ?? g.id)]));

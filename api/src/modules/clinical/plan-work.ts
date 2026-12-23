@@ -11,6 +11,7 @@ import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../plat
 import type { RecordRow } from '../../platform/types.js';
 import { createTodo, onTodoVerified } from '../portal/service.js';
 import { careManagerOf, closeTask, createTask, logEvent, notify, settingsOf, sysUpdate, todayOf } from './common.js';
+import { phoneText } from '../../lib/words.js';
 import { addDays, toDay } from './rules.js';
 
 type Row = Record<string, unknown>;
@@ -120,7 +121,7 @@ defineAction({
   run: async (ctx, i) => {
     const { goals, actions, left_out } = await summaryParts(ctx, i.care_plan_id); const say = SAY[i.language]; const line = (a: Row) => `- ${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`;
     const part = (title: string, rows: string[]) => (rows.length ? [`${title}:`, ...rows, ''] : []); const by = (...types: string[]) => actions.filter((a) => types.includes(String(a.responsible_type))).map(line);
-    return { title: say.title, left_out, text: [...part(say.goals, goals.map((g) => `- ${String(g.goal)}`)), ...part(say.you, by('member')), ...part(say.us, by('staff')), ...part(say.others, by('family', 'outside_provider')), ...(ctx.agency.phone ? [`${say.call} ${ctx.agency.phone}`] : [])].join('\n').trim() };
+    return { title: say.title, left_out, text: [...part(say.goals, goals.map((g) => `- ${String(g.goal)}`)), ...part(say.you, by('member')), ...part(say.us, by('staff')), ...part(say.others, by('family', 'outside_provider')), ...(ctx.agency.phone ? [`${say.call} ${phoneText(ctx.agency.phone)}`] : [])].join('\n').trim() };
   },
 });
 defineAction({

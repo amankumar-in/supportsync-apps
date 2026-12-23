@@ -55,6 +55,7 @@ registerModule({
     { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },
     { path: '/care-plans/templates/:id', element: page(() => import('./careplan/PlanSetPage'), 'PlanSetPage') },
     { path: '/care-plans/:id', element: page(() => import('./careplan/CarePlanPage'), 'CarePlanPage') },
+    { path: '/care-plans/:id/thread', element: page(() => import('./careplan/ThreadPage'), 'CarePlanThreadPage') },
     { path: '/care-plans/:id/print', element: page(() => import('./careplan/CarePlanPrintPage'), 'CarePlanPrintPage') },
     { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },
     { path: '/supervision', element: page(() => import('./supervision/SupervisionPage'), 'SupervisionPage') },

@@ -111,6 +111,12 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
   );
 }
 
+/** A list the agency keeps, for a field that stores the words themselves. Words from before the list was changed stay as they are. */
+export function ListWords({ value, onChange, id, disabled, picklist }: InputProps<string> & { picklist: string }) {
+  const { picklist: getPicklist } = useMeta(); const words = (getPicklist(picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => o.label); if (value && !words.includes(value)) words.unshift(value);
+  return <Select id={id} disabled={disabled} allowClear className="ss-full" placeholder="Select" showSearch={searchBox(words.length)} value={value || undefined} onChange={(v) => onChange?.(v ?? null)} options={words.map((w) => ({ value: w, label: w }))} />;
+}
+
 function AnswerInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Radio.Group id={id} disabled={disabled} optionType="button" value={value === true ? 'yes' : value === false ? 'no' : undefined} onChange={(e) => onChange?.(e.target.value === 'yes')}
     options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />;
