@@ -70,7 +70,7 @@ describe.skipIf(!url)('case engine', () => {
     expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02' });
     expect(episode.engagement_status ?? 'pending').toBe('pending'); // only suggested until a person confirms it (MEMB-202)
     // CenCal's minimum: three attempts with one in person (four for hard-to-reach members). Two phone calls are not enough.
-    expect(episode).toMatchObject({ outreach_attempts_required: 3, outreach_in_person: 0, outreach_minimum_met: false });
+    expect(episode).toMatchObject({ outreach_attempts_required: 3, outreach_in_person: 0, outreach_minimum_met: false, benefit_start: null }); // attempts are never a delivered service (MEMB-188)
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-03T18:00:00Z', method: 'in_person', place_of_service: '12', outcome: 'not_home' });
     expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts: 3, outreach_in_person: 1, outreach_minimum_met: true });
     await engine.updateRecord(admin, 'episode', episodeId, { populations: ['homeless_adult'] });

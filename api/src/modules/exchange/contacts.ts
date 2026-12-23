@@ -59,7 +59,7 @@ async function countContacts(agencyId: string, timezone: string, cases: EcmCase[
   });
   const interactions = new Set(counted.filter((n) => !n.why).map((n) => n.number));
   const attempts = await query<Omit<CountedContact, 'why' | 'kind'> & { same_as: string | null }>(
-    `select o.id, o.episode_id, o.member_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as date, o.method, null::text as number, o.outcome as status, o.billable,
+    `select o.id, o.episode_id, o.member_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as date, case when o.method = 'collateral' then coalesce(o.took_place, o.method) else o.method end as method, null::text as number, o.outcome as status, o.billable,
             (select l.non_billable_reason from o_service_line l where l.outreach_attempt_id = o.id and l.deleted_at is null and l.status = 'non_billable' and l.non_billable_reason like $6 limit 1) as same_as
        from o_outreach_attempt o where o.agency_id = $1 and o.episode_id = any($2::uuid[]) and o.deleted_at is null and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and coalesce(o.method, '') <> 'mass'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null) order by o.attempted_at`, [agencyId, ids, from, to, timezone, `${SAME_CONTACT}%`]);

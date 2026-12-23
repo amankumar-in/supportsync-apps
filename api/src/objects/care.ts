@@ -659,6 +659,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    pick('took_place', 'How it took place', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
     pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
@@ -667,13 +668,13 @@ defineObject({
     pick('declined_by', 'Who decided', 'declined_by', { visibleWhen: { field: 'outcome', in: ['declined'] } }), ref('declined_contact_id', 'Representative', 'member_contact', { visibleWhen: { field: 'declined_by', in: ['representative'] }, requiredWhen: [{ field: 'declined_by', in: ['representative'] }] }),
     bool('wants_other_programs', 'Wants to hear about other programs', { visibleWhen: { field: 'outcome', in: ['declined'] } }),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'took_place', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       // What was tried stays as it was logged. A mistake is corrected with a new entry that names it, and both stay in view (MEMB-186).
-      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
+      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'took_place', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
         throw badRequest('A logged attempt is not changed. Use Correct on it in Log contact, which keeps both.');
       }
       if (!existing) {
