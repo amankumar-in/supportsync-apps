@@ -21,7 +21,7 @@ import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
-import { billTypeDigits, DEFAULT_KEYS, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
+import { billTypeDigits, DEFAULT_KEYS, NEEDED_FOR, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
 import { countyWork } from './claim-county.js';
 import { countyFormat, countySheets, invoiceSheets, oneDayOneProvider, templateFor } from './claim-invoice.js';
 import { attachmentsOf } from './claim-attachments.js';
@@ -331,7 +331,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     const grouping = invoiced ? 'invoice' : contract?.claim_grouping ?? 'member_month';
     const period = grouping === 'invoice' ? `${date}|${line.rendering_user_id ?? ''}` : grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
     const provider = await defaultProvider(ctx, contract);
-    const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, line.claim_form ?? ''].join('|');
+    const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, contract?.invoice_format ? '' : line.claim_form ?? ''].join('|');
     if (!groups.has(key)) groups.set(key, { lines: [], contract, providerId: provider?.id ?? null, period: date.slice(0, 7) });
     groups.get(key)!.lines.push(line);
   }
@@ -344,7 +344,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
       const first = chunk[0]!;
       const claim = await create(ctx, 'claim', {
         member_id: first.member_id, payer_id: first.payer_id, coverage_id: first.coverage_id ?? null, billing_provider_id: group.providerId, contract_id: first.contract_id ?? null,
-        form: first.claim_form ?? group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
+        form: group.contract?.invoice_format ? 'invoice' : first.claim_form ?? group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
       });
       for (const line of chunk) await update(ctx, 'service_line', line.id, { claim_id: claim.id, status: 'on_claim', hold_reason: null, hold_detail: null });
       await recomputeClaim(ctx, claim.id);
@@ -363,7 +363,9 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
 const distinct = (list: unknown[]) => [...new Set(list.filter(Boolean).map(String))].sort();
 const findBy = (lines: Row[]) => ({ staff_ids: distinct(lines.map((l) => l.rendering_user_id)), site_ids: distinct(lines.map((l) => l.site_id)), hold_reasons: distinct(lines.flatMap((l) => ((l.check_results?.findings ?? []) as Row[]).filter((f) => f.level === 'hold' || f.level === 'refuse').map((f) => f.reason))) });
 export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { claim: RecordRow }> {
-  const claim = await get(ctx, 'claim', claimId);
+  let claim = await get(ctx, 'claim', claimId);
+  // A draft made before the county's own invoice format was on the contract becomes an invoice.
+  if (claim.status === 'draft' && claim.form !== 'invoice' && await countyFormat(ctx, claim)) claim = await update(ctx, 'claim', claimId, { form: 'invoice' }, 'The county contract takes only its own invoice');
   const doc = await buildClaimDoc(ctx, claim);
   const [contract, payer, lines] = await Promise.all([raw(ctx, 'payer_contract', claim.contract_id), raw(ctx, 'payer', claim.payer_id), loadClaimLines(ctx, claim)]);
   const settings = billingSettings(ctx);
@@ -1049,7 +1051,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
+    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }
