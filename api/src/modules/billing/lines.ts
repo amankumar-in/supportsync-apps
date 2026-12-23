@@ -536,7 +536,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (cin && String(coverage?.member_number_text ?? cin) === cin) cinProblem = cinWarning(cin);
   }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
-  const others = (Array.isArray(line.funding) ? line.funding as Row[] : []).filter((s) => !s.plan).map((s) => String(s.name));
+  const others = await paidElsewhere(ctx, line);
   const facts: LineFacts = { cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
@@ -1042,12 +1042,20 @@ export async function voidChargeOfNote(ctx: Ctx, lineId: string, why: string, re
   return update(ctx, 'service_line', lineId, { non_billable_reason: why.slice(0, 250), voided_at: line.voided_at ?? now().toISOString(), void_reason: reason.slice(0, 250) }, reason);
 }
 
+/** Who pays for a service instead of the health plan: the shares on the charge, and a grant it was charged to, unless two people approved the exception (BILL-259, 262). */
+export async function paidElsewhere(ctx: Ctx, line: Row): Promise<string[]> {
+  const grants = await query<{ name: string }>(`select g.name from o_grant_allocation a join o_grant g on g.id = a.grant_id where a.agency_id = $1 and a.service_line_id = $2 and a.kind = 'charged_to' and a.removed_at is null and a.deleted_at is null
+    and not exists (select 1 from o_funding_flag f where f.allocation_id = a.id and f.status = 'resolved' and f.resolution = 'exception' and f.deleted_at is null)`, [ctx.agency.id, line.id]);
+  return [...new Set([...(Array.isArray(line.funding) ? line.funding as Row[] : []).filter((s) => !s.plan).map((s) => String(s.name)), ...grants.map((g) => g.name)])];
+}
+export async function recheckOpenCharge(ctx: Ctx, lineId: string): Promise<void> { const line = await find(ctx, 'service_line', lineId); if (line && !line.claim_id && OPEN.includes(String(line.status))) await recheckLine(ctx, lineId); }
+
 export async function restoreBillable(ctx: Ctx, lineId: string): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
   if (line.status !== 'non_billable' || line.claim_id) throw badRequest('Only a charge marked not billable can be put back.');
   if (line.voided_at) throw badRequest('A voided charge stays voided. Create the charge again from its note.');
   // A service that a grant or the agency pays, wholly or in part, is never the plan's again without changing what pays for it.
-  if (Array.isArray(line.funding) && (line.funding as Row[]).some((s) => !s.plan)) throw badRequest('Something other than the health plan pays for this service. Change its funding first.');
+  const others = await paidElsewhere(ctx, line); if (others.length) throw badRequest(`${others.join(' and ')} pays for this service. Change its funding, or take it off the grant, first.`);
   await update(ctx, 'service_line', lineId, { status: 'held', non_billable_reason: null, non_billable_by: null, non_billable_at: null });
   return recheckLine(ctx, lineId);
 }

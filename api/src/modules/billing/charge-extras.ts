@@ -57,7 +57,7 @@ defineAction({
     const booked = instances.filter((v) => !INACTIVE_STATUSES.includes(v.row.status) && v.row.status !== 'no_show' && v.row.billable !== false && !v.row.note_id).sort((a, b) => a.start.getTime() - b.start.getTime());
     const names = new Map<string, { name: string; number: string } | null>(); const caseMonths = new Set<string>(); let hidden = 0;
     for (const v of booked) for (const memberId of new Set([v.row.member_id, ...(v.row.is_group ? (v.row.member_ids ?? []) : [])].filter(Boolean) as string[])) {
-      if (!names.has(memberId)) names.set(memberId, await getRecord(ctx, 'member', memberId).then((m) => ({ name: `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim(), number: String(m.number) }), () => null));
+      if (!names.has(memberId)) names.set(memberId, await getRecord(ctx, 'member', memberId).then((m) => ({ name: [m.last_name, m.first_name].filter(Boolean).join(', '), number: String(m.number) }), () => null));
       const m = names.get(memberId); if (!m) { hidden++; continue; }
       const date = dayIn(tz, v.start); const p = await projectVisit(ctx, { member_id: memberId, staff_id: v.row.staff_id, program_id: v.row.program_id, episode_id: v.row.episode_id, payer_id: (v.row.payer_id as string) ?? null, date, minutes: Math.round((v.end.getTime() - v.start.getTime()) / 60000), telehealth: ['video', 'phone'].includes(String(v.row.location_type)), service_code: (v.row.service_code as string) ?? null, self_pay: Boolean(v.row.self_pay) }, cache);
       // A monthly case rate is paid once a month, however many visits are booked.

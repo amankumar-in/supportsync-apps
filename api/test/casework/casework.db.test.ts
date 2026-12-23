@@ -67,7 +67,8 @@ describe.skipIf(!url)('case engine', () => {
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-01T18:00:00Z', method: 'phone', outcome: 'no_answer' });
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-02T18:00:00Z', method: 'phone', outcome: 'reached' });
     episode = await get('episode', episodeId);
-    expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02', engagement_status: 'outreach_initiated' });
+    expect(episode).toMatchObject({ outreach_attempts: 2, outreach_started_on: '2027-03-01', last_contact_on: '2027-03-02' });
+    expect(episode.engagement_status ?? 'pending').toBe('pending'); // only suggested until a person confirms it (MEMB-202)
     // CenCal's minimum: three attempts with one in person (four for hard-to-reach members). Two phone calls are not enough.
     expect(episode).toMatchObject({ outreach_attempts_required: 3, outreach_in_person: 0, outreach_minimum_met: false });
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-03T18:00:00Z', method: 'in_person', place_of_service: '12', outcome: 'not_home' });
@@ -198,7 +199,7 @@ describe.skipIf(!url)('case engine', () => {
 
     const one = await open('Declines');
     await expect(engine.createRecord(admin, 'episode', { member_id: one.m.id, program_id: ccm.id, stage: 'referral' })).rejects.toThrow(/can’t have both/);
-    await expect(runAction(admin, 'confirm_enrollment', { episode_id: one.e.id })).rejects.toThrow(/No ECM service is signed/);
+    await expect(runAction(admin, 'confirm_enrollment', { episode_id: one.e.id })).rejects.toThrow(/No billable ECM service/);
     await expect(logContact(admin, one.m.id, { method: 'phone', outcome: 'declined' })).rejects.toThrow(/reason the member gave/);
     const said = await logContact(admin, one.m.id, { method: 'phone', outcome: 'declined', comment: 'My daughter already helps me.' });
     expect(said.next.map((n) => n.path)).toContain(`/closing/${one.e.id}`);

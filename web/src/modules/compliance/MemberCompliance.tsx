@@ -18,5 +18,6 @@ export function MemberActions({ member }: { member: RecordRow }) {
   return <>{kinds.map(([key, label]) => <Button key={key} icon={<Icon name="file" />} onClick={() => setOpen(key)}>File {label.toLowerCase()}</Button>)}{open && <RecordForm object={open} open defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} onClose={() => setOpen(null)} onSaved={(r) => navigate(`${PATHS[open]}/${r.id}`)} />}</>;
 }
 export function MemberTab({ member }: { member: RecordRow }) {
-  return <>{KINDS.map(([object, label]) => <section key={object} className="cp-part"><Typography.Title level={5}>{label}s</Typography.Title><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></section>)}</>;
+  const { can } = useMeta();
+  return <>{KINDS.filter(([o]) => can(`${o}.view`)).map(([object, label]) => <section key={object} className="cp-part"><Typography.Title level={5}>{label}s</Typography.Title><ObjectListPage object={object} embedded openCreated fixedFilters={[{ field: 'member_id', op: 'eq', value: member.id }]} defaults={{ member_id: member.id }} defaultLabels={{ member_id: String(member._name ?? '') }} /></section>)}</>;
 }

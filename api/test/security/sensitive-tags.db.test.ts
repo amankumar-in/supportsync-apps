@@ -108,6 +108,25 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     const yes = await call('ana', 'POST', '/api/o/note', mine, h); expect(yes.s, yes.text.slice(0, 300)).toBe(201); expect((await db.query<any>(`select sensitive_tags from o_note where id = $1`, [yes.b.id]))[0].sensitive_tags).toEqual(['part2']);
     const added = await note({ narrative: `${MARK} later` }); expect((await db.query<any>(`select sensitive_tags, narrative from o_note where id = $1`, [added]))[0]).toEqual({ sensitive_tags: ['part2'], narrative: `${MARK} later` });
   });
+  it('shows work on a tagged case only to who is approved for the tag, and gives it only to them (TASK-116, TASK-232)', async () => {
+    // Ana's role is approved for the tag, Nell was refused it by name. Both may open every record otherwise.
+    const words = { filters: [{ field: 'subject', op: 'contains', value: 'tagged case follow' }] };
+    const task = (await engine.createRecord(sys, 'task', { subject: 'ZZTEST tagged case follow up', member_id: member, episode_id: episode, assignee_id: people.ana!.id, due_date: '2026-01-05', status: 'open' }, { system: true })).id;
+    const seen = async (who: string) => ({
+      list: (await call(who, 'POST', '/api/o/task/query', words)).b.total,
+      search: (await call(who, 'GET', '/api/search?q=tagged%20case%20follow')).text.includes(task),
+      page: (await call(who, 'GET', `/api/o/task/${task}`)).s === 200,
+    });
+    expect(await seen('nell')).toEqual({ list: 0, search: false, page: false });
+    expect(await seen('ana')).toMatchObject({ list: 1, page: true });
+    for (const path of ['/api/home/my-work', '/api/my-day', '/api/tasks/my']) expect((await call('ana', 'GET', path)).text, path).toContain(task);
+    // A person cannot hand it to somebody who is not approved, and the product's own work goes to somebody who is.
+    const no = await call('ana', 'PATCH', `/api/o/task/${task}`, { assignee_id: people.nell!.id }); expect(no.s, no.text.slice(0, 200)).toBe(400); expect(no.text).toContain('not approved');
+    const made = await engine.createRecord(sys, 'task', { subject: 'ZZTEST made by the product', member_id: member, episode_id: episode, assignee_id: people.nell!.id, due_date: '2026-01-05' }, { system: true });
+    expect(made.assignee_id).toBe(people.ana!.id);
+    // The task keeps what its case is tagged with.
+    expect((await db.query<any>(`select episode_tags from o_task where id = $1`, [task]))[0].episode_tags).toEqual(['part2']);
+  });
 
   it('lets staff ask for a tag they are not approved for, and the privacy officer decide without opening the record', async () => {
     const id = await note({ member_id: other, episode_id: null, narrative: `${MARK} asked` }); const mine = await act('ana', 'get_tag_choices', {}); expect(mine.b.tags.filter((t: any) => t.approved).map((t: any) => t.key)).toEqual(['part2']);

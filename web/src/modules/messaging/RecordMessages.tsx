@@ -13,6 +13,7 @@ import { ContactPermissions, useCommunicationLog } from './Permissions';
 import { Notice, Nothing, Status, type Tone } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 import { shownAddress } from './Agreements';
+import { DiscussDialog } from './Dialogs';
 import { ComposeWindow } from './ComposeWindow';
 import { MESSAGE_STATUS, OPT_OUT_METHODS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
 import { DataTable, useRowOpens } from '../../platform/DataTable';
@@ -30,6 +31,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const refresh = useRefreshMessaging();
   const [openId, setOpenId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [discussing, setDiscussing] = useState(false);
   const query = def.key === 'member' ? { memberId: record.id, pageSize: 50 } : { linkedObject: def.key, linkedId: record.id, pageSize: 50 };
   const list = useQuery({ queryKey: ['messaging', 'threads', 'record', def.key, record.id], queryFn: () => api<{ threads: Thread[]; total: number }>('/api/messaging/threads/query', { json: query }) });
   const log = useCommunicationLog(def.key, record.id, isPerson);
@@ -52,6 +54,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
     <div className="msg-record">
       <Notice of={[log.data?.person?.safetyHold && { tone: 'bad', title: 'Safety hold: do not contact helpers', why: 'Texts and email may only say “Please call us”.' }]} />
       <div className="msg-record-head">
+        {def.key === 'member' && can('conversation.create') && <Button onClick={() => setDiscussing(true)}>Staff discussion</Button>}
         {isPerson && can('conversation.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New conversation</Button>}
       </div>
       <Tabs size="small" items={[
@@ -107,6 +110,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
       <Drawer open={Boolean(openId)} onClose={() => { setOpenId(null); void list.refetch(); }} size="large" title={null} closable={false} className="msg-thread-drawer" destroyOnHidden width={screens.md ? 720 : '100%'}>
         {openId && boot && <Conversation id={openId} boot={boot} embedded onBack={() => { setOpenId(null); void list.refetch(); }} onChanged={() => void list.refetch()} />}
       </Drawer>
+      <DiscussDialog open={discussing} onClose={() => setDiscussing(false)} member={{ id: record.id, name }} onDone={(id) => { void list.refetch(); setOpenId(id); }} />
       <ComposeWindow open={starting} onClose={() => setStarting(false)} boot={boot} preset={isPerson ? { object: def.key, id: record.id, name } : null} onSent={(id) => { void list.refetch(); setOpenId(id); }} />
     </div>
   );

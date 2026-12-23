@@ -4,12 +4,14 @@
 // this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
 // Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
 // (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { taskSeenSql } from '../tasks/sensitive.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
+import { restrictedReferrals } from '../intake/restricted.js';
 import { overdueDaysSql } from './caseload-fields.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
@@ -30,13 +32,15 @@ export async function myWork(ctx: Ctx) {
   // My caseload: open episodes I lead or back up.
   const caseload = `select e.id from o_episode e where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`;
 
+  const taskParams: unknown[] = [A, me, today]; const taskParam = (value: unknown) => `$${taskParams.push(value)}`;
+
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts] = await Promise.all([
     query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
          from o_task t left join o_member m on m.id = t.member_id
         where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open','in_progress','waiting') and t.due_date <= $3::date
-          and (t.snoozed_until is null or t.snoozed_until <= $3::date)
-        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, [A, me, today]),
+          and (t.snoozed_until is null or t.snoozed_until <= $3::date) and ${taskSeenSql(ctx, 't', taskParam)}
+        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, taskParams),
     query<Record<string, unknown>>(
       `select s.id, s.title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
@@ -49,7 +53,9 @@ export async function myWork(ctx: Ctx) {
       `select r.id, r.number, r.person_first_name as first_name, r.person_last_name as last_name, to_char(r.acknowledge_by, 'YYYY-MM-DD') as acknowledge_by, r.origin, to_char(agency_day(r.agency_id, r.received_at), 'YYYY-MM-DD') as received_on, r.member_id, r.owner_id
          from o_referral r
         where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review') and (r.owner_id = $2 or ($3::boolean and r.owner_id is null))
-        order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]),
+        order by r.acknowledge_by nulls last, r.received_at limit 50`, [A, me, intake]).then(async (rows) => [...rows,
+        // Restricted ones without a word of theirs; the page asks for a reason.
+        ...(await restrictedReferrals(ctx)).filter((r) => ['new', 'in_review'].includes(String(r.status)) && r.owner_id === me).map((r) => ({ id: r.id, number: r.number, first_name: null, last_name: 'Restricted referral', acknowledge_by: r.acknowledge_by ? String(r.acknowledge_by).slice(0, 10) : null, origin: null, received_on: dayIn(ctx.agency.timezone, new Date(String(r.received_at))), member_id: null, owner_id: r.owner_id }))]),
     query<Record<string, unknown>>(
       `select p.id, p.title, p.kind, to_char(agency_day(p.agency_id, p.responded_at), 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
          from portal_todo p join o_member m on m.id = p.member_id

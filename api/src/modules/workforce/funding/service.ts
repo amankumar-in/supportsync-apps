@@ -8,10 +8,14 @@ import { badRequest, forbidden, notFound } from '../../../lib/errors.js';
 import { audit } from '../../../platform/audit.js';
 import { createRecord, getRecord, updateRecord } from '../../../platform/engine.js';
 import type { RecordRow } from '../../../platform/types.js';
+import { fieldError } from '../../../platform/actions.js';
+import { awardProblem, usedSql } from './award-room.js';
+import { checkDuplicateFunding, closedServices, removeAllocationInternal, UNSETTLED, veil } from './double-funding.js';
+import { notify } from '../../clinical/common.js';
 import { sys } from './objects.js';
 import {
-  acceptsAllocation, budgetSummary, canMove, closeOutProblems, daysUntil, DUPLICATE_FUNDING_MESSAGE, duplicateFundingDecision, fundingSettings, nextDueDate, readExpenseCsv,
-  resolutionProblem, shouldStartClosing, type FundingSettings, type GrantStatus,
+  acceptsAllocation, budgetSummary, canMove, closeOutProblems, daysUntil, DUPLICATE_FUNDING_MESSAGE, fundingSettings, nextDueDate, readExpenseCsv,
+  shouldStartClosing, type FundingSettings, type GrantStatus,
 } from './rules.js';
 
 export function assertFunding(ctx: Ctx, permission?: string): void {
@@ -67,7 +71,7 @@ async function deliverablesOf(ctx: Ctx, grantId: string): Promise<RecordRow[]> {
   return query<RecordRow>(`select * from o_grant_deliverable where agency_id = $1 and grant_id = $2 and deleted_at is null order by due_date asc nulls last`, [ctx.agency.id, grantId]);
 }
 const openReviewFlags = async (ctx: Ctx, grantId: string): Promise<number> =>
-  (await query<{ n: number }>(`select count(*)::int as n from o_funding_flag where agency_id = $1 and grant_id = $2 and deleted_at is null and status = 'open' and level = 'review'`, [ctx.agency.id, grantId]))[0]?.n ?? 0;
+  (await query<{ n: number }>(`select count(*)::int as n from o_funding_flag where agency_id = $1 and grant_id = $2 and deleted_at is null and status = any($3::text[]) and level = 'review'`, [ctx.agency.id, grantId, UNSETTLED]))[0]?.n ?? 0;
 
 // ----- Grant status -----
 
@@ -81,7 +85,7 @@ export async function changeGrantStatus(ctx: Ctx, grantId: string, to: GrantStat
   if (to === 'active' && from === 'closing' && !reason?.trim()) throw badRequest('Reason is required to reactivate a grant in close-out.');
   const patch: Record<string, unknown> = { status: to, status_reason: reason?.trim() || null };
   if (to === 'closed') {
-    const problems = closeOutProblems({ deliverables: (await deliverablesOf(ctx, grantId)).map((d) => ({ status: String(d.status), waived_reason: d.waived_reason as string | null })), openReviewFlags: await openReviewFlags(ctx, grantId) });
+    const problems = closeOutProblems({ deliverables: (await deliverablesOf(ctx, grantId)).map((d) => ({ status: String(d.status), waived_reason: d.waived_reason as string | null })), openReviewFlags: await openReviewFlags(ctx, grantId), reportsToCorrect: (await deliverablesOf(ctx, grantId)).filter((d) => d.needs_correction === true).length });
     if (problems.length) throw badRequest(`This grant can’t be closed yet. ${problems.join(' ')}`);
     patch.closed_at = now().toISOString(); patch.closed_by = ctx.user.id;
   }
@@ -133,19 +137,35 @@ export async function completeDeliverable(ctx: Ctx, id: string, input: { evidenc
   if (input.evidence_document_id) await getRecord(ctx, 'document', input.evidence_document_id);
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, {
     status: 'completed', evidence: input.evidence?.trim() || null, evidence_document_id: input.evidence_document_id ?? null, delivered_on: input.delivered_on ?? today(ctx), delivery_method: input.delivery_method?.trim() || null,
-    completed_by: ctx.user.id, history: stamp(ctx, deliverable.history, { action: 'completed' }),
+    completed_by: ctx.user.id, completed_at: now().toISOString(), history: stamp(ctx, deliverable.history, { action: 'completed' }),
   });
   await closeDeliverableTask(ctx, id, 'done');
-  const next = nextDueDate(String(deliverable.due_date), deliverable.recurrence as string | null);
-  const periodEnd = String(grant.period_end ?? '').slice(0, 10);
-  if (next && grant.status === 'active' && (!periodEnd || next <= periodEnd)) {
-    const again = await sysCreate(ctx, 'grant_deliverable', {
-      grant_id: grant.id, title: deliverable.title, type: deliverable.type, due_date: next, assignee_id: deliverable.assignee_id, recurrence: deliverable.recurrence, source_clause: deliverable.source_clause, details: deliverable.details,
-      target_value: deliverable.target_value, measure_definition: deliverable.measure_definition, status: 'open', previous_id: id,
-    });
-    await ensureDeliverableTask(ctx, again, { id: grant.id, name: String(grant.name), status: String(grant.status) });
-  }
+  await nextPeriod(ctx, deliverable, { id: grant.id, name: String(grant.name), status: String(grant.status), period_end: String(grant.period_end ?? '').slice(0, 10) || null });
   return saved;
+}
+
+/** Reminds each owner on the days the agency set, once per day set, and makes the next period of a repeating deliverable when the last one is due (WORK-216). */
+export async function remindDeliverables(ctx: Ctx): Promise<number> {
+  const t = today(ctx); const days = [...settingsOf(ctx).reminderDays].sort((a, b) => a - b); let sent = 0;
+  const open = await query<RecordRow & { grant_status: string; grant_name: string; period_end: string | null; followed: boolean }>(`select d.*, g.status as grant_status, g.name as grant_name, g.period_end::text as period_end, exists (select 1 from o_grant_deliverable x where x.previous_id = d.id and x.deleted_at is null) as followed
+     from o_grant_deliverable d join o_grant g on g.id = d.grant_id and g.deleted_at is null where d.agency_id = $1 and d.deleted_at is null and d.status = 'open' and g.status in ('active', 'closing')`, [ctx.agency.id]);
+  for (const d of open) {
+    const due = String(d.due_date).slice(0, 10); const left = daysUntil(due, t)!; const step = days.find((n) => left <= n);
+    if (left >= 0 && step !== undefined && (d.reminded_days === null || Number(d.reminded_days) > step)) {
+      await sysUpdate(ctx, 'grant_deliverable', d.id, { reminded_days: step }); await notify(ctx, d.assignee_id as string | null, 'A grant deliverable is due', `${String(d.title)}, due ${due}`, `/funding/grants/${String(d.grant_id)}?tab=deliverables`); sent += 1;
+    }
+    if (left < 0 && !d.followed && d.grant_status === 'active') await nextPeriod(ctx, d, { id: String(d.grant_id), name: d.grant_name, status: d.grant_status, period_end: d.period_end });
+  }
+  return sent;
+}
+async function nextPeriod(ctx: Ctx, deliverable: RecordRow, grant: { id: string; name: string; status: string; period_end: string | null }): Promise<void> {
+  const next = nextDueDate(String(deliverable.due_date), deliverable.recurrence as string | null); if (!next || grant.status !== 'active' || (grant.period_end && next > grant.period_end)) return;
+  if ((await query(`select 1 from o_grant_deliverable where agency_id = $1 and previous_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, deliverable.id])).length) return;
+  const again = await sysCreate(ctx, 'grant_deliverable', {
+    grant_id: grant.id, title: deliverable.title, type: deliverable.type, due_date: next, assignee_id: deliverable.assignee_id, recurrence: deliverable.recurrence, source_clause: deliverable.source_clause, details: deliverable.details,
+    target_value: deliverable.target_value, measure_definition: deliverable.measure_definition, status: 'open', previous_id: deliverable.id,
+  });
+  await ensureDeliverableTask(ctx, again, grant);
 }
 
 export async function waiveDeliverable(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
@@ -163,7 +183,7 @@ export async function reopenDeliverable(ctx: Ctx, id: string, reason: string): P
   const { deliverable, grant } = await deliverableAndGrant(ctx, id);
   if (deliverable.status === 'open') return deliverable;
   if (!reason.trim()) throw badRequest('Reason is required.');
-  const saved = await sysUpdate(ctx, 'grant_deliverable', id, { status: 'open', waived_reason: null, completed_by: null, history: stamp(ctx, deliverable.history, { action: 'reopened', reason: reason.trim(), was: deliverable.status }) }, reason);
+  const saved = await sysUpdate(ctx, 'grant_deliverable', id, { status: 'open', waived_reason: null, completed_by: null, completed_at: null, history: stamp(ctx, deliverable.history, { action: 'reopened', reason: reason.trim(), was: deliverable.status }) }, reason);
   await ensureDeliverableTask(ctx, saved, { id: grant.id, name: String(grant.name), status: String(grant.status) });
   return saved;
 }
@@ -178,7 +198,7 @@ export async function extendDeliverable(ctx: Ctx, id: string, input: { due_date:
   const was = String(deliverable.due_date).slice(0, 10);
   if (was === input.due_date) throw badRequest('New due date must differ from the current due date.');
   const saved = await sysUpdate(ctx, 'grant_deliverable', id, {
-    due_date: input.due_date, original_due_date: deliverable.original_due_date ?? was, extension_reason: input.reason.trim(), extension_approval: input.approval.trim(),
+    due_date: input.due_date, reminded_days: null, original_due_date: deliverable.original_due_date ?? was, extension_reason: input.reason.trim(), extension_approval: input.approval.trim(),
     history: stamp(ctx, deliverable.history, { action: 'date_changed', from: was, to: input.due_date, reason: input.reason.trim(), approval: input.approval.trim() }),
   }, input.reason);
   await ensureDeliverableTask(ctx, saved, { id: grant.id, name: String(grant.name), status: String(grant.status) });
@@ -186,50 +206,6 @@ export async function extendDeliverable(ctx: Ctx, id: string, input: { due_date:
 }
 
 // ----- Services linked to a grant, and the possible-duplicate-funding check -----
-
-interface CheckRow {
-  allocation_id: string; grant_id: string; kind: 'counts_toward' | 'charged_to'; removed_at: string | null; allows_payer_overlap: boolean | null; service_line_id: string;
-  payer_id: string | null; line_voided_at: string | null; claim_id: string | null; claim_status: string | null; claim_voided_at: string | null;
-}
-
-/** Runs the check for some or all linked services and raises, upgrades or clears flags. It never touches a claim, an allocation or a figure. */
-export async function checkDuplicateFunding(ctx: Ctx, scope: { allocationId?: string; grantId?: string; serviceLineId?: string } = {}): Promise<{ checked: number; raised: number; upgraded: number; cleared: number }> {
-  const where = ['a.agency_id = $1', 'a.deleted_at is null'];
-  const params: unknown[] = [ctx.agency.id];
-  const add = (sql: string, value: unknown) => { params.push(value); where.push(sql.replace('?', `$${params.length}`)); };
-  if (scope.allocationId) add('a.id = ?', scope.allocationId);
-  if (scope.grantId) add('a.grant_id = ?', scope.grantId);
-  if (scope.serviceLineId) add('a.service_line_id = ?', scope.serviceLineId);
-  if (!scope.allocationId && !scope.grantId && !scope.serviceLineId) where.push(`g.status in ('active','closing')`);
-  const rows = await query<CheckRow>(
-    `select a.id as allocation_id, a.grant_id, a.kind, a.removed_at, g.allows_payer_overlap, a.service_line_id, s.payer_id, s.voided_at as line_voided_at, s.claim_id, c.status as claim_status, c.voided_at as claim_voided_at
-       from o_grant_allocation a join o_grant g on g.id = a.grant_id and g.deleted_at is null
-       join o_service_line s on s.id = a.service_line_id
-       left join o_claim c on c.id = s.claim_id and c.deleted_at is null
-      where ${where.join(' and ')} and g.status <> 'closed'`, params);
-  const result = { checked: rows.length, raised: 0, upgraded: 0, cleared: 0 };
-  for (const row of rows) {
-    const decision = duplicateFundingDecision({
-      allocationKind: row.kind, allocationRemoved: Boolean(row.removed_at), grantAllowsPayerOverlap: row.allows_payer_overlap === true, serviceVoided: Boolean(row.line_voided_at), hasPayer: Boolean(row.payer_id),
-      claim: row.claim_id ? { status: row.claim_status, voided_at: row.claim_voided_at } : null,
-    });
-    const [flag] = await query<RecordRow>(`select * from o_funding_flag where agency_id = $1 and allocation_id = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, row.allocation_id]);
-    const at = now().toISOString();
-    if (decision.level === 'none') {
-      if (flag && flag.status === 'open') { await sysUpdate(ctx, 'funding_flag', flag.id, { status: 'cleared', history: stamp(ctx, flag.history, { action: 'cleared', detail: decision.reason }) }); result.cleared += 1; }
-      continue;
-    }
-    if (!flag || flag.status === 'cleared') {
-      await sysCreate(ctx, 'funding_flag', { grant_id: row.grant_id, allocation_id: row.allocation_id, service_line_id: row.service_line_id, claim_id: row.claim_id, level: decision.level, status: 'open', message: DUPLICATE_FUNDING_MESSAGE, detail: decision.reason, raised_at: at, history: stamp(ctx, [], { action: 'raised', level: decision.level }) });
-      result.raised += 1;
-    } else if (flag.status === 'open' && (flag.level !== decision.level || (flag.claim_id ?? null) !== (row.claim_id ?? null))) {
-      // A flag a person already resolved is never reopened by the sweep; an open one follows the facts.
-      await sysUpdate(ctx, 'funding_flag', flag.id, { level: decision.level, claim_id: row.claim_id, detail: decision.reason, history: stamp(ctx, flag.history, { action: 'level_changed', from: flag.level, to: decision.level }) });
-      if (decision.level === 'review' && flag.level !== 'review') result.upgraded += 1;
-    }
-  }
-  return result;
-}
 
 export async function allocateService(ctx: Ctx, grantId: string, input: { service_line_id: string; kind: 'counts_toward' | 'charged_to'; amount?: number | null; budget_line_id?: string | null; note?: string | null }): Promise<{ allocation: RecordRow; flag: RecordRow | null }> {
   assertFunding(ctx, 'grants.manage');
@@ -240,23 +216,17 @@ export async function allocateService(ctx: Ctx, grantId: string, input: { servic
   const dup = await query(`select 1 from o_grant_allocation where agency_id = $1 and grant_id = $2 and service_line_id = $3 and deleted_at is null and removed_at is null limit 1`, [ctx.agency.id, grantId, input.service_line_id]);
   if (dup.length) throw badRequest('This service is already linked to this grant.');
   if (input.kind === 'charged_to' && !(Number(input.amount) > 0)) throw badRequest('Amount charged is required.');
-  if (input.budget_line_id) {
-    const ok = await query(`select 1 from o_grant_budget_line where id = $1 and agency_id = $2 and grant_id = $3 and deleted_at is null`, [input.budget_line_id, ctx.agency.id, grantId]);
-    if (!ok.length) throw badRequest('Select a budget line of this grant.');
+  if (input.kind === 'charged_to') {
+    const problem = await awardProblem(query, ctx.agency.id, grantId, { date: String(line.service_date ?? '').slice(0, 10) || null, amount: Number(input.amount), budgetLineId: input.budget_line_id });
+    if (problem) throw problem.field === 'date' ? badRequest(problem.message) : fieldError(problem.field, problem.message);
   }
   const allocation = await sysCreate(ctx, 'grant_allocation', {
-    grant_id: grantId, service_line_id: input.service_line_id, kind: input.kind, amount: input.kind === 'charged_to' ? input.amount : null, budget_line_id: input.budget_line_id ?? null, note: input.note?.trim() || null,
+    grant_id: grantId, service_line_id: input.service_line_id, kind: input.kind, amount: input.kind === 'charged_to' ? input.amount : null, budget_line_id: input.kind === 'charged_to' ? input.budget_line_id ?? null : null, note: input.note?.trim() || null,
     service_date: line.service_date, allocated_by: ctx.user.id,
   });
   await checkDuplicateFunding(ctx, { allocationId: allocation.id });
   const [flag] = await query<{ id: string }>(`select id from o_funding_flag where agency_id = $1 and allocation_id = $2 and status = 'open' and deleted_at is null limit 1`, [ctx.agency.id, allocation.id]);
   return { allocation, flag: flag ? await getRecord(ctx, 'funding_flag', flag.id, { system: true }) : null };
-}
-
-async function removeAllocationInternal(ctx: Ctx, allocationId: string, reason: string): Promise<RecordRow> {
-  const allocation = await getRecord(ctx, 'grant_allocation', allocationId, { system: true });
-  if (allocation.removed_at) return allocation;
-  return sysUpdate(ctx, 'grant_allocation', allocationId, { removed_at: now().toISOString(), removed_by: ctx.user.id, removed_reason: reason.trim() }, reason);
 }
 
 export async function removeAllocation(ctx: Ctx, allocationId: string, reason: string): Promise<RecordRow> {
@@ -270,41 +240,12 @@ export async function removeAllocation(ctx: Ctx, allocationId: string, reason: s
   return saved;
 }
 
-export async function resolveFlag(ctx: Ctx, flagId: string, input: { resolution: string; note: string; clause?: string | null }): Promise<RecordRow> {
-  assertFunding(ctx, 'grants.flag_review');
-  const flag = await getRecord(ctx, 'funding_flag', flagId);
-  if (flag.status !== 'open') throw badRequest('This flag is already resolved.');
-  const grant = await getRecord(ctx, 'grant', String(flag.grant_id));
-  if (grant.status === 'closed') throw badRequest('This grant is closed. Its records are read-only.');
-  const problem = resolutionProblem(input);
-  if (problem) throw badRequest(problem);
-  const at = now().toISOString();
-  if (input.resolution === 'escalate') {
-    // Escalating keeps the flag open and hands it to the Agency Admins; the decision is theirs.
-    const admins = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin'`, [ctx.agency.id]);
-    for (const admin of admins) {
-      if (admin.user_id === ctx.user.id) continue;
-      await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, admin.user_id, 'Funding flag escalated to you', 'A duplicate funding flag needs your review.', `/funding?tab=flags&flag=${flag.id}`, now()]);
-    }
-    const saved = await sysUpdate(ctx, 'funding_flag', flagId, { level: 'review', history: stamp(ctx, flag.history, { action: 'escalated', note: input.note.trim() }) }, input.note);
-    await log(ctx, 'funding_flag', saved, 'escalate', 'Possible duplicate funding flag escalated to the Agency Admin', input.note);
-    return saved;
-  }
-  if (input.resolution === 'remove_from_grant' && flag.allocation_id) await removeAllocationInternal(ctx, String(flag.allocation_id), `Removed from the grant count when resolving flag ${String(flag.number ?? '')}: ${input.note.trim()}`);
-  const saved = await sysUpdate(ctx, 'funding_flag', flagId, {
-    status: 'resolved', resolution: input.resolution, resolution_note: input.note.trim(), clause: input.clause?.trim() || null, resolved_by: ctx.user.id, resolved_at: at,
-    history: stamp(ctx, flag.history, { action: 'resolved', resolution: input.resolution, note: input.note.trim(), clause: input.clause?.trim() || null }),
-  }, input.note);
-  await log(ctx, 'funding_flag', saved, 'resolve', `Possible duplicate funding flag resolved: ${({ allowed_by_terms: 'allowed by the grant terms', remove_from_grant: 'removed from the grant count', not_same_service: 'not the same service', escalate: 'escalated' })[input.resolution]}`, input.note);
-  return saved;
-}
-
 // ----- Reading -----
 
 async function budgetOf(ctx: Ctx, grantId: string) {
   const [lines, expenses] = await Promise.all([
     query<{ id: string; code: string | null; name: string; budgeted: number | null; source_clause: string | null; notes: string | null }>(`select id, code, name, budgeted, source_clause, notes from o_grant_budget_line where agency_id = $1 and grant_id = $2 and deleted_at is null order by position asc nulls last, created_at asc`, [ctx.agency.id, grantId]),
-    query<{ budget_line_id: string | null; amount: number | null }>(`select budget_line_id, amount from o_grant_expense where agency_id = $1 and grant_id = $2 and deleted_at is null`, [ctx.agency.id, grantId]),
+    query<{ budget_line_id: string | null; amount: number | null }>(usedSql, [ctx.agency.id, grantId]),
   ]);
   const summary = budgetSummary(lines, expenses, settingsOf(ctx).budgetAlertPercent);
   return { ...summary, lines: summary.lines.map((l) => ({ ...l, source_clause: lines.find((x) => x.id === l.id)?.source_clause ?? null })) };
@@ -316,22 +257,22 @@ export async function grantSummary(ctx: Ctx, grantId: string) {
   const t = today(ctx);
   const [budget, deliverables, flags, counts, checklist] = await Promise.all([
     budgetOf(ctx, grantId),
-    query<{ id: string; status: string; due_date: string | null }>(`select id, status, due_date from o_grant_deliverable where agency_id = $1 and grant_id = $2 and deleted_at is null`, [ctx.agency.id, grantId]),
-    query<{ level: string; n: number }>(`select level, count(*)::int as n from o_funding_flag where agency_id = $1 and grant_id = $2 and deleted_at is null and status = 'open' group by level`, [ctx.agency.id, grantId]),
+    query<{ id: string; status: string; due_date: string | null; needs_correction: boolean | null }>(`select id, status, due_date, needs_correction from o_grant_deliverable where agency_id = $1 and grant_id = $2 and deleted_at is null`, [ctx.agency.id, grantId]),
+    query<{ level: string; n: number }>(`select level, count(*)::int as n from o_funding_flag where agency_id = $1 and grant_id = $2 and deleted_at is null and status = any($3::text[]) group by level`, [ctx.agency.id, grantId, UNSETTLED]),
     query<{ kind: string; n: number; amount: number | null }>(`select kind, count(*)::int as n, sum(amount) as amount from o_grant_allocation where agency_id = $1 and grant_id = $2 and deleted_at is null and removed_at is null group by kind`, [ctx.agency.id, grantId]),
     query<{ status: string; required: boolean | null; n: number }>(`select status, required, count(*)::int as n from o_grant_document_item where agency_id = $1 and grant_id = $2 and deleted_at is null group by status, required`, [ctx.agency.id, grantId]),
   ]);
-  const open = deliverables.filter((d) => d.status === 'open');
+  const open = deliverables.filter((d) => d.status === 'open'); const toCorrect = deliverables.filter((d) => d.needs_correction).length;
   const status = String(grant.status) as GrantStatus;
   return {
     grant, today: t,
     budget,
-    deliverables: { total: deliverables.length, open: open.length, overdue: open.filter((d) => d.due_date && d.due_date < t).length, next_due: open.map((d) => d.due_date).filter(Boolean).sort()[0] ?? null },
+    deliverables: { total: deliverables.length, open: open.length, overdue: open.filter((d) => d.due_date && d.due_date < t).length, to_correct: toCorrect, next_due: open.map((d) => d.due_date).filter(Boolean).sort()[0] ?? null },
     flags: { review: flags.find((f) => f.level === 'review')?.n ?? 0, watch: flags.find((f) => f.level === 'watch')?.n ?? 0, message: DUPLICATE_FUNDING_MESSAGE },
     services: { counts_toward: counts.find((c) => c.kind === 'counts_toward')?.n ?? 0, charged_to: counts.find((c) => c.kind === 'charged_to')?.n ?? 0, charged_amount: Number(counts.find((c) => c.kind === 'charged_to')?.amount ?? 0) },
     documents: { total: checklist.reduce((s, c) => s + c.n, 0), outstanding: checklist.filter((c) => c.required !== false && !['submitted', 'ready', 'not_needed'].includes(c.status)).reduce((s, c) => s + c.n, 0) },
     period_ended: shouldStartClosing('active', grant.period_end as string | null, t),
-    close_out_problems: status === 'closing' ? closeOutProblems({ deliverables: (await deliverablesOf(ctx, grantId)).map((d) => ({ status: String(d.status), waived_reason: d.waived_reason as string | null })), openReviewFlags: flags.find((f) => f.level === 'review')?.n ?? 0 }) : [],
+    close_out_problems: status === 'closing' ? closeOutProblems({ deliverables: (await deliverablesOf(ctx, grantId)).map((d) => ({ status: String(d.status), waived_reason: d.waived_reason as string | null })), openReviewFlags: flags.find((f) => f.level === 'review')?.n ?? 0, reportsToCorrect: toCorrect }) : [],
     can: { manage: ctx.can('grants.manage') && ctx.can('grant.edit'), review_flags: ctx.can('grants.flag_review') },
     settings: settingsOf(ctx),
   };
@@ -348,10 +289,10 @@ export async function fundingOverview(ctx: Ctx) {
             (select min(d.due_date) from o_grant_deliverable d where d.grant_id = g.id and d.deleted_at is null and d.status = 'open') as next_due,
             (select count(*)::int from o_grant_deliverable d where d.grant_id = g.id and d.deleted_at is null and d.status = 'open') as open_deliverables,
             (select count(*)::int from o_grant_deliverable d where d.grant_id = g.id and d.deleted_at is null and d.status = 'open' and d.due_date < $2::date) as overdue,
-            (select count(*)::int from o_funding_flag f where f.grant_id = g.id and f.deleted_at is null and f.status = 'open' and f.level = 'review') as review_flags,
-            (select count(*)::int from o_funding_flag f where f.grant_id = g.id and f.deleted_at is null and f.status = 'open' and f.level = 'watch') as watch_flags,
+            (select count(*)::int from o_funding_flag f where f.grant_id = g.id and f.deleted_at is null and f.status in ('open', 'proposed', 'approved') and f.level = 'review') as review_flags,
+            (select count(*)::int from o_funding_flag f where f.grant_id = g.id and f.deleted_at is null and f.status in ('open', 'proposed', 'approved') and f.level = 'watch') as watch_flags,
             (select sum(b.budgeted) from o_grant_budget_line b where b.grant_id = g.id and b.deleted_at is null) as budgeted,
-            (select sum(e.amount) from o_grant_expense e where e.grant_id = g.id and e.deleted_at is null) as actual
+            coalesce((select sum(e.amount) from o_grant_expense e where e.grant_id = g.id and e.deleted_at is null), 0) + coalesce((select sum(a.amount) from o_grant_allocation a where a.grant_id = g.id and a.deleted_at is null and a.removed_at is null and a.kind = 'charged_to'), 0) as actual
        from o_grant g left join o_organization o on o.id = g.funder_id
       where g.agency_id = $1 and g.deleted_at is null order by case g.status when 'active' then 0 when 'closing' then 1 when 'draft' then 2 else 3 end, g.period_end desc nulls last`, [ctx.agency.id, t]);
   const rows = grants.map((g) => {
@@ -378,37 +319,21 @@ export async function fundingOverview(ctx: Ctx) {
   };
 }
 
-export async function listFlags(ctx: Ctx, filter: { status?: string; grantId?: string }) {
-  assertFunding(ctx);
-  if (!ctx.can('funding_flag.view')) throw forbidden('You don’t have access to funding flags.');
-  const where = ['f.agency_id = $1', 'f.deleted_at is null']; const params: unknown[] = [ctx.agency.id];
-  if (filter.status && filter.status !== 'all') { params.push(filter.status); where.push(`f.status = $${params.length}`); }
-  if (filter.grantId) { params.push(filter.grantId); where.push(`f.grant_id = $${params.length}`); }
-  // Only what a reviewer needs to recognise the service: no member name is returned here.
-  const flags = await query(
-    `select f.id, f.number, f.level, f.status, f.message, f.detail, f.raised_at, f.resolution, f.resolution_note, f.clause, f.resolved_at, f.history, f.grant_id, g.name as grant_name, g.allows_payer_overlap, g.overlap_clause,
-            f.allocation_id, a.kind as allocation_kind, a.amount as allocation_amount, a.removed_at,
-            f.service_line_id, s.number as service_number, s.service_date, s.service_code, s.units, s.charge, s.payer_id, p.name as payer_name,
-            f.claim_id, c.number as claim_number, c.status as claim_status, ru.name as resolved_by_name
-       from o_funding_flag f join o_grant g on g.id = f.grant_id left join o_grant_allocation a on a.id = f.allocation_id
-       left join o_service_line s on s.id = f.service_line_id left join o_payer p on p.id = s.payer_id left join o_claim c on c.id = f.claim_id left join "user" ru on ru.id = f.resolved_by
-      where ${where.join(' and ')} order by case f.status when 'open' then 0 else 1 end, case f.level when 'review' then 0 else 1 end, f.raised_at desc limit 500`, params);
-  return { flags, message: DUPLICATE_FUNDING_MESSAGE, can_review: ctx.can('grants.flag_review') };
-}
-
 export async function grantServices(ctx: Ctx, grantId: string) {
   assertFunding(ctx);
   await getRecord(ctx, 'grant', grantId);
   if (!ctx.can('grant_allocation.view')) throw forbidden('You don’t have access to services linked to grants.');
   const canSeeCharges = ctx.can('service_line.view');
-  const rows = await query(
+  const found = await query<Record<string, unknown> & { service_line_id: string | null }>(
     `select a.id, a.kind, a.amount, a.note, a.service_date, a.removed_at, a.removed_reason, a.created_at, u.name as allocated_by_name, b.name as budget_line_name,
             a.service_line_id, s.number as service_number, s.service_code, s.units, s.charge, s.status as service_status, p.name as payer_name, c.number as claim_number,
-            (select f.level from o_funding_flag f where f.allocation_id = a.id and f.deleted_at is null and f.status = 'open' limit 1) as flag_level,
-            (select f.id from o_funding_flag f where f.allocation_id = a.id and f.deleted_at is null and f.status = 'open' limit 1) as flag_id
+            (select f.level from o_funding_flag f where f.allocation_id = a.id and f.deleted_at is null and f.status in ('open', 'proposed', 'approved') limit 1) as flag_level,
+            (select f.id from o_funding_flag f where f.allocation_id = a.id and f.deleted_at is null and f.status in ('open', 'proposed', 'approved') limit 1) as flag_id
        from o_grant_allocation a left join o_service_line s on s.id = a.service_line_id left join o_payer p on p.id = s.payer_id left join o_claim c on c.id = s.claim_id
        left join "user" u on u.id = a.allocated_by left join o_grant_budget_line b on b.id = a.budget_line_id
       where a.agency_id = $1 and a.grant_id = $2 and a.deleted_at is null order by a.removed_at nulls first, a.service_date desc nulls last limit 1000`, [ctx.agency.id, grantId]);
+  const closed = await closedServices(ctx, found.map((r) => r.service_line_id).filter((x): x is string => Boolean(x))); const rates = ctx.can('rate.view');
+  const rows = found.map((r) => { const seen = rates ? r : { ...r, charge: null }; return r.service_line_id && closed.has(r.service_line_id) ? veil(seen) : seen; });
   return { services: rows, can_link: ctx.can('grants.manage') && canSeeCharges, message: DUPLICATE_FUNDING_MESSAGE };
 }
 
@@ -422,6 +347,9 @@ export async function importExpenses(ctx: Ctx, grantId: string, csv: string, com
   const lines = await query<{ id: string; code: string | null }>(`select id, code from o_grant_budget_line where agency_id = $1 and grant_id = $2 and deleted_at is null`, [ctx.agency.id, grantId]);
   const parsed = readExpenseCsv(csv, lines);
   if (parsed.problem) throw badRequest(parsed.problem);
+  // Row by row, so that the rows of one file together stay inside the period and the budget too.
+  const also: Array<{ budgetLineId: string | null; amount: number }> = [];
+  for (const row of parsed.rows) { if (row.problem) continue; row.problem = (await awardProblem(query, ctx.agency.id, grantId, { date: row.date, amount: row.amount, budgetLineId: row.budget_line_id, also }))?.message ?? null; if (!row.problem) also.push({ budgetLineId: row.budget_line_id, amount: row.amount }); }
   const good = parsed.rows.filter((r) => !r.problem);
   const rejected = parsed.rows.filter((r) => r.problem);
   if (!commit) return { rows: parsed.rows, accepted: good.length, rejected: rejected.length, total: good.reduce((s, r) => s + r.amount, 0), saved: false };

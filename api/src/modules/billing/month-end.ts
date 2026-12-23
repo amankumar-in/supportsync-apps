@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
+import './rights.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from './access.js';
 import { audit } from '../../platform/audit.js';

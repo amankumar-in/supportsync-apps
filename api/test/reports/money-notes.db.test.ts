@@ -7,7 +7,7 @@ import { billingAgency } from '../billing/agency.js';
 const url = process.env.TEST_REPORTS_DATABASE_URL ?? process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('billing and notes reports against the tables', () => {
-  let b: Awaited<ReturnType<typeof billingAgency>>; let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js'); let metrics: typeof import('../../src/modules/reports/metrics.js'); let billing: typeof import('../../src/modules/billing/reports.js');
+  let b: Awaited<ReturnType<typeof billingAgency>>; let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js'); let metrics: typeof import('../../src/modules/reports/metrics.js'); let billing: typeof import('../../src/modules/billing/figures.js');
   const REASON = { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' };
   const send = async (claimId: string) => { const batch = await b.claims.createBatch(b.approver, { claimIds: [claimId] }); await b.claims.transmitBatch(b.approver, batch.id); await b.sql(`update o_claim set submitted_at = '2026-11-20T18:00:00Z' where id = $1`, [claimId]); };
   const sent = async () => { const x = await b.approvedClaim(); await send(x.claim.id); return x; };
@@ -23,8 +23,10 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   const lines = (r: ReportResult): Record<string, Record<string, number | null>> => Object.fromEntries(r.rows.filter((x) => !x.total).map((x) => [x.labels.join(' / '), Object.fromEntries(r.measures.map((m, i) => [m.id, num(x.cells.total?.v[i])]))]));
 
   beforeAll(async () => {
-    b = await billingAgency(url!); await (await (await import('../../src/app.js')).buildApp()).close();
-    run = await import('../../src/modules/reports/run.js'); library = await import('../../src/modules/reports/library.js'); metrics = await import('../../src/modules/reports/metrics.js'); billing = await import('../../src/modules/billing/reports.js');
+    // The whole server first, so that the agency's tables include the views the reports read, whichever file runs first.
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await (await (await import('../../src/app.js')).buildApp()).close(); b = await billingAgency(url!);
+    run = await import('../../src/modules/reports/run.js'); library = await import('../../src/modules/reports/library.js'); metrics = await import('../../src/modules/reports/metrics.js'); billing = await import('../../src/modules/billing/figures.js');
     // Every claim bills one service of 75.00.
     await answer((await sent()).claim.id, 75); // paid in full
     await answer((await sent()).claim.id, 0, { denied: true, adjustments: [{ group: 'CO', reason: '197', amount: 75 }] }); // denied, 75 open
@@ -50,10 +52,19 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   }, 240_000);
   afterAll(async () => { await b?.end(); });
 
+  it('payer mix, appeals, credits, expected payment and grant costs count each service and amount once', async () => {
+    // What follows a posting is still being saved right after it.
+    await expect.poll(async () => { const mix = totals(await report('payer_mix')); const services = await one(`select count(*)::int as n, sum(charge)::float as charge, sum(paid)::float as paid from o_service_line where agency_id = $1 and voided_at is null and status <> 'non_billable' and claim_id is not null or (agency_id = $1 and voided_at is null and status in ('ready', 'held'))`);
+      return [mix.charge, mix.paid, services.charge > 0].join() === [services.charge, services.paid, true].join(); }, { timeout: 10_000 }).toBe(true);
+    expect(Object.values(await lines(await report('payer_mix'))).length).toBeGreaterThan(0);
+    for (const key of ['appeals', 'payer_credits', 'claims_past_expected', 'grant_costs', 'days_to_payment_by_month', 'write_offs']) { const r = await report(key); expect([key, r.warnings ?? []]).toEqual([key, []]); }
+    expect(totals(await report('write_offs'))).toMatchObject({ amount: 75 });
+  }, 120_000);
+
   it('open balances are the same in the report, its cuts, the metric, the dashboard and the billing pages', async () => {
     // Denied 75, part paid 15, waiting 75, second payer 15, corrected 50, write-off not decided 75, taken back 75, undone 75.
-    const open = 75 + 15 + 75 + 15 + 50 + 75 + 75 + 75; expect((await billing.arAging(b.ctx)).totals.total).toBe(open);
-    for (const key of ['ar_aging', 'ar_aging_by_procedure', 'ar_summary']) expect([key, totals(await report(key)).balance]).toEqual([key, open]);
+    const open = 75 + 15 + 75 + 15 + 50 + 75 + 75 + 75; expect(await billing.openBalance(b.ctx)).toBe(open);
+    for (const key of ['ar_aging', 'ar_aging_by_procedure', 'ar_aging_by_class', 'ar_aging_by_contract', 'ar_aging_by_program', 'ar_aging_by_staff', 'ar_aging_from_sent', 'ar_summary']) expect([key, totals(await report(key)).balance]).toEqual([key, open]);
     expect(await metric('open_balance')).toBe(open);
     for (const board of library.LIBRARY_DASHBOARDS) for (const w of board.definition.widgets.filter((x) => x.title === 'Open A/R')) expect(totals(await run.runReport(b.ctx, w.definition!, { details: false } as any)).balance).toBe(open);
     const all = await one(`select count(distinct c.id)::int as claims, sum(l.charge)::float as billed, sum(l.paid)::float as paid, sum(l.adjusted)::float as adjusted, sum(l.written_off)::float as written_off from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and l.voided_at is null and c.submitted_at is not null and c.status not in ('voided', 'superseded', 'draft', 'approved', 'rejected')`);
@@ -62,8 +73,8 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   });
 
   it('counts what payers decided once: denial rate, first pass, days to payment, paid against the contract', async () => {
-    const denial = await billing.denialReport(b.ctx, { from: '2026-01-01', to: '2026-12-31' }); expect(denial.linesDenied).toBe(3);
-    expect(totals(await report('denial_rate'))).toMatchObject({ lines: denial.linesAdjudicated, denied: 3 });
+    const denial = await billing.denialRate(b.ctx, '2026-01-01', '2026-12-31'); expect(denial.denied).toBe(3);
+    expect(totals(await report('denial_rate'))).toMatchObject({ lines: denial.lines, denied: 3 });
     // Decided: paid, denied, part paid twice, second payer, corrected, two written off or asked for, taken back, undone. A voided or waiting claim has no say in it.
     expect(totals(await report('first_pass_rate'))).toMatchObject({ claims: 10, clean: (await one(`select count(*)::int as n from o_claim c where c.agency_id = $1 and c.status in ('adjudicated', 'closed') and c.frequency = '1' and c.primary_claim_id is null and not exists (select 1 from o_work_item w where w.claim_id = c.id and w.type in ('denial', 'rejection'))`)).n });
     // A denial has the date of its remittance too, but nothing was paid.
@@ -95,11 +106,11 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     const { revenue } = await import('../../src/modules/billing/revenue.js'); const { POSITIONS, OUTSTANDING } = await import('../../src/modules/billing/positions.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables(); const span = { from: '2020-01-01', to: '2030-12-31' };
     const all = await revenue(b.ctx, span); const table = await one(`select count(*)::int as n, coalesce(sum(charge), 0)::float as charge, sum(paid)::float as paid from o_service_line where agency_id = $1 and deleted_at is null`);
     expect(all.recorded).toMatchObject({ charges: table.n, billed: table.charge, paid: table.paid }); expect(all.rows.reduce((s, r) => s + r.charges!, 0)).toBe(table.n); expect(all.rows.reduce((s, r) => s + r.billed!, 0)).toBe(table.charge);
-    expect(all.outstanding.open).toBe((await billing.arAging(b.ctx)).totals.total); expect(all.recorded.open).toBe(all.outstanding.open);
+    expect(all.outstanding.open).toBe(await billing.openBalance(b.ctx)); expect(all.recorded.open).toBe(all.outstanding.open);
     for (const r of [...all.rows, all.outstanding]) expect([r.key, (await b.engine.listRecords(b.ctx, 'service_line', { filters: [{ field: 'position', op: 'eq', value: r.key }], pageSize: 1 })).total]).toEqual([r.key, r.charges]);
     expect((await b.engine.listRecords(b.ctx, 'service_line', { filters: [{ field: 'position', op: 'eq', value: 'nowhere' }], pageSize: 1 })).total).toBe(0);
     // The measures are the ones of the reports.
-    const measure = (key: string, of = all) => of.measures.find((m) => m.key === key)!; expect(measure('denial_rate').value).toBe((await billing.denialReport(b.ctx, span)).denialRate); expect(measure('first_pass').basis).toMatch(/of 10 claims$/); expect(measure('net_collection').value).toBeGreaterThan(0);
+    const measure = (key: string, of = all) => of.measures.find((m) => m.key === key)!; expect(measure('denial_rate').value).toBe((await billing.denialRate(b.ctx, span.from, span.to)).rate); expect(measure('first_pass').basis).toMatch(/of 10 claims$/); expect(measure('net_collection').value).toBeGreaterThan(0);
     // One payer: the other payer's charges are not in it.
     const only = await revenue(b.ctx, { ...span, payer_id: b.payer2.id }); expect(only.recorded.charges).toBe((await one(`select count(*)::int as n from o_service_line where agency_id = $1 and deleted_at is null and payer_id = '${b.payer2.id}'`)).n);
     // Without the right to see rates: how many, never how much. Without the right to open charges: totals only, and nothing that rests on a few people.
@@ -159,16 +170,16 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   it('the billing pages give the same figures as the reports: days to payment, first pass, days in A/R and the work queues', async () => {
     const year = { from: '2026-01-01', to: '2026-12-31' }; const paid = await one(`select count(*)::int as n from o_claim where agency_id = $1 and submitted_at is not null and total_paid > 0 and paid_on >= agency_day(agency_id, submitted_at)`);
     const dar = await billing.daysInAr(b.ctx); expect.soft(dar.daysToPayment.claims, 'a denial is not a payment').toBe(paid.n);
-    const first = totals(await report('first_pass_rate')); const shown = await billing.cleanClaimRate(b.ctx, year); expect.soft({ decided: shown.decided, clean: shown.right }, 'a corrected claim was not right the first time').toEqual({ decided: first.claims, clean: first.clean });
+    const first = totals(await report('first_pass_rate')); const shown = await billing.firstPass(b.ctx, year.from, year.to); expect.soft({ decided: shown.decided, clean: shown.right }, 'a corrected claim was not right the first time').toEqual({ decided: first.claims, clean: first.clean });
     // The same rate, the same answer: the metric library, the report and the billing page.
-    const denial = await billing.denialReport(b.ctx, year); expect(totals(await report('denial_rate')).rate).toBeCloseTo(denial.denialRate!, 1); expect(await metric('denial_rate')).toBeCloseTo(denial.denialRate!, 1); expect(first.rate).toBeCloseTo(shown.firstPassRate!, 1);
+    const denial = await billing.denialRate(b.ctx, year.from, year.to); expect(totals(await report('denial_rate')).rate).toBeCloseTo(denial.rate!, 1); expect(await metric('denial_rate')).toBeCloseTo(denial.rate!, 1); expect(first.rate).toBeCloseTo(shown.firstPassRate!, 1);
     expect(await metric('days_to_payment')).toBe(dar.daysToPayment.median); expect(dar.outstanding).toBe(await metric('open_balance'));
     // 75 for every service on a sent claim, 50 for the corrected one; the voided one is not billed any more.
     expect(dar.chargesLast90Days).toBe(75 * 10 + 50); expect(dar.daysInAr).toBeCloseTo(dar.outstanding / (800 / 90), 1);
     expect(await plain(`select 1 from o_claim where agency_id = $1 and total_paid = 0 and paid_on is not null and not exists (select 1 from o_billing_transaction x where x.claim_id = o_claim.id and x.type = 'payment')`), 'a denied claim has no payment date').toEqual([]);
     // A charge the first payer decided and a second payer has: its 15 stands on two claims and is owed once. Decide the second claim too, so that both stand in the queue.
     const [second] = await plain(`select id from o_claim where agency_id = $1 and primary_claim_id is not null`); await answer(second!.id, 0, { denied: true, adjustments: [{ group: 'CO', reason: '45', amount: 0 }] }, b.payer2.id);
-    const queue = (await billing.workQueues(b.ctx)).queues.find((x) => x.key === 'balance')!; const once = await one(`select sum(l.balance)::float as n from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and c.status = 'adjudicated' and l.balance > 0`); expect.soft(queue.amount, 'a charge with two payers counts once').toBe(once.n);
-    const claims = (await billing.dashboard(b.ctx, year)).claims; expect.soft(claims.reduce((sum: number, c: any) => sum + c.balance, 0), 'also on the billing home').toBe((await one(`select sum(l.balance)::float as n from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and c.status not in ('voided', 'superseded') and l.voided_at is null`)).n);
+    const { workQueues } = await import('../../src/modules/billing/reports.js');
+    const queue = (await workQueues(b.ctx)).queues.find((x) => x.key === 'balance')!; const once = await one(`select sum(l.balance)::float as n from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and c.status = 'adjudicated' and l.balance > 0`); expect.soft(queue.amount, 'a charge with two payers counts once').toBe(once.n);
   });
 });

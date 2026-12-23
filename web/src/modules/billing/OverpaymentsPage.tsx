@@ -14,8 +14,8 @@ import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
-import { billingPost, useBilling, useBillingRefresh, useSettings } from './data';
-import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required } from './shared';
+import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
+import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
 const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
@@ -25,11 +25,11 @@ const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.n
 export function OverpaymentsPage() {
   const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
   const ask = (t: string) => ({ filters: [{ field: 'status', op: t === 'open' ? 'in' as const : 'not_in' as const, value: OPEN }], sort: [{ field: 'return_by', dir: t === 'open' ? 'asc' as const : 'desc' as const }] });
-  const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
+  const files = useListExport(); const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
   if (!allowed) return <Page><NoAccess what="see overpayments" /></Page>;
   return (
     <Page className="ss-list">
-      <Head title="Overpayments" actions={can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>} />
+      <Head title="Overpayments" actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To return{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'closed', label: 'Closed' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
@@ -80,10 +80,10 @@ export function OverpaymentPage() {
 }
 
 function Case({ c }: { c: RecordRow }) {
-  const { can, meta } = useMeta(); const settings = useSettings(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
+  const { can, meta } = useMeta(); const alone = useAlone(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
   const items = useBilling<{ items: Array<{ key: string; label: string }> }>(['overpayment-notice-items'], '/overpayments/notice-items', { staleTime: 3_600_000 }).data?.items ?? [];
   const open = isOpen(c); const canEdit = can('overpayment_case.edit') && open; const canApprove = (can('billing.write_off') || can('setup.agency')) && open; const checked = Array.isArray(c.notice_checklist) ? (c.notice_checklist as string[]) : []; const missing = items.filter((i) => !checked.includes(i.key)); const written = Boolean(c.reason_sent) && items.length > 0 && !missing.length;
-  const mine = c.approved_by === meta.user.id && settings.data?.settings.singlePersonException?.status !== 'on';
+  const mine = c.approved_by === meta.user.id && !alone;
   const at = !open ? 4 : !written && !c.notice_approved_by ? 0 : !c.notice_approved_by ? 1 : !c.approved_by ? 2 : 3;
   const approve = (what: 'notice' | 'return') => modal.confirm({ title: what === 'notice' ? 'Approve the notice?' : `Approve the return of ${money(size(c))}?`, content: what === 'notice' ? 'You confirm that the notice is complete and its reason is correct.' : 'Another person then records that the money went back.', okText: 'Approve', onOk: async () => {
     setBusy(true); try { await billingPost(`/overpayments/${c.id}/${what === 'notice' ? 'notice/approve' : 'approve-return'}`); refresh(); message.success(what === 'notice' ? 'Notice approved' : 'Return approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }

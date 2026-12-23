@@ -2,6 +2,7 @@
 // who can open every record it links to, and someone who cannot is told nothing about it.
 import { query } from '../../db/client.js';
 import { fieldError } from '../../lib/errors.js';
+import { isRestricted } from '../intake/restricted.js';
 
 const LINKS = [['member_id', 'member', 'member'], ['episode_id', 'episode', 'episode'], ['referral_id', 'referral', 'referral'], ['authorization_id', 'authorization', 'authorization'], ['claim_id', 'claim', 'claim'], ['lead_id', 'lead', 'lead'], ['contact_id', 'contact', 'contact'], ['opportunity_id', 'opportunity', 'opportunity']] as const;
 
@@ -14,6 +15,8 @@ export async function closedLink(agencyId: string, userId: string, task: Record<
   if (!person) return { field: linked[0]![0], noun: linked[0]![2] };
   for (const [field, object, noun] of linked) {
     const id = String(task[field]);
+    // A task about a restricted referral says only which one, and only somebody approved gets it (intake/restricted.ts).
+    if (object === 'referral' && await isRestricted(agencyId, id)) continue;
     if (!(await visibleIds(person, object, [id])).has(id)) return { field, noun };
   }
   return null;

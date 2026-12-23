@@ -22,6 +22,16 @@ async function ensureGeneral(ctx: Ctx): Promise<void> {
   await query(`insert into chat_member (channel_id, agency_id, user_id, joined_at, last_read_at) values ($1,$2,$3,$4,$4) on conflict do nothing`, [channel!.id, ctx.agency.id, ctx.user.id, at]);
 }
 
+/** The shell asks for its counts while the window is in front, so that request is what says a person is here. */
+export async function markPresent(ctx: Ctx): Promise<void> {
+  await query(`insert into staff_presence (agency_id, user_id, seen_at) values ($1,$2,$3) on conflict (agency_id, user_id) do update set seen_at = excluded.seen_at`, [ctx.agency.id, ctx.user.id, now()]);
+}
+
+/** Who was here in the last three minutes. */
+export async function presentNow(ctx: Ctx): Promise<string[]> {
+  return (await query<{ user_id: string }>(`select user_id from staff_presence where agency_id = $1 and seen_at > $2`, [ctx.agency.id, new Date(now().getTime() - 3 * 60_000)])).map((r) => r.user_id);
+}
+
 export async function listChannels(ctx: Ctx) {
   await ensureGeneral(ctx);
   const rows = await query<ChatChannel & { joined: boolean; muted: boolean; unread: number; mentions: number; members: string[] }>(

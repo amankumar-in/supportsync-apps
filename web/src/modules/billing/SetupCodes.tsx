@@ -10,9 +10,9 @@ import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { RecordForm } from '../../platform/RecordForm';
 import { Count, MoreActions, Nothing, Status } from '../../ui/Page';
-import { billingPost, listAll, useBillingRefresh } from './data';
+import { billingPost, useBillingRefresh } from './data';
 import { PickFilter, SearchBox, Toolbar, useFilters } from './memberShared';
-import { codeText, count, errorText, LoadError, saveCsv, today, usePickLabel } from './shared';
+import { codeText, count, errorText, LoadError, today, usePickLabel, useListExport } from './shared';
 import { patchRecord, type ServiceCode } from './setupData';
 import { None, SetupPage } from './setupShared';
 
@@ -23,16 +23,13 @@ export function SetupCodes() {
   const base = useMemo<Filter[]>(() => [...(program ? [{ field: 'program_type', op: 'eq' as const, value: program }] : []), ...(names ? [{ field: 'member_name', op: 'is_empty' as const }] : [])], [program, names]); const filters = [...base, { field: 'status', op: 'eq' as const, value: retired ? 'inactive' : 'active' }];
   const query = useRecords('service_code', { q: q || undefined, filters, sort: [{ field: 'code', dir: 'asc' }, { field: 'modifier_1', dir: 'asc' }], page, pageSize: 50 }); const any = useRecords('service_code', { pageSize: 1 }); const out = useRecords('service_code', { filters: [{ field: 'status', op: 'eq', value: 'inactive' }], pageSize: 1 });
   const rows = (query.data?.records ?? []) as ServiceCode[]; const add = can('service_code.create'); const edit = can('service_code.edit'); const empty = any.data?.total === 0;
+  const files = useListExport();
   const seed = async () => { setBusy(true); try { const r = await billingPost<{ added: number; source: string }>('/reference/service-codes/seed'); message.success(r.added ? `${count(r.added, 'code')} added from ${r.source}` : 'The codes were already there'); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const setActive = (r: ServiceCode, active: boolean) => modal.confirm({ title: active ? `Use ${words(r)} again?` : `Retire ${words(r)}?`, content: active ? 'New charges can use this code again.' : 'New charges cannot use this code. Charges and claims that have it keep it.', okText: active ? 'Use again' : 'Retire',
     onOk: async () => { try { await patchRecord('service_code', r.id, active ? { status: 'active', effective_to: null } : { status: 'inactive', effective_to: r.effective_to ?? today() }); message.success(active ? 'Code in use again' : 'Code retired'); refresh(); } catch (e) { message.error(errorText(e)); } } });
-  const exportCsv = async () => { try {
-    const all = await listAll<ServiceCode>('service_code', { q: q || undefined, filters, sort: [{ field: 'code', dir: 'asc' }] }, 5000);
-    saveCsv('service-codes.csv', ['Code', 'Modifier 1', 'Modifier 2', 'Name', 'Name for members', 'Name for members, Spanish', 'Program', 'Unit', 'Unit rule', 'Staff classification', 'Telehealth', 'Outreach', 'Amount required', 'Source', 'Page', 'Effective from', 'Effective to', 'Status'],
-      all.map((r) => [r.code, r.modifier_1, r.modifier_2, r.name, r.member_name, r.member_name_es, pick('program_type', r.program_type), r.unit_basis, pick('unit_rule', r.unit_rule), pick('staff_classification', r.staff_classification), r.telehealth ? 'Yes' : 'No', r.outreach ? 'Yes' : 'No', r.amount_required ? 'Yes' : 'No', r.source, r.source_page, r.effective_from, r.effective_to, pick('active_status', r.status)].map((v) => v ?? '')));
-  } catch (e) { message.error(errorText(e)); } };
   return (
-    <SetupPage title="Service codes" actions={<><MoreActions label="More for service codes" items={empty ? [] : [{ key: 'csv', label: 'Export CSV', onClick: () => void exportCsv() }]} />{empty && can('claim.view') ? <>{add && <Button onClick={() => setForm('new')}>Add code</Button>}<Button type="primary" loading={busy} onClick={() => void seed()}>Load the state’s code table</Button></> : add && <Button type="primary" onClick={() => setForm('new')}>Add code</Button>}</>}>
+    <SetupPage title="Service codes" actions={<><MoreActions label="More for service codes" items={empty ? [] : files('service_code', { q: q || undefined, filters, sort: [{ field: 'code', dir: 'asc' }] }, ['code', 'modifier_1', 'modifier_2', 'name', 'member_name', 'member_name_es', 'program_type', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'source', 'source_page', 'effective_from', 'effective_to', 'status'],
+      ['code', 'modifier_1', 'modifier_2', 'name', 'program_type', 'unit_basis', 'staff_classification', 'source', 'source_page', 'effective_from', 'effective_to', 'status'])} />{empty && can('claim.view') ? <>{add && <Button onClick={() => setForm('new')}>Add code</Button>}<Button type="primary" loading={busy} onClick={() => void seed()}>Load the state’s code table</Button></> : add && <Button type="primary" onClick={() => setForm('new')}>Add code</Button>}</>}>
       {empty ? <Nothing title="No service codes">Charges can use only codes that are on this list.</Nothing> : <>
         <Tabs className="ss-view-tabs" activeKey={retired ? 'retired' : 'active'} onChange={(k) => { setPage(1); setParams((now) => { const next = new URLSearchParams(now); if (k === 'retired') next.set('show', k); else next.delete('show'); return next; }, { replace: true }); }} items={[{ key: 'active', label: 'In use' }, { key: 'retired', label: <>Retired{out.data?.total ? <Count n={out.data.total} /> : null}</> }]} />
         <Toolbar on={(program ? 1 : 0) + (names ? 1 : 0)} search={<SearchBox filters={f} placeholder="Code or service" label="Find a service code" />}><PickFilter filters={f} name="program" label="Program" options={(picklist('program_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /><PickFilter filters={f} name="names" label="Name for members" options={[{ value: 'missing', label: 'Not named yet' }]} /></Toolbar>

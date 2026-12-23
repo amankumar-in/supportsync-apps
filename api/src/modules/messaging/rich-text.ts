@@ -6,7 +6,11 @@ export interface RichNode { type: string; text?: string; attrs?: Record<string, 
 export interface RichDoc { type: 'doc'; content: RichNode[] }
 
 const BLOCKS = new Set(['paragraph', 'heading', 'bulletList', 'orderedList', 'listItem', 'blockquote', 'horizontalRule', 'hardBreak', 'table', 'tableRow', 'tableCell', 'tableHeader']);
-const MARKS = new Set(['bold', 'italic', 'underline', 'strike', 'link']);
+const MARKS = new Set(['bold', 'italic', 'underline', 'strike', 'link', 'textStyle']);
+const STYLES = { color: ['crimson', 'navy', 'darkgreen', 'dimgray'], fontFamily: ['serif', 'monospace'], fontSize: ['small', 'large', 'x-large'] } as const;
+const CSS_OF = { color: 'color', fontFamily: 'font-family', fontSize: 'font-size' } as const;
+const styleOf = (attrs: Record<string, unknown> | undefined) => Object.fromEntries(Object.entries(STYLES).flatMap(([k, list]) => ((list as readonly unknown[]).includes(attrs?.[k]) ? [[k, attrs![k] as string]] : [])));
+const ALIGN = new Set(['center', 'right']);
 const MAX_DEPTH = 24;
 
 /** Only addresses that open a page, a mail program or a phone. */
@@ -24,6 +28,7 @@ function cleanNode(raw: unknown, depth: number): RichNode | null {
     if (typeof node.text !== 'string' || !node.text) return null;
     const marks = (Array.isArray(node.marks) ? node.marks : []).flatMap((m) => {
       if (!m || !MARKS.has(m.type)) return [];
+      if (m.type === 'textStyle') { const attrs = styleOf(m.attrs); return Object.keys(attrs).length ? [{ type: 'textStyle', attrs }] : []; }
       if (m.type !== 'link') return [{ type: m.type }];
       const href = safeHref(m.attrs?.href); return href ? [{ type: 'link', attrs: { href } }] : [];
     });
@@ -31,7 +36,9 @@ function cleanNode(raw: unknown, depth: number): RichNode | null {
   }
   if (!BLOCKS.has(node.type)) return null;
   const content = (Array.isArray(node.content) ? node.content : []).map((c) => cleanNode(c, depth + 1)).filter((c): c is RichNode => c !== null);
-  const attrs = node.type === 'heading' ? { level: node.attrs?.level === 3 ? 3 : 2 } : node.type === 'orderedList' && Number(node.attrs?.start) > 1 ? { start: Math.floor(Number(node.attrs!.start)) } : undefined;
+  const align = (node.type === 'paragraph' || node.type === 'heading') && ALIGN.has(node.attrs?.textAlign as string) ? { textAlign: node.attrs!.textAlign as string } : null;
+  const own = node.type === 'heading' ? { level: node.attrs?.level === 3 ? 3 : 2 } : node.type === 'orderedList' && Number(node.attrs?.start) > 1 ? { start: Math.floor(Number(node.attrs!.start)) } : undefined;
+  const attrs = own || align ? { ...own, ...align } : undefined;
   return { type: node.type, ...(attrs ? { attrs } : {}), ...(content.length ? { content } : {}) };
 }
 
@@ -83,13 +90,14 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};
 const lines = (s: string) => esc(s).replace(/\n/g, '<br>');
 /** A mail program reads no style sheet, so the few looks an email needs stand on the parts themselves. */
 const LOOK = { p: 'margin:0 0 12px', h2: 'margin:16px 0 8px;font-size:18px', h3: 'margin:14px 0 6px;font-size:16px', list: 'margin:0 0 12px;padding-left:24px', quote: 'margin:0 0 12px;padding-left:12px;border-left:3px solid #cccccc;color:#555555', cell: 'border:1px solid #cccccc;padding:6px 8px;text-align:left;vertical-align:top' };
+const alignCss = (n: RichNode) => (ALIGN.has(n.attrs?.textAlign as string) ? `;text-align:${n.attrs!.textAlign as string}` : '');
 function html(node: RichNode): string {
   const inside = () => (node.content ?? []).map(html).join('');
   switch (node.type) {
-    case 'text': return (node.marks ?? []).reduce((out, m) => (m.type === 'bold' ? `<strong>${out}</strong>` : m.type === 'italic' ? `<em>${out}</em>` : m.type === 'underline' ? `<u>${out}</u>` : m.type === 'strike' ? `<s>${out}</s>` : m.type === 'link' ? `<a href="${esc(String(m.attrs!.href))}">${out}</a>` : out), esc(node.text ?? ''));
+    case 'text': return (node.marks ?? []).reduce((out, m) => (m.type === 'bold' ? `<strong>${out}</strong>` : m.type === 'italic' ? `<em>${out}</em>` : m.type === 'underline' ? `<u>${out}</u>` : m.type === 'textStyle' ? `<span style="${Object.entries(styleOf(m.attrs)).map(([k, v]) => `${CSS_OF[k as keyof typeof CSS_OF]}:${v}`).join(';')}">${out}</span>` : m.type === 'strike' ? `<s>${out}</s>` : m.type === 'link' ? `<a href="${esc(String(m.attrs!.href))}">${out}</a>` : out), esc(node.text ?? ''));
     case 'hardBreak': return '<br>';
     case 'horizontalRule': return '<hr>';
-    case 'heading': { const h = node.attrs?.level === 3 ? 'h3' : 'h2'; return `<${h} style="${LOOK[h]}">${inside()}</${h}>`; }
+    case 'heading': { const h = node.attrs?.level === 3 ? 'h3' : 'h2'; return `<${h} style="${LOOK[h]}${alignCss(node)}">${inside()}</${h}>`; }
     case 'bulletList': return `<ul style="${LOOK.list}">${inside()}</ul>`;
     case 'orderedList': return `<ol style="${LOOK.list}"${node.attrs?.start ? ` start="${Number(node.attrs.start)}"` : ''}>${inside()}</ol>`;
     case 'listItem': return `<li>${inside().replaceAll(LOOK.p, 'margin:0 0 4px')}</li>`;
@@ -98,7 +106,7 @@ function html(node: RichNode): string {
     case 'tableRow': return `<tr>${inside()}</tr>`;
     case 'tableCell': return `<td style="${LOOK.cell}">${inside()}</td>`;
     case 'tableHeader': return `<th style="${LOOK.cell}">${inside()}</th>`;
-    default: return `<p style="${LOOK.p}">${inside() || '&nbsp;'}</p>`;
+    default: return `<p style="${LOOK.p}${alignCss(node)}">${inside() || '&nbsp;'}</p>`;
   }
 }
 /** The whole email for mail programs that show formatting. `after`: the signature. `foot`: the agency's name and how to stop email. */

@@ -1,7 +1,7 @@
 // Groups: named lists of members, contacts, leads or organizations, picked or by rules, and what to do with a whole group.
 // Precedent: Salesforce list views and campaigns; the reporting workbench of Epic.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
+import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
@@ -138,11 +138,11 @@ function CopyDialog({ group, onClose, onSaved }: { group: RecordRow; onClose: ()
 }
 interface Letter { member_id: string; name: string; document_id: string | null; missing: string[]; problem: string | null }
 function LettersDialog({ id, total, onClose }: { id: string; total: number; onClose: () => void }) {
-  const { message } = App.useApp(); const [template, setTemplate] = useState<string>(); const [busy, setBusy] = useState(false); const [made, setMade] = useState<Letter[] | null>(null);
-  const run = async () => { if (made) { onClose(); return; } setBusy(true); try { setMade((await act<{ letters: Letter[] }>('create_group_letters', { group_id: id, template_id: template })).letters); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+  const { message } = App.useApp(); const [template, setTemplate] = useState<string>(); const [busy, setBusy] = useState(false); const [mailed, setMailed] = useState(false); const [made, setMade] = useState<Letter[] | null>(null);
+  const run = async () => { if (made) { onClose(); return; } setBusy(true); try { setMade((await act<{ letters: Letter[] }>('create_group_letters', { group_id: id, template_id: template, mailed })).letters); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return (
     <Modal open title={made ? 'Letters' : `Create ${total} ${total === 1 ? 'letter' : 'letters'}`} okText={made ? 'Close' : total === 1 ? 'Create letter' : 'Create letters'} okButtonProps={{ loading: busy, disabled: !made && (!template || !total) }} cancelButtonProps={{ hidden: Boolean(made) }} onOk={() => void run()} onCancel={onClose} width={made ? 640 : 480} destroyOnHidden>
-      {!made ? <Form layout="vertical"><Form.Item label="Letter template" required><LookupInput object="document_template" value={template} onChange={(v) => setTemplate((v as string | null) ?? undefined)} filters={[{ field: 'kind', op: 'ne', value: 'pdf_form' }]} /></Form.Item></Form>
+      {!made ? <Form layout="vertical"><Form.Item label="Letter template" required><LookupInput object="document_template" value={template} onChange={(v) => setTemplate((v as string | null) ?? undefined)} filters={[{ field: 'kind', op: 'ne', value: 'pdf_form' }]} /></Form.Item><Form.Item><Checkbox checked={mailed} onChange={(e) => setMailed(e.target.checked)}>Record each letter as mailed today</Checkbox></Form.Item></Form>
         : <DataTable<Letter> size="small" rowKey="member_id" dataSource={made} opens={{ to: (l) => (l.document_id ? `/documents?doc=${l.document_id}` : `/o/member/${l.member_id}`) }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Member', render: (_, l) => <b>{l.name}</b> }, { title: 'Letter', render: (_, l) => (l.problem ? <Status tone="bad">Not created</Status> : l.missing.length ? <Status tone="warn">Has blanks</Status> : <Status tone="good">Created</Status>) }, { title: 'Details', render: (_, l) => l.problem ?? l.missing.join(', ') }]} />}
     </Modal>
   );

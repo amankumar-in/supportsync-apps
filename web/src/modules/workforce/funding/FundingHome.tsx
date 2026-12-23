@@ -1,119 +1,63 @@
-// Funding home. Follows the Grants Management home of Salesforce Nonprofit Cloud (awards with spent and remaining)
-// and the Blackbaud Grantmaking grantee dashboard (award, payments, reports due): one table of grants with burn rate
-// against the time elapsed, the next deliverable and open duplicate-funding flags, and the deliverables due next.
-import { Button, Input, Progress, Select, Space, Statistic, Typography } from 'antd';
+// Grants the agency has won, split by where they stand, and what is due to the funders. Each row says how much is used beside how much of the period has passed.
+// Follows the award lists of the leading grants products.
+import { Button, Input, Select, Tabs } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { RecordForm } from '../../../platform/RecordForm';
-import { fundingPaths, useFunding, type Overview, type OverviewGrant } from './data';
-import { DeadlineTag, elapsedPercent, FundingFrame, Loaded, Money, NoAccess, NothingHere, pct, PickTag, usePhone } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { RecordForm } from '../../../platform/RecordForm';
+import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { toneOf } from '../../../ui/tone';
-import { Status } from '../../../ui/Page';
+import { Count, Head, MoreActions, Nothing, Page, Status, type Tone } from '../../../ui/Page';
+import { fundingPaths, useFunding, type Overview, type OverviewGrant } from './data';
+import { count, DeadlineTag, elapsedPercent, Loaded, Money, NoAccess, pct, PickTag } from './shared';
 
-/** Spent as a share of the award (the budget when no award amount is typed), against the share of the period that has passed. */
+/** Used as a share of the award (the budget when no award amount is typed), against the share of the period that has passed. */
 export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent_used' | 'period_start' | 'period_end' | 'status'>, today: string) {
-  const award = Number(g.award_amount ?? 0);
-  const used = award > 0 ? Math.round((Number(g.actual) / award) * 1000) / 10 : g.percent_used;
-  const elapsed = elapsedPercent(g.period_start, g.period_end, today);
-  const live = ['active', 'closing'].includes(g.status);
-  let verdict: { text: string; color?: string } | null = null;
-  if (live && used !== null && elapsed !== null) verdict = used - elapsed > 10 ? { text: 'Overspending', color: 'red' } : elapsed - used > 25 ? { text: 'Underspending', color: 'blue' } : { text: 'On pace', color: 'green' };
+  const award = Number(g.award_amount ?? 0); const used = award > 0 ? Math.round((Number(g.actual) / award) * 1000) / 10 : g.percent_used; const elapsed = elapsedPercent(g.period_start, g.period_end, today);
+  let verdict: { text: string; tone: Tone } | null = null;
+  if (['active', 'closing'].includes(g.status) && used !== null && elapsed !== null) verdict = used > 100 ? { text: 'Over the award', tone: 'bad' } : used - elapsed > 10 ? { text: 'Used faster than planned', tone: 'warn' } : null;
   return { used, elapsed, verdict };
 }
+const IN: Record<string, string[]> = { active: ['active', 'closing'], draft: ['draft'], ended: ['closed', 'declined', 'withdrawn'] };
 
 export function FundingHome() {
-  const { can, picklist } = useMeta();
-  const navigate = useNavigate();
-  const phone = usePhone();
-  const allowed = can('grant.view');
-  const query = useFunding<Overview>(['overview'], '/overview', allowed);
-  const [status, setStatus] = useState<string | undefined>();
-  const [funder, setFunder] = useState<string | undefined>();
-  const [search, setSearch] = useState('');
-  const [adding, setAdding] = useState(false);
-  if (!allowed) return <FundingFrame title="Funding"><NoAccess what="see grants" /></FundingFrame>;
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const allowed = can('grant.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
+  const [q, setQ] = useState(''); const [funder, setFunder] = useState<string | undefined>(); const [adding, setAdding] = useState(false); const asked = params.get('tab') ?? 'active'; const tab = asked === 'due' || IN[asked] ? asked : 'active';
+  if (!allowed) return <Page><NoAccess what="see grants" /></Page>;
+  const data = query.data; const flags = data ? data.totals.review_flags + data.totals.watch_flags : 0; const add = data?.can.create && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>; const n = (k: string) => (data?.grants ?? []).filter((g) => IN[k]!.includes(g.status)).length;
+  const label = (words: string, k: number) => <>{words}{k > 0 && <Count n={k} />}</>;
   return (
-    <FundingFrame
-      title="Funding"
-      actions={query.data?.can.create ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New grant</Button> : undefined}
-    >
-      <Loaded query={query} rows={8} title="Could not load funding">
-        {(data) => {
-          const funders = [...new Map(data.grants.filter((g) => g.funder_id).map((g) => [g.funder_id!, g.funder_name ?? 'Unknown funder'])).entries()];
-          const q = search.trim().toLowerCase();
-          const rows = data.grants.filter((g) => (!status || g.status === status) && (!funder || g.funder_id === funder) && (!q || `${g.name} ${g.number ?? ''} ${g.funder_name ?? ''}`.toLowerCase().includes(q)));
-          const t = data.totals;
-          return (
-            <>
-              <div className="wf-fund-stats">
-                <Statistic title="Active grants" value={t.active} />
-                <Statistic title="Awarded" value={t.awarded} formatter={(v) => <Money value={v} />} />
-                <Statistic title="Spent" value={t.spent} formatter={(v) => <Money value={v} />} />
-                <Statistic title="Open deliverables" value={t.open_deliverables} suffix={t.overdue ? <Status tone="bad">{t.overdue} overdue</Status> : undefined} />
-                <Statistic title="Duplicate funding flags" value={t.review_flags + t.watch_flags} suffix={t.review_flags ? <Status tone="bad">{t.review_flags} to review</Status> : undefined} />
-              </div>
-              <div className="wf-fund-toolbar">
-                <Input allowClear className="wf-fund-search" prefix={<Icon name="search" />} placeholder="Search grants" aria-label="Search grants" value={search} onChange={(e) => setSearch(e.target.value)} />
-                <Select allowClear className="wf-fund-filter" placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(picklist('grant_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-                <Select allowClear className="wf-fund-filter" placeholder="Funder" aria-label="Funder" value={funder} onChange={setFunder} showSearch={{ optionFilterProp: 'label' }} options={funders.map(([value, label]) => ({ value, label }))} />
-                {(status || funder || search) && <Button type="link" onClick={() => { setStatus(undefined); setFunder(undefined); setSearch(''); }}>Clear filters</Button>}
-              </div>
-              <DataTable<OverviewGrant> opens={{ to: (g) => fundingPaths.grant(g.id) }}
-                size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }} rowClassName="wf-fund-row"
-                locale={{ emptyText: <NothingHere text={data.grants.length ? 'No grants' : 'No grants'}>{data.can.create && !data.grants.length && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>}</NothingHere> }}
-                columns={[
-                  { title: 'Grant', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, g) => <div className="wf-fund-grant"><Link to={fundingPaths.grant(g.id)} className="ss-row-link">{g.name}</Link>{g.number && <Typography.Text type="secondary"> {g.number}</Typography.Text>}</div>, fixed: phone ? undefined : 'left' },
-                  { title: 'Funder', key: 'funder', sorter: (a, b) => (a.funder_name ?? '').localeCompare(b.funder_name ?? ''), render: (_, g) => g.funder_name ?? '—' },
-                  { title: 'Status', key: 'status', render: (_, g) => <PickTag list="grant_status" value={g.status} />, sorter: (a, b) => a.status.localeCompare(b.status) },
-                  { title: 'Period', key: 'period', sorter: (a, b) => String(a.period_end ?? '').localeCompare(String(b.period_end ?? '')), render: (_, g) => <span className="ss-nowrap">{formatDate(g.period_start)} to {formatDate(g.period_end)}</span> },
-                  { title: 'Award', key: 'award', align: 'right', sorter: (a, b) => Number(a.award_amount ?? 0) - Number(b.award_amount ?? 0), render: (_, g) => <Money value={g.award_amount} /> },
-                  { title: 'Spent', key: 'spent', align: 'right', sorter: (a, b) => a.actual - b.actual, render: (_, g) => <Money value={g.actual} /> },
-                  {
-                    title: 'Burn rate', key: 'burn', width: 200, sorter: (a, b) => (pace(a, data.today).used ?? -1) - (pace(b, data.today).used ?? -1),
-                    render: (_, g) => {
-                      const p = pace(g, data.today);
-                      if (p.used === null) return <span className="ss-empty">—</span>;
-                      return (
-                        <div className="wf-fund-burn">
-                          <Progress percent={Math.min(100, p.used)} size="small" status={p.used > 100 ? 'exception' : 'normal'} format={() => pct(p.used)} aria-label={`${g.name} spent`} />
-                          <span className="wf-fund-burn-note">{p.elapsed !== null ? `${pct(p.elapsed)} of period elapsed` : ''} {p.verdict && <Status tone={toneOf(p.verdict.color)}>{p.verdict.text}</Status>}</span>
-                        </div>
-                      );
-                    },
-                  },
-                  {
-                    title: 'Next deliverable', key: 'next', sorter: (a, b) => String(a.next_due ?? '9999').localeCompare(String(b.next_due ?? '9999')),
-                    render: (_, g) => (g.next_due ? <Space orientation="vertical" size={0}><DeadlineTag date={g.next_due} /><Typography.Text type="secondary">{g.open_deliverables} open</Typography.Text></Space> : <span className="ss-empty">None open</span>),
-                  },
-                  {
-                    title: 'Duplicate funding', key: 'flags', sorter: (a, b) => b.review_flags + b.watch_flags - (a.review_flags + a.watch_flags),
-                    render: (_, g) => (g.review_flags || g.watch_flags
-                      ? <Link to={`${fundingPaths.flags}?grant=${g.id}`}><Space size={4}>{g.review_flags > 0 && <Status tone="bad">{g.review_flags} review</Status>}{g.watch_flags > 0 && <Status tone="warn">{g.watch_flags} watch</Status>}</Space></Link>
-                      : <span className="ss-empty">None</span>),
-                  },
-                ]}
-              />
-              <Typography.Title level={5} className="wf-fund-section-title">Upcoming deliverables</Typography.Title>
-              <DataTable opens={{ to: (d) => fundingPaths.grantTab(d.grant_id, 'deliverables') }}
-                size="small" rowKey="id" dataSource={data.upcoming} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <NothingHere text="No open deliverables" /> }}
-                columns={[
-                  { title: 'Deliverable', key: 'title', render: (_, d) => <Link to={fundingPaths.grantTab(d.grant_id, 'deliverables')} className="ss-row-link">{d.title}</Link> },
-                  { title: 'Grant', key: 'grant', render: (_, d) => <Link to={fundingPaths.grant(d.grant_id)}>{d.grant_name}</Link> },
-                  { title: 'Type', key: 'type', render: (_, d) => <PickTag list="grant_duty_type" value={d.type} /> },
-                  { title: 'Owner', key: 'owner', render: (_, d) => d.assignee_name ?? <Status tone="none">Unassigned</Status> },
-                  { title: 'Due', key: 'due', sorter: (a, b) => a.due_date.localeCompare(b.due_date), render: (_, d) => <DeadlineTag date={d.due_date} /> },
-                ]}
-              />
-            </>
-          );
-        }}
-      </Loaded>
+    <Page className="ss-list">
+      <Head title="Grants" actions={<><MoreActions items={[{ key: 's', label: 'Funding settings', onClick: () => navigate(fundingPaths.settings) }]}>{can('funding_flag.view') && <Button onClick={() => navigate(fundingPaths.flags)}>Duplicate funding{flags > 0 && <Count n={flags} />}</Button>}</MoreActions>{add}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'active' ? {} : { tab: t })} items={[{ key: 'active', label: label('Active', n('active')) }, { key: 'due', label: label('Due to funders', data?.upcoming.length ?? 0) }, { key: 'draft', label: label('Drafts', n('draft')) }, { key: 'ended', label: 'Ended' }]} />
+      <Loaded query={query} rows={8} title="Could not load the grants">{(d) => {
+        if (tab === 'due') return (
+          <DataTable opens={{ to: (r) => fundingPaths.grantTab(r.grant_id, 'deliverables') }} rowKey="id" dataSource={d.upcoming} pagination={false} cards={['Due', 'Grant']} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="Nothing is due" /> }} columns={[
+            { title: 'Deliverable', key: 't', render: (_, r) => <><b>{r.title}</b><span className="bl-under"><PickTag list="grant_duty_type" value={r.type} /></span></> }, { title: 'Grant', key: 'g', render: (_, r) => r.grant_name }, { title: 'Owner', key: 'o', render: (_, r) => r.assignee_name ?? 'Nobody' }, { title: 'Due', key: 'd', render: (_, r) => <DeadlineTag date={r.due_date} /> },
+          ]} />
+        );
+        const mine = d.grants.filter((g) => IN[tab]!.includes(g.status)); const funders = [...new Map(d.grants.filter((g) => g.funder_id).map((g) => [g.funder_id!, g.funder_name ?? 'Unknown funder'])).entries()]; const words = q.trim().toLowerCase();
+        const rows = mine.filter((g) => (!funder || g.funder_id === funder) && (!words || `${g.name} ${g.number ?? ''} ${g.funder_name ?? ''}`.toLowerCase().includes(words)));
+        return <>
+          <div className="ss-list-toolbar">
+            <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Grant or funder" aria-label="Search grants" value={q} onChange={(e) => setQ(e.target.value)} />
+            {funders.length > 1 && <Select allowClear className="bl-filter" placeholder="Funder" aria-label="Funder" value={funder} onChange={setFunder} showSearch={searchBox(funders.length)} options={funders.map(([value, l]) => ({ value, label: l }))} />}
+            {(q || funder) && <Button type="text" onClick={() => { setQ(''); setFunder(undefined); }}>Clear</Button>}
+          </div>
+          <DataTable<OverviewGrant> opens={{ to: (g) => fundingPaths.grant(g.id) }} rowKey="id" dataSource={rows} cards={['Used', 'Award', 'Period ends', 'Next due']} scroll={{ x: 'max-content' }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'grant') }}
+            locale={{ emptyText: <Nothing title={mine.length ? 'No grants match' : tab === 'draft' ? 'No drafts' : tab === 'ended' ? 'No ended grants' : 'No active grants'} /> }} columns={[
+              { title: 'Grant', key: 'n', render: (_, g) => <><b>{g.name}</b><span className="bl-under">{[g.number, g.funder_name].filter(Boolean).join(', ')}</span></> },
+              ...(tab === 'active' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, g: OverviewGrant) => <PickTag list="grant_status" value={g.status} /> }]),
+              { title: 'Period ends', key: 'p', render: (_, g) => <span className="ss-keep">{formatDate(g.period_end)}</span> },
+              ...(tab === 'active' ? [{ title: 'Next due', key: 'd', render: (_: unknown, g: OverviewGrant) => (g.next_due ? <DeadlineTag date={g.next_due} /> : 'Nothing') }, { title: 'Duplicate funding', key: 'f', render: (_: unknown, g: OverviewGrant) => (g.review_flags + g.watch_flags ? <Status tone={g.review_flags ? 'bad' : 'warn'}>{g.review_flags ? `${g.review_flags} to review` : `${g.watch_flags} to watch`}</Status> : 'None') }] : []),
+              { title: 'Used', key: 'u', align: 'right', render: (_, g) => { const p = pace(g, d.today); return <><Money value={g.actual} />{p.used !== null && <span className="bl-under">{pct(p.used)}{p.elapsed !== null && tab === 'active' ? `, ${pct(p.elapsed)} of the period passed` : ''}</span>}{p.verdict && <Status tone={p.verdict.tone}>{p.verdict.text}</Status>}</>; } },
+              { title: 'Award', key: 'a', align: 'right', render: (_, g) => (g.award_amount === null ? 'Not entered' : <Money value={g.award_amount} strong />) },
+            ]} />
+        </>;
+      }}</Loaded>
       <RecordForm object="grant" open={adding} onClose={() => setAdding(false)} onSaved={(r) => navigate(fundingPaths.grant(r.id))} />
-    </FundingFrame>
+    </Page>
   );
 }

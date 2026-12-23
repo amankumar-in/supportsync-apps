@@ -13,6 +13,7 @@ import { differs, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
@@ -507,11 +508,11 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   const fileNo = String(a.file.number);
 
   // The ECM work that is already open for this member, in either ECM program. New work goes to the program for care after a release from custody when the plan names that population and the agency has the program.
-  const [open] = await query<{ id: string; program_id: string }>(
+  const [open] = await openTags('arrival', () => query<{ id: string; program_id: string }>(
     `select x.id, x.program_id from (
        select e.id, e.program_id, 1 as rank, e.created_at from o_episode e join o_program p on p.id = e.program_id and ${isEcmSql('p')} where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed'
        union all select r.id, r.program_id, 2, r.created_at from o_referral r join o_program p on p.id = r.program_id and ${isEcmSql('p')} where r.agency_id = $1 and r.member_id = $2 and r.payer_id = $3 and r.deleted_at is null and r.status in ('new','in_review','waiting')) x
-      order by x.rank, x.created_at limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
+      order by x.rank, x.created_at limit 1`, [a.ctx.agency.id, member.id, a.payer.id]));
   const populations = [...new Set(Object.entries(a.settings.crosswalks.populationFromMif).filter(([column]) => v(column) === '1').map(([, value]) => value))];
   const program = open?.program_id ?? (a.programs.release && populations.some((p) => p === 'justice_adult' || p === 'justice_child') ? a.programs.release : a.programs.ecm);
 
@@ -555,15 +556,21 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   }
   // The same person may already be on file from another route (a hospital referral, say) before they had a member record.
   const dob = statewideToIso(v(M('Member Date of Birth (MM/DD/YYYY)')));
-  const [earlier] = await query<{ id: string; number: string }>(
+  // One with a sensitive tag is the same work only in the same program, and only the person's birth date can be asked for: its names are sealed.
+  const same = (x: string | null, y: string) => (x ?? '').trim().toLowerCase() === y.trim().toLowerCase();
+  const [closed] = (await openTags('arrival', () => query<{ id: string; first: string | null; last: string | null }>(
+    `select id, person_first_name as first, person_last_name as last from o_referral where agency_id = $1 and deleted_at is null and member_id is null and status in ('new','in_review','waiting') and sensitive_tags is not null and program_id = $2 and person_dob = $3::date order by created_at`,
+    [a.ctx.agency.id, program, dob]))).filter((r) => same(r.first, v(M('Member First Name'))) && same(r.last, v(M('Member Last Name'))));
+  const [plain] = closed ? [] : await query<{ id: string; number: string }>(
     `select id, number from o_referral where agency_id = $1 and deleted_at is null and member_id is null and status in ('new','in_review','waiting')
        and lower(person_last_name) = lower($2) and lower(person_first_name) = lower($3) and person_dob = $4::date order by created_at limit 1`,
     [a.ctx.agency.id, v(M('Member Last Name')), v(M('Member First Name')), dob]);
+  const earlier = closed ?? plain;
   if (earlier) {
-    await updateRecord(a.ctx, 'referral', earlier.id, { member_id: member.id, payer_id: a.payer.id, plan_reference: authNumber || null, ...(SYSTEM_CIN.test(cin) ? { person_cin: cin } : {}) }, { system: true, reason: `${a.reason}: the plan assigned this person, who was already referred` });
+    await openTags('arrival', () => updateRecord(a.ctx, 'referral', earlier.id, { member_id: member.id, payer_id: a.payer.id, plan_reference: authNumber || null, ...(SYSTEM_CIN.test(cin) ? { person_cin: cin } : {}) }, { system: true, reason: `${a.reason}: the plan assigned this person, who was already referred` }));
     await setLink(a.ctx.agency.id, referralKey, 'referral', earlier.id, a.file.id);
     result.referralId = earlier.id;
-    result.notes!.push(`This person was already referred (${earlier.number}). That referral now points at the member; no second referral was added.`);
+    result.notes!.push(`This person was already referred${plain ? ` (${plain.number})` : ''}. That referral now points at the member; no second referral was added.`);
     if (result.action === 'unchanged') result.action = 'updated';
     return result;
   }

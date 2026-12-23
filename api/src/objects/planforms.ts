@@ -25,7 +25,7 @@ definePicklist('plan_accepts', 'Plan’s answer', [c('unknown', 'Not confirmed')
 definePicklist('plan_form_set', 'Plan form set', [c('cencal_ecm', 'CenCal Health: Enhanced Care Management forms'), c('none', 'None')], true);
 
 defineObject({
-  key: 'plan_form', label: 'Plan form', plural: 'Plan forms', group: 'care', icon: 'file-protect', numberPrefix: 'PF', phi: true, stageField: 'status', dateField: 'sent_at',
+  key: 'plan_form', taggable: true, label: 'Plan form', plural: 'Plan forms', group: 'care', icon: 'file-protect', numberPrefix: 'PF', phi: true, stageField: 'status', dateField: 'sent_at',
   description: 'Plan form',
   nameTemplate: '{number} {form_title}',
   fields: [

@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { programNameSql } from '../../platform/program-name.js';
 import { openTags } from '../../db/scope.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { copyClause } from './copy-access.js';
@@ -481,8 +482,10 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
   if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await chosenMember(ctx, recordId, 'document', id);
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
+  // A file on a tagged record is as closed as the record, also when it was filed first.
+  const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
   const memberId = await memberOf(ctx, object, recordId);
-  if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);
+  if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
   await logAccess(ctx, doc, 'link', `Attached to a ${getObject(object)!.label.toLowerCase()}`);
 }
 
@@ -535,7 +538,7 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
   await getRecord(ctx, 'member', memberId);
   const today = todayIn(ctx.agency.timezone);
   const programs = await query<{ program_id: string; name: string }>(
-    `select distinct e.program_id, p.name from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.closed_on is null and e.program_id is not null`, [ctx.agency.id, memberId]);
+    `select distinct e.program_id, ${programNameSql('p', 'e.member_id', 'e')} as name from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.closed_on is null and e.program_id is not null`, [ctx.agency.id, memberId]);
   const requirements = await query<{ id: string; label: string; category: string; program_id: string | null; must_be_current: boolean | null; must_be_signed: boolean | null; help: string | null }>(
     `select id, label, category, program_id, must_be_current, must_be_signed, help from o_document_requirement where agency_id = $1 and deleted_at is null and coalesce(active, true) and (program_id is null or program_id = any($2::uuid[])) order by position nulls last, label`,
     [ctx.agency.id, programs.map((p) => p.program_id)]);

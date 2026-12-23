@@ -19,7 +19,7 @@ interface Prefs {
   events: Array<{ key: string; label: string; group: string; in_app: boolean; email: 'off' | 'instant' | 'daily' | 'weekly'; push: boolean }>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null;
   push: { configured: boolean; publicKey: string | null; subscriptions: number }; email: { connected: boolean; message: string };
 }
-type Filter = 'all' | 'unread' | 'assigned' | 'mentions' | 'bookmarked' | 'snoozed' | 'archived';
+type Filter = 'all' | 'unread' | 'assigned' | 'mentions' | 'approvals' | 'system' | 'bookmarked' | 'snoozed' | 'archived';
 const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', label: 'At once' }, { value: 'daily', label: 'Daily summary' }, { value: 'weekly', label: 'Weekly summary' }];
 
 function Centre() {
@@ -59,7 +59,7 @@ function Centre() {
   return (
     <Card>
       <div className="ss-list-toolbar">
-        <Segmented className="notice-filters" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'assigned', label: 'Assigned to me' }, { value: 'mentions', label: 'Mentions' }, { value: 'bookmarked', label: 'Bookmarked' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
+        <Segmented className="notice-filters" value={filter} onChange={(v) => { setFilter(v as Filter); setPage(1); setSelected([]); }} options={[{ value: 'all', label: 'All' }, { value: 'unread', label: `Unread${data?.unread && filter !== 'archived' ? ` (${data.unread})` : ''}` }, { value: 'assigned', label: 'Assigned to me' }, { value: 'mentions', label: 'Mentions' }, { value: 'approvals', label: 'Approvals' }, { value: 'system', label: 'System' }, { value: 'bookmarked', label: 'Bookmarked' }, { value: 'snoozed', label: 'Snoozed' }, { value: 'archived', label: 'Archived' }]} />
         {((data?.people.length ?? 0) > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch optionFilterProp="label" value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={(data?.people ?? []).map((p) => ({ value: p.id, label: p.name }))} />}
         <span className="ss-toolbar-spacer" />
         {selected.length > 0 ? (

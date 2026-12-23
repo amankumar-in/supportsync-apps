@@ -7,11 +7,13 @@ import { ApiError, api } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { Choose } from '../../ui/Choose';
 import { Facts, Notice, Section, Status } from '../../ui/Page';
+import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { type Agreement, AgreementLines, shownAddress } from './Agreements';
 import { errorText, OPT_OUT_METHODS } from './data';
 
 export interface CommunicationLog {
+  rules?: { safe_phone: string | null; ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; spoken_language: string | null; written_language: string | null; discreet_notices: boolean | null; unsafe_to_text: boolean | null; website: string | null } | null;
   blocked: Array<{ id: string; channel: string; to_address: string | null; purpose: string | null; outcome: string; reasons: string[]; created_at: string; thread_id: string | null; by_name: string | null }>;
   other: Array<{ id: string; channel: string; to_address: string | null; subject: string | null; body: string; status: string; error: string | null; kind: string | null; scheduled_at: string | null; sent_at: string | null; created_at: string; simulated: string | null }>;
   consent: Array<{ id: string; channel: string; address: string; action: string; keyword: string | null; honor_by: string | null; applied_at: string | null; source: string | null; method: string | null; created_at: string }>;
@@ -65,12 +67,24 @@ function DetailsByText({ memberId, canEdit }: { memberId: string; canEdit: boole
 
 /** What a person has agreed to on each channel, with the buttons to confirm a number or record an opt-out. */
 export function ContactPermissions({ object, id, canEdit, onChanged }: { object: string; id: string; canEdit: boolean; onChanged?: () => void }) {
-  const { data, refetch, isLoading } = useCommunicationLog(object, id); const { message } = App.useApp(); const [open, setOpen] = useState<{ what: 'confirm' | 'stop' | 'restart'; channel: Channel; address: string } | null>(null);
+  const { meta } = useMeta(); const { data, refetch, isLoading } = useCommunicationLog(object, id); const { message } = App.useApp(); const [open, setOpen] = useState<{ what: 'confirm' | 'stop' | 'restart'; channel: Channel; address: string } | null>(null);
   const done = async () => { await refetch(); onChanged?.(); }; const close = () => setOpen(null); const o = open; const number = o?.channel === 'sms' ? 'phone number' : 'email address'; const things = o?.channel === 'sms' ? 'texts' : 'email';
   const clear = async (channel: Channel) => { try { await api('/api/messaging/verify', { json: { object, id, channel, verified: false } }); void message.success('Confirmation cleared'); await done(); } catch (e) { void message.error(errorText(e)); } };
   if (isLoading || !data) return <Skeleton active paragraph={{ rows: 4 }} />;
+  const r = data.rules; const labelOf = (list: string, v: string | null) => (v ? meta.picklists.find((p) => p.key === list)?.options.find((o) => o.value === v)?.label ?? v : 'Not recorded'); const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
   return (
     <>
+      {r && <Section title="Contact rules">
+        <Facts items={[
+          ['Safe phone number', r.safe_phone ? shownAddress('sms', r.safe_phone) : 'None on file'],
+          ['Voicemail', r.ok_voicemail ? 'OK to leave one' : 'Do not leave voicemail'],
+          r.quiet_start && r.quiet_end && ['No texts or email', `${clock(r.quiet_start)} to ${clock(r.quiet_end)}`],
+          r.unsafe_to_text && ['Safety', <Status key="u" tone="bad">Unsafe to text</Status>],
+          r.discreet_notices && ['Notices', 'Discreet: they say nothing about care'],
+          ['Spoken language', labelOf('language', r.spoken_language)], ['Written language', labelOf('language', r.written_language)],
+          ['Member website', r.website === 'active' ? 'Has an account' : 'No account'],
+        ]} />
+      </Section>}
       {data.addresses.map((a) => {
         const sms = a.channel === 'sms'; const member = data.person?.kind === 'member' ? data.person.memberId : null; const asks = object === 'member' || object === 'member_contact'; const last = data.consent.find((c) => c.channel === a.channel && c.address === a.address && c.action === 'stop');
         return (

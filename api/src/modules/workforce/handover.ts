@@ -3,12 +3,15 @@
 // Precedent: Salesforce mass transfer of records before a user is deactivated.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { updateRecord } from '../../platform/engine.js';
+import { tableOf } from '../../platform/ddl.js';
+import { getObject } from '../../platform/registry.js';
 
 interface Kind { key: string; label: string; path: string; object?: string; field?: string; sql: string; /** Changed by its own rules, not by one field. */ by?: 'calendar' | 'review'; /** What to do with it when it cannot be handed over. */ advice?: string }
 /** `object` and `field`: this kind can be handed over by changing that field. */
@@ -25,7 +28,21 @@ const KINDS: Kind[] = [
   { key: 'supervision', label: 'Staff they supervise', path: '/supervision?tab=supervisees', advice: 'Name a new supervisor for each person.', sql: `select id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)` },
 ];
 export interface OpenWork { user_id: string; name: string; items: Array<{ key: string; label: string; path: string; n: number; can_move: boolean; advice: string | null }> }
-const idsOf = async (agencyId: string, userId: string, k: Kind, today: string) => (await query<{ id: string }>(k.sql, [agencyId, userId, ...(k.sql.includes('$3') ? [k.sql.includes('$3::date') ? today : now()] : [])])).map((r) => r.id);
+// Restricted work is counted and handed over like the rest: nobody may be left waiting because it is hidden from whoever hands over. It is never named.
+const idsOf = async (agencyId: string, userId: string, k: Kind, today: string) => (await openTags('follow-up', () => query<{ id: string }>(k.sql, [agencyId, userId, ...(k.sql.includes('$3') ? [k.sql.includes('$3::date') ? today : now()] : [])]))).map((r) => r.id);
+/** Hands over one record. A restricted one goes only to somebody approved for it, and stays closed to the person who hands it over. */
+/** Nobody is their own backup: when the backup takes the work over, the place of the backup is free again, and who leads a case does not become its backup too. */
+const SECOND: Record<string, string> = { owner_id: 'backup_owner_id', care_manager_id: 'backup_care_manager_id', backup_care_manager_id: 'care_manager_id' };
+async function move(ctx: Ctx, k: Kind, id: string, to: { id: string; name: string }, today: string): Promise<void> {
+  const patch: Record<string, unknown> = { [k.field!]: to.id }; const reason = `Handed over to ${to.name}`; const [def, { approvedStaff }] = [getObject(k.object!)!, await import('../../platform/sensitive.js')];
+  const second = SECOND[k.field!]; const has = (key: string) => def.fields.some((f) => f.key === key);
+  const [r] = has('sensitive_tags') || second ? await openTags('follow-up', () => query<{ tags: string[] | null; second: string | null }>(`select ${has('sensitive_tags') ? 'sensitive_tags' : 'null::text[]'} as tags, ${second ?? 'null'} as second from ${tableOf(def)} where agency_id = $1 and id = $2`, [ctx.agency.id, id])) : [];
+  if (second && r?.second === to.id) patch[k.field!.startsWith('backup_') ? k.field! : second] = null;
+  if (!r?.tags) { await updateRecord(ctx, k.object!, id, patch, { reason }); return; }
+  if (!ctx.can(`${k.object!}.edit`)) throw forbidden('Your role does not allow you to change these.');
+  if (!(await approvedStaff(ctx.agency.id, r.tags, today)).has(to.id)) throw forbidden('Restricted, and this person is not approved for them.');
+  await openTags('follow-up', () => updateRecord(ctx, k.object!, id, patch, { system: true, reason }));
+}
 /** The kinds of open work that move by changing one field, with the ids of this person's. For screens about one record, so that open work means the same there. */
 export async function openWorkIds(ctx: Pick<Ctx, 'agency'>, userId: string): Promise<Array<{ key: string; label: string; object: string; field: string; ids: string[] }>> {
   const today = agencyToday(ctx as Ctx); return Promise.all(KINDS.filter((k) => k.object && k.field).map(async (k) => ({ key: k.key, label: k.label, object: k.object!, field: k.field!, ids: await idsOf(ctx.agency.id, userId, k, today) })));
@@ -47,7 +64,7 @@ defineAction({
   input: z.object({ from_user_id: person('Staff member').describe('Whose work it is.'), to_user_id: person('New owner').describe('Who takes it.'), kinds: z.array(z.enum(KINDS.filter((k) => k.object || k.by).map((k) => k.key) as [string, ...string[]])).optional().describe('Which kinds; empty for all that can be handed over.') }),
   run: async (ctx, i) => {
     await assertMayHandOver(ctx, [i.from_user_id]); if (i.from_user_id === i.to_user_id) throw badRequest('Choose somebody else.'); const [to] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.to_user_id]); if (!to) throw badRequest('Choose somebody who works here now.');
-    const today = agencyToday(ctx); let moved = 0; const left: Array<{ label: string; reason: string; n: number }> = []; for (const k of KINDS.filter((x) => x.object && (!i.kinds?.length || i.kinds.includes(x.key)))) for (const id of await idsOf(ctx.agency.id, i.from_user_id, k, today)) try { await updateRecord(ctx, k.object!, id, { [k.field!]: i.to_user_id }, { reason: `Handed over to ${to.name}` }); moved++; } catch (e) { const reason = e instanceof HttpError ? e.message : 'It could not be changed.'; const same = left.find((l) => l.label === k.label && l.reason === reason); if (same) same.n++; else left.push({ label: k.label, reason, n: 1 }); }
+    const today = agencyToday(ctx); let moved = 0; const left: Array<{ label: string; reason: string; n: number }> = []; for (const k of KINDS.filter((x) => x.object && (!i.kinds?.length || i.kinds.includes(x.key)))) for (const id of await idsOf(ctx.agency.id, i.from_user_id, k, today)) try { await move(ctx, k, id, { id: i.to_user_id, name: to.name }, today); moved++; } catch (e) { const reason = e instanceof HttpError ? e.message : 'It could not be changed.'; const same = left.find((l) => l.label === k.label && l.reason === reason); if (same) same.n++; else left.push({ label: k.label, reason, n: 1 }); }
     const wants = (key: string) => !i.kinds?.length || i.kinds.includes(key); const stays = (label: string, reason: string, n: number) => { if (n) left.push({ label, reason, n }); };
     if (wants('cosign')) { const { reassignReview } = await import('../clinical/supervision.js'); const k = KINDS.find((x) => x.key === 'cosign')!; for (const id of await idsOf(ctx.agency.id, i.from_user_id, k, today)) try { await reassignReview(ctx, id, i.to_user_id); moved++; } catch (e) { stays(k.label, e instanceof HttpError ? e.message : 'It could not be changed.', 1); } }
     if (wants('visits') && (await idsOf(ctx.agency.id, i.from_user_id, KINDS.find((x) => x.key === 'visits')!, today)).length) { const { bulkReassign } = await import('../scheduling/actions.js'); const start = now().getTime(); let conflicts = 0; let locked = 0; let failed = 0; for (let q = 0; q < 4; q++) try { const r = (await bulkReassign(ctx, { from_staff_id: i.from_user_id, to_staff_id: i.to_user_id, from: new Date(start + q * 91 * 86_400_000).toISOString(), to: new Date(start + (q + 1) * 91 * 86_400_000).toISOString(), action: 'reassign' })) as { results: Array<{ outcome: string; warnings?: Array<{ message?: string; text?: string }>; message?: string }> }; const many = (o: string) => r.results.filter((x) => x.outcome === o).length; moved += many('reassigned'); conflicts += many('skipped_warnings'); locked += many('not_allowed'); failed += many('failed'); } catch (e) { stays('Appointments to come', e instanceof HttpError ? e.message : 'They could not be changed.', 1); break; } stays('Appointments to come', `They conflict with the calendar or working hours of ${to.name}. Move them in the calendar.`, conflicts); stays('Appointments to come', 'Your role may not change them.', locked); stays('Appointments to come', 'They could not be changed.', failed); }

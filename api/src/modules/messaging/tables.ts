@@ -31,6 +31,8 @@ registerDdl(
      scheduled_at timestamptz, sent_at timestamptz, delivered_at timestamptz, created_at timestamptz not null, deleted_at timestamptz)`,
   // When the person opened a secure message in the member app.
   `alter table msg_message add column if not exists read_at timestamptz`,
+  // When the first staff member opened a message that came in.
+  `alter table msg_message add column if not exists staff_opened_at timestamptz`,
   // Copies: [{name, address, object?, id?, userId?}]. `doc` and `quoted` hold formatted words as known parts (rich-text.ts), never HTML.
   ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'doc jsonb', 'quoted jsonb'].map((column) => `alter table msg_message add column if not exists ${column}`),
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
@@ -47,6 +49,8 @@ registerDdl(
      agency_id uuid not null, thread_id uuid not null, object text not null, record_id uuid not null, name text, created_by text, created_at timestamptz not null,
      primary key (thread_id, object, record_id))`,
   `create index if not exists msg_thread_link_record_idx on msg_thread_link (agency_id, object, record_id)`,
+  // The linked record is a restricted episode: the conversation stays sensitive while the link stands (COMM-111).
+  `alter table msg_thread_link add column if not exists keeps_sensitive boolean not null default false`,
   `create table if not exists msg_presence (
      agency_id uuid not null, thread_id uuid not null, user_id text not null, user_name text, state text not null, at timestamptz not null, primary key (thread_id, user_id))`,
 
@@ -134,6 +138,9 @@ registerDdl(
      channel_id uuid not null references chat_channel(id) on delete cascade, agency_id uuid not null, user_id text not null, last_read_at timestamptz, muted boolean not null default false,
      joined_at timestamptz not null, primary key (channel_id, user_id))`,
   `create index if not exists chat_member_user_idx on chat_member (agency_id, user_id)`,
+  // Who has the product open in front of them, for the presence dot in staff chat. One line per person, no history.
+  `create table if not exists staff_presence (
+     agency_id uuid not null references agency(id) on delete cascade, user_id text not null, seen_at timestamptz not null, primary key (agency_id, user_id))`,
   `create table if not exists chat_message (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel_id uuid not null references chat_channel(id) on delete cascade, parent_id uuid, user_id text not null,
      body text not null, attachments jsonb not null default '[]', mentions text[] not null default '{}', reactions jsonb not null default '{}', reply_count integer not null default 0,

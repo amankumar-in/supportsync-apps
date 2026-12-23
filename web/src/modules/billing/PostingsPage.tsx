@@ -48,7 +48,7 @@ export function PostingsPage() {
   const restOn = [p.payer, p.member, p.staff, p.site, p.serviceFrom, p.sentFrom, p.owes, p.reason, p.tag, p.least, p.most, p.all].filter((x) => x !== null).length; const mainOn = [p.postedFrom, p.type].filter(Boolean).length;
   return (
     <Page className="ss-list">
-      <Head title="Posted payments" actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }]} />} />
+      <Head title="Posted payments" actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
       <div className="ss-list-toolbar">
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Claim or check number" aria-label="Search posted payments" value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}

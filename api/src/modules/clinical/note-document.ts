@@ -1,5 +1,6 @@
 // A note as one page: its words with their form, what stands at the top of the paper, the next steps that become work when it is signed, and what is
 // attached to it. The note's own save carries all of it, so that words, times and goals never disagree. Precedents: Epic NoteWriter, Notion.
+import { programName } from '../../platform/program-name.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -40,13 +41,13 @@ export async function wordsHash(ctx: Ctx, note: RecordRow): Promise<string | nul
 
 /** Who the note is about and where it belongs. Fields this person may not see stay out. */
 export async function noteHead(ctx: Ctx, note: RecordRow) {
-  const [member, [p], allergies] = await Promise.all([
+  const [member, program, allergies] = await Promise.all([
     note.member_id ? getRecord(ctx, 'member', String(note.member_id)).catch(ifMissing(null)) : null,
-    note.program_id ? query<{ name: string }>(`select name from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, note.program_id]) : [],
+    programName(ctx.agency.id, note.program_id as string | null, note.member_id as string | null),
     note.member_id && ctx.can('allergy.view') ? query<{ allergen: string; no_known_allergies: boolean | null }>(`select allergen, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, note.member_id]) : null,
   ]);
   const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => a.allergen) ?? [];
-  return { agency: ctx.agency.name, program: p?.name ?? null, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
+  return { agency: ctx.agency.name, program, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
 }
 
 /** When the visit was booked, to be offered and never filled in: how long a visit took is what staff write. */

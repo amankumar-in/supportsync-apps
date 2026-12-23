@@ -19,7 +19,7 @@ export interface BudgetLine { id: string; code: string | null; name: string; bud
 export interface BudgetFigures { lines: BudgetLine[]; unassigned: number; budgeted: number; actual: number; remaining: number; percent: number | null; alert: boolean }
 export interface GrantSummary {
   grant: RecordRow; today: string; budget: BudgetFigures; next_statuses: string[];
-  deliverables: { total: number; open: number; overdue: number; next_due: string | null };
+  deliverables: { total: number; open: number; overdue: number; to_correct: number; next_due: string | null };
   flags: { review: number; watch: number; message: string };
   services: { counts_toward: number; charged_to: number; charged_amount: number };
   documents: { total: number; outstanding: number };
@@ -28,15 +28,16 @@ export interface GrantSummary {
 }
 export interface GrantService {
   id: string; kind: string; amount: number | null; note: string | null; service_date: string | null; removed_at: string | null; removed_reason: string | null; allocated_by_name: string | null; budget_line_name: string | null;
-  service_line_id: string; service_number: string | null; service_code: string | null; units: number | null; charge: number | null; service_status: string | null; payer_name: string | null; claim_number: string | null; flag_level: string | null; flag_id: string | null;
+  service_line_id: string; service_number: string | null; service_code: string | null; units: number | null; charge: number | null; service_status: string | null; payer_name: string | null; claim_number: string | null; flag_level: string | null; flag_id: string | null; /** The service itself is closed to this person; its amounts still count. */ closed?: boolean;
 }
 export interface FlagRow {
   id: string; number: string | null; level: string; status: string; message: string; detail: string | null; raised_at: string; resolution: string | null; resolution_note: string | null; clause: string | null; resolved_at: string | null;
   history: Array<Record<string, unknown>> | null; grant_id: string; grant_name: string; allows_payer_overlap: boolean | null; overlap_clause: string | null; allocation_id: string | null; allocation_kind: string | null; allocation_amount: number | null;
-  service_line_id: string | null; service_number: string | null; service_date: string | null; service_code: string | null; units: number | null; charge: number | null; payer_name: string | null; claim_id: string | null; claim_number: string | null; claim_status: string | null; resolved_by_name: string | null;
+  service_line_id: string | null; service_number: string | null; service_date: string | null; service_code: string | null; units: number | null; charge: number | null; payer_name: string | null; claim_id: string | null; claim_number: string | null; claim_status: string | null; resolved_by_name: string | null; closed?: boolean; mine: boolean; paid: number | null; paid_on: string | null; report_title: string | null; report_on: string | null; removed_at: string | null;
+  proposed_resolution: string | null; proposed_note: string | null; proposed_by_name: string | null; proposed_at: string | null; counsel_reference: string | null; overpayment_id: string | null; overpayment_number: string | null;
 }
-export interface ImportRow { row: number; code: string; date: string; amount: number; description: string; period: string; budget_line_id: string | null; problem: string | null }
-export interface ImportResult { rows: ImportRow[]; accepted: number; rejected: number; total: number; saved: boolean }
+export interface FlagList { flags: FlagRow[]; counts: { open: number; proposed: number; approved: number }; message: string; can_review: boolean; two_people: boolean; /** How many other people may decide. */ others: number }
+export interface OverlapRow { user_id: string; name: string; date: string; grant_minutes: number; day_minutes: number; billed_minutes: number; unknown: number; overlap: number; grants: string[]; services: Array<{ id: string | null; number: string | null; code: string | null; minutes: number | null; claim: string | null; claim_id: string | null }> }
 
 /** GET a funding view. Every key starts with "funding" so one refresh reloads them all. */
 export function useFunding<T>(key: unknown[], path: string | null, enabled = true) {

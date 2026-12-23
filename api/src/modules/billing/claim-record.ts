@@ -180,7 +180,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
       if (change.status?.from === 'held' && change.hold_detail?.from !== 'Being checked.') add(x.at, 'hold', `Charge ${x.record_label} taken off hold`, { by: x.user_name, to, detail: x.reason ?? null });
       continue;
     }
-    if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }
+    if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.original_claim_id && claim.frequency === '1' ? 'New claim started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }
     // The payer's number that comes with a submission or an answer is told by it.
     const withAnswer = ['submitted', 'accepted', 'rejected'].includes(String(change.status?.to));
     if (!withAnswer && Object.keys(told[i]!).length && !(change.send_by && Object.keys(told[i]!).length === 1)) said(x, i, 'Claim changed');
@@ -206,7 +206,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
   const kinds = await picklistOptions(agency, 'billing_tx_type');
   for (const x of ledger) if (x.status === 'posted' || x.status === 'reversed') add(x.created_at, 'posting', `${label(kinds, x.type).replace(/^./, (c) => c.toUpperCase())} of ${money(Math.abs(n(x.amount)))} posted`, { by: who(x.approved_by ?? x.created_by), detail: x.reason_text ?? null, ...(x.remittance_id ? { to: { object: 'remittance', id: x.remittance_id } } : {}) });
   for (const x of followUp) { add(x.created_at, 'follow_up', `Follow-up ${x.number} opened`, { to: { object: 'work_item', id: x.id }, detail: x.payer_reason_text ?? null, by: who(x.created_by) }); add(x.resolved_at, 'follow_up', `Follow-up ${x.number} closed`, { to: { object: 'work_item', id: x.id }, by: who(x.updated_by), detail: x.action_taken ?? null }); }
-  for (const x of related) add(x.created_at, 'related', x.original_claim_id === claimId ? (x.frequency === '8' ? `Void ${x.number} prepared` : `Correction ${x.number} started`) : `Claim ${x.number} to the next payer created`, { to: { object: 'claim', id: x.id }, by: who(x.created_by) });
+  for (const x of related) add(x.created_at, 'related', x.original_claim_id === claimId ? (x.frequency === '8' ? `Void ${x.number} prepared` : x.frequency === '1' ? `New claim ${x.number} started` : `Correction ${x.number} started`) : `Claim ${x.number} to the next payer created`, { to: { object: 'claim', id: x.id }, by: who(x.created_by) });
   const ORDER = ['service', 'hold', 'created', 'checked', 'approved', 'output', 'submitted', 'answer', 'remittance', 'posting', 'adjudicated', 'closed']; const rank = (k: string) => { const i = ORDER.indexOf(k); return i < 0 ? 50 : i; };
   return items.sort((a, b) => a.at.localeCompare(b.at) || rank(a.kind) - rank(b.kind));
 }

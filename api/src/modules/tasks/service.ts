@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
 import { daysOff, offOn } from './away.js';
 import { query } from '../../db/client.js';
@@ -245,11 +246,10 @@ export async function restoreTask(ctx: Ctx, id: string): Promise<RecordRow> {
 
 /** Tasks I deleted in the last 30 days (all deleted tasks for people who may restore records). */
 export async function deletedTasks(ctx: Ctx) {
-  const all = ctx.can('data.restore');
+  const params: unknown[] = [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)];
+  const mine = ctx.can('data.restore') ? '' : `and t.updated_by = $${params.push(ctx.user.id)}`;
   return query<{ id: string; subject: string; deleted_at: Date; deleted_by: string | null }>(
-    `select id, subject, deleted_at, updated_by as deleted_by from o_task where agency_id = $1 and deleted_at > $2 ${all ? '' : 'and updated_by = $3'} order by deleted_at desc limit 200`,
-    all ? [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000)] : [ctx.agency.id, new Date(now().getTime() - 30 * 86_400_000), ctx.user.id],
-  );
+    `select t.id, t.subject, t.deleted_at, t.updated_by as deleted_by from o_task t where t.agency_id = $1 and t.deleted_at > $2 ${mine} and ${taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`)} order by t.deleted_at desc limit 200`, params);
 }
 
 /** A comment on a task. "@[Name](user-id)" tokens mention people, who are told; the owner and followers hear about every comment. */
