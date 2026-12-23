@@ -1,6 +1,7 @@
 // Reporting vaccines to the state immunization registry: which doses, what is missing, sending, and the answer kept on the dose.
 // Off until the agency records its enrollment. Law and message rules: Health and Safety Code 120440, AB 1797, and the
 // CAIR implementation guide named in vxu.ts. Transport: the CDC web service (submitSingleMessage), which CAIR uses.
+import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
@@ -94,6 +95,8 @@ async function messageFor(agency: Ctx['agency'], memberId: string, org: string, 
 /** Sends every ready dose, one message for each member and site. Safe to run twice: a dose is claimed before it is sent. */
 export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via: Post = post): Promise<{ sent: number; rejected: number; failed: number }> {
   const s = registrySettings(ctx.agency); const who = signIn(s); if (!connected(s) || !who) throw badRequest('The registry is not connected. Add the web address and the sign-in name in Settings.'); const out = { sent: 0, rejected: 0, failed: 0 };
+  // Nothing leaves: every waiting dose keeps its place and says why.
+  const gate = await sendGate(ctx.agency, { what: 'immunizations' }); if (gate.go !== 'real') { const held = await query(`update immunization_report set messages = $2 where agency_id = $1 and state = 'ready' and ($3::uuid is null or member_id = $3) returning 1`, [ctx.agency.id, JSON.stringify([{ level: 'warning', about: 'settings', message: gate.message }]), only.memberId ?? null]); return { ...out, failed: held.length }; }
   const rows = await query<ReportRow & { site_id: string | null }>(`update immunization_report r set state = 'sending', changed_at = $3 from o_immunization i, o_member m where i.id = r.immunization_id and m.id = r.member_id and r.agency_id = $1 and r.state = 'ready' and ($2::uuid is null or r.member_id = $2) returning r.*, coalesce(i.site_id, m.site_id) as site_id`, [ctx.agency.id, only.memberId ?? null, now()]);
   const groups = new Map<string, ReportRow[]>(); for (const r of rows) { const org = orgOf(s, r.site_id)!; groups.set(`${r.member_id}|${org}`, [...(groups.get(`${r.member_id}|${org}`) ?? []), r]); }
   for (const [key, reports] of groups) {
