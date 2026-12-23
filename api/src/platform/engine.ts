@@ -59,6 +59,7 @@ async function loadAgencySetup(agencyId: string) {
   for (const def of allObjects()) {
     const config = overrides.find((o) => o.object === def.key)?.config ?? {};
     const hidden = new Set(config.hiddenFields ?? []);
+    const off = new Set(config.hiddenFields ? [] : def.fields.filter((f) => f.offByDefault).map((f) => f.key));
     const required = new Set(config.requiredFields ?? []);
     const fields: FieldDef[] = def.fields.map((f) => ({
       ...f,
@@ -83,7 +84,7 @@ async function loadAgencySetup(agencyId: string) {
     }
     const visibleFields = fields.filter((f) => !hidden.has(f.key) || f.required);
     const known = new Set(visibleFields.map((f) => f.key));
-    let sections = (config.sections ?? def.sections).map((s) => ({ ...s, fields: s.fields.filter((k) => known.has(k) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
+    let sections = (config.sections ?? def.sections).map((s) => ({ ...s, fields: s.fields.filter((k) => (known.has(k) && !off.has(k)) || ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'].includes(k)) }));
     // Custom fields not placed on the layout yet land in their chosen section or an "Additional information" section.
     const placed = new Set(sections.flatMap((s) => s.fields));
     const unplaced = custom.filter((c) => known.has(c.key) && !placed.has(c.key));
