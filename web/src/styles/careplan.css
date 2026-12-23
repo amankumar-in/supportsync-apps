@@ -124,6 +124,8 @@
 .pl-ask + .pl-ask { margin-top: var(--ss-16); }
 .pl-ask b { color: var(--ss-ink); font-weight: 600; }
 .pl-ask .dc-quote { font-size: var(--ss-text-small); }
+.pl-fix { padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; text-align: start; cursor: pointer; }
+.pl-fix:hover { text-decoration: underline; }
 .pl-todo { display: grid; gap: var(--ss-4); padding-inline-start: var(--ss-16); list-style: disc; }
 .pl-progress :is(button, div:not([class])) { display: grid; grid-template-columns: 1fr auto; width: 100%; padding: var(--ss-4) 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: inherit; }
 .pl-progress button { cursor: pointer; }

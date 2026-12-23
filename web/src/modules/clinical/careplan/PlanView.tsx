@@ -20,10 +20,10 @@ import { Loadable, MemberLink, useAsk, usePickLabel } from '../shared';
 import { useProposals } from './ai';
 import { CompareDrawer, TemplateDrawer } from './Compare';
 import { ActionDrawer, DatesModal, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
-import { removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
-import { planDoc, plainParts, splitKey } from './plan-doc';
+import { lastPlace, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
+import { planDoc, plainParts, splitKey, type Ghosts } from './plan-doc';
 import { PlanFoot, PlanHead } from './PlanFoot';
-import { PlanNext, PlanRest } from './PlanSide';
+import { Fix, PlanNext, PlanRest } from './PlanSide';
 import { PlanSlot, PlanToolsContext, type PlanTools } from './Slots';
 import { useWords } from './useWords';
 import '../../../styles/careplan.css';
@@ -61,7 +61,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   };
   // A new line stays until its record is on the page.
   const fresh = useMemo(() => { const there = plainParts(view); return added.filter((a) => !a.record || !there.has(a.record)); }, [view, added]);
-  const value = useMemo(() => planDoc(view, edit, { rows: proposals.rows, goals: proposals.goals }, fresh), [view, edit, fresh, proposals.rows, proposals.goals]);
+  const ghosts = JSON.stringify({ rows: proposals.rows, goals: proposals.goals }); const value = useMemo(() => planDoc(view, edit, JSON.parse(ghosts) as Ghosts, fresh), [view, edit, fresh, ghosts]);
   useEffect(() => { if (wanted && core) toPart(core, wanted); // eslint-disable-next-line react-hooks/exhaustive-deps -- once, when the new line has come onto the page
   }, [wanted]);
 
@@ -109,7 +109,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <MoreActions items={[
         ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),
         ...(active && can('care_plan.edit') ? [{ key: 'review', label: 'Record review', onClick: () => void reviewed() }] : []), ...(mayVersion ? [{ key: 'version', label: 'Create new version', onClick: () => void newVersion() }] : []),
-        ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), { key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }, ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
+        ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), ...(view.copy_id ? [{ key: 'pdf', label: <Link to={`/o/document/${view.copy_id}`}>Open approved PDF</Link> }] : []), { key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }, ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
         ...(view.can.edit && can('care_plan.delete') ? [{ type: 'divider' as const }, { key: 'delete', danger: true, label: 'Delete draft', onClick: discard }] : []),
       ]}>{view.can.approve && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {main}
@@ -123,7 +123,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   return (
     <div className="pl">
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status></h2><div className="pg-actions">{actions}</div></div>
-        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={{ to: `/o/member/${plan.member_id}?group=care`, label: 'Member' }} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
+        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={{ to: `/o/member/${plan.member_id}?tab=chart-care-plan`, label: 'Member' }} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Approver’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
@@ -149,7 +149,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
 
       {proposals.dialog}
       {referGoal && <NewReferralDrawer open onClose={() => setReferGoal(null)} member={{ id: String(plan.member_id), name: String(plan._labels?.member_id ?? '') }} from={{ goalId: referGoal.id, episodeId: String(plan.episode_id ?? '') || null, reason: [referGoal.problem, referGoal.goal].filter(Boolean).join('\n') }} />}
-      <GoalDrawer open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: view.goals.length } : { position: view.goals.length }} />
+      <GoalDrawer open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: lastPlace(view.goals) } : { position: lastPlace(view.goals) }} />
       <ActionDrawer open={Boolean(actionEdit)} onClose={() => setActionEdit(null)} onSaved={done} plan={plan} goals={view.goals} team={view.team} action={actionEdit?.action} goalId={actionEdit?.goalId} progressOnly={!view.can.edit} />
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
       <ProgressModal goal={progressGoal} onClose={() => setProgressGoal(null)} onSaved={done} />
@@ -158,7 +158,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
       <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} run={run} />
       <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ disabled: blockers.length > 0, loading: busy }} onOk={() => void submit()} destroyOnHidden>
-        {blockers.length > 0 ? <><p>Finish these first:</p><ul className="pl-todo">{blockers.map((b) => <li key={b}>{b}</li>)}</ul></> : (
+        {blockers.length > 0 ? <><p>Finish these first:</p><ul className="pl-todo">{blockers.map((b) => <li key={b}><Fix words={b} view={view} onGo={() => setSubmitOpen(false)} /></li>)}</ul></> : (
           <div className="cl-stack-sm">
             <label htmlFor="clp-reviewer" className="cl-ask-label">Approver (optional)</label>
             <UserInput id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />

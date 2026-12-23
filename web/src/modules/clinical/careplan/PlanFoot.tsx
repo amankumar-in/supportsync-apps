@@ -64,7 +64,7 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
   const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, { ...v, ...(v.member_participated === false ? { participation_method: 'not_present' } : {}) }), 'Saved')) setOpen(false); };
   const words = !known ? null : plan.member_participated ? `The member took part${plan.participation_method && plan.participation_method !== 'not_present' ? ` (${label('participation_method', plan.participation_method).toLowerCase()})` : ''}${plan.participation_date ? ` on ${formatDate(plan.participation_date)}` : ''}` : 'The member did not take part';
   return (
-    <section>
+    <section className="is-participation">
       <h2>Participation</h2>
       <p>{words ? `${words}${plan.participants ? `, with ${plan.participants}` : ''}.` : <span className={view.can.edit ? 'pl-open' : 'pl-none'}>{view.can.edit && <Icon name="warning" />}Not recorded</span>}{view.can.edit && <> <Button size="small" type={known ? 'text' : 'default'} onClick={edit}>{known ? 'Change' : 'Record participation'}</Button></>}</p>
       <Modal open={open} onCancel={() => setOpen(false)} title="Member participation" okText="Save" onOk={() => void save()} destroyOnHidden>

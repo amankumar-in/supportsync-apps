@@ -82,6 +82,8 @@ export async function asksAreas(ctx: Ctx, episodeId: unknown): Promise<boolean> 
   const [e] = episodeId ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, episodeId]) : []; return !e || rulesOf(e.type).planClocks;
 }
 export async function getCarePlan(ctx: Ctx, id: string) {
+  // When this copy was read: a page that has saved since then does not go back to it.
+  const readAt = now().toISOString();
   const plan = await getRecord(ctx, 'care_plan', id, { audit: true });
   const { goals, interventions } = await children(ctx, id);
   const team = await query<Row>(`select t.*, c.status as consent_status, c.expires_on as consent_expires_on from o_care_team_member t left join o_consent c on c.id = t.consent_id where t.agency_id = $1 and t.member_id = $2 and t.deleted_at is null and coalesce(t.active, true) order by t.kind, t.name`, [ctx.agency.id, plan.member_id]);
@@ -97,9 +99,9 @@ export async function getCarePlan(ctx: Ctx, id: string) {
   const covered = new Set(goals.map((g) => planArea(g.domain)));
   const areas = await asksAreas(ctx, plan.episode_id);
   const today = todayOf(ctx);
-  const [words, head] = await Promise.all([planWords(ctx, plan, goals, interventions), headOf(ctx, plan)]);
+  const [words, head, [copy]] = await Promise.all([planWords(ctx, plan, goals, interventions), headOf(ctx, plan), plan.approved_at && ctx.can('document.view') ? query<{ id: string }>(`select c.document_id::text as id from record_copy c join o_document d on d.id = c.document_id and d.deleted_at is null where c.agency_id = $1 and c.object = 'care_plan' and c.record_id = $2 order by d.created_at desc limit 1`, [ctx.agency.id, id]) : []]);
   return {
-    plan, team, versions, words, head,
+    read_at: readAt, plan, team, versions, words, head, /** The fixed copy that was filed at approval. */ copy_id: copy?.id ?? null,
     goals: goals.map((g): Row & { interventions: Row[]; notes: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })).filter((d) => areas || d.state !== 'missing'),

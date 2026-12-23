@@ -31,6 +31,7 @@ export interface PlanRow extends RecordRow {
 }
 export interface PlanVersion { id: string; number: string; version: number; status: string; approved_at: string | null; superseded_on: string | null; change_reason: string | null }
 export interface PlanView {
+  read_at: string; copy_id: string | null;
   plan: PlanRow; goals: GoalRow[]; team: TeamRow[]; versions: PlanVersion[]; domainCoverage: Array<{ key: string; label: string; state: 'goal' | 'no_need' | 'missing' }>; problems: string[];
   words: { parts: Record<string, JSONContent[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> };
   head: { agency: string; program: string | null; member: string | null; born: string | null; cin: string | null; payer: string | null; language: string | null; interpreter: boolean; lead: string | null; allergies: string | null };
@@ -57,6 +58,8 @@ export const queryRows = <T extends RecordRow>(object: string, body: Record<stri
 
 export const OBJECTIVE_STATUS = [{ value: 'not_started', label: 'Not started' }, { value: 'in_progress', label: 'In progress' }, { value: 'met', label: 'Met' }, { value: 'not_met', label: 'Not met' }];
 export const FREQUENCIES = ['Once', 'Daily', 'Weekly', 'Every 2 weeks', 'Monthly', 'Every 3 months', 'As needed', 'After each hospital stay'];
+/** The place after all others. Older rows have no number and stand in the order they were made, after the numbered ones: a new one then has none either. */
+export const lastPlace = (rows: Array<{ position: number | null }>): number | null => (rows.some((r) => r.position === null || r.position === undefined) ? null : Math.max(-1, ...rows.map((r) => Number(r.position))) + 1);
 export const isOpenGoal = (goal: { status: string }) => !['met', 'discontinued'].includes(goal.status);
 export const overdue = (day: string | null | undefined, today: string) => Boolean(day) && String(day).slice(0, 10) < today;
 export const dayText = (value: unknown) => (value ? formatDate(value) : '');
