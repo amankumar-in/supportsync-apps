@@ -47,7 +47,7 @@ export const OUTCOMES: Array<{ value: string; label: string; help: string }> = [
   { value: 'cancelled', label: 'Canceled', help: 'Called off before it started' },
   { value: 'abandoned', label: 'Abandoned', help: 'Member left before being seen' },
   { value: 'no_show', label: 'No-show', help: 'Member did not arrive' },
-  { value: 'technical_failure', label: 'Technical failure', help: 'Sound or picture did not work' },
+  { value: 'technical_failure', label: 'Technical failure', help: 'Audio or video did not work' },
 ];
 
 export const openVisitFor = (event: string) => api<{ id: string }>('/api/visits/for-event', { json: { event } });

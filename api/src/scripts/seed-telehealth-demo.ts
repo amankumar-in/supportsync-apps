@@ -55,6 +55,9 @@ for (const m of members) for (const type of ['telehealth_video', 'telehealth_aud
   const [has] = await query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and type = $3 and deleted_at is null`, [agencyId, m.id, type]);
   if (!has) await createRecord(me, 'consent', { member_id: m.id, type, method: 'written', signed_on: agencyToday(me), signers: ['member'], signer_name: m.full_name, document_id: (await scan(m, type)).id }, { system: true });
 }
+// One document that waits for the member's signature, so that it can be sent during a visit.
+{ const m = members[1 % members.length]!; const esign = await import('../modules/documents/esign.js'); const [open] = await query(`select 1 from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('sent', 'viewed', 'partly_signed') limit 1`, [agencyId, m.id]);
+  if (!open) { const r = await esign.createRequest(me, { memberId: m.id, name: 'ZZTEST release of information', text: { title: 'ZZTEST release of information', body: 'ZZTEST I agree that this made-up agency shares made-up information.', footer: 'ZZTEST' }, signers: [{ kind: 'member', name: m.full_name, member_id: m.id }] } as never); await esign.sendRequest(me, r.id, { quiet: true }); } }
 const base = Number(process.env.SEED_AHEAD ?? 5);
 const book = async (member: string, minutesAhead: number, place: string, title: string) => { const at = new Date(now().getTime() + minutesAhead * 60_000); return String((await createEvent(me, { title, kind: 'appointment', member_id: member, staff_id: me.user.id, start_at: at.toISOString(), end_at: new Date(at.getTime() + 30 * 60_000).toISOString(), location_type: place }, { override_reason: 'Demonstration data' } as never)).event!.id); };
 /** Any short webm sound. Without it the sessions are made without a recording. */

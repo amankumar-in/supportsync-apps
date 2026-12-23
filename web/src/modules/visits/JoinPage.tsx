@@ -16,6 +16,7 @@ import { publicInfo, publicJoin, type PublicInfo, type Seat, type TwoLang } from
 import { useLocalMedia, type LocalMedia } from './devices';
 import { Precall, Video } from './parts';
 import { RoomView } from './RoomView';
+import { setDisplayTimeZone } from '../../lib/format';
 import { firstLang, visitStrings, type Lang, type VisitStrings } from './strings';
 import { LEAVE_NOW, useRoom, type Closing } from './useRoom';
 
@@ -43,6 +44,8 @@ export function VisitJoinPage() {
   const q = useQuery({ queryKey: ['visit-public', room, guest], queryFn: () => publicInfo(room, guest), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, refetchInterval: (query) => (['early', 'personal'].includes(query.state.data?.state ?? '') ? 20_000 : false) });
   const media = useLocalMedia(); const [step, setStep] = useState<'details' | 'check' | 'room'>('details'); const [details, setDetails] = useState<{ name: string; passcode?: string; consent?: 'accept' | 'ask' } | null>(null); const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [resume] = useState(() => stored(room)); const info = q.data;
   useEffect(() => { document.title = t.title; document.documentElement.lang = lang; }, [lang, t.title]);
+  // Times on this page are the agency's, like the time in the appointment's message.
+  const zone = q.data && 'timeZone' in q.data ? q.data.timeZone : undefined; useEffect(() => { if (zone) setDisplayTimeZone(zone); }, [zone]);
   // A seat taken earlier on this device (from the member website, or before a reload): straight to the device check.
   if (resume && info?.state === 'open' && step === 'details' && !details && stored(room)) setStep('check');
 

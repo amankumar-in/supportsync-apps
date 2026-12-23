@@ -51,6 +51,8 @@ p.vv-late { margin: 0; }
 .vv-log { list-style: none; margin: 0; padding: 0; }
 .vv-log li { display: grid; grid-template-columns: 160px minmax(0, 1fr) auto; gap: var(--ss-12); align-items: baseline; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
 .vv-log li:first-child { border-top: 0; }
+.vv-panel .vv-log li { grid-template-columns: minmax(0, 1fr) auto; }
+.vv-panel .vv-log time { grid-column: 1 / -1; }
 .vv-log time { color: var(--ss-none); font-size: var(--ss-text-small); }
 .vv-log .is-fix { color: var(--ss-warn); }
 
@@ -318,3 +320,5 @@ p.vv-late { margin: 0; }
 .vv-switch .cals-row { border-top: 0; }
 .vv-picks { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .vv-line { display: flex; align-items: center; gap: var(--ss-12); min-height: var(--ss-touch); }
+/* Reminders that pop up during a visit stand above the controls, so that nobody loses "Leave" or "Safety". */
+body:has(.vv-room) .ant-notification-bottomRight { margin-bottom: calc(var(--ss-48) * 2); }

@@ -40,7 +40,7 @@ async function reach(ctx: Ctx, visitId: string, recordingId: string): Promise<{ 
   if (!rec || !visit || !(await opens(ctx, visit))) throw notFound('Recording');
   const [shared] = await query(`select 1 from visit_recording_share where recording_id = $1 and user_id = $2`, [recordingId, ctx.user.id]);
   if (!shared) await staffVisit(ctx, visitId).catch((e) => { throw ifMissing(notFound('Recording'))(e); });
-  if (await waitsForMember(rec)) throw conflict('The member took back their agreement. Record what they want done with this part first.');
+  if (await waitsForMember(rec)) throw conflict('The member withdrew consent. Record what they want done with this part first.');
   return { visit, rec };
 }
 const runOf = (rec: Pick<Recording, 'capture_id' | 'visit_id'>) => (rec.capture_id ? captureOf(rec.visit_id, rec.capture_id) : Promise.resolve(null));
@@ -76,7 +76,7 @@ export async function settleWithdrawn(visit: VisitRow, captureId: string, choice
     for (const r of await query<{ id: string }>(`select id from visit_recording where visit_id = $1 and capture_id = $2 and deleted_at is null`, [visit.id, captureId])) await wipe(r.id, 'all', who.id, 'The member took back their agreement');
   }
   await writeLog(visit, { kind: choice === 'delete' ? 'withdrawn_deleted' : 'withdrawn_kept', label: who.name, userId: who.id });
-  await audit({ agencyId: visit.agency_id, userId: who.id, userName: who.name, action: 'visit.recording_withdrawn', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary: choice === 'delete' ? 'Agreement taken back: the part already recorded was deleted' : 'Agreement taken back: the part already recorded is kept', ip: 'visit' });
+  await audit({ agencyId: visit.agency_id, userId: who.id, userName: who.name, action: 'visit.recording_withdrawn', object: 'calendar_event', recordId: visit.event_id, recordLabel: 'Session', summary: choice === 'delete' ? 'Consent withdrawn: the part already recorded was deleted' : 'Consent withdrawn: the part already recorded is kept', ip: 'visit' });
 }
 export async function recordWithdrawnAnswer(ctx: Ctx, id: string, captureId: string, choice: 'keep' | 'delete') {
   const { visit } = await hostVisit(ctx, id); await settleWithdrawn(visit, captureId, choice, ctx.user); return recordings(ctx, id);
@@ -221,7 +221,7 @@ export async function shareRecording(ctx: Ctx, id: string, recordingId: string, 
 /** One recording on its own page, for a colleague it was shared with. */
 export async function oneRecording(ctx: Ctx, id: string, recordingId: string) {
   const { visit, rec } = await reach(ctx, id, recordingId); const words = await wordsOf(rec.agency_id, rec.id); const member = visit.member_id ? await getRecord(ctx, 'member', visit.member_id) : null;
-  return { visit_id: visit.id, member: member ? { id: member.id, name: member._name } : null, id: rec.id, seconds: rec.seconds, started_at: rec.started_at, recorded_by: rec.recorded_by_name, has_audio: !rec.audio_deleted_at, transcript: words?.segments ?? null, transcript_source: words?.source ?? null, transcript_version: words?.version ?? null, can: { download: may(ctx, 'recordings.download'), export: may(ctx, 'transcripts.export') } };
+  return { visit_id: visit.id, member: member ? { id: member.id, name: [member.first_name, member.last_name].filter(Boolean).join(' ') } : null, id: rec.id, seconds: rec.seconds, started_at: rec.started_at, recorded_by: rec.recorded_by_name, has_audio: !rec.audio_deleted_at, transcript: words?.segments ?? null, transcript_source: words?.source ?? null, transcript_version: words?.version ?? null, can: { download: may(ctx, 'recordings.download'), export: may(ctx, 'transcripts.export') } };
 }
 
 // ---------- Taking the words out ----------

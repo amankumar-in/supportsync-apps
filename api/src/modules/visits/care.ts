@@ -84,8 +84,8 @@ export async function startVisitNote(ctx: Ctx, id: string) {
   const audio = visit.modality === 'audio_only'; const here = visit.place === 'in_person';
   const [event] = here ? await query<{ location_type: string | null; appointment_type_id: string | null }>(`select location_type, appointment_type_id from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]) : [];
   const settings = (ctx.agency.settings?.billing ?? {}) as { posByContactMethod?: Record<string, string> };
-  // Place of service: 10 when the member is at home, otherwise the agency's code for the contact method (02 by default).
-  const pos = here ? (event?.location_type === 'member_home' ? '12' : null) : facts.checks.location?.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
+  // Place of service: 10 when the member is at home, otherwise the agency's code for the contact method (02 by default). Without a confirmed location it stays empty for the author to fill in.
+  const pos = here ? (event?.location_type === 'member_home' ? '12' : null) : !facts.checks.location ? null : facts.checks.location.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
   const { note } = await createNote(ctx, {
     member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: audio ? 'phone_contact' : 'care_coordination',
     service_date: facts.service_date, start_time: facts.start_time, end_time: facts.end_time, duration_minutes: facts.minutes || null, contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
