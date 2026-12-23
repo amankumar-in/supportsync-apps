@@ -17,7 +17,7 @@ export const WAY_LABEL: Record<string, string> = { edi_837p: 'Electronic file', 
 /** What kind of claim it is, in a word; an original claim to the first payer says nothing. */
 export const kindOf = (c: Pick<Claim, 'frequency' | 'payer_rank'>) => [c.frequency === '7' ? 'Replacement' : c.frequency === '8' ? 'Void' : null, Number(c.payer_rank ?? 1) === 2 ? 'Secondary' : Number(c.payer_rank ?? 1) > 2 ? 'Tertiary' : null].filter(Boolean).join(', ');
 
-export const ClaimTags = ({ claim }: { claim: Pick<Claim, 'status' | 'frequency' | 'payer_rank'> }) => <span className="bl-row"><PickTag list="claim_status" value={claim.status} />{kindOf(claim) && <span className="ss-quiet">{kindOf(claim)}</span>}</span>;
+export const ClaimTags = ({ claim }: { claim: Pick<Claim, 'status' | 'frequency' | 'payer_rank'> }) => <span className="bl-row"><PickTag list="claim_status" value={claim.status} />{kindOf(claim) && <Status tone="none">{kindOf(claim)}</Status>}</span>;
 
 /** The agency's own tags on a claim, in words. */
 export function ClaimTagList({ claim }: { claim: Pick<Claim, 'tags' | 'worked'> }) {

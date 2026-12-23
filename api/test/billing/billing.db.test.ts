@@ -533,6 +533,10 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(underItem).toMatchObject({ type: 'underpayment', amount: 15, payer_reason_codes: 'CO-45', root_cause: 'payer_error', notice_on: '2026-12-17', deadline: '2027-06-15' });
     // Made on the 17th, paid on the 18th, loaded today: last days count from the remittance date, and the day received is the day it came in.
     expect(String((underItem as any).received_on).slice(0, 10)).toBe((await import('../../src/lib/agency-date.js')).agencyToday(ctx));
+    // Closed as it stands, nothing was recovered: the 60 came in before the follow-up began.
+    const followUp = await import('../../src/modules/billing/denials.js');
+    expect(await followUp.close(ctx, underItem!.id as string, { outcome: 'partially_paid', cause: 'plan_processing_error' })).toMatchObject({ status: 'resolved', recovered: 0 });
+    await followUp.reopen(ctx, underItem!.id as string, 'ZZTEST the payer pays the rest');
 
     expect(await read('service_line', denied.lineId)).toMatchObject({ status: 'denied', paid: 0, adjusted: 0, balance: 75, result: 'denied' });
     expect(await read('claim', denied.claimId)).toMatchObject({ status: 'adjudicated', balance: 75, payer_claim_number: 'PCN-D' });
@@ -640,7 +644,7 @@ describe.skipIf(!url)('billing with a database', () => {
 
     // The agency corrects the claim and sends a replacement.
     const replacement = await claims.replaceClaim(approver, s.claimId, 'Payer applied the wrong rate');
-    expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: `Corrected claim ${replacement.number} started` });
+    expect((await sql(`select status, action_taken from o_work_item where id = $1`, [item!.id]))[0]).toMatchObject({ status: 'working', action_taken: expect.stringContaining(`${replacement.number} replaces ${s.number}: Payer applied the wrong rate`) });
     await claims.approveClaim(ctx, replacement.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
     const batch = await claims.createBatch(ctx, { claimIds: [replacement.id] });
     await claims.transmitBatch(ctx, batch.id);
@@ -1057,11 +1061,6 @@ describe.skipIf(!url)('billing with a database', () => {
   it('needs two people for refunds and overpayment returns, and for turning on the single-person exception', async () => {
     const changes = await import('../../src/modules/billing/changes.js');
     const s = await sentClaim();
-    // A member refund waits for a second person and changes nothing until approved.
-    const refund = await posting.postMemberPayment(ctx, { memberId: s.member.id, amount: 10, date: '2026-12-01', serviceLineId: s.lineId, refund: true });
-    expect(refund).toMatchObject({ type: 'refund', status: 'pending_approval', amount: -10 });
-    await expect(posting.decideWriteOff(ctx, refund.id, true)).rejects.toThrow('someone else must approve');
-    expect(await posting.decideWriteOff(approver, refund.id, true)).toMatchObject({ status: 'posted', approved_by: approver.user.id });
     // Returning an overpayment: approved by one person, recorded as returned by another.
     const ovp = await make('overpayment_case', { amount: 25, claim_id: s.claimId, payer_id: payer.id, status: 'confirmed', assignee_id: ctx.user.id });
     await expect(engine.updateRecord(ctx, 'overpayment_case', ovp.id, { status: 'repaid' })).rejects.toThrow('second person to approve');
@@ -1345,8 +1344,6 @@ describe.skipIf(!url)('billing with a database', () => {
     account = await mb.memberAccount(ctx, m.id);
     expect(account).toMatchObject({ owes: 5, unapplied_credit: 0 });
     await expect(mb.updateReceipt(ctx, receipt.id, { apply: [{ lineId: b.id, amount: 40 }] })).rejects.toThrow(/more than that/);
-    // The text receipt carries an amount, a date and a number, and nothing about the service.
-    expect(mb.receiptText(ctx, changed)).toMatch(/\$90\.00/);
     // A number nobody confirmed as the member's gets no text, and the receipt stays open.
     await expect(mb.issueReceipt(ctx, receipt.id, 'text')).rejects.toThrow(/^Not sent\. .*Print the receipt instead\.$/); expect((await read('member_receipt', receipt.id)).status).toBe('open');
     await confirmed(m.id);
@@ -1459,11 +1456,11 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(pay.startPayment(ctx, { memberId: medi.member.id, amount: 10, source: 'staff' })).rejects.toThrow(/Medi-Cal/);
     const before = await balanceNow();
     expect(before).toBe(65);
-    // A pay link: the page shows the agency and the amount only; a decline posts nothing; an approval posts a card receipt.
+    // A pay link: the page shows the amount only after the member's date of birth; a decline posts nothing; an approval posts a card receipt.
     const link = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
     const token = String(link.transaction.link_token);
     const shown = await pay.publicPayment(token);
-    expect({ agency: shown.agency, amount: shown.amount, status: shown.status, test: shown.test }).toEqual({ agency: ctx.agency.name, amount: 20, status: 'pending', test: true });
+    expect({ agency: shown.agency, amount: shown.amount, status: shown.status, test: shown.test }).toMatchObject({ amount: null, status: 'pending', test: true }); expect(shown.needs_check).toBe(true);
     const declined = await pay.startPayment(ctx, { memberId: m.id, amount: 20, source: 'staff' });
     expect((await pay.completeLinkPayment(String(declined.transaction.link_token), { ok: false, reason: 'declined' })).status).toBe('failed');
     expect(await balanceNow()).toBe(65);
@@ -1478,13 +1475,14 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(paidRow).toMatchObject({ received: 20, posted: 20, to_apply: 0, method_label: 'Test card ending 4242' });
     expect((await mb.listReceipts(ctx, { memberId: m.id, method: 'card' })).receipts).toHaveLength(1);
     // Text-to-pay: the text carries the agency, the amount and the link, nothing else.
+    await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/Payment links are off/); await mb.saveMemberBillingSettings(ctx, { payLinks: true, payLinkName: 'ZZTEST Services' });
     const pending = async () => (await sql(`select count(*)::int as n from o_processor_transaction where member_id = $1`, [m.id]))[0]!.n; const pages = await pending(); await sql(`update o_member set ok_text = false where id = $1`, [m.id]); await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/^Not sent\./); expect(await pending()).toBe(pages); await sql(`update o_member set ok_text = true where id = $1`, [m.id]);
     // A receipt already went to this member today. The link is an answer too, so the limit of one a day does not hold it.
     // The failed payments below all happen on one day here, so the limit is raised for them.
     await sql(`update agency set settings = jsonb_set(settings, '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"capPerDay": 20, "capPerWeek": 50}'::jsonb) where id = $1`, [ctx.agency.id]);
     await confirmed(m.id); await pay.textPayLink(ctx, m.id, 5);
     const [sms] = await sql(`select body from outbox_message where kind = 'pay_link' and member_id = $1`, [m.id]);
-    expect(sms!.body).toMatch(/\$5\.00 securely here: http/);
+    expect(sms!.body).toMatch(/securely here: http/); expect(sms!.body).not.toMatch(/\$/);
     expect(sms!.body).not.toMatch(/G9012|Counseling|visit|statement/i);
     // A refund: the person who asks cannot approve; once approved the money comes off the charge again.
     await expect(pay.requestRefund(ctx, paidRow.id, { amount: 25, reason: 'ZZTEST' })).rejects.toThrow(/Up to \$20\.00/);

@@ -65,9 +65,13 @@ export interface BillingSettings {
   /** Reason codes this agency's plans use for "paid under the case rate". Starts empty; built from real remittances. */
   caseRateCarcs: string[];
   autoPost: boolean;
+  /** Payers whose remittances post by themselves, or never do, whatever `autoPost` says. */
+  autoPostPayers: Record<string, boolean>;
   autoSecondary: boolean;
   overpaymentReturnDays: number;
   noResponseDays: number;
+  /** Ask payers by itself about sent claims without a decision after this many days, and once a week from then on. Empty: only when a person asks. */
+  statusCheckAfterDays: number | null;
   claimsPerBatch: number;
   /** Check eligibility for every member with unbilled charges on a schedule. */
   unbilledEligibility: 'off' | 'daily' | 'weekly';
@@ -95,7 +99,7 @@ export const defaultSettings: BillingSettings = {
   separationOfDuty: true, documenterCannotApprove: false, singlePersonException: EXCEPTION_OFF, denialCategoryMap: {}, chargePolicy: 'contract',
   telehealthMethods: ['phone', 'video', 'text', 'email'], outreachNoteTypes: ['outreach'], eligibilityWindow: 'service_date', billUnreachedAttempts: false,
   filingWarnDays: 30, holdEscalationDays: 7, claimTargetDays: 7, chargeApproval: false, confirmNoteUnits: false, maxLinesPerClaim: 50, underpaymentTolerance: 0.01, contractualCarcs: defaultContractualCarcs, caseRateCarcs: [],
-  autoPost: false, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
+  autoPost: false, autoPostPayers: {}, autoSecondary: true, overpaymentReturnDays: 60, noResponseDays: 30, statusCheckAfterDays: null, claimsPerBatch: 100, unbilledEligibility: 'off', unbilledEligibilityLastRun: null, followUpOwnerId: null, followUpWarnDays: 14, writeOffSeniorAbove: null, facility: {}, posByContactMethod: { phone: '02', video: '02', text: '02', email: '02', street: '27', home: '12', in_person_home: '12' },
   edi: { senderId: null, senderQualifier: 'ZZ', submitterName: null, submitterId: null, contactName: null, contactPhone: null, contactEmail: null, usageIndicator: 'T', transport: 'download' },
 };
 

@@ -7,7 +7,7 @@
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { priorBalances } from '../migration/project.js';
 import { mine, mineOf } from './access.js';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -38,10 +38,14 @@ export interface MemberBillingSettings {
   paymentOptions: string;
   /** 'test' switches on the test card processor, which moves no money. A real processor is connected by the platform, not here. */
   processor: 'none' | 'test';
+  /** Members can be sent a link to pay. The page says `payLinkName` and nothing else until the person has given the member's date of birth. */
+  payLinks: boolean; payLinkName: string;
+  /** Payment plans: whether members may start one themselves, and the limits for everybody. 0: no smallest total. */
+  memberPlans: boolean; planMinPayment: number; planMaxMonths: number; planMinTotal: number;
 }
 export const defaultMemberBilling: MemberBillingSettings = {
   on: false, classes: [], statementCycleDays: 30, minimumBalance: 5,
-  messages: { current: '', d31: '', d61: '', d91: '', d121: '' }, defaultMessage: 'Thank you. Please call us if you have a question about this statement.', paymentOptions: '', processor: 'none',
+  messages: { current: '', d31: '', d61: '', d91: '', d121: '' }, defaultMessage: 'Thank you. Please call us if you have a question about this statement.', paymentOptions: '', processor: 'none', payLinks: false, payLinkName: '', memberPlans: false, planMinPayment: 5, planMaxMonths: 12, planMinTotal: 0,
 };
 export const memberBillingSettings = (ctx: Ctx): MemberBillingSettings => {
   const saved = ((billingSettings(ctx) as unknown as { memberBilling?: Partial<MemberBillingSettings> }).memberBilling ?? {});
@@ -61,9 +65,20 @@ export async function saveMemberBillingSettings(ctx: Ctx, patch: Partial<MemberB
   if (!(next.minimumBalance >= 0)) throw badRequest('The smallest balance for a statement cannot be below zero.');
   if (!['none', 'test'].includes(next.processor)) throw badRequest('Choose no processor or the test processor.');
   if (next.on && !next.classes.length) throw badRequest('Choose at least one kind of balance the agency bills to members, or leave member billing off.');
+  next.payLinkName = next.payLinkName.trim(); if (next.payLinks && next.payLinkName.length < 2) throw fieldError('payLinkName', 'Enter the name that members see on the payment page.');
+  if (!(next.planMinPayment > 0)) throw fieldError('planMinPayment', 'Enter an amount above zero.'); if (!(next.planMinTotal >= 0)) throw fieldError('planMinTotal', 'Enter zero or more.');
+  if (!Number.isInteger(next.planMaxMonths) || next.planMaxMonths < 1 || next.planMaxMonths > 60) throw fieldError('planMaxMonths', 'Enter 1 to 60 months.');
   await saveBillingSettings(ctx, { memberBilling: next } as never);
   return next;
 }
+
+/** One change of a member's money at a time: two people, or a card answer and a person, never post or use the same money twice. All of it is saved, or nothing. */
+export const moneyAtOnce = <T>(ctx: Ctx, memberIds: string[], run: () => Promise<T>): Promise<T> => atOnce(async () => {
+  for (const id of [...new Set(memberIds)].sort()) await query('select pg_advisory_xact_lock(hashtext($1))', [`member-money:${ctx.agency.id}:${id}`]);
+  return run();
+});
+const memberOf = async (ctx: Ctx, object: string, id: string): Promise<string[]> => [String((await get(ctx, object, id)).member_id)];
+const dollars = (v: number) => `$${v.toFixed(2)}`;
 
 // ---------- The Medi-Cal rule ----------
 
@@ -80,7 +95,7 @@ export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; 
        and coalesce(c.status, 'active') <> 'inactive' and (c.effective_date is null or c.effective_date <= $3) and (c.end_date is null or c.end_date >= $3) limit 1`, [ctx.agency.id, input.memberId, input.date, MEDI_CAL_PAYERS]);
   if (payer && MEDI_CAL_PAYERS.includes(String(payer.type))) return { code: 'medi_cal', message: `${payer.name} is a Medi-Cal payer. A Medi-Cal member cannot be billed for a covered service: no balance, copay, fee or collection.` };
   if (program && MEDI_CAL_PROGRAMS.includes(String(program.type))) return { code: 'medi_cal', message: `${program.name} is a Medi-Cal benefit. A member cannot be billed for it: no balance, copay, fee or collection.` };
-  if (coverage[0]) return { code: 'medi_cal', message: `The member had Medi-Cal (${coverage[0].name}) on ${input.date}. A Medi-Cal member cannot be billed for a covered service, and a member who also has Medicare cannot be billed Medicare cost sharing.` };
+  if (coverage[0]) return { code: 'medi_cal', message: `The member had Medi-Cal (${coverage[0].name}) on ${onDay(input.date, 'en-US')}. A Medi-Cal member cannot be billed for a covered service, and a member who also has Medicare cannot be billed Medicare cost sharing.` };
   const settings = memberBillingSettings(ctx);
   if (!settings.on) return { code: 'off', message: 'Member billing is off for this agency. An administrator switches it on in Billing setup, under Member billing.' };
   const cls = input.financialClass ?? classOfPayer(payer);
@@ -125,11 +140,13 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
   const open = owed.filter((l) => l.owes > 0.005);
   const aging = Object.fromEntries(AGING_BUCKETS.map((b) => [b, round2(open.filter((l) => l.bucket === b).reduce((s, l) => s + l.owes, 0))])) as Record<AgingBucket, number>;
   const owes = round2(open.reduce((s, l) => s + l.owes, 0));
-  const unapplied = round2(credit?.total ?? 0); const prior = await priorBalances(ctx.agency.id, memberId);
+  // Credit that a refund was asked for is set aside: nobody can use it twice.
+  const [aside] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_member_refund where agency_id = $1 and deleted_at is null and member_id = $2 and status in ('requested', 'approved')`, [ctx.agency.id, memberId]);
+  const unapplied = round2((credit?.total ?? 0) - (aside?.total ?? 0)); const prior = await priorBalances(ctx.agency.id, memberId);
   return {
     prior_balances: prior, prior_total: round2(prior.reduce((s, p) => s + p.amount, 0)),
-    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
-    settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, balance: round2(owes - unapplied), aging,
+    member: { id: member.id, number: member.number, name: `${member.first_name} ${member.last_name}`, list_name: `${member.last_name}, ${member.first_name}`, statement_hold: Boolean(member.statement_hold), statement_hold_reason: (member.statement_hold_reason as string) ?? null },
+    settings: { on: memberBillingSettings(ctx).on }, owes, unapplied_credit: unapplied, refund_pending: round2(aside?.total ?? 0), balance: round2(owes - unapplied), aging,
     lines: owed.filter((l) => l.owes > 0.005 || l.paid_by_member !== 0), not_billable: owed.filter((l) => l.blocked && l.share !== 0).map((l) => ({ id: l.id, number: l.number, service_date: l.service_date, amount: l.share, why: l.blocked })),
     can_take: canTake(ctx),
   };
@@ -150,7 +167,7 @@ export async function memberAccounts(ctx: Ctx) {
     const a = await memberAccount(ctx, member_id);
     if (Math.abs(a.owes) < 0.005 && Math.abs(a.unapplied_credit) < 0.005 && !a.prior_balances.length) continue;
     const oldest = a.lines.filter((l) => l.owes > 0.005).reduce((m, l) => Math.max(m, l.age_days), 0);
-    accounts.push({ member_id, number: a.member.number, name: a.member.name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, prior_total: a.prior_total, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
+    accounts.push({ member_id, number: a.member.number, name: a.member.list_name, owes: a.owes, unapplied_credit: a.unapplied_credit, balance: a.balance, prior_total: a.prior_total, oldest_days: oldest, bucket: bucketOf(oldest), charges: a.lines.filter((l) => l.owes > 0.005).length, statement_hold: a.member.statement_hold });
   }
   accounts.sort((x, y) => y.balance - x.balance);
   return { on: true, can_take: canTake(ctx), can_set_up: canSetUp(ctx), accounts, totals: { owes: round2(accounts.reduce((s, a) => s + a.owes, 0)), unapplied: round2(accounts.reduce((s, a) => s + a.unapplied_credit, 0)) } };
@@ -170,11 +187,18 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   const { abnOnFile, medicareCoverageOn } = await import('./medicare.js');
   const day = String(isoDate(line.service_date));
   if ((await medicareCoverageOn(ctx, line.member_id, day)) && !(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, day))) throw badRequest('The member has Medicare Part B on the date of service. Billing the member needs a signed Advance Beneficiary Notice (ABN) on file for this service. Add the ABN on the member’s billing tab.');
-  const amount = input.amount ?? n(line.charge);
-  if (!(amount > 0)) throw badRequest(input.financialClass === 'sliding_fee' ? 'Enter the sliding-fee amount the member is charged.' : 'The charge has no amount. Enter what the member is charged.');
+  // Where the agency has scales, a sliding fee is what the member was measured at for the date of service, and never a typed amount.
+  const { hasScales, slidingFeeOn, slidingShare } = await import('./sliding-fee.js'); const found = input.financialClass === 'sliding_fee' ? await slidingFeeOn(ctx, String(line.member_id), day) : null;
+  if (input.financialClass === 'sliding_fee' && !found && (await hasScales(ctx))) throw badRequest(`The member has no sliding fee for ${onDay(day, 'en-US')}. Set it on their account first.`);
+  if (found && !(n(line.charge) > 0)) throw badRequest('The charge has no amount, so the sliding fee cannot be worked out. Enter its price first.');
+  const worked = found ? slidingShare(found.band, n(line.charge)) : null;
+  if (worked !== null && input.amount !== null && input.amount !== undefined && Math.abs(input.amount - worked) > 0.005) throw fieldError('amount', `The member’s sliding fee for this charge is ${dollars(worked)} (${found!.number}).`);
+  const amount = worked ?? input.amount ?? n(line.charge);
+  if (worked === null && !(amount > 0)) throw badRequest(input.financialClass === 'sliding_fee' ? 'Enter the sliding-fee amount the member is charged.' : 'The charge has no amount. Enter what the member is charged.');
   if (input.financialClass === 'sliding_fee' && line.charge !== null && amount > n(line.charge) + 0.005) throw badRequest('A sliding fee cannot be more than the full charge.');
-  const overrides = [...(Array.isArray(line.overrides) ? (line.overrides as Row[]) : []).filter((o) => o.code !== 'manual_price'), { code: 'manual_price', by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: `Billed to the member: ${input.reason.trim()}` }];
-  return update(ctx, 'service_line', lineId, { self_pay: true, financial_class: input.financialClass, status: 'member_bill', charge: amount, balance: round2(amount - n(line.paid) - n(line.adjusted)), expected: amount, hold_reason: null, hold_detail: null, overrides }, `Billed to the member (${CLASS_LABEL[input.financialClass]}): ${input.reason.trim()}`);
+  const overrides = [...(Array.isArray(line.overrides) ? (line.overrides as Row[]) : []).filter((o) => o.code !== 'manual_price'), { code: 'manual_price', by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason: `Billed to the member: ${input.reason.trim()}${found ? ` (${found.number}, full charge ${dollars(n(line.charge))})` : ''}` }];
+  // What stood in the way of a claim to the payer says nothing about a charge the member pays.
+  return update(ctx, 'service_line', lineId, { self_pay: true, financial_class: input.financialClass, status: amount > 0.005 ? 'member_bill' : 'paid', charge: amount, balance: round2(amount - n(line.paid) - n(line.adjusted)), expected: amount, hold_reason: null, hold_detail: null, overrides, ...(line.check_results ? { check_results: { ...(line.check_results as Row), findings: [] } } : {}) }, `Billed to the member (${CLASS_LABEL[input.financialClass]}): ${input.reason.trim()}`);
 }
 
 /** Puts a self-pay charge back with the payer's charges, when nothing has been paid on it. */
@@ -232,7 +256,7 @@ async function allocate(ctx: Ctx, memberId: string, amount: number, asked: Recei
     for (const a of asked.filter((x) => x.amount > 0)) {
       const line = account.lines.find((l) => l.id === a.lineId);
       if (!line) { const real = await find(ctx, 'service_line', a.lineId); if (real && real.member_id === memberId) await assertLineBillable(ctx, real); throw badRequest('One of the charges chosen has nothing owed by this member.'); }
-      if (a.amount > line.owes + 0.005) throw badRequest(`${line.number} has ${line.owes.toFixed(2)} owed by the member; ${a.amount.toFixed(2)} is more than that. Put the rest toward another charge or leave it as credit.`);
+      if (a.amount > line.owes + 0.005) throw badRequest(`${line.number} has ${dollars(line.owes)} owed by the member; ${dollars(a.amount)} is more than that. Put the rest toward another charge or leave it as credit.`);
       if (a.amount > left + 0.005) throw badRequest('The amounts put toward charges add up to more than the payment.');
       applied.push({ line_id: line.id, number: line.number, amount: round2(a.amount) }); left = round2(left - a.amount);
     }
@@ -270,7 +294,8 @@ async function unpost(ctx: Ctx, receipt: Row, why: string): Promise<void> {
   }
 }
 
-export async function createReceipt(ctx: Ctx, input: ReceiptInput): Promise<RecordRow> {
+export const createReceipt = (ctx: Ctx, input: ReceiptInput): Promise<RecordRow> => moneyAtOnce(ctx, [input.memberId], () => makeReceipt(ctx, input));
+async function makeReceipt(ctx: Ctx, input: ReceiptInput): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   if (!memberBillingSettings(ctx).on) throw badRequest('Member billing is off for this agency. An administrator switches it on in Billing setup, under Member billing.');
   if (!(input.amount > 0)) throw badRequest('Enter the amount received.');
@@ -293,7 +318,9 @@ export async function createReceipt(ctx: Ctx, input: ReceiptInput): Promise<Reco
 }
 
 /** Changes a receipt that has not been given to the member. A change of amount or charges re-posts its ledger entries. */
-export async function updateReceipt(ctx: Ctx, id: string, patch: Partial<Omit<ReceiptInput, 'memberId' | 'processorReference'>>): Promise<RecordRow> {
+type ReceiptPatch = Partial<Omit<ReceiptInput, 'memberId' | 'processorReference'>>;
+export const updateReceipt = async (ctx: Ctx, id: string, patch: ReceiptPatch): Promise<RecordRow> => moneyAtOnce(ctx, await memberOf(ctx, 'member_receipt', id), () => changeReceipt(ctx, id, patch));
+async function changeReceipt(ctx: Ctx, id: string, patch: ReceiptPatch): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
   if (receipt.status !== 'open') throw badRequest(receipt.status === 'voided' ? 'A voided receipt cannot be changed.' : 'This receipt was given to the member, so it can no longer be changed. Void it and make a new one.');
@@ -321,6 +348,8 @@ export async function updateReceipt(ctx: Ctx, id: string, patch: Partial<Omit<Re
     Object.assign(data, { amount: round2(amount), received_on: receivedOn, applied, unapplied: round2(unapplied) });
     const saved = await update(ctx, 'member_receipt', id, data, 'Receipt changed');
     await post(ctx, saved, applied, unapplied);
+    // Thrown inside the transaction, so nothing of the change stays.
+    if ((await memberAccount(ctx, String(receipt.member_id))).unapplied_credit < -0.005 && unapplied < n(receipt.unapplied)) throw badRequest('Credit from this receipt was already used, or a refund of it was asked for. Take that back first.');
     return saved;
   }
   const method = String(data.method ?? receipt.method); const reference = data.reference === undefined ? receipt.reference : data.reference;
@@ -328,11 +357,7 @@ export async function updateReceipt(ctx: Ctx, id: string, patch: Partial<Omit<Re
   return Object.keys(data).length ? update(ctx, 'member_receipt', id, data, 'Receipt changed') : receipt;
 }
 
-const onDay = (value: unknown, locale: string) => new Date(`${isoDate(value)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-/** The printed receipt. */
-export function receiptText(ctx: Ctx, receipt: Row): string {
-  return `Receipt ${receipt.number}\n\n${ctx.agency.name} received $${n(receipt.amount).toFixed(2)} on ${onDay(receipt.received_on, 'en-US')}. Thank you.\n\nIf you have a question about this payment, please call us.`;
-}
+export const onDay = (value: unknown, locale: string) => new Date(`${isoDate(value)}T12:00:00Z`).toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 /** The same by text or email: an amount, a date and a number, and nothing about health. The agency's name is added when it is sent. */
 const receiptWords = (receipt: Row) => ({
   en: `We received $${n(receipt.amount).toFixed(2)} on ${onDay(receipt.received_on, 'en-US')}. Receipt ${receipt.number}. Thank you.`,
@@ -355,7 +380,8 @@ export async function issueReceipt(ctx: Ctx, id: string, how: 'print' | 'email' 
 }
 
 /** Voids a receipt: it keeps its number and every ledger entry it made is reversed. */
-export async function voidReceipt(ctx: Ctx, id: string, comment: string): Promise<RecordRow> {
+export const voidReceipt = async (ctx: Ctx, id: string, comment: string): Promise<RecordRow> => moneyAtOnce(ctx, await memberOf(ctx, 'member_receipt', id), () => voidIt(ctx, id, comment));
+async function voidIt(ctx: Ctx, id: string, comment: string): Promise<RecordRow> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to take payments.');
   const receipt = await get(ctx, 'member_receipt', id);
   if (receipt.status === 'voided') throw badRequest('This receipt is already voided.');
@@ -363,16 +389,18 @@ export async function voidReceipt(ctx: Ctx, id: string, comment: string): Promis
   // Money that was really handed over and is now given back is a refund, which needs a second person; a void is for a receipt made in error.
   if (receipt.status === 'issued' && twoPeopleRequired(ctx) && receipt.received_by === ctx.user.id) throw forbidden('You took this payment and the receipt was given to the member, so someone else must void it.');
   await assertTillOpen(ctx, String(receipt.method), String(isoDate(receipt.received_on)), String(receipt.received_by ?? ctx.user.id));
+  const back = (await standing(ctx, receipt)).get('')?.total ?? 0; if (back > (await memberAccount(ctx, String(receipt.member_id))).unapplied_credit + 0.005) throw badRequest('Credit from this receipt was already used, or a refund of it was asked for. Take that back first.');
   await unpost(ctx, receipt, `receipt voided: ${comment.trim()}`);
   return update(ctx, 'member_receipt', id, { status: 'voided', voided_at: now().toISOString(), voided_by: ctx.user.id, void_reason: comment.trim().slice(0, 300), unapplied: 0 }, `Receipt voided: ${comment.trim()}`);
 }
 
 /** Moves money a member paid on a charge (for example a copay the payer later covered) into their unapplied credit. */
-export async function detachPayment(ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> {
+export const detachPayment = async (ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> => moneyAtOnce(ctx, await memberOf(ctx, 'service_line', lineId), () => takeOff(ctx, lineId, amount, reason));
+async function takeOff(ctx: Ctx, lineId: string, amount: number, reason: string): Promise<{ credit: number }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to post payments.');
   const line = await get(ctx, 'service_line', lineId);
-  const [paid] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and service_line_id = $2 and status = 'posted' and type = 'patient_payment'`, [ctx.agency.id, lineId]);
-  if (!(amount > 0) || amount > round2(paid?.total ?? 0) + 0.005) throw badRequest(`The member has paid ${round2(paid?.total ?? 0).toFixed(2)} on this charge. Enter an amount up to that.`);
+  const [paid] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from o_billing_transaction where agency_id = $1 and deleted_at is null and service_line_id = $2 and status = 'posted' and type in ('patient_payment', 'refund')`, [ctx.agency.id, lineId]);
+  if (!(amount > 0) || amount > round2(paid?.total ?? 0) + 0.005) throw badRequest(`The member has paid ${dollars(round2(paid?.total ?? 0))} on this charge. Enter an amount up to that.`);
   if (!reason.trim()) throw badRequest('Say why the payment is taken off this charge.');
   const day = today(ctx); await assertPeriodOpen(ctx, day);
   await entry(ctx, { type: 'patient_payment', amount: round2(-amount), posted_on: day, member_id: line.member_id, service_line_id: line.id, claim_id: line.claim_id ?? null, reason_text: `Moved to the member’s credit: ${reason.trim()}`.slice(0, 250) });
@@ -382,11 +410,13 @@ export async function detachPayment(ctx: Ctx, lineId: string, amount: number, re
 }
 
 /** Moves unapplied credit to another member's account. Neither account names the other member: the entries carry a shared reference. */
-export async function transferCredit(ctx: Ctx, i: { from_member_id: string; to_member_id: string; amount: number; reason: string }) {
+interface Transfer { from_member_id: string; to_member_id: string; amount: number; reason: string }
+export const transferCredit = (ctx: Ctx, i: Transfer) => moneyAtOnce(ctx, [i.from_member_id, i.to_member_id], () => moveCredit(ctx, i));
+async function moveCredit(ctx: Ctx, i: Transfer) {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to post payments.');
   if (i.from_member_id === i.to_member_id) throw fieldError('to_member_id', 'Choose a different member.');
   const from = await memberAccount(ctx, i.from_member_id); const to = await memberAccount(ctx, i.to_member_id); const amount = round2(i.amount);
-  if (amount > from.unapplied_credit + 0.005) throw fieldError('amount', `The member has ${from.unapplied_credit.toFixed(2)} of credit. Enter an amount up to that.`);
+  if (amount > from.unapplied_credit + 0.005) throw fieldError('amount', `The member has ${dollars(from.unapplied_credit)} of credit. Enter an amount up to that.`);
   const day = today(ctx); await assertPeriodOpen(ctx, day); const reference = `TR-${crypto.randomUUID().slice(0, 8).toUpperCase()}`; const base = { type: 'member_credit', posted_on: day, reference };
   await entry(ctx, { ...base, amount: round2(-amount), member_id: i.from_member_id, reason_text: `Transferred to another account: ${i.reason}`.slice(0, 250) });
   await entry(ctx, { ...base, amount, member_id: i.to_member_id, reason_text: `Transferred from another account: ${i.reason}`.slice(0, 250) });
@@ -394,13 +424,14 @@ export async function transferCredit(ctx: Ctx, i: { from_member_id: string; to_m
 }
 
 /** Puts unapplied credit toward a charge the member owes on. */
-export async function applyCredit(ctx: Ctx, memberId: string, lineId: string, amount: number): Promise<{ credit: number }> {
+export const applyCredit = (ctx: Ctx, memberId: string, lineId: string, amount: number): Promise<{ credit: number }> => moneyAtOnce(ctx, [memberId], () => useCredit(ctx, memberId, lineId, amount));
+async function useCredit(ctx: Ctx, memberId: string, lineId: string, amount: number): Promise<{ credit: number }> {
   if (!canTake(ctx)) throw forbidden('Your role does not allow you to post payments.');
   const account = await memberAccount(ctx, memberId);
   const line = account.lines.find((l) => l.id === lineId);
   if (!line || line.owes <= 0.005) throw badRequest('The member owes nothing on that charge.');
-  if (!(amount > 0) || amount > account.unapplied_credit + 0.005) throw badRequest(`The member has ${account.unapplied_credit.toFixed(2)} of credit. Enter an amount up to that.`);
-  if (amount > line.owes + 0.005) throw badRequest(`${line.number} has ${line.owes.toFixed(2)} owed by the member. Enter an amount up to that.`);
+  if (!(amount > 0) || amount > account.unapplied_credit + 0.005) throw badRequest(`The member has ${dollars(account.unapplied_credit)} of credit. Enter an amount up to that.`);
+  if (amount > line.owes + 0.005) throw badRequest(`${line.number} has ${dollars(line.owes)} owed by the member. Enter an amount up to that.`);
   const real = await get(ctx, 'service_line', lineId);
   await assertLineBillable(ctx, real);
   const day = today(ctx); await assertPeriodOpen(ctx, day);
@@ -423,7 +454,7 @@ export async function listReceipts(ctx: Ctx, filter: { memberId?: string | null;
   if (filter.q?.trim()) add(`(t.number ilike ? or t.reference ilike $${params.length + 2} or exists (select 1 from o_member m where m.id = t.member_id and (m.first_name || ' ' || m.last_name) ilike $${params.length + 2}))`, `%${filter.q.trim()}%`);
   where.push(mine(ctx, 'member_receipt', 't.id', params, 1));
   const list = await rows(ctx, 'member_receipt', where.join(' and '), params, 'order by t.received_on desc, t.number desc limit 500');
-  const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, first_name || ' ' || last_name as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
+  const members = list.length ? await query<{ id: string; name: string; number: string }>(`select id, concat_ws(', ', last_name, first_name) as name, number from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(list.map((r) => r.member_id))]]) : [];
   const standing = list.filter((r) => r.status !== 'voided');
   return {
     receipts: list.map((r) => ({ ...r, received_on: isoDate(r.received_on), amount: n(r.amount), unapplied: n(r.unapplied), member_name: members.find((m) => m.id === r.member_id)?.name ?? '', member_number: members.find((m) => m.id === r.member_id)?.number ?? '' })),
@@ -436,15 +467,15 @@ export async function listReceipts(ctx: Ctx, filter: { memberId?: string | null;
 const TILL_METHODS = ['cash', 'check', 'money_order'] as const;
 
 /** Once a person's till for a day is counted and closed, no cash, check or money order is added to that day or changed in it. */
-async function assertTillOpen(ctx: Ctx, method: string, day: string, userId: string = ctx.user.id): Promise<void> {
+export async function assertTillOpen(ctx: Ctx, method: string, day: string, userId: string = ctx.user.id): Promise<void> {
   if (!(TILL_METHODS as readonly string[]).includes(method)) return;
   const [count] = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at desc limit 1');
-  if (count?.status === 'closed') throw badRequest(`The till for ${day} is counted and closed (${count.number}). A supervisor can reopen it; otherwise date the receipt on the next open day.`);
+  if (count?.status === 'closed') throw badRequest(`The till for ${onDay(day, 'en-US')} is counted and closed (${count.number}). A supervisor can reopen it; otherwise date the receipt on the next open day.`);
 }
 
 /** A second person reopens a closed till so a receipt can be added or corrected; it is then counted and closed again. */
 export async function reopenTill(ctx: Ctx, countId: string, reason: string): Promise<RecordRow> {
-  if (!ctx.can('billing.approve') && !ctx.can('setup.agency')) throw forbidden('Reopening a till needs a supervisor or administrator.');
+  if (!ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('Reopening a till needs a supervisor or administrator.');
   const count = await get(ctx, 'till_count', countId);
   if (count.status !== 'closed') throw badRequest('This till is not closed.');
   if (twoPeopleRequired(ctx) && count.user_id === ctx.user.id) throw forbidden('You counted this till, so someone else must reopen it.');
@@ -456,13 +487,18 @@ export async function reopenTill(ctx: Ctx, countId: string, reason: string): Pro
 export async function tillFor(ctx: Ctx, input: { userId?: string | null; day?: string | null }) {
   if (!canSee(ctx)) throw forbidden('Your role does not include member accounts.');
   const userId = input.userId ?? ctx.user.id; const day = input.day ?? today(ctx);
-  if (userId !== ctx.user.id && !ctx.can('billing.approve') && !ctx.can('setup.agency')) throw forbidden('You can see your own till. A supervisor or administrator can see someone else’s.');
+  if (userId !== ctx.user.id && !ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('You can see your own till. A supervisor or administrator can see someone else’s.');
   const receipts = await rows(ctx, 'member_receipt', `t.received_by = $2 and t.received_on = $3 and t.status <> 'voided' and t.method = any($4::text[])`, [userId, day, TILL_METHODS], 'order by t.number asc');
   const expected = Object.fromEntries(TILL_METHODS.map((m) => [m, round2(receipts.filter((r) => r.method === m).reduce((s, r) => s + n(r.amount), 0))])) as Record<(typeof TILL_METHODS)[number], number>;
+  // Cash given back to a member that day left the same drawer.
+  const given = await rows(ctx, 'member_refund', `t.status = 'sent' and t.method = 'cash' and t.sent_by = $2 and t.sent_on = $3`, [userId, day], 'order by t.number');
+  expected.cash = round2(expected.cash - given.reduce((s, r) => s + n(r.amount), 0));
+  // The person who took the money knows whose it was; a name outside their members stays out.
+  const open = await mineOf(ctx, 'member', receipts.map((r) => String(r.member_id))); const names = receipts.length ? await query<{ id: string; name: string }>(`select id, concat_ws(', ', last_name, first_name) as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, receipts.map((r) => r.member_id).filter((id) => open.has(String(id)))]) : [];
   const [last] = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at desc limit 1');
   const count = last?.status === 'closed' ? last : null;
   const counts = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at asc');
-  return { user_id: userId, day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.approve') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null })), count: count ?? null };
+  return { user_id: userId, can_choose: ctx.can('billing.write_off') || ctx.can('setup.agency'), day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.write_off') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null, member: names.find((m) => m.id === r.member_id) ?? null })), refunds: given.map((r) => ({ id: String(r.id), number: String(r.number), amount: n(r.amount) })), count: count ?? null };
 }
 
 /** Closes the day: the counted money against what the receipts say. A difference must be explained. */
@@ -474,7 +510,7 @@ export async function closeTill(ctx: Ctx, input: { day?: string | null; counted:
   for (const m of TILL_METHODS) if (!(input.counted[m] >= 0)) throw badRequest('Enter what was counted for cash, checks and money orders (0 where there was none).');
   const counted = round2(input.counted.cash + input.counted.check + input.counted.money_order);
   const difference = round2(counted - till.expected_total);
-  if (Math.abs(difference) > 0.005 && !input.explanation?.trim()) throw badRequest(`The count is ${Math.abs(difference).toFixed(2)} ${difference > 0 ? 'over' : 'short of'} what the receipts say. Explain the difference before closing.`);
+  if (Math.abs(difference) > 0.005 && !input.explanation?.trim()) throw badRequest(`The count is ${dollars(Math.abs(difference))} ${difference > 0 ? 'over' : 'short of'} what the receipts say. Explain the difference before closing.`);
   return create(ctx, 'till_count', {
     user_id: ctx.user.id, day: till.day, site_id: input.siteId ?? null, status: 'closed', expected_cash: till.expected.cash, expected_check: till.expected.check, expected_money_order: till.expected.money_order,
     counted_cash: round2(input.counted.cash), counted_check: round2(input.counted.check), counted_money_order: round2(input.counted.money_order), difference, explanation: input.explanation?.trim() || null, receipt_count: till.receipts.length, closed_by: ctx.user.id, closed_at: now().toISOString(),

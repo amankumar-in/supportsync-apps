@@ -13,6 +13,7 @@ export const LOCKS = {
   'form reminders': 81508,
   'visit recordings': 81519,
   billing: 81611,
+  'automatic payments': 81612,
   workflows: 7_340_021,
   'functions and views': 81520,
 } as const;

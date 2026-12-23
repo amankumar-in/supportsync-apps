@@ -1,240 +1,144 @@
-// The lines of one remittance, grouped by claim: what the payer decided, in plain words, and posting them.
-import { CheckOutlined, LinkOutlined, UndoOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Form, Modal, Select, Tag, Tooltip, Typography } from 'antd';
-import { DatePicker } from '../../platform/pickers';
-import type { ColumnsType } from 'antd/es/table';
-import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+// The lines of one remittance: what the payer decided, in plain words, what posting would write, and the steps on a line. Follows the posting screens
+// of the leading remittance automation products: the proposal stands in the row, and only what needs a person stops.
+import { App, Button, Form, Input, InputNumber, Select, Tooltip, type FormInstance } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate, agencyDay } from '../../lib/format';
-import { LookupInput } from '../../platform/FieldInput';
-import { Service } from './Service';
-import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
-import { MoveTakeback } from './PayerCredits';
-import { DecisionTag, LineStateTag, MatchTag, isMatched, lineState, sum } from './remitShared';
-import { AdjustmentLine, Money, NothingHere, ReasonModal, codeText, count, errorText, money, paths, usePhone, type ReasonRequest } from './shared';
-import type { Charge, RemitLine, Remittance } from './types';
+import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
-import { DATE_FORMATS } from '../../lib/dates-input';
+import { LookupInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Facts, MoreActions, Nothing, Status } from '../../ui/Page';
+import { act } from '../cards/data';
+import { billingPost, useAll, useBillingRefresh, useClaim } from './data';
+import { HoldMoney, MoveTakeback } from './PayerCredits';
+import { Adjustments, newKey, type AdjustmentDraft } from './RemitManual';
+import { CheckMatch, DecisionTag, DIFFERENCES, isHeld, isOpenDifference, isWaiting, sum, whyOpen } from './remitShared';
+import { Service, useServiceName } from './Service';
+import { codeText, count, errorText, FormDialog, groupWords, label, money, Money, paths, ReasonModal, required, usePhone, usePickLabel, type ReasonRequest } from './shared';
+import type { Charge, DifferenceKind, Proposal, RemitLine, Remittance } from './types';
 
-interface PostResult { posted: number; unmatched: number; denials: number; underpayments: number }
+export const waitingCount = (lines: RemitLine[]) => lines.filter(isWaiting).length;
 
-function PayerDid({ line }: { line: RemitLine }) {
-  const adjustments = line.adjustments ?? [];
-  // A line the payer refused is not a contract write-down, whatever group code it carries.
-  const denied = Boolean(line.is_denial) || (Number(line.paid ?? 0) === 0 && Number(line.billed ?? 0) > 0);
+/** The payer's reasons: the amount and what it means in the row, the code beside it, its official wording on hover. */
+function Reasons({ line }: { line: RemitLine }) {
+  const denied = Boolean(line.is_denial) || (Number(line.paid ?? 0) === 0 && Number(line.billed ?? 0) > 0 && !line.is_reversal);
+  const adjustments = line.adjustments ?? []; const remarks = line.remarks ?? []; if (!adjustments.length && !remarks.length) return <span className="bl-under">No adjustments</span>;
   return (
-    <div className="bl-rem-did">
-      {!adjustments.length && !line.remarks?.length && <span className="bl-muted">No adjustments</span>}
-      {adjustments.map((a, i) => (denied && a.group !== 'PR' && !['45', '253'].includes(a.reason) ? (
-        <div className="bl-adjustment" key={`${a.group}-${a.reason}-${i}`}>
-          <span>Denied: <Money value={a.amount} strong /></span>
-          <Tooltip title={a.groupMeaning ?? undefined}><Tag className="bl-code">{a.group}-{a.reason}</Tag></Tooltip>
-          {a.meaning && <span className="bl-adjustment-meaning">{a.meaning}</span>}
-        </div>
-      ) : <AdjustmentLine key={`${a.group}-${a.reason}-${i}`} adjustment={a} />))}
-      {(line.remarks ?? []).map((r) => (
-        <div className="bl-adjustment" key={r.code}>
-          <span>Remark</span><Tag className="bl-code">{r.code}</Tag>
-          <span className="bl-adjustment-meaning">{r.meaning ?? 'Unknown remark code'}</span>
-        </div>
-      ))}
-    </div>
+    <ul className="bl-rem-reasons">
+      {adjustments.map((a, i) => <li key={`${a.group}-${a.reason}-${i}`}><Tooltip title={a.meaning ?? undefined}><span className="bl-code">{a.group}-{a.reason}</span></Tooltip> {money(a.amount)} <span className="bl-under">{denied && a.group !== 'PR' && !['45', '253'].includes(a.reason) ? a.meaning ?? 'Denied' : groupWords(a.group, a.reason)}</span></li>)}
+      {remarks.map((r) => <li key={r.code}><span className="bl-code">{r.code}</span> <span className="bl-under">{r.meaning ?? 'Remark not on the list'}</span></li>)}
+    </ul>
   );
 }
 
-const serviceText = (line: RemitLine) => [line.service_code, line.modifiers].filter(Boolean).join(' ') || 'No code';
-
-/** Match a line the system could not place to a claim and one of its charges. */
-function MatchModal({ line, payerId, onClose }: { line: RemitLine | null; payerId: string; onClose: () => void }) {
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [claimId, setClaimId] = useState<string | null>(null);
-  const [chargeId, setChargeId] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const chosen = claimId ?? line?.claim_id ?? null;
-  const claim = useClaim(line ? chosen : null);
-  const close = () => { setClaimId(null); setChargeId(null); setError(null); onClose(); };
-  const submit = async () => {
-    if (!line || !chosen || !chargeId) { setError('Claim and charge are required.'); return; }
-    setBusy(true); setError(null);
-    try { await billingPost(`/remittance-lines/${line.id}/match`, { claimId: chosen, serviceLineId: chargeId }); message.success('Line matched'); refresh(); close(); }
-    catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
-  };
-  return (
-    <Modal open={Boolean(line)} title="Match line to charge" okText="Match" okButtonProps={{ loading: busy, disabled: !chosen || !chargeId }} onOk={() => void submit()} onCancel={close} destroyOnHidden>
-      {line && (
-        <>
-          <dl className="bl-kv ss-gap-bottom">
-            <dt>Name on remittance</dt><dd>{line.patient_name ?? '—'}</dd>
-            <dt>Claim number on remittance</dt><dd className="bl-code">{line.claim_number_on_file ?? '—'}{line.payer_claim_number ? ` (payer claim number ${line.payer_claim_number})` : ''}</dd>
-            <dt>Service</dt><dd>{formatDate(line.service_date)}, <Service row={line} inline /></dd>
-            <dt>Billed / paid</dt><dd>{money(line.billed)} · {money(line.paid)}</dd>
-          </dl>
-          {line.match_note && <Alert type="info" showIcon className="ss-gap-bottom" title={line.match_note} />}
-          {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-          <Form layout="vertical">
-            <Form.Item label="Claim" required>
-              <LookupInput object="claim" value={chosen ?? undefined} initialLabel={line.claim_number_on_file ?? undefined} filters={[{ field: 'payer_id', op: 'eq', value: payerId }]} placeholder="Claim number or member" onChange={(v) => { setClaimId(v); setChargeId(null); }} />
-            </Form.Item>
-            <Form.Item label="Charge" required validateStatus={claim.error ? 'error' : undefined} help={claim.error ? errorText(claim.error) : undefined}>
-              <Select
-                value={chargeId} onChange={setChargeId} disabled={!chosen} loading={claim.isLoading} placeholder={chosen ? 'Select charge' : 'Select claim first'}
-                options={(claim.data?.lines ?? []).map((c) => ({ value: c.id, label: `${c.number} · ${formatDate(c.service_date)} · ${codeText(c)} · Billed ${money(c.charge)} · Balance ${money(c.balance)}` }))}
-              />
-            </Form.Item>
-          </Form>
-        </>
-      )}
-    </Modal>
-  );
+const OPENS: Record<string, string> = { denial: 'Opens a denial to work', underpayment: 'Opens an underpayment to work', overpayment: 'Opens an overpayment' };
+/** What was posted, or what posting would write. */
+function Outcome({ line, plan }: { line: RemitLine; plan?: Proposal }) {
+  const pick = usePickLabel(); const kind = DIFFERENCES.find((d) => d.value === line.difference_kind);
+  const note = <>{!line.posted && /^Posting reversed/.test(line.match_note ?? '') && <span className="bl-under">{line.match_note}</span>}{Math.abs(Number(line.difference ?? 0)) > 0.004 && kind && !(plan?.held) && <span className="bl-under">{money(Math.abs(Number(line.difference)))} {kind.label.toLowerCase()}</span>}{line.comment && <span className="bl-under">{line.comment}</span>}</>;
+  if (line.reversed) return <>{isHeld(line) ? line.match_note : 'Posting reversed'}{note}</>;
+  if (line.posted) return <><span className="ss-keep">Posted {formatDate(line.posted_at)}</span>{note}</>;
+  if (plan?.held) return <><Status tone="warn">{plan.held === 'posting_error' ? 'Posting error' : 'Difference'}</Status><span className="bl-under">{money(Math.abs(Number(line.difference ?? 0)))} {Number(line.difference ?? 0) > 0 ? 'is not explained' : 'too much'}</span>{note}</>;
+  return <><ul className="bl-rem-reasons">{(plan?.entries ?? []).map((e, i) => <li key={i}>{pick('billing_tx_type', e.type)} {money(e.amount)}{e.code && <> <span className="bl-code">{e.code}</span></>}</li>)}</ul>{plan && !plan.entries.length && 'No money to post'}{plan?.opens && <span className="bl-under">{OPENS[plan.opens] ?? 'Opens a follow-up item'}</span>}{note}</>;
 }
 
-export function RemitLines({ remittance, lines, unmatched, canPost, only }: { remittance: Remittance; lines: RemitLine[]; unmatched: RemitLine[]; canPost: boolean; only: 'matched' | 'unmatched' }) {
-  const { message, notification } = App.useApp();
-  const phone = usePhone();
-  const refresh = useBillingRefresh();
-  const [selected, setSelected] = useState<string[]>([]);
-  const [postingDate, setPostingDate] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [reason, setReason] = useState<ReasonRequest | null>(null);
-  const [matching, setMatching] = useState<RemitLine | null>(null); const [takeback, setTakeback] = useState<RemitLine | null>(null);
-
-  const waiting = useMemo(() => lines.filter((l) => lineState(l).key === 'waiting'), [lines]);
-  const groups = useMemo(() => {
-    const map = new Map<string, RemitLine[]>();
-    for (const line of lines) { const key = line.claim_id ?? 'none'; map.set(key, [...(map.get(key) ?? []), line]); }
-    return [...map.entries()];
-  }, [lines]);
+type Show = 'all' | 'left' | 'posted' | 'problem';
+export function RemitLines({ remittance, lines, proposals, canPost, onPost }: { remittance: Remittance; lines: RemitLine[]; proposals: Record<string, Proposal>; canPost: boolean; onPost: (ids: string[]) => void }) {
+  const { message } = App.useApp(); const phone = usePhone(); const refresh = useBillingRefresh(); const [chosen, setChosen] = useState<string[]>([]); const [text, setText] = useState(''); const [show, setShow] = useState<Show>('all');
+  const [holding, setHolding] = useState<RemitLine | null>(null); const [reason, setReason] = useState<ReasonRequest | null>(null); const [takeback, setTakeback] = useState<RemitLine | null>(null); const [editing, setEditing] = useState<RemitLine | null>(null); const [matching, setMatching] = useState<RemitLine | null>(null);
   // Our own charge numbers, for lines where the payer did not send the number back.
-  const claimIds = useMemo(() => [...new Set(lines.map((l) => l.claim_id).filter((id): id is string => Boolean(id)))], [lines]);
-  const charges = useAll<Charge>('service_line', { filters: [{ field: 'claim_id', op: 'in', value: claimIds }] }, claimIds.length > 0);
-  const chargeNumber = (line: RemitLine) => line.line_control ?? charges.data?.find((c) => c.id === line.service_line_id)?.number ?? 'Charge';
-  const selectedWaiting = selected.filter((id) => waiting.some((l) => l.id === id));
-
-  const post = async (lineIds: string[] | null, key: string) => {
-    setBusy(key);
-    try {
-      const result = await billingPost<PostResult>(`/remittances/${remittance.id}/post`, { ...(lineIds ? { lineIds } : {}), ...(postingDate ? { postingDate } : {}) });
-      const follow = result.denials + result.underpayments;
-      notification.success({
-        title: result.posted ? `${count(result.posted, 'line')} posted` : 'No lines posted',
-        description: (
-          <span>
-            {[result.denials ? count(result.denials, 'denial') : '', result.underpayments ? count(result.underpayments, 'underpayment') : ''].filter(Boolean).join(' · ')}{follow ? <> sent to <Link to={paths.followUp}>Denials and follow-up</Link></> : ''}{follow && result.unmatched ? ' · ' : ''}
-            {result.unmatched ? `${count(result.unmatched, 'line')} unmatched` : ''}
-          </span>
-        ),
-      });
-      setSelected([]); refresh();
-    } catch (e) { message.error(errorText(e, 'Could not post lines.')); }
-    finally { setBusy(null); }
-  };
-  const undo = (line: RemitLine) => setReason({
-    title: `Reverse posting for ${chargeNumber(line)}?`, okText: 'Reverse posting', danger: true,
-    about: 'Reversing posts opposite ledger entries and restores the charge balance. The original entries stay in the history.',
-    placeholder: 'Posted to the wrong charge',
-    onSubmit: async (why) => { await billingPost(`/remittance-lines/${line.id}/reverse`, { reason: why }); message.success('Posting reversed'); refresh(); },
-  });
-
-  if (only === 'unmatched') {
-    if (!unmatched.length) return <NothingHere text="No unmatched lines" />;
-    return (
-      <div className="bl-stack-tight">
-        {unmatched.map((line) => (
-          <div className="bl-card-item" key={line.id}>
-            <div className="bl-card-item-head">
-              <Typography.Text strong>{line.patient_name ?? 'No name'} · {formatDate(line.service_date)} · {serviceText(line)}</Typography.Text>
-              <span>Billed <Money value={line.billed} /> · Paid <Money value={line.paid} strong /></span>
-            </div>
-            <span className="bl-hint">Claim number on remittance: <span className="bl-code">{line.claim_number_on_file ?? '—'}</span>{line.payer_claim_number ? <> · Payer claim number <span className="bl-code">{line.payer_claim_number}</span></> : null}</span>
-            <MatchTag line={line} />
-            <PayerDid line={line} />
-            {canPost && <div><Button icon={<LinkOutlined />} onClick={() => setMatching(line)}>Match to charge</Button></div>}
-          </div>
-        ))}
-        <MatchModal line={matching} payerId={remittance.payer_id} onClose={() => setMatching(null)} />
-      </div>
-    );
-  }
-
-  if (!lines.length) return <NothingHere text={unmatched.length ? 'No matched lines' : 'No claim lines'} />;
-
-  const columns: ColumnsType<RemitLine> = [
-    { title: 'Charge', render: (_, l) => <span className="bl-nowrap"><Typography.Text strong>{chargeNumber(l)}</Typography.Text><br /><span className="bl-hint">{formatDate(l.service_date)} · <span className="bl-code">{serviceText(l)}</span></span></span> },
-    { title: 'Billed', align: 'right', render: (_, l) => <Money value={l.billed} /> },
-    { title: 'Allowed', align: 'right', render: (_, l) => <Money value={l.allowed} muted={l.allowed === null} /> },
-    { title: 'Paid', align: 'right', render: (_, l) => <Money value={l.paid} strong /> },
-    { title: 'Payer action', width: 300, render: (_, l) => <PayerDid line={l} /> },
-    { title: 'Match', width: 190, render: (_, l) => <MatchTag line={l} /> },
-    { title: 'Result', render: (_, l) => <span className="bl-rem-state"><DecisionTag line={l} /><LineStateTag line={l} />{l.posted_at && !l.reversed && <span className="bl-hint">{formatDate(l.posted_at)}</span>}</span> },
-    ...(canPost ? [{ title: '', render: (_: unknown, l: RemitLine) => (lineState(l).key === 'posted' ? <span className="bl-row">{Number(l.paid) < 0 && <Button size="small" onClick={() => setTakeback(l)}>Move takeback</Button>}<Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse</Button></span> : null) }] : []),
+  const claimIds = useMemo(() => [...new Set(lines.map((l) => l.claim_id).filter((x): x is string => Boolean(x)))], [lines]); const charges = useAll<Charge>('service_line', { filters: [{ field: 'claim_id', op: 'in', value: claimIds }] }, claimIds.length > 0); const chargeOf = (l: RemitLine) => l.line_control ?? charges.data?.find((c) => c.id === l.service_line_id)?.number ?? 'charge';
+  const nameOf = (l: RemitLine) => { const c = charges.data?.find((x) => x.id === l.service_line_id); return (c && label(c, 'member_id', '')) || l.patient_name || 'Member'; }; const serviceOf = useServiceName();
+  /** Our own claim number: the payer's file can carry another one. */
+  const claimOf = (l: RemitLine) => { const c = charges.data?.find((x) => x.id === l.service_line_id); return (c && c.claim_id === l.claim_id && label(c, 'claim_id', '')) || l.claim_number_on_file || 'Claim'; };
+  const bad = (l: RemitLine) => Boolean(l.is_denial) || Boolean(proposals[l.id]?.held) || ['denied', 'underpaid'].includes(l.result ?? proposals[l.id]?.result ?? '');
+  const rows = useMemo(() => [...lines].sort((a, b) => String(a.patient_name ?? '').localeCompare(String(b.patient_name ?? '')) || String(a.claim_number_on_file ?? '').localeCompare(String(b.claim_number_on_file ?? '')) || String(a.service_date ?? '').localeCompare(String(b.service_date ?? ''))), [lines]);
+  const q = text.trim().toLowerCase(); const seen = rows.filter((l) => (show === 'all' || (show === 'left' ? isWaiting(l) : show === 'posted' ? Boolean(l.posted) : bad(l))) && (!q || [l.patient_name, l.claim_number_on_file, l.payer_claim_number, l.service_code].some((x) => x?.toLowerCase().includes(q))));
+  const picked = chosen.filter((id) => lines.some((l) => l.id === id && isWaiting(l)));
+  const undo = (l: RemitLine) => setReason({ title: `Reverse the posting of ${chargeOf(l)}`, okText: 'Reverse posting', danger: true, about: 'Opposite entries are posted and the balance of the charge comes back. The line then waits on this remittance until you post it again, move it or hold its money.', onSubmit: async (why) => { await billingPost(`/remittance-lines/${l.id}/reverse`, { reason: why }); message.success('Posting reversed'); refresh(); } });
+  const steps = (l: RemitLine) => [
+    ...(isWaiting(l) ? [{ key: 'post', label: 'Post line', disabled: Boolean(proposals[l.id]?.held), onClick: () => onPost([l.id]) }, { key: 'edit', label: remittance.source === '835' ? 'Name difference or comment' : 'Correct line', onClick: () => setEditing(l) }, { key: 'match', label: 'Move to another charge', onClick: () => setMatching(l) }, ...(Number(l.paid) > 0 ? [{ key: 'hold', label: 'Hold money', onClick: () => setHolding(l) }] : [])] : []),
+    ...(l.posted ? [{ key: 'note', label: l.comment ? 'Change comment' : 'Add comment', onClick: () => setEditing(l) }, ...(!l.reversed && Number(l.paid) < 0 ? [{ key: 'take', label: 'Move takeback', onClick: () => setTakeback(l) }] : []), ...(!l.reversed ? [{ key: 'undo', label: 'Reverse posting', danger: true, onClick: () => undo(l) }] : [])] : []),
   ];
-
+  if (!lines.length) return <Nothing title="No lines with a charge" />;
   return (
-    <div className="bl-rem-lines">
-      <MoveTakeback line={takeback} payerId={remittance.payer_id} onClose={() => setTakeback(null)} />
-      {canPost && waiting.length > 0 && (
-        <div className="ss-bulk-bar bl-no-print" role="region" aria-label="Posting">
-          <span className="bl-grow">{count(waiting.length, 'line')} unposted{phone ? '' : ` · ${selectedWaiting.length} selected`}</span>
-          <span className="bl-hint">Posting date</span>
-          <DatePicker
-            className="bl-rem-postdate" aria-label="Posting date" placeholder="Today" format={DATE_FORMATS} value={postingDate ? dayjs(postingDate) : null} maxDate={agencyDay()}
-            onChange={(d) => setPostingDate(d ? d.format('YYYY-MM-DD') : null)}
-          />
-          {!phone && <Button icon={<CheckOutlined />} disabled={!selectedWaiting.length} loading={busy === 'selected'} onClick={() => void post(selectedWaiting, 'selected')}>Post selected ({selectedWaiting.length})</Button>}
-          <Button type="primary" loading={busy === 'all'} onClick={() => void post(null, 'all')}>Post all</Button>
-        </div>
-      )}
-      {phone && canPost && waiting.length > 0 && <Alert type="info" showIcon title="Posting on a phone" description="Posting individual lines needs a larger screen." />}
-      {groups.map(([claimId, claimLines]) => {
-        const first = claimLines[0]!;
-        const claimWaiting = claimLines.filter((l) => lineState(l).key === 'waiting');
-        return (
-          <Card
-            key={claimId} size="small" className="bl-rem-claim-card"
-            title={(
-              <span className="bl-rem-claim-title">
-                {first.claim_id ? <Link to={paths.claim(first.claim_id)}>{first.claim_number_on_file ?? 'Open claim'}</Link> : 'Claim'}
-                <Typography.Text type="secondary">{first.patient_name ?? ''}</Typography.Text>
-                {first.payer_claim_number && <span className="bl-hint">Payer claim number <span className="bl-code">{first.payer_claim_number}</span></span>}
-                {first.claimStatusMeaning && <Tooltip title={`Claim status code ${first.claim_status_code} on the remittance`}><Tag variant="filled">{first.claimStatusMeaning}</Tag></Tooltip>}
-              </span>
-            )}
-            extra={<span className="bl-nowrap">Billed <Money value={sum(claimLines.map((l) => l.billed))} /> · Paid <Money value={sum(claimLines.map((l) => l.paid))} strong /></span>}
-          >
-            {phone ? (
-              <div className="bl-stack-tight">
-                {claimLines.map((l) => (
-                  <div className="bl-rem-phone-line" key={l.id}>
-                    <div className="bl-card-item-head"><Typography.Text strong>{chargeNumber(l)} · {formatDate(l.service_date)}</Typography.Text><Money value={l.paid} strong /></div>
-                    <span className="bl-hint"><Service row={l} short inline /> · Billed {money(l.billed)}</span>
-                    <PayerDid line={l} />
-                    <span className="bl-row"><DecisionTag line={l} /><LineStateTag line={l} /></span>
-                    <MatchTag line={l} />
-                    {canPost && lineState(l).key === 'posted' && <div><Button size="small" icon={<UndoOutlined />} onClick={() => undo(l)}>Reverse posting</Button></div>}
-                  </div>
-                ))}
-                {canPost && claimWaiting.length > 0 && <Button loading={busy === claimId} onClick={() => void post(claimWaiting.map((l) => l.id), claimId)}>Post this claim ({count(claimWaiting.length, 'line')})</Button>}
-              </div>
-            ) : (
-              <DataTable opens={null}
-                size="small" rowKey="id" dataSource={claimLines} columns={columns} pagination={false} scroll={{ x: 'max-content' }}
-                rowSelection={canPost && claimWaiting.length ? {
-                  selectedRowKeys: selected.filter((id) => claimLines.some((l) => l.id === id)),
-                  onChange: (keys) => setSelected((all) => [...all.filter((id) => !claimLines.some((l) => l.id === id)), ...(keys as string[])]),
-                  getCheckboxProps: (l) => ({ disabled: lineState(l).key !== 'waiting', 'aria-label': `Select ${chargeNumber(l)}` }),
-                } : undefined}
-              />
-            )}
-          </Card>
-        );
-      })}
+    <>
+      {lines.length > 10 && <div className="ss-list-toolbar bl-no-print"><Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Member, claim or code" aria-label="Search lines" value={text} onChange={(e) => setText(e.target.value)} /><Select<Show> className="bl-filter" aria-label="Lines shown" value={show} onChange={setShow} options={[{ value: 'all', label: 'All lines' }, { value: 'left', label: 'To post' }, { value: 'problem', label: 'Denied, short or held' }, { value: 'posted', label: 'Posted' }]} /></div>}
+      {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen lines"><b>{count(picked.length, 'line')}, {money(sum(lines.filter((l) => picked.includes(l.id)).map((l) => l.paid)))}</b><Button size="small" onClick={() => onPost(picked)}>Post</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
+      <DataTable<RemitLine> opens={{ to: (l) => (l.claim_id ? paths.claim(l.claim_id) : null) }} rowKey="id" dataSource={seen} scroll={{ x: 'max-content' }} cards={['Paid', 'Service', 'Payer status', 'Posting status']} pagination={{ pageSize: 100, hideOnSinglePage: true, showTotal: (t) => count(t, 'line') }} locale={{ emptyText: <Nothing title="Nothing found" /> }}
+        rowSelection={canPost && !phone && lines.some(isWaiting) ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (l) => ({ disabled: !isWaiting(l) || Boolean(proposals[l.id]?.held), 'aria-label': `Select ${chargeOf(l)}` }) as unknown as Record<string, unknown> } : undefined} columns={[
+          { title: 'Member', key: 'm', render: (_, l) => <><b>{nameOf(l)}</b>{l.claim_id && <span className="bl-under"><Link to={paths.claim(l.claim_id)}>{claimOf(l)}</Link></span>}</> },
+          { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span><Tooltip title={serviceOf(l) ?? undefined}><span className="bl-under ss-keep">{codeText(l)}</span></Tooltip><CheckMatch line={l} /></> },
+          { title: 'Payer status', key: 'd', render: (_, l) => <div className="bl-rem-did"><DecisionTag line={l} result={proposals[l.id]?.result} /><Reasons line={l} /></div> },
+          { title: 'Posting status', key: 'o', render: (_, l) => <div className="bl-rem-did"><Outcome line={l} plan={proposals[l.id]} />{canPost && isOpenDifference(l) && <Button size="small" onClick={() => setEditing(l)}>Name difference</Button>}</div> },
+          { title: 'Paid', key: 'p', align: 'right', render: (_, l) => <><Money value={l.paid} strong /><span className="bl-under">of {money(l.billed)}</span>{l.allowed !== null && l.allowed !== undefined && Number(l.allowed) !== Number(l.billed) && <span className="bl-under">{money(l.allowed)} allowed</span>}</> },
+          ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, l: RemitLine) => <MoreActions label={`Steps for ${chargeOf(l)}`} items={steps(l)} /> }] : []),
+        ]} />
       <ReasonModal request={reason} onClose={() => setReason(null)} />
-    </div>
+      {takeback && <MoveTakeback line={takeback} payerId={remittance.payer_id} onClose={() => setTakeback(null)} />}
+      {holding && <HoldMoney payerId={remittance.payer_id} line={holding} onClose={() => setHolding(null)} />}
+      {editing && <LineDialog line={editing} figures={remittance.source !== '835' && !editing.posted} onClose={() => setEditing(null)} />}
+      {matching && <MatchDialog line={matching} payerId={remittance.payer_id} onClose={() => setMatching(null)} />}
+    </>
   );
 }
 
-export const waitingCount = (lines: RemitLine[]) => lines.filter((l) => isMatched(l) && !l.posted && !l.reversed).length;
+/** Says what a difference is, adds a comment, and corrects the figures of a line that a person typed in. */
+function LineDialog({ line, figures, onClose }: { line: RemitLine; figures: boolean; onClose: () => void }) {
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [list, setList] = useState<AdjustmentDraft[]>(() => (line.adjustments ?? []).map((a) => ({ key: newKey(), group: a.group, reason: a.reason, amount: Number(a.amount) })));
+  const billed = Number(line.billed ?? 0);
+  return (
+    <FormDialog<{ paid?: number; allowed?: number | null; remarks?: string; difference?: DifferenceKind | null; comment?: string }> wide={figures} title={line.posted ? 'Comment' : figures ? 'Correct line' : 'Difference and comment'} ok="Save" about={`${line.patient_name ?? 'Member'}, ${formatDate(line.service_date)}, ${codeText(line)}, billed ${money(billed)}`} onClose={onClose}
+      initial={{ paid: Number(line.paid ?? 0), allowed: line.allowed === null ? null : Number(line.allowed), remarks: line.remark_codes ?? '', difference: line.difference_kind, comment: line.comment ?? '' }}
+      onSave={async (v) => {
+        if (figures && list.some((a) => a.amount && !a.reason)) throw new Error('Each adjustment needs a reason code.'); const open = !line.posted;
+        await act('edit_remittance_line', { remittance_line_id: line.id, comment: v.comment?.trim() || null, ...(open && (figures || Math.abs(Number(line.difference ?? 0)) > 0.004) ? { difference: v.difference ?? null } : {}), ...(figures ? { paid: Number(v.paid ?? 0), allowed: v.allowed ?? null, adjustments: list.filter((a) => a.amount).map((a) => ({ group: a.group, reason: a.reason, amount: Number(a.amount) })), remark_codes: (v.remarks ?? '').split(/[\s,]+/).map((x) => x.trim().toUpperCase()).filter(Boolean) } : {}) });
+        refresh(); message.success('Line saved');
+      }}>
+      {figures && <>
+        <div className="bl-form-row"><Form.Item name="paid" label="Paid" rules={[{ required: true, message: 'Paid is required.' }]}><InputNumber className="ss-full" precision={2} prefix="$" /></Form.Item><Form.Item name="allowed" label="Allowed"><InputNumber className="ss-full" precision={2} min={0} prefix="$" /></Form.Item></div>
+        <Form.Item label="Adjustments"><Form.Item noStyle dependencies={['paid']}>{(f) => <Adjustments list={list} onChange={setList} open={sum([billed, -Number(f.getFieldValue('paid') ?? 0), -sum(list.map((a) => a.amount))])} />}</Form.Item></Form.Item>
+        <Form.Item name="remarks" label="Remark codes"><Input maxLength={60} placeholder="N130 MA04" /></Form.Item>
+      </>}
+      {!line.posted && <Form.Item noStyle dependencies={['paid']}>{(f) => {
+        const open = figures ? (line.is_reversal ? 0 : sum([billed, -Number(f.getFieldValue('paid') ?? 0), -sum(list.map((a) => a.amount))])) : Number(line.difference ?? 0); if (Math.abs(open) < 0.005) return null;
+        return <Form.Item name="difference" label="What the difference is" extra={open > 0 ? `${money(open)} is not explained by the payment and its adjustments.` : `${money(-open)} more than the charge.`} rules={[required('What the difference is')]}><Choose options={DIFFERENCES.filter((d) => open > 0 || d.value !== 'underpayment')} /></Form.Item>;
+      }}</Form.Item>}
+      <Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
+    </FormDialog>
+  );
+}
+
+/** Puts a line on a claim and one of its charges. */
+/** With one charge of that day and amount on the claim, it is chosen. */
+function OnlyCharge({ form, id }: { form: FormInstance<{ claim: string; charge: string }>; id: string | null }) { useEffect(() => { if (id && !form.getFieldValue('charge')) form.setFieldsValue({ charge: id }); }, [form, id]); return null; }
+export function MatchDialog({ line, payerId, onClose }: { line: RemitLine; payerId: string; onClose: () => void }) {
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [claimId, setClaimId] = useState<string | null>(line.claim_id); const claim = useClaim(claimId); const lines = claim.data?.lines ?? [];
+  const amount = Number(line.billed ?? 0); const likely = lines.filter((c) => c.service_date === line.service_date && Number(c.charge ?? 0) === amount);
+  return (
+    <FormDialog<{ claim: string; charge: string }> wide title="Match to a charge" ok="Match" initial={{ claim: line.claim_id ?? undefined, charge: line.service_line_id ?? undefined }} onClose={onClose} onSave={async (v) => { await billingPost(`/remittance-lines/${line.id}/match`, { claimId: v.claim, serviceLineId: v.charge }); refresh(); message.success('Line matched'); }}>
+      {(form) => <>
+        <Facts items={[['From the payer', line.patient_name ?? 'No name'], ['Claim number', [line.claim_number_on_file, line.payer_claim_number].filter(Boolean).join(', ') || 'None'], ['Service', <span key="s">{formatDate(line.service_date)} <Service row={line} inline /></span>], ['Billed and paid', `${money(line.billed)}, ${money(line.paid)}`]]} />
+        <Form.Item name="claim" label="Claim" rules={[required('Claim')]} className="ss-gap-top"><LookupInput object="claim" initialLabel={line.claim_id ? line.claim_number_on_file ?? undefined : undefined} filters={[{ field: 'payer_id', op: 'eq', value: payerId }]} placeholder="Claim number or member" onChange={(v) => { form.setFieldsValue({ claim: (v as string | null) ?? undefined, charge: undefined }); setClaimId((v as string | null) ?? null); }} /></Form.Item>
+        <OnlyCharge form={form} id={likely.length === 1 ? likely[0]!.id : null} />
+        <Form.Item name="charge" label="Charge" rules={[required('Charge')]} extra={claim.error ? errorText(claim.error) : claimId && likely.length === 1 ? `${likely[0]!.number} has the same day and amount.` : undefined}><Select disabled={!claimId} loading={claim.isLoading} placeholder={claimId ? 'Select' : 'Choose the claim first'} options={lines.map((c) => ({ value: c.id, label: `${c.number}, ${formatDate(c.service_date)}, ${codeText(c)}, billed ${money(c.charge)}, balance ${money(c.balance)}` }))} /></Form.Item>
+      </>}
+    </FormDialog>
+  );
+}
+
+export function OpenLines({ lines, payerId, canPost }: { lines: RemitLine[]; payerId: string; canPost: boolean }) {
+  const [matching, setMatching] = useState<RemitLine | null>(null); const [holding, setHolding] = useState<RemitLine | null>(null); if (!lines.length) return <Nothing title="Every line has its charge" />;
+  return (
+    <>
+      <DataTable<RemitLine> opens={canPost ? { run: setMatching } : null} rowKey="id" dataSource={lines} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Paid', 'Service', 'Match status']} columns={[
+        { title: 'Name from payer', key: 'm', render: (_, l) => <><b className="ss-keep">{l.patient_name ?? 'No name'}</b><span className="bl-under">{l.claim_number_on_file ?? l.payer_claim_number ?? ''}</span></> }, { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span><span className="bl-under"><Service row={l} short inline /></span></> },
+        { title: 'Match status', key: 'w', render: (_, l) => <span className="bl-needs">{whyOpen(l)}</span> }, { title: 'Payer', key: 'd', render: (_, l) => <div className="bl-rem-did"><DecisionTag line={l} /><Reasons line={l} /></div> }, { title: 'Paid', key: 'p', align: 'right', render: (_, l) => <><Money value={l.paid} strong /><span className="bl-under">of {money(l.billed)}</span></> },
+        ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, l: RemitLine) => <span className="bl-actions"><Button size="small" onClick={() => setMatching(l)}>Match</Button>{Number(l.paid) > 0 && <MoreActions label={`Actions for ${l.patient_name ?? 'this line'}`} items={[{ key: 'hold', label: 'Hold money', onClick: () => setHolding(l) }]} />}</span> }] : []),
+      ]} />
+      {matching && <MatchDialog line={matching} payerId={payerId} onClose={() => setMatching(null)} />}
+      {holding && <HoldMoney payerId={payerId} line={holding} onClose={() => setHolding(null)} />}
+    </>
+  );
+}

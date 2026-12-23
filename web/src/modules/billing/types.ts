@@ -4,7 +4,7 @@ import type { RecordRow } from '../../lib/types';
 import type { FacilityValues } from './facilityShared';
 
 export interface Finding { code: string; level: 'refuse' | 'hold' | 'warning' | 'info'; reason?: string | null; message: string; owner?: string | null; overridable?: boolean; overridden?: boolean }
-export interface FilingState { state?: string; deadline?: string | null; final_deadline?: string | null; reduce_percent?: number }
+export interface FilingState { state?: string; deadline?: string | null; final_deadline?: string | null; reduce_percent?: number; /** Each step of the payer's rule: in full, then less, then nothing. */ steps?: Array<{ until: string; reduce_percent: number }> }
 export interface CheckResults { verdict?: string; findings?: Finding[]; checked_at?: string; filing?: FilingState }
 
 export interface Charge extends RecordRow {
@@ -49,7 +49,7 @@ export interface LedgerEntry extends RecordRow {
 export interface WorkItem extends RecordRow {
   number: string; type: string; status: string; priority: string | null; claim_id: string; service_line_id: string | null; member_id: string | null; payer_id: string | null; remittance_line_id: string | null; submission_id: string | null;
   payer_reason_codes: string | null; payer_reason_text: string | null; root_cause: string | null; amount: number | null; received_on: string | null; deadline: string | null; assignee_id: string | null; action_taken: string | null;
-  follow_up_on: string | null; suggestion: string | null; appeal_reference: string | null; recovered: number | null; outcome: string | null; resolved_at: string | null; outcome_code?: string | null; close_cause?: string | null; overturned?: number | null; deadline_basis?: string | null;
+  follow_up_on: string | null; suggestion: string | null; appeal_reference: string | null; recovered: number | null; outcome: string | null; resolved_at: string | null; outcome_code?: string | null; close_cause?: string | null; overturned?: number | null; deadline_basis?: string | null; letter_kind?: string | null; letter_text?: string | null; notice_on?: string | null;
 }
 export interface Adjustment { group: string; reason: string; amount: number; meaning?: string | null; groupMeaning?: string | null }
 export interface RemitLine extends RecordRow {
@@ -57,14 +57,18 @@ export interface RemitLine extends RecordRow {
   service_date: string | null; service_code: string | null; modifiers: string | null; units_paid: number | null; billed: number | null; allowed: number | null; paid: number | null; patient_responsibility: number | null; expected: number | null;
   adjustments: Adjustment[] | null; adjustment_summary: string | null; remark_codes: string | null; remarks?: Array<{ code: string; meaning?: string | null }>; posted: boolean | null; is_denial: boolean | null; is_reversal: boolean | null; reversed: boolean | null;
   result: string | null; line_control: string | null; claim_number_on_file: string | null; patient_name: string | null; match_note: string | null; posted_at: string | null; posted_by: string | null;
+  /** What the payer's figures leave open, and what a person said it is. */ difference: number | null; difference_kind: DifferenceKind | null; comment: string | null;
 }
+export type DifferenceKind = 'pending' | 'underpayment' | 'posting_error';
+/** What posting a line would write to the ledger, or what holds it. */
+export interface Proposal { result: string; entries: Array<{ type: string; amount: number; code: string | null }>; opens: string | null; amount: number | null; held: 'unclassified' | 'posting_error' | null }
 export interface ProviderAdjustment { amount: number; reason: string; meaning?: string | null; reference?: string | null; providerId?: string | null; fiscalPeriod?: string | null }
 export interface Remittance extends RecordRow {
   number: string; payer_id: string; source: string | null; status: string | null; payment_date: string; payment_reference: string | null; payment_method: string | null; total_paid: number; posted: number | null; unposted: number | null;
   deposit_date: string | null; deposit_amount: number | null; deposit_reference: string | null; claims_paid: number | null; provider_adjustment_total: number | null; interest: number | null; provider_adjustments: ProviderAdjustment[] | null;
-  balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null;
+  balanced: boolean | null; issues: string[] | null; payer_name_on_file: string | null; notes: string | null; claims_done: number | null; claims_waiting: number | null; roster_months: string[] | null;
 }
-export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hidden: number; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[] }
+export interface RemittanceDetail { remittance: Remittance; hasFile: boolean; hidden: number; lines: RemitLine[]; unmatched: RemitLine[]; ledger: LedgerEntry[]; proposals: Record<string, Proposal>; /** This payer's lines post by themselves. */ auto_post: boolean }
 export interface ClaimDifference { line: number | null; field: string; label: string; before: string | null; after: string | null }
 /** The institutional details of a claim: the values in use and which level each came from (claim, contract, site, agency, charges, episode, member). */
 export interface FacilityForm { values: FacilityValues; sources: Partial<Record<keyof FacilityValues, string>>; /** Types of bill, by their first three digits, that need an admission date or an admitting diagnosis. */ needed_for?: { admission: string[]; diagnosis: string[] } }
@@ -84,7 +88,7 @@ export interface Transport { key: string; label: string; ok: boolean; message: s
 export interface SinglePersonException { status: 'off' | 'requested' | 'on'; reason: string | null; requestedBy: string | null; requestedByName: string | null; requestedAt: string | null; approvedBy: string | null; approvedByName: string | null; approvedAt: string | null }
 export interface BillingSettings {
   separationOfDuty: boolean; documenterCannotApprove: boolean; singlePersonException: SinglePersonException; denialCategoryMap: Record<string, string>; chargePolicy: 'contract' | 'fee_schedule'; telehealthMethods: string[]; outreachNoteTypes: string[]; eligibilityWindow: 'service_date' | 'same_month' | 'same_day'; billUnreachedAttempts: boolean;
-  filingWarnDays: number; holdEscalationDays: number; claimTargetDays: number; chargeApproval: boolean; confirmNoteUnits: boolean; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoSecondary: boolean; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
+  filingWarnDays: number; holdEscalationDays: number; claimTargetDays: number; chargeApproval: boolean; confirmNoteUnits: boolean; maxLinesPerClaim: number; underpaymentTolerance: number; contractualCarcs: string[]; caseRateCarcs: string[]; autoPost: boolean; autoPostPayers: Record<string, boolean>; autoSecondary: boolean; statusCheckAfterDays: number | null; overpaymentReturnDays: number; noResponseDays: number; claimsPerBatch: number; facility: FacilityValues; unbilledEligibility: "off" | "daily" | "weekly"; unbilledEligibilityLastRun: string | null; posByContactMethod: Record<string, string>;
   edi: { senderId: string | null; senderQualifier: string; submitterName: string | null; submitterId: string | null; contactName: string | null; contactPhone: string | null; contactEmail: string | null; usageIndicator: 'T' | 'P'; transport: string };
 }
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }

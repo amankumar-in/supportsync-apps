@@ -431,6 +431,8 @@ function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view'
 
 export interface ListOptions {
   q?: string;
+  /** The words may also be the name of the record's member: a picker of records that are named by a number. */
+  memberToo?: boolean;
   filters?: Array<Filter & { op: Filter['op'] | 'relative' }>;
   /** "and" (default) or "or" between the filters. */
   match?: 'and' | 'or';
@@ -473,6 +475,7 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
     const words = q.split(/[\s,]+/).map((w) => w.trim()).filter(Boolean).slice(0, 8);
     const fields = object.fields.filter((f) => f.searchable && !f.sensitive).map((f) => `${columnExpr(f)}::text`);
     fields.push(nameExpr(object.base));
+    if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r')} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
     for (const word of words) {
       const like = sql.p(`%${escapeLike(word)}%`);
       // A date typed the way it is written on a card (03/14/1961) also finds the person born that day (MEMB-002).
@@ -686,17 +689,22 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   const sql = new Sql();
   // Records out of use are offered only to someone who is looking for them by name, after the others and marked.
   const out = object.base.outOfUse; const chooses = out && !filters?.some((f) => f.field === out.field);
-  let where = whereSql(ctx, object, await withGroups(ctx, { q: beyond ? '' : q, filters, system: system || Boolean(beyond), current: !beyond }, system, key), sql);
+  // A record about one member that is named by its number (a claim, a charge) is found by the member's name too, and shows whose it is and its date.
+  const link = object.fieldMap.get('member_id'); const about = object.key !== 'member' && link?.type === 'lookup' && link.ref === 'member' && !link.sensitive && object.fieldMap.has('number') && ctx.can('member.view');
+  let where = whereSql(ctx, object, await withGroups(ctx, { q: beyond ? '' : q, filters, system: system || Boolean(beyond), current: !beyond, memberToo: about }, system, key), sql);
   if (beyond) where = [where, restrictedSql(ctx, object.base, sql), beyond.where((v) => sql.p(v))].filter(Boolean).join(' and ');
   const retired = chooses ? `coalesce(t."${out.field}" = any(${sql.p(out.values)}::text[]), false)` : 'false';
   // A second line that tells similar names apart: record number and date of birth when the record has them.
-  const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
-  const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null }>(
+  const dated = about ? ['service_date', 'service_from'].find((k) => object.fieldMap.has(k)) : undefined;
+  const extras = ['number', 'date_of_birth', ...(about ? ['member_id'] : []), ...(dated ? [dated] : [])].filter((k) => object.fieldMap.has(k));
+  const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null; member_id?: string | null; [key: string]: unknown }>(
     `select t.id, ${nameExpr(object.base)} || case when ${retired} then ' (' || replace(t."${chooses ? out.field : 'id'}"::text, '_', ' ') || ')' else '' end as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${chooses ? `${retired}, ` : ''}${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
     sql.params,
   );
   const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(0, 4)}`; };
-  return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled', subtitle: [r.number, dob(r.date_of_birth)].filter(Boolean).join(' · ') || null }));
+  const members = about ? rows.map((r) => r.member_id).filter((id): id is string => Boolean(id)) : []; const open = members.length ? await visibleIds(ctx, 'member', members) : new Set<string>(); const names = open.size ? await linkedNames(ctx, 'member', [...open]) : new Map<string, string>();
+  const day = (v: unknown) => (v ? usDay(typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10)) : null);
+  return rows.map((r) => ({ id: r.id, name: r.name ?? 'Untitled', subtitle: [r.name?.includes(String(r.number)) ? null : r.number, r.member_id ? names.get(r.member_id) : null, dated ? day(r[dated]) : null, dob(r.date_of_birth)].filter(Boolean).join(', ') || null }));
 }
 
 export async function aggregate(ctx: Ctx, key: string, options: ListOptions & { groupBy?: string[]; metric?: string; dateGrain?: 'day' | 'week' | 'month' | 'quarter' | 'year' }) {

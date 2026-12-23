@@ -61,7 +61,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   // Money in from the member, one line per receipt or movement; credit moved between a charge and the account nets to nothing and is left out.
   const byRef = new Map<string, { date: string; description: string; amount: number }>();
   for (const e of entries) {
-    const key = String(e.reference ?? e.id);
+    const key = String(e.reference ?? (e.type === 'refund' ? e.id : 'moved'));
     const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: e.reference ? `Payment received, receipt ${e.reference}` : e.type === 'refund' ? 'Refund' : 'Credit moved', amount: 0 };
     cur.amount = round2(cur.amount + n(e.amount)); byRef.set(key, cur);
   }
@@ -140,8 +140,9 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
     const to = input.fax?.replace(/\D/g, '') ?? '';
     if (to.length < 10) throw badRequest('Enter the fax number with its area code.');
     const fax = faxAdapter();
-    note = fax.connected ? `Faxed to ${to}` : `Recorded as faxed to ${to} from the office fax. No fax service is connected, so SupportSync did not send it.`;
-    reference = to;
+    // Sent only through a connected service; without one, staff fax the printed statement themselves and this is the record of it.
+    if (fax.connected) { const { statementPdf } = await import('./member-papers.js'); const paper = await statementPdf(ctx, content, String(statement.number)); reference = (await fax.send({ agencyId: ctx.agency.id, to, fileName: paper.name, data: paper.bytes })).reference; note = `Faxed to ${to}`; }
+    else { note = `Recorded as faxed to ${to} from the office fax. No fax service is connected, so SupportSync did not send it.`; reference = to; }
   }
   if (how === 'email') {
     if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
@@ -180,7 +181,7 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
   where.push(mine(ctx, 'member_statement', 't.id', params, 1));
   const list = await rows(ctx, 'member_statement', where.join(' and '), params, 'order by t.statement_date desc, t.number desc limit 500');
   const ids = [...new Set(list.map((s) => String(s.member_id)))];
-  const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, first_name || ' ' || last_name as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
+  const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, concat_ws(', ', last_name, first_name) as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const history = ids.length ? await query<{ member_id: string; sent: number; last_sent: string | null }>(`select member_id, count(*)::int as sent, to_char(max(statement_date), 'YYYY-MM-DD') as last_sent from o_member_statement where agency_id = $1 and deleted_at is null and status = 'sent' and member_id = any($2::uuid[]) group by member_id`, [ctx.agency.id, ids]) : [];
   return {
     can_send: canSend(ctx),
@@ -194,7 +195,7 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
 export async function getStatement(ctx: Ctx, id: string) {
   if (!canSee(ctx)) throw forbidden('Your role does not include member accounts.');
   const s = await get(ctx, 'member_statement', id);
-  return { id: s.id, number: s.number, status: s.status, statement_date: isoDate(s.statement_date), deliveries: s.deliveries ?? [], content: s.content as StatementContent, can_send: canSend(ctx) };
+  return { id: s.id, member_id: s.member_id, fax_connected: faxAdapter().connected, number: s.number, status: s.status, statement_date: isoDate(s.statement_date), deliveries: s.deliveries ?? [], content: s.content as StatementContent, can_send: canSend(ctx) };
 }
 
 /** Holds or releases statements for one member, and the "never email" choice. */

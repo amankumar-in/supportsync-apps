@@ -11,7 +11,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { createSecondaryClaim, recomputeClaim } from './claims.js';
 import { whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postEntry, recomputeLine, refreshRemittance } from './posting.js';
-import { get, isoDate, logBilling, n, round2, today, type Row } from './store.js';
+import { get, isoDate, logBilling, n, round2, today, update, type Row } from './store.js';
 
 const money = (v: number) => `$${v.toFixed(2)}`; const PERMISSION = ['billing.post'];
 const AMOUNT = z.number('Amount is required.').positive('Enter an amount above zero.').max(10_000_000); const REASON = z.string().trim().min(3, 'Reason is required.').max(500);
@@ -19,13 +19,22 @@ const AMOUNT = z.number('Amount is required.').positive('Enter an amount above z
 async function credit(ctx: Ctx, id: string): Promise<Row> { const [c] = await query<Row>(`select *, amount::float as amount, left_amount::float as left_amount from payer_credit where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!c) throw notFound('Credit'); return c; }
 /** Takes money out of a credit in one statement, so that two people cannot spend it twice. */
 async function take(ctx: Ctx, c: Row, amount: number): Promise<void> { const ok = await query(`update payer_credit set left_amount = left_amount - $3 where agency_id = $1 and id = $2 and left_amount >= $3 - 0.004 returning id`, [ctx.agency.id, c.id, round2(amount)]); if (!ok.length) throw fieldError('amount', `${money((await credit(ctx, c.id)).left_amount)} is left of this credit.`); }
+/** The credit's side of the ledger (BILL-187): money held adds to it, and every use takes from it. A credit from before these entries gets its opening one first. */
+async function book(ctx: Ctx, c: Row, amount: number, text: string, on: string, type: 'payer_credit' | 'payer_refund' = 'payer_credit'): Promise<void> {
+  const [has] = await query(`select 1 from o_billing_transaction where agency_id = $1 and type = 'payer_credit' and deleted_at is null and payer_id = $2 and reason_text like $3 limit 1`, [ctx.agency.id, c.payer_id, `${String(c.number)}%`]);
+  const base = { payer_id: c.payer_id, remittance_id: c.remittance_id ?? null, reference: c.reference ?? null };
+  if (!has && !(type === 'payer_credit' && amount > 0)) await postEntry(ctx, { ...base, type: 'payer_credit', amount: round2(n(c.amount) - (await booked(ctx, c))), posted_on: today(ctx), reason_text: `${String(c.number)}: opening amount` });
+  await postEntry(ctx, { ...base, type, amount: round2(amount), posted_on: on, reason_text: `${String(c.number)}: ${text}`.slice(0, 250) });
+}
+/** What left a credit before its ledger entries began. */
+const booked = async (ctx: Ctx, c: Row): Promise<number> => (await query<{ t: number }>(`select coalesce(sum(amount), 0)::float as t from payer_credit_move where agency_id = $1 and credit_id = $2 and status in ('done', 'sent')`, [ctx.agency.id, c.id]))[0]?.t ?? 0;
 const move = (ctx: Ctx, c: Row, v: { kind: string; amount: number; reason: string; line?: string | null; other?: string | null; status?: string }) => query<{ id: string }>(`insert into payer_credit_move (agency_id, credit_id, kind, amount, reason, service_line_id, other_credit_id, status, by_id, by_name, at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`, [ctx.agency.id, c.id, v.kind, round2(v.amount), v.reason, v.line ?? null, v.other ?? null, v.status ?? 'done', ctx.user.id, ctx.user.name, now()]).then((r) => r[0]!.id);
 async function add(ctx: Ctx, v: { payer_id: string; amount: number; received_on: string; kind: string; reference?: string | null; comment: string; remittance_id?: string | null }): Promise<Row> {
   // Two people may record at once: the number is taken by the first, and the second gets the next.
   for (let tries = 0; ; tries += 1) {
     const [last] = await query<{ n: number }>(`select coalesce(max(substring(number from 4)::int), 0) as n from payer_credit where agency_id = $1`, [ctx.agency.id]);
     const [c] = await query<Row>(`insert into payer_credit (agency_id, number, payer_id, remittance_id, amount, left_amount, received_on, kind, reference, comment, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$5,$6,$7,$8,$9,$10,$11,$12) on conflict (agency_id, number) do nothing returning *`, [ctx.agency.id, `CR-${String((last?.n ?? 0) + 1).padStart(6, '0')}`, v.payer_id, v.remittance_id ?? null, round2(v.amount), v.received_on, v.kind, v.reference ?? null, v.comment, ctx.user.id, ctx.user.name, now()]);
-    if (c) return c; if (tries > 5) throw conflict('The credit could not be saved. Try again.');
+    if (c) { await book(ctx, c, v.amount, v.comment, v.kind === 'transfer' ? today(ctx) : v.received_on); return c; } if (tries > 5) throw conflict('The credit could not be saved. Try again.');
   }
 }
 /** The charge as money sees it: what it is on, and what the payer already paid on it. */
@@ -40,23 +49,25 @@ async function settle(ctx: Ctx, line: Row): Promise<void> { await recomputeLine(
 
 defineAction({
   name: 'list_payer_credits', title: 'List unapplied payer money', effect: 'read', permission: ['remittance.view'], description: 'Money from payers that is not on a charge yet, with what was applied, moved or asked back.',
-  input: z.object({ all: z.boolean().nullish().describe('Also those with nothing left.') }),
+  input: z.object({ all: z.boolean().nullish().describe('Also those with nothing left.'), credit_id: z.uuid().nullish().describe('Only this one.') }),
   run: async (ctx, i) => {
     const rows = await query<Row>(`select c.id, c.number, c.payer_id, p.name as payer, c.amount::float as amount, c.left_amount::float as left_amount, to_char(c.received_on, 'YYYY-MM-DD') as received_on, c.kind, c.reference, c.comment, c.created_by_name, c.remittance_id, r.number as remittance,
         coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'amount', m.amount, 'reason', m.reason, 'status', m.status, 'by', m.by_name, 'by_id', m.by_id, 'at', m.at, 'decided_by', m.decided_by_name, 'decision_note', m.decision_note, 'method', m.method, 'sent_on', m.sent_on, 'proof', m.proof, 'line_id', m.service_line_id, 'line', l.number, 'other', o.number) order by m.at) from payer_credit_move m left join o_service_line l on l.id = m.service_line_id left join payer_credit o on o.id = m.other_credit_id where m.credit_id = c.id), '[]') as moves
        from payer_credit c join o_payer p on p.id = c.payer_id left join o_remittance r on r.id = c.remittance_id
-      where c.agency_id = $1 and ($2 or c.left_amount > 0.004 or exists (select 1 from payer_credit_move m where m.credit_id = c.id and m.status in ('requested', 'approved'))) order by c.received_on desc, c.created_at desc limit 500`, [ctx.agency.id, i.all === true]);
+      where c.agency_id = $1 and ($3::uuid is null or c.id = $3) and ($2 or c.left_amount > 0.004 or exists (select 1 from payer_credit_move m where m.credit_id = c.id and m.status in ('requested', 'approved'))) order by c.received_on desc, c.created_at desc limit 500`, [ctx.agency.id, i.all === true, i.credit_id ?? null]);
     return { credits: rows, total: round2(rows.reduce((s, r) => s + Number(r.left_amount), 0)), can_edit: ctx.can('billing.post'), me: ctx.user.id };
   },
 });
 
 defineAction({
   name: 'hold_payer_money', title: 'Record unapplied payer money', effect: 'change', permission: PERMISSION, description: 'Records money a payer sent that belongs to no charge yet. From a remittance, it takes the part that is not posted.',
-  input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.'), amount: AMOUNT.describe('Amount.'), received_on: z.iso.date('Date received is required.').describe('Date received.'), kind: z.enum(['overpaid', 'advance', 'unidentified', 'other']).describe('Why it is not on a charge.'), reference: z.string().trim().max(120).nullish().describe('Check or transfer number.'), comment: z.string().trim().min(3, 'Comment is required.').max(1000).describe('What is known about it.'), remittance_id: z.uuid().nullish().describe('The remittance it came with.') }),
+  input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.'), amount: AMOUNT.describe('Amount.'), received_on: z.iso.date('Date received is required.').describe('Date received.'), kind: z.enum(['overpaid', 'advance', 'unidentified', 'other']).describe('Why it is not on a charge.'), reference: z.string().trim().max(120).nullish().describe('Check or transfer number.'), comment: z.string().trim().min(3, 'Comment is required.').max(1000).describe('What is known about it.'), remittance_id: z.uuid().nullish().describe('The remittance it came with.'), remittance_line_id: z.uuid().nullish().describe('One line of the remittance that can’t be posted, such as one whose claim nobody finds. Its whole payment is held, and the line is done.') }),
   run: async (ctx, i) => {
     if (i.received_on > today(ctx)) throw fieldError('received_on', 'The date received can’t be in the future.'); await get(ctx, 'payer', i.payer_id); await assertPeriodOpen(ctx, i.received_on);
+    const line = i.remittance_line_id ? await get(ctx, 'remittance_line', i.remittance_line_id) : null; if (line) { i.remittance_id = String(line.remittance_id); if (line.posted) throw badRequest('This line is posted. Reverse the posting first.'); if (Math.abs(n(line.paid) - i.amount) > 0.004) throw fieldError('amount', `The whole payment of the line is held: ${money(n(line.paid))}.`); }
     if (i.remittance_id) { const r = await get(ctx, 'remittance', i.remittance_id); if (r.payer_id !== i.payer_id) throw fieldError('payer_id', 'The remittance is from another payer.'); if (i.amount > n(r.unposted) + 0.004) throw fieldError('amount', `${money(Math.max(0, n(r.unposted)))} of this remittance is not posted.`); }
-    const c = await add(ctx, i); if (i.remittance_id) await refreshRemittance(ctx, i.remittance_id); await logBilling(ctx, `Unapplied payer money ${c.number} recorded: ${money(i.amount)}. ${i.comment}`, 'remittance', i.remittance_id ?? c.id); return { id: c.id, number: c.number };
+    const c = await add(ctx, i); if (line) await update(ctx, 'remittance_line', String(line.id), { posted: true, posted_at: now().toISOString(), posted_by: ctx.user.id, reversed: true, match_note: `Held as unapplied money ${String(c.number)}` });
+    if (i.remittance_id) await refreshRemittance(ctx, i.remittance_id); await logBilling(ctx, `Unapplied payer money ${c.number} recorded: ${money(i.amount)}. ${i.comment}`, 'remittance', i.remittance_id ?? c.id); return { id: c.id, number: c.number };
   },
 });
 
@@ -65,7 +76,7 @@ defineAction({
   input: z.object({ credit_id: z.uuid().describe('The credit.'), charge_id: z.uuid('Charge is required.').describe('The charge.'), amount: AMOUNT.describe('Amount to post.'), reason: REASON.describe('Why it belongs to this charge.') }),
   run: async (ctx, i) => {
     const c = await credit(ctx, i.credit_id); const l = await charge(ctx, i.charge_id); const claimId = await claimTo(ctx, l, c.payer_id, 'charge_id');
-    if (i.amount > n(l.balance) + 0.004) throw fieldError('amount', `The balance of this charge is ${money(Math.max(0, n(l.balance)))}.`); await assertPeriodOpen(ctx, today(ctx)); await take(ctx, c, i.amount);
+    if (i.amount > n(l.balance) + 0.004) throw fieldError('amount', `The balance of this charge is ${money(Math.max(0, n(l.balance)))}.`); await assertPeriodOpen(ctx, today(ctx)); await take(ctx, c, i.amount); await book(ctx, c, -i.amount, `applied to charge ${String(l.number)}`, today(ctx));
     await postEntry(ctx, { type: 'payment', amount: round2(i.amount), posted_on: today(ctx), claim_id: claimId, service_line_id: l.id, member_id: l.member_id, payer_id: c.payer_id, reason_text: `From ${c.number}: ${i.reason}`.slice(0, 250), reference: c.reference ?? c.number }); await move(ctx, c, { kind: 'applied', amount: i.amount, reason: i.reason, line: l.id }); await settle(ctx, l); return { left: (await credit(ctx, c.id)).left_amount };
   },
 });
@@ -74,7 +85,7 @@ defineAction({
   name: 'transfer_payer_credit', title: 'Move payer money to another payer', effect: 'change', permission: PERMISSION, description: 'Moves unapplied money to another payer’s account, for example when a plan paid under the wrong name. Both sides keep the reference.',
   input: z.object({ credit_id: z.uuid().describe('The credit.'), to_payer_id: z.uuid('Payer is required.').describe('The payer it belongs to.'), amount: AMOUNT.describe('Amount.'), reason: REASON.describe('Why.') }),
   run: async (ctx, i) => {
-    const c = await credit(ctx, i.credit_id); if (c.payer_id === i.to_payer_id) throw fieldError('to_payer_id', 'Choose another payer.'); const to = await get(ctx, 'payer', i.to_payer_id); const from = await get(ctx, 'payer', c.payer_id); await take(ctx, c, i.amount);
+    const c = await credit(ctx, i.credit_id); if (c.payer_id === i.to_payer_id) throw fieldError('to_payer_id', 'Choose another payer.'); const to = await get(ctx, 'payer', i.to_payer_id); const from = await get(ctx, 'payer', c.payer_id); await assertPeriodOpen(ctx, today(ctx)); await take(ctx, c, i.amount); await book(ctx, c, -i.amount, `moved to ${String(to.name)}`, today(ctx));
     const made = await add(ctx, { payer_id: to.id, amount: i.amount, received_on: String(isoDate(c.received_on)), kind: 'transfer', reference: c.reference, comment: `Moved from ${c.number} (${String(from.name)}). ${i.reason}` }); await move(ctx, c, { kind: 'transferred', amount: i.amount, reason: i.reason, other: made.id }); return { id: made.id, number: made.number };
   },
 });
@@ -101,7 +112,7 @@ defineAction({
   name: 'record_payer_refund', title: 'Record that a refund was sent', effect: 'change', permission: PERMISSION, description: 'Records how and when an approved refund was sent to the payer, with its proof. The product sends no money.',
   input: z.object({ refund_id: z.uuid().describe('The refund.'), method: z.enum(['check', 'transfer', 'portal', 'offset']).describe('How it was sent.'), sent_on: z.iso.date('Date sent is required.').describe('Date sent.'), proof: z.string().trim().min(2, 'Reference is required.').max(300).describe('Check, transfer or confirmation number.') }),
   run: async (ctx, i) => {
-    const m = await refund(ctx, i.refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date sent can’t be in the future.'); await assertPeriodOpen(ctx, i.sent_on); const c = await credit(ctx, m.credit_id);
+    const m = await refund(ctx, i.refund_id, 'approved'); if (i.sent_on > today(ctx)) throw fieldError('sent_on', 'The date sent can’t be in the future.'); await assertPeriodOpen(ctx, i.sent_on); const c = await credit(ctx, m.credit_id); await book(ctx, c, -m.amount, `refund by ${i.method}, ${i.proof}`, i.sent_on, 'payer_refund');
     await query(`update payer_credit_move set status = 'sent', method = $2, sent_on = $3, proof = $4 where id = $1`, [m.id, i.method, i.sent_on, i.proof]); await logBilling(ctx, `Refund of ${money(m.amount)} from ${c.number} sent on ${i.sent_on} by ${i.method}, ${i.proof}`, 'remittance', c.remittance_id ?? c.id); return { status: 'sent' };
   },
 });
