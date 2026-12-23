@@ -12,18 +12,23 @@ import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { hashPassword, passwordMatches, tokenHash } from '../documents/sharing.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { filesById } from './files.js';
+import { type Lang } from './rules.js';
 import { threadFor } from './service.js';
 
 export const secureShape = z.object({ days: z.number().int().min(1).max(365), password: z.string().min(6, 'The password needs 6 characters or more.').max(100) });
 export type SecureInput = z.infer<typeof secureShape>;
 
-export function newSecureEmail(input: SecureInput, agencyName: string, zone: string, at: Date) {
+export function newSecureEmail(input: SecureInput, agency: { name: string; phone: string | null; lang: Lang }, zone: string, at: Date) {
   const token = randomBytes(32).toString('base64url');
   const expires = new Date(at.getTime() + input.days * 86_400_000);
-  const day = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: zone }).format(expires);
+  const es = agency.lang === 'es'; const day = new Intl.DateTimeFormat(es ? 'es-US' : 'en-US', { dateStyle: 'long', timeZone: zone }).format(expires);
+  const link = `${publicBaseUrl()}/secure/${token}`; const who = agency.name; const phone = agency.phone?.trim();
+  const call = es ? `llame a ${who}${phone ? ` al ${phone}` : ''}` : `call ${who}${phone ? ` at ${phone}` : ''}`;
   return {
     token, expires,
-    outside: { subject: `${agencyName} sent you a secure email`, body: `${agencyName} sent you a secure email.\n\nOpen it here: ${publicBaseUrl()}/secure/${token}\n\nYou need a password. We give it to you separately, not by email. The link ends on ${day}.\n\n--\n${agencyName}` },
+    outside: es
+      ? { subject: `${who} le envió un correo seguro`, body: `${who} le envió un correo seguro.\n\nAbra su correo seguro: ${link}\n\nNecesitará una contraseña. ${who} se la dará por separado. Si no la tiene, ${call}. Este enlace vence el ${day}.\n\n--\n${who}\nSi recibió esto por error, bórrelo y ${call}.` }
+      : { subject: `${who} sent you a secure email`, body: `${who} sent you a secure email.\n\nOpen your secure email: ${link}\n\nYou’ll need a password. ${who} will give it to you separately. If you don’t have it, ${call}. This link expires on ${day}.\n\n--\n${who}\nIf you got this by mistake, delete it and ${call}.` },
   };
 }
 

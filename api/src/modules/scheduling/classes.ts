@@ -181,16 +181,15 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
       out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : `${ctx.agency.name}: ${line}`, call_us: Boolean(call), send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
       continue;
     }
-    const topic = row.class_topic ? (lang === 'es' ? ` Tema: ${row.class_topic}.` : ` Topic: ${row.class_topic}.`) : '';
-    // One person, one message: no other member, family or roster detail is in it.
+    // One person, one message: no other member, family or roster detail is in it, and not the name or topic of the class, which can tell what it treats.
     const text = channel === 'sms'
-      ? (lang === 'es' ? `${ctx.agency.name}: recordatorio de su clase "${row.title}" el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}. Para decir si asistirá: ${link}` : `${ctx.agency.name}: a reminder of your class "${row.title}" on ${when.date} at ${when.time}${place ? `, ${place}` : ''}. To say whether you will come: ${link}`)
-      : (lang === 'es' ? `Hola ${name}:\n\nLe recordamos su clase "${row.title}" con ${ctx.agency.name} el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nPara decirnos si asistirá, abra este enlace: ${link}\n\nGracias.` : `Hello ${name},\n\nThis is a reminder of your class "${row.title}" with ${ctx.agency.name} on ${when.date} at ${when.time}${place ? `, ${place}` : ''}.${topic}\n\nTo tell us whether you will come, open this link: ${link}\n\nThank you.`);
+      ? (lang === 'es' ? `${ctx.agency.name}: recordatorio de su clase el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}. Para decir si asistirá: ${link}` : `${ctx.agency.name}: a reminder of your class on ${when.date} at ${when.time}${place ? `, ${place}` : ''}. To say whether you will come: ${link}`)
+      : (lang === 'es' ? `Hola ${name}:\n\nLe recordamos su clase con ${ctx.agency.name} el ${when.date} a las ${when.time}${place ? `, ${place}` : ''}.\n\nPara decirnos si asistirá, abra este enlace: ${link}\n\nGracias.` : `Hello ${name},\n\nThis is a reminder of your class with ${ctx.agency.name} on ${when.date} at ${when.time}${place ? `, ${place}` : ''}.\n\nTo tell us whether you will come, open this link: ${link}\n\nThank you.`);
     const sendAfter = quietUntil(member, now(), tz);
     const rawTo = channel === 'sms' ? member.phone! : member.email!;
     const held = { send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null };
     if (mostSensitive(member)) { const w = callUsWords(ctx.agency.name, lang, channel); out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: w.subject, text: w.body, call_us: true, ...held }); continue; }
-    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, ...held });
+    out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? 'Recordatorio de su clase' : 'Reminder of your class') : null, text, ...held });
   }
   // A member with discreet notifications gets the link and nothing else.
   for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }

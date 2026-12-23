@@ -178,7 +178,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
   // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
-  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
+  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl(), row.meta.product === true) : null; }
   // Neither carrier takes a key against sending twice: a text or email handed over before the server stopped is never sent again by itself (COMM-274).
   if (channel === 'sms' || adapter.live) {
     if (row.meta.handed_over) return finish(row, 'failed', { error: `Unknown, check before sending again. The server stopped while this ${channel === 'sms' ? 'text was being handed to the carrier' : 'email was being handed to the email service'}.` });
@@ -188,7 +188,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (channel === 'email' && !discreet && !sender?.replyTo && row.meta.staff !== true && row.kind !== 'onboarding') {
     const line = /\b(su|para|usted|tiene)\b/i.test(body) ? 'No responda a este correo: nadie lee las respuestas.' : 'Please do not reply to this email: nobody reads replies.';
     const at = body.lastIndexOf('\n\n--\n'); body = at < 0 ? `${body}\n\n${line}` : `${body.slice(0, at)}\n\n${line}${body.slice(at)}`;
-    if (html) { const agency = await loadAgency(row.agency_id); if (agency && !row.html) html = emailHtml(agency, body, publicApiUrl()); }
+    if (html) { const agency = await loadAgency(row.agency_id); if (agency && !row.html) html = emailHtml(agency, body, publicApiUrl(), row.meta.product === true); }
   }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {

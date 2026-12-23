@@ -152,7 +152,7 @@ describe('wording that leaves the secure inbox', () => {
     expect(composeOutside('sms', 'secure_prompt', 'Your lab results show high glucose', o).body).toBe('Harbor Care: You have a new secure message. Reply STOP to opt out.');
     expect(composeOutside('sms', 'sensitive', 'About your HIV appointment', o).body).toBe('Harbor Care: Please call us. Reply STOP to opt out.');
     const email = composeOutside('email', 'secure_prompt', 'Your lab results show high glucose', { ...o, subject: 'Lab results', unsubscribeUrl: 'https://example.test/u/1' });
-    expect(email.subject).toBe('New notification');
+    expect(email.subject).toBe('New message from Harbor Care');
     expect(email.body).not.toContain('glucose');
     expect(email.body).toContain('https://example.test/u/1');
   });

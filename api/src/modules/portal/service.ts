@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { messagingSettings } from '../messaging/settings.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { addEvent } from '../messaging/service.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -1249,7 +1250,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
 
 /** What a new to-do would send this member, asked before it is made (PORT-098). Nothing is queued or logged. */
 async function noticePreview(ctx: Ctx, memberId: string, language: string | null) {
-  const words = itemWords(memberLink(ctx.agency), langOf(language));
+  const words = itemWords(memberLink(ctx.agency), langOf(language), 1, messagingSettings(ctx.agency).displayName);
   if (!(await toldBySending(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', ask: true }).catch((error: unknown) => { logFailure('Member website: could not ask what a to-do notice would do')(error); return null; });
   return { sent: answer?.sent === true, channel: answer?.sent ? answer.channel : null, reasons: answer && !answer.sent ? answer.reasons : [], words };

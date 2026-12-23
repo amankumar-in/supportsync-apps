@@ -217,13 +217,16 @@ export const optOutLine = 'Reply STOP to opt out.';
 export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
 export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un nuevo mensaje seguro' : 'You have a new secure message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
 export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Por favor llámenos.' : 'Please call us.'} ${optOutIn(lang)}`;
+/** A name that tells what kind of care somebody gets. Such a name is kept out of subject lines, which a lock screen shows. */
+export const namesCare = (name: string) => /recovery|mental|behavio|therap|substance|addiction|rehab|counsel|psych|detox|sober|methadone|\bhiv\b|housing|homeless|shelter/i.test(name);
 export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
-  ? { subject: 'Notificación nueva', body: `Tiene un nuevo mensaje seguro de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
-  : { subject: 'New notification', body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+  ? { subject: namesCare(agencyName) ? 'Notificación nueva' : `Mensaje nuevo de ${agencyName}`, body: `Tiene un nuevo mensaje seguro de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
+  : { subject: namesCare(agencyName) ? 'New notification' : `New message from ${agencyName}`, body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
 /** Something waits on the member website. It never says what: a lock screen may be read by others. */
-export const itemWords = (link: string, lang: Lang, count = 1) => {
-  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review ${link}`;
-  return { sms, subject: lang === 'es' ? 'Notificación nueva' : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar.\n\nInicie sesión para ver: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to see: ${link}` };
+export const itemWords = (link: string, lang: Lang, count = 1, agencyName = '') => {
+  const named = agencyName.trim() && !namesCare(agencyName) ? agencyName.trim() : null;
+  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'elemento' : 'elementos'} por revisar ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review ${link}`;
+  return { sms, subject: lang === 'es' ? (named ? `${named}: tiene algo por revisar` : 'Notificación nueva') : named ? `${named}: you have something to review` : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'elemento' : 'elementos'} por revisar.\n\nInicie sesión para revisar: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to review: ${link}` };
 };
 
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
@@ -239,7 +242,7 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
     if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link, lang) };
     // Something urgent that only says it waits: today, and nothing about what (COMM-143).
-    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 cosa para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
+    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 elemento para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;

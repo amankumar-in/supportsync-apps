@@ -77,8 +77,9 @@ export function provisionProblems(input: ProvisionInput, today: string): string[
 async function adminCtx(agencyId: string, operator: Operator): Promise<Ctx> { return operatorCtx(await loadAgency(agencyId), operator); }
 
 async function emailInvitation(agencyId: string, agencyName: string, admin: { name: string; email: string }, url: string): Promise<void> {
-  await queueOutbox({ agencyId, channel: 'email', to: admin.email, kind: 'staff_invitation', meta: { staff: true }, at: now(), subject: `Your SupportSync account for ${agencyName}`,
-    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync. To choose your password, open this link: ${url}`, '', 'The link works for 7 days.'].join('\n') });
+  const ends = new Intl.DateTimeFormat('en-US', { dateStyle: 'long', timeZone: (await loadAgency(agencyId))?.timezone ?? 'America/Los_Angeles' }).format(new Date(now().getTime() + 7 * 86_400_000));
+  await queueOutbox({ agencyId, channel: 'email', to: admin.email, kind: 'staff_invitation', meta: { staff: true, product: true }, at: now(), subject: `Your SupportSync account for ${agencyName}`,
+    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync.`, '', `Choose your password: ${url}`, '', `This link expires on ${ends}. If you did not expect this email, you can ignore it.`, '', '--', 'SupportSync', 'You get this because somebody invited you to sign in to SupportSync.'].join('\n') });
 }
 
 export async function provisionAgency(input: ProvisionInput, operator: Operator): Promise<Provisioned> {

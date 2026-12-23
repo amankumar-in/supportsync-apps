@@ -27,18 +27,18 @@ const button = (url: string, label: string, color: string, spanish: boolean) => 
   // The address itself stands under the button, for a reader whose program shows no buttons or who wants to see where it goes.
   + `<p class="ss-quiet" style="margin:0 0 16px;font-size:13px;color:#4f5d73">${spanish ? 'O copie esta dirección:' : 'Or copy this address:'}<br><a href="${esc(url)}" style="color:${color};word-break:break-all">${esc(url)}</a></p>`;
 
-export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>, body: string, base: string): string {
+export function emailHtml(agency: Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 'settings'>, body: string, base: string, /** An email about SupportSync itself, such as a staff sign-in: its own logo and name. */ product = false): string {
   // An agency may send under a neutral name, so that an email gives nothing away on a shared screen. Then neither its logo nor its address may.
-  const own = messagingSettings(agency).displayName === agency.name; const b = (agency.branding ?? {}) as Branding; const color = own && /^#[0-9a-f]{6}$/i.test(b.primaryColor ?? '') ? checkColor(b.primaryColor!).nearest : DEFAULT_BRAND;
+  const own = !product && messagingSettings(agency).displayName === agency.name; const b = (agency.branding ?? {}) as Branding; const color = own && /^#[0-9a-f]{6}$/i.test(b.primaryColor ?? '') ? checkColor(b.primaryColor!).nearest : DEFAULT_BRAND;
   const at = body.lastIndexOf('\n\n--\n'); const [words, foot] = at < 0 ? [body, ''] : [body.slice(0, at), body.slice(at + 5)]; const ours = [base, publicBaseUrl()].filter(Boolean); const mine = (url: string) => ours.some((o) => url.startsWith(`${o}/`));
   const spanish = SPANISH.test(words);
   const p = (text: string) => (text.trim() ? `<p style="margin:0 0 16px">${text.trim().split('\n').map((l) => linked(l, color)).join('<br>')}</p>` : '');
   /** An address of our own pages is a button. Any other stands in its sentence by its name. */
   const block = (text: string): string => { let from = 0; for (;;) { const f = firstAddress(text.slice(from)); if (!f) return p(text); if (!mine(f.url)) { from += f.before.length + f.url.length; continue; } const w = buttonWords(text.slice(0, from) + f.before); return `${p(w.text)}${button(f.url, w.label, color, spanish)}${block(f.after.replace(/^[.,;:!?)]+(?=\s|$)/, ''))}`; } };
   const paragraphs = words.trim().split(/\n{2,}/).map(block).join('');
-  const logo = own && b.logoUrl ? (uploaded(b.logoUrl) ? `${base}${b.logoUrl}` : /^https:\/\//.test(b.logoUrl) ? b.logoUrl : null) : null; const name = `<span class="ss-ink" style="font-size:18px;font-weight:600;color:#0b1f3a">${esc(messagingSettings(agency).displayName)}</span>`;
-  const picture = logo && `<img src="${esc(logo)}" alt="${b.logoNamed ? esc(agency.name) : ''}" height="40" style="display:block;height:40px;max-width:240px;border:0;color:#0b1f3a;font-size:18px;font-weight:600">`;
-  const head = !picture ? name : b.logoNamed ? picture : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 12px 0 0">${picture}</td><td>${name}</td></tr></table>`;
+  const logo = own && b.logoUrl ? (uploaded(b.logoUrl) ? `${base}${b.logoUrl}` : /^https:\/\//.test(b.logoUrl) ? b.logoUrl : null) : null; const name = `<span class="ss-ink" style="font-size:18px;font-weight:600;color:#0b1f3a">${esc(product ? 'SupportSync' : messagingSettings(agency).displayName)}</span>`;
+  const mark = product ? `${publicBaseUrl()}/brand/apple-touch-icon.png` : logo; const named = !product && b.logoNamed; const picture = mark && `<img src="${esc(mark)}" alt="${named ? esc(agency.name) : ''}" height="40" style="display:block;height:40px;max-width:240px;border:0;color:#0b1f3a;font-size:18px;font-weight:600">`;
+  const head = !picture ? name : named ? picture : `<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td style="padding:0 12px 0 0">${picture}</td><td>${name}</td></tr></table>`;
   const line = own && foot ? headLine(agency) : ''; const small = [...foot.split('\n').slice(0, 1), line, ...foot.split('\n').slice(1)].filter((l) => l.trim());
   const tiny = (l: string) => { const f = firstAddress(l); return f && mine(f.url) ? `${esc(f.before)}${anchor(f.url, SPANISH.test(l) ? 'esta página' : 'this page', color)}${esc(f.after)}` : linked(l, color); };
   // Outlook reads only the width written on the table; other programs shrink it on a phone. Programs that follow the reader's dark setting get the dark colors.
