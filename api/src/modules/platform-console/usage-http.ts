@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
@@ -25,8 +25,8 @@ defineAction({ name: 'list_seats', title: 'List seats', effect: 'read', permissi
   run: async (ctx) => { const { seats, types, total } = await listSeats(ctx.agency.id); const roles = await query<{ id: string; key: string; name: string }>(`select id, key, name from role where agency_id = $1 order by name`, [ctx.agency.id]); return { seats, types, total, roles: roles.map((r) => ({ id: r.id, name: r.name, type: seatTypeOf(ctx.agency.settings, r) })), me: ctx.user.id }; } });
 defineAction({ name: 'assign_seats', title: 'Assign seats', effect: 'change', permission: ['setup.users'], description: 'Gives people with access a seat, or changes its type. Without a type, the type of their role is used. Going over a limit stops nobody.', input: z.object({ user_ids: z.array(z.string().max(80)).min(1, 'Choose at least one person.').max(500).describe('The people.'), type: z.string().max(40).nullable().optional().describe('Seat type; empty for the type of the role.') }),
   run: async (ctx, i) => ({ changed: await setSeats(ctx.agency.id, ctx.user, { user_ids: i.user_ids, do: 'assign', type: i.type }) }) });
-defineAction({ name: 'release_seats', title: 'Release seats', effect: 'final', permission: ['setup.users'], description: 'Takes seats back. These people cannot work in the agency until they have a seat again; the seats can be given to others at once. Their records stay.', input: z.object({ user_ids: z.array(z.string().max(80)).min(1, 'Choose at least one person.').max(500).describe('The people.') }),
-  run: async (ctx, i) => ({ changed: await setSeats(ctx.agency.id, ctx.user, { user_ids: i.user_ids, do: 'release' }) }) });
+defineAction({ name: 'release_seats', title: 'Release seats', effect: 'final', permission: ['setup.users'], description: 'Takes seats back. These people cannot work in the agency until they have a seat again; the seats can be given to others at once. Their records stay.', input: z.object({ user_ids: z.array(z.string().max(80)).min(1, 'Choose at least one person.').max(500).describe('The people.'), leave_open: z.boolean().optional().describe('True after the person saw what stays open and decided to leave it.') }),
+  run: async (ctx, i) => { const { openWorkOf } = await import('../workforce/handover.js'); const open = i.leave_open ? [] : (await openWorkOf(ctx, i.user_ids)).filter((p) => p.items.length); if (open.length) throw new HttpError(409, 'open_work', `${open.map((p) => `${p.name}: ${p.items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`).join('. ')}. Hand it over first, or release the seat and leave it.`); return { changed: await setSeats(ctx.agency.id, ctx.user, { user_ids: i.user_ids, do: 'release' }) }; } });
 defineAction({ name: 'set_role_seat_type', title: 'Set the seat type of a role', effect: 'change', permission: ['setup.users'], description: 'The type of seat people with this role hold, unless one was chosen for the person.', input: z.object({ role_id: z.uuid().describe('The role.'), type: z.string().max(40).describe('Seat type.') }),
   run: async (ctx, i) => {
     const [r] = await query<{ name: string }>(`select name from role where id = $1 and agency_id = $2`, [i.role_id, ctx.agency.id]); if (!r) throw notFound('Role'); const [t] = await query<{ name: string }>(`select name from pc_seat_type where key = $1`, [i.type]); if (!t) throw badRequest('Seat type: choose one from the list.');

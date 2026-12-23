@@ -20,8 +20,10 @@ export const formatDate = (value: unknown) => {
 };
 /** Times are shown in the agency's time zone everywhere (set once the agency is known), so the same visit reads the same on every screen. */
 let displayZone: string | undefined;
-export const setDisplayTimeZone = (tz: string | undefined) => {
-  displayZone = tz;
+/** Where people in different places compare times (the console), each time names its zone. */
+let zoneNamed = false;
+export const setDisplayTimeZone = (tz: string | undefined, named = false) => {
+  displayZone = tz; zoneNamed = named;
   // Date pickers take "today" from here too, so the day they mark is the agency's day wherever the person is sitting.
   try { if (tz) dayjs.tz.setDefault(tz); else dayjs.tz.setDefault(); } catch { /* an unknown zone leaves the browser's own */ }
 };
@@ -32,7 +34,7 @@ export const agencyHour = (): number => {
   try { return Number(new Intl.DateTimeFormat('en-US', { timeZone: displayZone, hour: 'numeric', hourCycle: 'h23' }).format(new Date())); }
   catch { return new Date().getHours(); }
 };
-const dateTimeFormat = () => new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+const dateTimeFormat = () => new Intl.DateTimeFormat('en-US', { timeZone: displayZone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) });
 export const formatDateTime = (value: unknown) => {
   if (!value) return '';
   const d = new Date(String(value));

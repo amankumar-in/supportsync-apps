@@ -6,6 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { activeAgency } from '../lib/api';
+import { setDisplayTimeZone } from '../lib/format';
 import { BrandLogo } from '../shell/Brand';
 import { capi, useOperator } from './api';
 import { LoadError, Loading } from './bits';
@@ -51,6 +52,8 @@ export function ConsoleApp() {
   const client = useQueryClient();
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  // Times are SupportSync's own (Pacific) and say so; one agency's pages show that agency's time.
+  if (!/^\/console\/agencies\/(?!new)[^/]+/.test(pathname)) setDisplayTimeZone('America/Los_Angeles', true);
   const [drawer, setDrawer] = useState(false);
   const mobile = Grid.useBreakpoint().lg === false;
   const { save, busy, problem } = useSave();
