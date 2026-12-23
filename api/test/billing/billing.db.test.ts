@@ -1733,7 +1733,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const unbilled = await reports.unbilled(ctx);
     expect(unbilled.summary.find((s) => s.stage === 'held')!.charges).toBeGreaterThan(0);
     const holds = await reports.holdsByReason(ctx);
-    expect(holds.byFirstReason.map((h) => h.reason)).toEqual(expect.arrayContaining(['no_authorization', 'rate_not_set']));
+    expect(holds.byFirstReason.map((h) => h.reason)).toEqual(expect.arrayContaining(['no_authorization', 'setup_incomplete']));
     const auths = await reports.authorizationUtilization(ctx);
     expect(auths.rows.length).toBeGreaterThan(5);
     expect(auths.rows.some((a) => a.percent_used !== null && a.units_remaining !== null)).toBe(true);

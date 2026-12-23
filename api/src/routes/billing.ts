@@ -269,7 +269,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'setup.agency');
     const body = z.object({
       facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
-      eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
+      eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), holdEscalationDays: z.number().int().min(0).max(90), claimTargetDays: z.number().int().min(1).max(90), chargeApproval: z.boolean(), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
@@ -308,6 +308,8 @@ export async function billingRoutes(app: FastifyInstance) {
       minutes: z.number().min(0).max(1440).nullable().optional(), payer_id: id.nullable().optional(), program_id: id.nullable().optional(), episode_id: id.nullable().optional(), place_of_service: z.string().max(2).nullable().optional(),
       diagnoses: z.array(z.string().max(8)).max(4).optional(), rendering_user_id: z.string().nullable().optional(), charge: z.number().min(0).nullable().optional(), is_outreach: z.boolean().optional(), telehealth: z.boolean().optional(),
       start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(), calendar_event_id: id.nullable().optional(),
+      service_to: date.nullable().optional(), line_note: z.string().trim().max(80, 'A line note has at most 80 characters.').nullable().optional(), site_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(), referring_provider_id: id.nullable().optional(),
+      authorization_id: id.nullable().optional(), coverage_id: id.nullable().optional(), claim_form: z.enum(['837p', '837i']).nullable().optional(), no_claim: z.boolean().optional(),
     }).parse(request.body);
     reply.code(201);
     return { charge: await lines.createCharge(ctx, body) };
@@ -358,6 +360,7 @@ export async function billingRoutes(app: FastifyInstance) {
       reason, service_date: date.optional(), service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/).transform((v) => v.toUpperCase()).nullable().optional(), revenue_code: revenueCode.nullable().optional(), non_covered: z.number().min(0).nullable().optional(), modifier_1: mod, modifier_2: mod, modifier_3: mod, modifier_4: mod,
       units: z.number().min(0).optional(), minutes: z.number().min(0).max(1440).nullable().optional(), charge: z.number().min(0).optional(), place_of_service: z.string().max(2).optional(),
       diagnosis_1: z.string().max(8).nullable().optional(), diagnosis_2: z.string().max(8).nullable().optional(), diagnosis_3: z.string().max(8).nullable().optional(), diagnosis_4: z.string().max(8).nullable().optional(), authorization_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(),
+      service_to: date.nullable().optional(), line_note: z.string().trim().max(80).nullable().optional(), start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
     }).parse(request.body);
     const { reason: why, ...patch } = body;
     return { charge: await claims.correctLine(ctx, params(request), patch, why) };
