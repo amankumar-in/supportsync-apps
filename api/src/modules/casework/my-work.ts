@@ -9,6 +9,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
+import { visibleIds } from '../../platform/engine.js';
 import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
@@ -80,10 +81,21 @@ export async function myWork(ctx: Ctx) {
         order by ev.start_at limit 200`, [A, me, weekStart, addDays(weekStart, 7), ctx.agency.timezone]),
     caseCounts(A, [me]),
   ]);
+  // Each list again through the access rules: what this person may not open is neither listed nor counted (TASK-232).
+  const openOnly = async (object: string, rows: Array<Record<string, unknown>>, key = 'id') => {
+    const ids = [...new Set(rows.map((r) => r[key]).filter((id): id is string => typeof id === 'string'))];
+    if (!ids.length) return rows;
+    if (!ctx.can(`${object}.view`)) return [];
+    const seen = await visibleIds(ctx, object, ids);
+    return rows.filter((r) => typeof r[key] !== 'string' || seen.has(r[key] as string));
+  };
   return {
     today, monthStart, weekStart,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
-    sections: { tasks, clocks, acknowledge, responses, noContact, consents, authorizations: auths },
-    week,
+    sections: {
+      tasks: await openOnly('task', tasks), clocks: await openOnly('episode', clocks, 'episode_id'), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
+      noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
+    },
+    week: await openOnly('calendar_event', week),
   };
 }
