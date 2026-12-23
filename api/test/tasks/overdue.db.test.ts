@@ -89,4 +89,14 @@ describe.skipIf(!url)('overdue tasks', () => {
     expect((await notices(ben)).slice(before).filter((n) => n.title === 'A task is overdue' && n.body === 'Call the plan')).toHaveLength(1);
     expect(await due(id)).toBe('2027-03-01');
   });
+
+  it('tells the backup at once when a task goes to someone who is out of office', async () => {
+    const { installTaskEvents } = await import('../../src/modules/tasks/service.js');
+    installTaskEvents();
+    setNow('2027-03-08T17:00:00Z');
+    const calendar = await engine.createRecord(admin, 'calendar', { name: 'Ana', owner_id: ana.user.id });
+    await engine.createRecord(admin, 'calendar_event', { calendar_id: calendar.id, title: 'Away', kind: 'out_of_office', staff_id: ana.user.id, start_at: '2027-03-08T08:00:00Z', end_at: '2027-03-09T08:00:00Z' });
+    await task();
+    await expect.poll(async () => (await notices(ben)).filter((n) => n.title === 'A task went to someone who is out of office').length).toBe(1);
+  });
 });

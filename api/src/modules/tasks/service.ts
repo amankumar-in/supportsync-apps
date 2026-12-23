@@ -2,7 +2,7 @@
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
-import { daysOff } from './away.js';
+import { daysOff, offOn } from './away.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -71,6 +71,12 @@ export function installTaskEvents(): void {
       const open = await mayHear(event.ctx.agency.id, assignee, t);
       const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'You have a new task' : `New task: ${subject}`;
       await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
+      // Given to someone who is off today: the backup hears at once (TASK-065).
+      const backup = typeof t.backup_assignee_id === 'string' ? t.backup_assignee_id : null;
+      const zone = event.ctx.agency.timezone;
+      if (backup && backup !== assignee && backup !== actor.id && (await offOn(event.ctx.agency.id, zone, dayInZone(zone, now()), [assignee])).length && (await mayHear(event.ctx.agency.id, backup, t))) {
+        await notify(event.ctx.agency.id, backup, { event: 'task.assigned', kind: 'task', title: 'A task went to someone who is out of office', body: noticeWords(t), link: link(String(t.id)) });
+      }
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
