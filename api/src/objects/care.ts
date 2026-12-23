@@ -872,7 +872,7 @@ defineObject({
       if (ctx.userId && !ctx.userId.startsWith('system') && raw.created_by !== ctx.userId && !(await mayDeleteOthers(ctx))) throw forbidden('Only the person who made this task can delete it.');
     },
     beforeSave: async (ctx, next, existing) => {
-      // To Do setup: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
+      // Task settings: an agency status decides the fixed status it belongs to; some categories must be linked to a member.
       const [agency] = await ctx.query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [ctx.agencyId]);
       const todo = (agency?.settings?.todo ?? {}) as { statuses?: Array<{ key: string; label: string; category: string; active: boolean }>; memberRequired?: string[]; evidenceTypes?: string[] };
       if (typeof next.status_detail === 'string' && next.status_detail) {

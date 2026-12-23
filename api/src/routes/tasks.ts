@@ -103,7 +103,7 @@ export async function taskRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  // ----- To Do setup (benchmark EHR To Do Configuration) -----
+  // ----- Task settings (benchmark EHR To Do Configuration) -----
   app.get('/api/tasks/setup', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'task.view');

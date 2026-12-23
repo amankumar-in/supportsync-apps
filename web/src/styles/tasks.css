@@ -292,3 +292,5 @@
   body:has(.tk-drawer) :is(.ant-drawer, .ant-drawer-content-wrapper, .ant-drawer-section, .ant-drawer-body) { position: static !important; width: 100% !important; height: auto !important; overflow: visible !important; box-shadow: none !important; transform: none !important; visibility: visible !important; display: block !important; }
   body:has(.tk-drawer) :is(.ant-drawer-mask, .ant-drawer-header, .tk-add-field, .tk-post, .tk-work button, .ant-mentions, .ant-input-affix-wrapper, .tk-detail .ant-btn-text) { display: none !important; }
 }
+.todo-escalation { display: grid; grid-template-columns: max-content 140px; gap: var(--ss-8) var(--ss-12); align-items: center; margin: 0 0 var(--ss-12); }
+.todo-escalation dd { margin: 0; }

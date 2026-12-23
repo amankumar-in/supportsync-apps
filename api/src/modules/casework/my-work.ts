@@ -13,7 +13,7 @@ import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
-/** Lead times (TASK-230): consents and authorizations are the agency's own (To Do setup), 30 days until it says otherwise; clocks 3 days. */
+/** Lead times (TASK-230): consents and authorizations are the agency's own (Task settings), 30 days until it says otherwise; clocks 3 days. */
 const CLOCK_DAYS = 3;
 
 export async function myWork(ctx: Ctx) {
