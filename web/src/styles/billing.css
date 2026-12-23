@@ -565,5 +565,7 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 @media (max-width: 600px) {
   .bl-entry-line { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: var(--ss-16) 0; }
   .bl-entry-cell:is(.is-member, .is-diagnoses, .is-note) { grid-column: 1 / -1; }
+  .bl-entry-cell.is-units { grid-column-start: auto; }
+  .bl-entry-cell.is-note, .bl-entry-say { order: 1; }
   .bl-entry-drop { grid-area: auto / 2; justify-self: end; }
 }

@@ -28,7 +28,7 @@ import { UnbilledEligibilityDialog } from './UnbilledEligibility';
 const TABS = ['approve', 'ready', 'held', 'missing', 'deadline', 'encounter_only', 'on_claim', 'non_billable', 'billed', 'all'] as const;
 type Tab = (typeof TABS)[number];
 /** Pages of their own behind the More menu, with the way back in the top bar. */
-const BESIDE: Record<string, { title: string; show: () => React.ReactNode }> = { entry: { title: 'Enter charges', show: () => <ChargeGrid /> }, batches: { title: 'Charge batches', show: () => <ChargeBatches /> }, holds: { title: 'Holds on groups', show: () => <GroupHolds /> }, review: { title: 'Staff service review', show: () => <StaffReview /> }, rules: { title: 'Billing rules', show: () => <ChargeRules /> } };
+const BESIDE: Record<string, { /** None when the page writes its own title and button. */ title?: string; show: () => React.ReactNode }> = { entry: { title: 'Enter charges', show: () => <ChargeGrid /> }, batches: { title: 'Charge batches', show: () => <ChargeBatches /> }, holds: { show: () => <GroupHolds /> }, review: { title: 'Staff service review', show: () => <StaffReview /> }, rules: { show: () => <ChargeRules /> } };
 const EMPTY: Record<Tab, string> = { approve: 'No charges to approve', ready: 'No charges ready to bill', held: 'No charges on hold', missing: '', deadline: 'No charges near their filing deadline', encounter_only: 'No reported-only charges', on_claim: 'No charges on claims', non_billable: '', billed: 'No paid, denied or written-off charges', all: 'No charges' };
 const unclaimed: Filter = { field: 'claim_id', op: 'is_empty' };
 
@@ -50,7 +50,7 @@ interface BuildResult { claims: Array<RecordRow & { number: string; scrub_passed
 export function ChargesPage() {
   const { can } = useMeta(); const [params] = useSearchParams(); const beside = BESIDE[params.get('tab') ?? params.get('show') ?? ''];
   if (!can('service_line.view')) return <Page><NoAccess what="see charges" /></Page>;
-  if (beside) return <Page><Head title={beside.title} back={{ to: paths.charges, label: 'Charges' }} />{beside.show()}</Page>;
+  if (beside) return <Page>{beside.title && <Head title={beside.title} back={{ to: paths.charges, label: 'Charges' }} />}{beside.show()}</Page>;
   return <ChargeList />;
 }
 

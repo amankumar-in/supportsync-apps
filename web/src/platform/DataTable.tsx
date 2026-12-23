@@ -9,7 +9,7 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
-import { Button, Table, type TableProps } from 'antd';
+import { Button, Skeleton, Table, type TableProps } from 'antd';
 import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
@@ -140,11 +140,14 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: Da
     setAway([...away, ...go]);
   });
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
+  // A list still on its way is not an empty list: "No claims" appears only once the answer is there.
+  const waiting = Boolean(typeof props.loading === 'object' ? props.loading.spinning !== false : props.loading) && !props.dataSource?.length;
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <div className={stacked ? 'ss-list' : undefined}>
       <Table<T>
         {...props} ref={table}
+        {...(waiting ? { loading: false, locale: { ...props.locale, emptyText: <Skeleton active title={false} paragraph={{ rows: 4, width: '100%' }} aria-label="Loading" /> } } : {})}
         scroll={stacked ? undefined : fits ? { ...scroll, x: true } : scroll}
         columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
         onRow={(record, index) => {

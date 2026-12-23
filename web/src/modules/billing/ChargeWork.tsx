@@ -12,7 +12,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Nothing, Section, Status } from '../../ui/Page';
+import { Head, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { count, errorText, FormDialog, FormError, LoadError, Money, paths, PickTag, placeError, ReasonField, required, usePhone } from './shared';
@@ -90,7 +90,7 @@ export function GroupHolds() {
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load holds" />;
   return (
     <>
-      {list.length > 0 && <div className="ss-list-toolbar"><span className="ss-toolbar-spacer" />{add}</div>}
+      <Head title="Holds on groups" back={{ to: paths.charges, label: 'Charges' }} actions={list.length > 0 && add} />
       <DataTable<GroupHold> rowKey="id" loading={q.isLoading} dataSource={list} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Reason', 'Charges held', 'Last day']} opens={{ to: (h) => (h.scope === 'code' ? null : `${paths.charges}?tab=held&${h.scope}=${h.target}`) }} locale={{ emptyText: <Nothing title="No holds" action={add} /> }} columns={[
         { title: 'On hold', render: (_, h) => <span className="ls-name"><b>{h.target_label}</b><small>{SCOPES.find((s) => s.value === h.scope)?.label}</small></span> }, { title: 'Reason', render: (_, h) => [h.reason_label, h.note].filter(Boolean).join(': ') }, { title: 'Charges held', align: 'right', dataIndex: 'charges' }, { title: 'Amount', align: 'right', render: (_, h) => <Money value={h.amount} /> },
         { title: 'Last day', render: (_, h) => (h.until ? formatDate(h.until) : 'Until released') }, { title: 'Added', render: (_, h) => `${formatDate(h.created_at)}, ${h.by_name}` }, ...(canEdit ? [{ title: '', key: 'do', render: (_: unknown, h: GroupHold) => <Button size="small" onClick={() => setEnding(h)}>Release</Button> }] : []),
@@ -140,7 +140,7 @@ export function ChargeRules() {
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load billing rules" />;
   return (
     <>
-      {list.length > 0 && <div className="ss-list-toolbar"><span className="ss-toolbar-spacer" />{add}</div>}
+      <Head title="Billing rules" back={{ to: paths.charges, label: 'Charges' }} actions={list.length > 0 && add} />
       <DataTable<Rule> rowKey="id" loading={q.isLoading} dataSource={list} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['When', 'Then', 'Open charges']} opens={{ run: (r) => setOpen(r), when: () => canEdit }} locale={{ emptyText: <Nothing title="No billing rules" action={add} /> }} columns={[
         { title: 'Rule', render: (_, r) => <b>{r.name}</b> }, { title: 'When', render: (_, r) => words(r) }, { title: 'Then', render: (_, r) => (r.level === 'hold' ? 'Hold the charge' : 'Warn') }, { title: 'Fixed by', render: (_, r) => OWNERS.find((o) => o.value === r.owner)?.label }, { title: 'Open charges', align: 'right', dataIndex: 'charges' }, { title: 'Status', render: (_, r) => (r.active ? <Status tone="good">On</Status> : <Status tone="none">Off</Status>) },
       ]} />
