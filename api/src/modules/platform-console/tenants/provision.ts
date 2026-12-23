@@ -78,7 +78,7 @@ async function adminCtx(agencyId: string, operator: Operator): Promise<Ctx> { re
 
 async function emailInvitation(agencyId: string, agencyName: string, admin: { name: string; email: string }, url: string): Promise<void> {
   await queueOutbox({ agencyId, channel: 'email', to: admin.email, kind: 'staff_invitation', meta: { staff: true }, at: now(), subject: `Your SupportSync account for ${agencyName}`,
-    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync. To choose your password, open this link:`, '', url, '', 'The link works for 7 days.'].join('\n') });
+    body: [`Hello ${admin.name},`, '', `You are the administrator of ${agencyName} on SupportSync. To choose your password, open this link: ${url}`, '', 'The link works for 7 days.'].join('\n') });
 }
 
 export async function provisionAgency(input: ProvisionInput, operator: Operator): Promise<Provisioned> {
