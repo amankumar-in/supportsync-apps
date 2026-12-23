@@ -82,3 +82,7 @@
 .ri-namecell { min-width: 12rem; }
 .ri-quote { display: block; color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
 .ri-again { padding: 0; }
+/* Filter, Timing and Sort share one line on a phone: the list's sort button moves up beside them. */
+.ri-filters-closed ~ .ss-sort { margin-top: calc(-1 * (var(--ant-control-height) + var(--ant-margin-sm))); margin-bottom: var(--ant-margin-sm); pointer-events: none; }
+.ri-filters-closed ~ .ss-sort > * { pointer-events: auto; }
+.ri-filters-closed .ri-timing { margin-left: 0; }

@@ -113,7 +113,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     : chosenMethod === 'phone' && unavailable.phone ? 'The member’s phone numbers are marked do not call.' : voicemailGap && outcome === 'left_message' ? 'The member has not agreed to voicemail.' : null;
   const gap = happened && gapWhy ? { why: gapWhy, counts: gapWhy.endsWith('voicemail.') } : null;
   const cannot = Object.keys(unavailable).length > 0 || voicemailGap;
-  const first = method && METHODS.includes(method) && !unavailable[method] ? method : unavailable.phone ? 'in_person' : 'phone';
+  // A main number marked do not call leaves the method to the person: nothing is chosen for them.
+  const first = method && METHODS.includes(method) && !unavailable[method] ? method : d?.member.phone_no_calls ? undefined : unavailable.phone ? 'in_person' : 'phone';
 
   // What can be chosen as used follows the method. One choice is filled in, a few are buttons, and a visit or a letter used none.
   const used = { show: !chosenMethod || ['phone', 'text', 'email', 'video', 'collateral'].includes(String(chosenMethod)),

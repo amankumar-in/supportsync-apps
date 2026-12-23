@@ -218,8 +218,10 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
 
 // A value nobody has given stays blank, and the product itself asks for it (MEMB-087): a new referral with gaps gets one task naming who must supply them.
 onRecordEvent(async ({ type, ctx, object, record }) => {
-  if (object !== 'referral' || type === 'deleted') return;
-  const key = `referral:${record.id}:missing`; const gaps = isOpen(record.status) ? missingElements(record) : [];
+  if (object !== 'referral') return;
+  const key = `referral:${record.id}:missing`;
+  // A deleted referral's task is canceled and unlinked, so that the referred person's name does not stay on a task list.
+  if (type === 'deleted') { for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, key])) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The referral was deleted', referral_id: null }, { system: true }); return; } const gaps = isOpen(record.status) ? missingElements(record) : [];
   if (!gaps.length) { if (type === 'updated') await closeTask(ctx, key); return; }
   if (type !== 'created' || record.status === 'waiting' || !record.owner_id || !await ownerOpens(ctx, record)) return;
   const who = record.referrer_name ? String(record.referrer_name) : 'the person or organization that sent it';
