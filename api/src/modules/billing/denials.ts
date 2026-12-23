@@ -2,7 +2,7 @@
 // appeal), counted only from rules on the signed contract: a rule that is not entered stays "not entered", never a
 // guess. Each dispute or appeal sent is a dated step with the payer's acknowledgment and decision. An item closes only
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
-import { count } from '../../lib/words.js';
+import { count, usDay, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -23,6 +23,7 @@ registerDdl(
      ack_due date, acknowledged_on date, decision_due date, decision text, decision_on date, amount_overturned numeric(12,2), decision_note text,
      ack_alerted boolean not null default false, decision_alerted boolean not null default false,
      created_by text, created_by_name text, created_at timestamptz not null, decided_by text, decided_by_name text)`,
+  `alter table denial_step add column if not exists letter text`,
   `create index if not exists denial_step_item_idx on denial_step (work_item_id)`,
   `create index if not exists denial_step_agency_idx on denial_step (agency_id, sent_on)`,
 );
@@ -31,6 +32,7 @@ export type StepKind = 'dispute' | 'appeal' | 'reconsideration';
 export type Decision = 'overturned_full' | 'overturned_part' | 'upheld' | 'withdrawn';
 export interface StepRow {
   id: string; work_item_id: string; kind: StepKind; level: number; sent_on: string; method: string | null; reference: string | null; note: string | null; sent_late: boolean;
+  /** The letter as it was sent. */ letter: string | null;
   ack_due: string | null; acknowledged_on: string | null; decision_due: string | null; decision: Decision | null; decision_on: string | null; amount_overturned: number | null; decision_note: string | null;
   created_by_name: string | null; decided_by_name: string | null;
 }
@@ -45,7 +47,7 @@ export interface Way {
   basis: string;
 }
 
-const STEP_COLUMNS = `id, work_item_id, kind, level, to_char(sent_on, 'YYYY-MM-DD') as sent_on, method, reference, note, sent_late, to_char(ack_due, 'YYYY-MM-DD') as ack_due, to_char(acknowledged_on, 'YYYY-MM-DD') as acknowledged_on,
+const STEP_COLUMNS = `id, work_item_id, kind, level, to_char(sent_on, 'YYYY-MM-DD') as sent_on, method, reference, note, letter, sent_late, to_char(ack_due, 'YYYY-MM-DD') as ack_due, to_char(acknowledged_on, 'YYYY-MM-DD') as acknowledged_on,
   to_char(decision_due, 'YYYY-MM-DD') as decision_due, decision, to_char(decision_on, 'YYYY-MM-DD') as decision_on, amount_overturned::float as amount_overturned, decision_note, created_by_name, decided_by_name`;
 const KIND_LABEL: Record<StepKind, string> = { dispute: 'Payment dispute', appeal: 'Appeal', reconsideration: 'Request to reconsider' };
 const DECISION_LABEL: Record<Decision, string> = { overturned_full: 'Overturned in full', overturned_part: 'Overturned in part', upheld: 'Upheld', withdrawn: 'Withdrawn by the agency' };
@@ -110,9 +112,9 @@ async function stepById(ctx: Ctx, stepId: string): Promise<StepRow> {
 }
 
 /** One line in the item's work log, in the format the screen reads. */
-function logged(ctx: Ctx, item: Row, what: string, text: string): string {
+export function logged(ctx: Ctx, item: Row, what: string, text: string): string {
   const when = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone || 'America/Los_Angeles', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(now());
-  const line = `[${when} · ${ctx.user.name} · ${what}] ${text.trim()}`;
+  const line = `[${when} · ${ctx.user.name} · ${what}] ${usDays(text.trim())}`;
   return String(item.action_taken ?? '').trim() ? `${String(item.action_taken).trim()}\n${line}` : line;
 }
 
@@ -132,7 +134,7 @@ export async function view(ctx: Ctx, itemId: string) {
   const noteId = item.service_line_id ? ((await rows(ctx, 'service_line', 't.id = $2', [item.service_line_id]))[0]?.note_id as string | null) ?? null : null;
   return {
     ...w, steps, ...money_, noteId, playbook: await playbookFor(ctx, (item.payer_id as string | null) ?? null, String(item.payer_reason_codes ?? '')),
-    closing: closable(item, money_), open: steps.find((s) => !s.decision) ?? null,
+    closing: closable(item, money_), open: steps.find((s) => !s.decision) ?? null, faulty: await faultyField(ctx, item), letters: await lettersFor(ctx, (item.payer_id as string | null) ?? null, String(item.payer_reason_codes ?? '')),
   };
 }
 
@@ -155,7 +157,7 @@ function closable(item: Row, m: Money): Array<{ outcome: string; ok: boolean; wh
   return out;
 }
 
-export interface StepInput { kind: StepKind; level?: number; sentOn: string; method?: string | null; reference?: string | null; note?: string | null }
+export interface StepInput { kind: StepKind; level?: number; sentOn: string; method?: string | null; reference?: string | null; note?: string | null; letter?: string | null }
 
 /** Records that a dispute or an appeal was sent. The payer's acknowledgment and decision dates are counted from the contract where it has them. */
 export async function recordStep(ctx: Ctx, itemId: string, input: StepInput): Promise<{ item: RecordRow; step: StepRow }> {
@@ -175,14 +177,14 @@ export async function recordStep(ctx: Ctx, itemId: string, input: StepInput): Pr
   const ackDue = ack ? addBusinessDays(input.sentOn, ack, calendar) : null;
   const decisionDue = decide ? addBusinessDays(input.sentOn, decide, calendar) : null;
   const [made] = await query<{ id: string }>(
-    `insert into denial_step (agency_id, work_item_id, claim_id, payer_id, kind, level, sent_on, method, reference, note, sent_late, ack_due, decision_due, created_by, created_by_name, created_at)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) returning id`,
+    `insert into denial_step (agency_id, work_item_id, claim_id, payer_id, kind, level, sent_on, method, reference, note, sent_late, ack_due, decision_due, created_by, created_by_name, created_at, letter)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) returning id`,
     [ctx.agency.id, itemId, item.claim_id ?? null, item.payer_id ?? null, input.kind, level, input.sentOn, input.method?.trim() || null, input.reference?.trim() || null, input.note?.trim() || null,
-      Boolean(limit && input.sentOn > limit), ackDue, decisionDue, ctx.user.id, ctx.user.name, now()]);
-  const text = `${KIND_LABEL[input.kind]}, level ${level}, sent ${input.sentOn}${input.method ? ` by ${input.method.trim()}` : ''}${input.reference ? `. Reference ${input.reference.trim()}` : ''}${limit && input.sentOn > limit ? `. Sent after the last day (${limit})` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
+      Boolean(limit && input.sentOn > limit), ackDue, decisionDue, ctx.user.id, ctx.user.name, now(), input.letter?.trim() || null]);
+  const text = `${KIND_LABEL[input.kind]}, level ${level}, sent ${usDay(input.sentOn)}${input.method ? ` by ${input.method.trim()}` : ''}${input.reference ? `. Reference ${input.reference.trim()}` : ''}${limit && input.sentOn > limit ? `. Sent after the last day (${usDay(limit)})` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
   const saved = await update(ctx, 'work_item', itemId, {
     status: 'appealed', appeal_reference: input.reference?.trim() || item.appeal_reference || null, follow_up_on: ackDue ?? decisionDue ?? null, deadline: null,
-    deadline_basis: decisionDue ? `The payer’s decision is expected by ${decisionDue}.` : 'Waiting for the payer’s decision. The contract has no day count for it.', deadline_alert_stage: 0,
+    deadline_basis: decisionDue ? `The payer’s decision is expected by ${usDay(decisionDue)}.` : 'Waiting for the payer’s decision. The contract has no day count for it.', deadline_alert_stage: 0,
     action_taken: logged(ctx, item, 'Sent a letter or form', text),
   }, `${KIND_LABEL[input.kind]} recorded as sent`);
   return { item: saved, step: await stepById(ctx, made!.id) };
@@ -217,13 +219,15 @@ export async function recordDecision(ctx: Ctx, stepId: string, input: DecisionIn
     [ctx.agency.id, stepId, input.decision, input.on, overturned ? amount : null, input.note?.trim() || null, ctx.user.id, ctx.user.name]);
   const contract = await contractOf(ctx, item);
   const steps = await listSteps(ctx, step.work_item_id);
-  const next = (await ways(ctx, item, steps)).ways.find((x) => x.key === 'appeal');
+  const left = (await ways(ctx, item, steps)).ways; const appeal = left.find((x) => x.key === 'appeal');
+  // The appeal's own last day, or else the first last day of another way that is still open.
+  const next = appeal?.deadline ? appeal : left.filter((x) => x.deadline && x.deadline >= today(ctx)).sort((a, b) => a.deadline!.localeCompare(b.deadline!))[0] ?? appeal;
   const expected = pos(contract?.expected_payment_days);
   const total = round2(steps.reduce((s, x) => s + n(x.amount_overturned), 0));
-  const text = `Payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} (level ${step.level}) on ${input.on}: ${DECISION_LABEL[input.decision]}${overturned ? `, ${money(amount)}` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
+  const text = `Payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} (level ${step.level}) on ${usDay(input.on)}: ${DECISION_LABEL[input.decision]}${overturned ? `, ${money(amount)}` : ''}${input.note ? `. ${input.note.trim()}` : ''}`;
   const patch: Row = { status: 'working', overturned: total, action_taken: logged(ctx, item, 'Answer from the payer', text), deadline_alert_stage: 0 };
   if (overturned) Object.assign(patch, { deadline: null, follow_up_on: expected ? addCalendarDays(input.on, expected) : null, deadline_basis: `The payer agreed to pay ${money(amount)}. Waiting for the payment${expected ? `, usually within ${count(expected, 'day')}` : ''}.` });
-  else if (input.decision === 'upheld') Object.assign(patch, { deadline: next?.deadline ?? null, follow_up_on: null, deadline_basis: next?.deadline ? `Last day to appeal this decision: ${next.basis}` : `The payer upheld its decision. ${next?.basis ?? ''}`.trim() });
+  else if (input.decision === 'upheld') Object.assign(patch, { deadline: next?.deadline ?? null, follow_up_on: null, deadline_basis: next?.deadline ? `${next.key === 'appeal' ? 'Last day to appeal this decision' : `${next.label}`}: ${next.basis}` : `The payer upheld its decision. ${next?.basis ?? ''}`.trim() });
   else Object.assign(patch, { deadline: null, follow_up_on: null, deadline_basis: null });
   const saved = await update(ctx, 'work_item', step.work_item_id, patch, `Payer’s decision recorded: ${DECISION_LABEL[input.decision]}`);
   return { item: saved, step: await stepById(ctx, stepId) };
@@ -235,6 +239,9 @@ const CAUSE_FROM_CATEGORY: Record<string, string> = {
   provider_enrollment: 'provider_identifiers', coordination_of_benefits: 'other_coverage', payer_error: 'plan_processing_error', medical_necessity: 'documentation', other: 'other',
 };
 export const causeFromCategory = (category: unknown): string => CAUSE_FROM_CATEGORY[String(category ?? '')] ?? 'other';
+
+/** What came in because of the follow-up. An underpayment opens after a first payment: only what was paid beyond that one is recovered. */
+const recoveredOf = (item: Row, m: Money): number => { const first = item.type === 'underpayment' ? Math.max(0, m.expected - n(item.amount)) : 0; const since = round2(Math.max(0, m.paid - first)); return Math.min(since, n(item.amount) || since); };
 
 export interface CloseInput { outcome: string; cause?: string | null; reason?: string | null; note?: string | null }
 
@@ -255,7 +262,7 @@ export async function close(ctx: Ctx, itemId: string, input: CloseInput): Promis
   const m = await balanceOf(ctx, item);
   return update(ctx, 'work_item', itemId, {
     status: input.outcome === 'upheld_written_off' ? 'written_off' : 'resolved', outcome_code: input.outcome, close_cause: input.cause ?? null, outcome: label.slice(0, 250), deadline: null, follow_up_on: null, deadline_basis: null,
-    ...(['paid', 'partially_paid'].includes(input.outcome) ? { recovered: Math.min(m.paid, n(item.amount) || m.paid) } : {}),
+    ...(['paid', 'partially_paid'].includes(input.outcome) ? { recovered: recoveredOf(item, m) } : {}),
     action_taken: logged(ctx, item, 'Closed', `${label}${input.note?.trim() ? `. ${input.note.trim()}` : ''}`),
   }, `Closed: ${label}`);
 }
@@ -295,12 +302,49 @@ export async function closeAmendments(ctx: Ctx, itemId: string): Promise<void> {
   for (const t of await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and deleted_at is null and source_key like $2 and status not in ('done', 'cancelled')`, [ctx.agency.id, `amend:${itemId}:%`])) await closeTask(ctx, t.source_key);
 }
 
+/** "CO-197 | N54" as the codes alone: 197, N54. */
+const codeTokens = (codes: string) => [...new Set(codes.toUpperCase().split(/[^A-Z0-9]+/).filter((t) => t && !/^(CO|PR|OA|PI|CR)$/.test(t)).map((t) => t.replace(/^(CO|PR|OA|PI|CR)(?=\d)/, '')))];
+
+// ----- The field a denial speaks of -----
+type Spot = [object: 'service_line' | 'coverage' | 'member' | 'billing_provider', field: string, label: string];
+const LINE = (field: string, label: string): Spot => ['service_line', field, label]; const MEMBER_ID: Spot = ['coverage', 'member_number_text', 'Member ID']; const NPI: Spot = ['billing_provider', 'npi', 'Billing provider NPI'];
+/** National remark codes (RARC) that name one field. They say more than the reason code they come with, so they are read first. */
+const REMARK_SPOT: Record<string, Spot> = {
+  N382: MEMBER_ID, MA27: MEMBER_ID, N329: ['member', 'date_of_birth', 'Date of birth'], MA39: ['member', 'sex_at_birth', 'Sex'], M76: LINE('diagnosis_1', 'Diagnosis'), MA63: LINE('diagnosis_1', 'Diagnosis'), M51: LINE('service_code', 'Service code'), M20: LINE('service_code', 'Service code'),
+  M52: LINE('service_date', 'Date of service'), M59: LINE('service_date', 'Date of service'), M53: LINE('units', 'Units'), M77: LINE('place_of_service', 'Place of service'), M50: LINE('revenue_code', 'Revenue code'), M79: LINE('charge', 'Charge amount'), N822: LINE('modifier_1', 'Modifier'), N823: LINE('modifier_1', 'Modifier'),
+  N519: LINE('modifier_1', 'Modifier'), N255: ['billing_provider', 'taxonomy', 'Billing provider taxonomy code'], N256: ['billing_provider', 'legal_name', 'Billing provider name'], N257: NPI,
+};
+/** National reason codes (CARC) that name one field. Codes that only give a decision (not covered, timely filing) are not here: there is no field to correct. */
+const REASON_SPOT: Record<string, Spot> = {
+  '4': LINE('modifier_1', 'Modifier'), '182': LINE('modifier_1', 'Modifier'), '236': LINE('modifier_1', 'Modifier'), '5': LINE('place_of_service', 'Place of service'), '6': LINE('service_code', 'Service code'), '7': LINE('service_code', 'Service code'), '8': LINE('service_code', 'Service code'), '181': LINE('service_code', 'Service code'),
+  '9': LINE('diagnosis_1', 'Diagnosis'), '10': LINE('diagnosis_1', 'Diagnosis'), '11': LINE('diagnosis_1', 'Diagnosis'), '12': LINE('diagnosis_1', 'Diagnosis'), '146': LINE('diagnosis_1', 'Diagnosis'), '167': LINE('diagnosis_1', 'Diagnosis'), '13': LINE('service_date', 'Date of service'), '14': ['member', 'date_of_birth', 'Date of birth'],
+  '15': LINE('authorization_id', 'Authorization'), '197': LINE('authorization_id', 'Authorization'), '198': LINE('authorization_id', 'Authorization'), '31': MEMBER_ID, '140': MEMBER_ID, '199': LINE('revenue_code', 'Revenue code'), '206': NPI, '207': NPI, '208': NPI,
+};
+export interface Faulty { object: string; id: string; field: string; label: string; code: string }
+/** The record and field to look at first, from the payer's own codes. Null when they name none. */
+export async function faultyField(ctx: Ctx, item: Row): Promise<Faulty | null> {
+  if (!['denial', 'underpayment'].includes(String(item.type))) return null;
+  const tokens = codeTokens(String(item.payer_reason_codes ?? '')); const code = tokens.find((t) => REMARK_SPOT[t]) ?? tokens.find((t) => REASON_SPOT[t]); if (!code) return null;
+  const [object, field, label] = (REMARK_SPOT[code] ?? REASON_SPOT[code])!; const claim = item.claim_id ? await get(ctx, 'claim', String(item.claim_id)) : null;
+  const id = object === 'service_line' ? item.service_line_id : object === 'coverage' ? claim?.coverage_id : object === 'member' ? item.member_id : claim?.billing_provider_id;
+  return id ? { object, id: String(id), field, label, code } : null;
+}
+
+/** The agency's own letters for these codes, the payer's own first. */
+export async function lettersFor(ctx: Ctx, payerId: string | null, codes: string): Promise<Array<{ code: string; kind: string; text: string; payerSpecific: boolean }>> {
+  const tokens = codeTokens(codes); if (!tokens.length) return [];
+  const found = await query<{ code: string; kind: string | null; text: string; own: boolean }>(
+    `select upper(reason_code) as code, letter_kind as kind, letter as text, payer_id is not null as own from o_denial_playbook where agency_id = $1 and deleted_at is null and coalesce(active, true) and coalesce(trim(letter), '') <> '' and upper(reason_code) = any($2::text[]) and (payer_id is null or payer_id = $3::uuid)
+      order by payer_id is null, array_position($2::text[], upper(reason_code))`, [ctx.agency.id, tokens, payerId]);
+  return found.map((f) => ({ code: f.code, kind: f.kind ?? 'appeal', text: f.text, payerSpecific: f.own }));
+}
+
 // ----- The agency's playbook: what to do for a reason code, per payer -----
 export interface PlaybookEntry { id: string; code: string; payerSpecific: boolean; category: string | null; action: string }
 
 /** The agency's own advice for these reason codes. A payer's own entry wins over one for all payers. Never changes a claim. */
 export async function playbookFor(ctx: Ctx, payerId: string | null, codes: string): Promise<PlaybookEntry[]> {
-  const tokens = [...new Set(codes.toUpperCase().split(/[^A-Z0-9]+/).filter(Boolean).map((t) => t.replace(/^(CO|PR|OA|PI|CR)(?=\d)/, '')))];
+  const tokens = codeTokens(codes);
   if (!tokens.length) return [];
   const found = await query<{ id: string; reason_code: string; payer_id: string | null; category: string | null; action: string }>(
     `select id, upper(reason_code) as reason_code, payer_id, category, action from o_denial_playbook where agency_id = $1 and deleted_at is null and coalesce(active, true) and upper(reason_code) = any($2::text[]) and (payer_id is null or payer_id = $3::uuid)`,
@@ -337,7 +381,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
     const stage = left < 0 ? 3 : left <= 3 ? 2 : 1;
     if (stage <= item.stage) continue;
     const title = left < 0 ? `Follow-up ${item.number}: the last day to act has passed` : `Follow-up ${item.number}: ${left === 0 ? 'today is the last day to act' : `${left} ${left === 1 ? 'day' : 'days'} left to act`}`;
-    for (const userId of new Set([item.assignee_id, ...supervisors].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Act by ${item.deadline}.${item.basis ? ` ${item.basis}` : ''}`, link: `/billing/follow-up?item=${item.id}`, kind: 'action' });
+    for (const userId of new Set([item.assignee_id, ...supervisors].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Act by ${item.deadline}.${item.basis ? ` ${item.basis}` : ''}`, link: `/billing/follow-up/${item.id}`, kind: 'action' });
     await query(`update o_work_item set deadline_alert_stage = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, item.id, stage]);
     deadlines += 1;
   }
@@ -348,7 +392,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
       where s.agency_id = $1 and s.decision is null and ((s.ack_due < $2::date and s.acknowledged_on is null and not s.ack_alerted) or (s.decision_due < $2::date and not s.decision_alerted))`, [ctx.agency.id, todayIs]);
   for (const step of late) {
     const what = step.decision_late ? `The payer’s decision on the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${step.decision_due}` : `The payer’s acknowledgment of the ${KIND_LABEL[step.kind].toLowerCase()} was expected by ${step.ack_due}`;
-    if (step.assignee_id) await notify(ctx.agency.id, step.assignee_id, { title: `Follow-up ${step.number}: the payer is late`, body: `${what}. Ask the payer and record what it says.`, link: `/billing/follow-up?item=${step.work_item_id}`, kind: 'action' });
+    if (step.assignee_id) await notify(ctx.agency.id, step.assignee_id, { title: `Follow-up ${step.number}: the payer is late`, body: `${what}. Ask the payer and record what it says.`, link: `/billing/follow-up/${step.work_item_id}`, kind: 'action' });
     await query(`update denial_step set ack_alerted = ack_alerted or $3, decision_alerted = decision_alerted or $4 where agency_id = $1 and id = $2`, [ctx.agency.id, step.id, step.ack_late || step.decision_late, step.decision_late]);
     payerLate += 1;
   }
@@ -360,7 +404,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
     for (const c of cases) {
       const left = calendarDaysBetween(todayIs, c.return_by);
       const title = left < 0 ? `Overpayment ${c.number}: the return date has passed` : `Overpayment ${c.number}: ${left === 0 ? 'the money is due back today' : `${left} ${left === 1 ? 'day' : 'days'} left to return the money`}`;
-      for (const userId of new Set([c.assignee_id, ...people].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Return by ${c.return_by}, with the reason in writing.`, link: `/o/overpayment_case/${c.id}`, kind: 'action' });
+      for (const userId of new Set([c.assignee_id, ...people].filter(Boolean) as string[])) await notify(ctx.agency.id, userId, { title, body: `Return by ${usDay(c.return_by)}, with the reason in writing.`, link: `/billing/overpayments/${c.id}`, kind: 'action' });
       await query(`update o_overpayment_case set last_alert_on = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, c.id, todayIs]);
       overpayments += 1;
     }
@@ -451,7 +495,7 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
     if (c.claim_id) await recomputeClaim(ctx, String(c.claim_id));
   }
   for (const w of await rows(ctx, 'work_item', `t.type = 'overpayment' and t.status not in ('resolved', 'written_off') and t.claim_id = $2`, [c.claim_id ?? null])) {
-    await update(ctx, 'work_item', w.id, { status: 'resolved', outcome_code: 'returned', outcome: 'Money returned to the payer', action_taken: logged(ctx, w, 'Closed', `Overpayment ${String(c.number ?? '')} returned on ${input.on}.`) });
+    await update(ctx, 'work_item', w.id, { status: 'resolved', outcome_code: 'returned', outcome: 'Money returned to the payer', action_taken: logged(ctx, w, 'Closed', `Overpayment ${String(c.number ?? '')} returned on ${usDay(input.on)}.`) });
   }
   return saved;
 }

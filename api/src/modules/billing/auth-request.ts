@@ -4,7 +4,8 @@
 // the request is for services the plan expects the provider to ask for. Until a clearinghouse or plan connection is set up,
 // the answer comes from a simulator (simulate278). The request and the answer are always stored as they are.
 import { resolveCoverage } from './lines.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
+import { markPended, markSentElectronically, recordDecision } from '../casework/authorization.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
@@ -114,7 +115,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
     member: { lastName: String(member.last_name ?? ''), firstName: String(member.first_name ?? ''), memberId: String(coverage.member_number_text ?? member.cin ?? ''), dob: isoDate(member.date_of_birth), sex: (member.sex_at_birth as string) ?? null },
     diagnosis, serviceCode, modifiers, units: input.units, startDate: input.startDate, endDate: input.endDate, trace,
   }, env);
-  const submitted = () => update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });
+  const submitted = () => markSentElectronically(ctx, String(auth.id), { units: input.units, diagnosis: auth.diagnosis_code ? null : diagnosis });
   // The payer's trading partner connection carries the request (docs/research/edi-direct-connections.md). A real-time
   // connection answers at once; a file connection's answer arrives later in the payer's folder (see applyAnswer278).
   // With no connection set up, a simulator answers and says so.
@@ -149,18 +150,17 @@ export async function applyAnswer278(ctx: Ctx, response: string, options: { note
   const [found] = await rows(ctx, 'authorization_request', `t.request_x12 like $2`, [`%BHT*0007*13*${answer.trace}*%`], 'order by t.sent_at desc limit 1');
   if (!found) throw badRequest(`No request with trace ${answer.trace} was sent from here.`);
   const auth = await get(ctx, 'authorization', String(found.authorization_id));
-  const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${count(answer.units, 'unit')}` : ''}${answer.startDate ? ` from ${answer.startDate} to ${answer.endDate}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
+  const summary = `${answer.words}${answer.planReference ? `: authorization ${answer.planReference}` : ''}${answer.units ? `, ${count(answer.units, 'unit')}` : ''}${answer.startDate ? ` from ${usDay(answer.startDate)} to ${usDay(answer.endDate ?? answer.startDate)}` : ''}.${answer.message ? ` ${answer.message}` : ''}`;
+  const start = answer.startDate ?? isoDate(found.start_date); const end = answer.endDate ?? isoDate(found.end_date); const waiting = ['submitted', 'pended'].includes(String(auth.status)); const yes = answer.decision === 'approved' || answer.decision === 'partial'; const words = answer.message ?? answer.words;
+  // The decision has one owner (casework/authorization.ts). What it cannot take from this answer, a person records from the plan's notice.
+  const open = !waiting ? ' The authorization already has a decision, so it was not changed.' : yes && !answer.planReference ? ' The answer has no authorization number, so record the decision from the plan’s notice.' : yes && (!start || !end) ? ' The answer has no approved period, so record the decision from the plan’s notice.' : '';
   const record = await update(ctx, 'authorization_request', String(found.id), {
-    decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_approved: answer.units, start_date: answer.startDate ?? found.start_date, end_date: answer.endDate ?? found.end_date,
-    summary: summary.slice(0, 1000), response_x12: response,
+    decision: answer.decision, action_code: answer.action, plan_reference: answer.planReference, units_approved: answer.units, start_date: start, end_date: end, summary: `${summary}${open}`.slice(0, 1000), response_x12: response,
   });
-  const patch: Row = { status: answer.decision, decision_on: today(ctx) };
-  if (answer.planReference) patch.plan_reference = answer.planReference;
-  if (answer.units) patch.units_authorized = answer.units;
-  if (answer.decision === 'approved' || answer.decision === 'partial') { patch.start_date = answer.startDate ?? found.start_date; patch.end_date = answer.endDate ?? found.end_date; }
-  if (answer.decision === 'denied' || answer.decision === 'partial') patch.denial_reason = (answer.message ?? answer.words).slice(0, 250);
-  if (options.note) patch.notes = [auth.notes, options.note].filter(Boolean).join('\n').slice(0, 4000);
-  const saved = await update(ctx, 'authorization', String(auth.id), patch, `Plan’s answer to the 278: ${answer.words}`);
-  await logBilling(ctx, `Authorization request (278) for ${auth.number ?? 'authorization'}: ${summary}`, 'authorization', String(auth.id));
-  return { request: record, authorization: saved, summary };
+  if (answer.decision === 'pended' && waiting) await markPended(ctx, String(auth.id), answer.words);
+  else if (!open && answer.decision !== 'pended') await recordDecision(ctx, String(auth.id), { decision: answer.decision as 'approved' | 'partial' | 'denied', planReference: answer.planReference, startDate: start, endDate: end, unitsAuthorized: answer.units ?? null, reason: answer.decision === 'approved' ? null : words.slice(0, 250), evidenceSource: 'electronic' });
+  if (options.note) await update(ctx, 'authorization', String(auth.id), { notes: [auth.notes, options.note].filter(Boolean).join('\n').slice(0, 4000) });
+  const saved = await get(ctx, 'authorization', String(auth.id));
+  await logBilling(ctx, `Authorization request (278) for ${auth.number ?? 'authorization'}: ${summary}${open}`, 'authorization', String(auth.id));
+  return { request: record, authorization: saved, summary: `${summary}${open}` };
 }

@@ -98,108 +98,14 @@
 }
 
 /* ----- Denials and follow-up (bl-fu-) ----- */
-.bl-fu-views.ant-segmented { margin-bottom: 12px; max-width: 100%; overflow-x: auto; }
-.bl-fu-link.ant-btn { padding: 0; height: auto; font-weight: 550; }
-.bl-fu-link-left.ant-btn { padding: 0; justify-self: start; }
-.bl-fu-reason-filter.ant-input-affix-wrapper, .bl-fu-reason-filter.ant-input { width: 200px; max-width: 100%; }
-.bl-fu-sort.ant-select { width: 210px; max-width: 100%; }
-.bl-fu-reason-cell { display: grid; gap: 2px; max-width: 320px; min-width: 0; }
-.bl-fu-codes { display: flex; flex-wrap: wrap; gap: 4px 0; }
-.bl-fu-reason-text.ant-typography { max-width: 100%; font-size: 12px; }
-.bl-fu-view-item { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-width: 200px; }
-.bl-fu-drawer .ant-drawer-content-wrapper { max-width: 100vw; }
-.bl-fu-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px 24px; padding: 12px 16px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
-.bl-fu-amount { font-size: 20px; line-height: 1.3; }
-.bl-fu-about.ant-typography { margin: 0; }
-.bl-fu-reason.ant-typography { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.bl-fu-section.ant-card { border-color: var(--ant-color-border-secondary); }
-.bl-fu-code { display: flex; gap: 8px; align-items: baseline; }
-.bl-fu-code .ant-tag { flex: none; margin: 0; }
-.bl-fu-merge-row { display: contents; }
-.bl-fu-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0 16px; }
-.bl-fu-fields .ant-form-item { margin-bottom: 12px; }
-.bl-fu-log-form { margin-bottom: 20px; }
-.bl-fu-log-form .ant-form-item { margin-bottom: 8px; }
-.bl-fu-log.ant-timeline { margin-top: 8px; }
-.bl-fu-letter-kind.ant-select { width: 240px; max-width: 100%; }
-.bl-fu-letter-text.ant-input { font-family: var(--ant-font-family-code); font-size: 12.5px; line-height: 1.6; }
-.bl-fu-merge { grid-template-columns: minmax(180px, 46%) 1fr; }
-@media (max-width: 575px) {
-  .bl-fu-reason-filter.ant-input-affix-wrapper, .bl-fu-reason-filter.ant-input, .bl-fu-sort.ant-select, .bl-fu-letter-kind.ant-select { width: 100%; }
-  .bl-fu-reason-cell { max-width: 100%; }
-  .bl-fu-merge { grid-template-columns: 1fr; }
-}
 
-/* ----- Remittances (bl-rem-) ----- */
-.bl-rem-card { color: inherit; }
-.bl-rem-card:hover { color: inherit; border-color: var(--ant-color-primary-border); }
-.bl-rem-match { display: inline-flex; flex-direction: column; gap: 2px; align-items: flex-start; max-width: 260px; white-space: normal; }
-.bl-rem-did { display: grid; gap: 6px; min-width: 240px; max-width: 420px; white-space: normal; }
-.bl-rem-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 12px; }
-.bl-rem-tiles .ant-statistic-content { font-size: 22px; font-variant-numeric: tabular-nums; }
-.bl-rem-tile-warn.ant-card { border-color: var(--ant-color-warning-border); background: var(--ant-color-warning-bg); }
-.bl-rem-facts { max-width: 720px; margin-bottom: 16px; }
-.bl-rem-list { margin: 0; padding-inline-start: 18px; }
-.bl-rem-claim-card.ant-card { border-color: var(--ant-color-border-secondary); }
-.bl-rem-claim-card .ant-card-head-title { white-space: normal; }
-.bl-rem-claim-title { display: inline-flex; gap: 4px 12px; flex-wrap: wrap; align-items: baseline; font-weight: 400; }
-.bl-rem-claim-title a { font-weight: 600; }
-.bl-rem-phone-line { display: grid; gap: 4px; padding: 8px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.bl-rem-phone-line:last-of-type { border-bottom: 0; }
-.bl-rem-deposit { max-width: 760px; }
-.bl-rem-deposit-form, .bl-rem-header { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 12px; }
-.bl-rem-header-wide { grid-column: 1 / -1; }
-.bl-rem-preview { padding: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
-.bl-rem-choice.ant-radio-group { display: grid; gap: 6px; margin-top: 6px; }
-.bl-rem-claim-pick { width: 420px; max-width: 100%; }
-.bl-rem-claim { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow: hidden; }
-.bl-rem-claim-head { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: flex-end; padding: 10px 12px; background: var(--ant-color-fill-quaternary); border-bottom: 1px solid var(--ant-color-border-secondary); }
-.bl-rem-claim-head > span:first-child { flex: 1 1 200px; align-self: center; }
-.bl-rem-field { display: grid; gap: 2px; min-width: 0; }
-.bl-rem-field .ant-input-number { width: 120px; }
-.bl-rem-entry { display: grid; grid-template-columns: 150px 130px 130px minmax(300px, 1fr) 190px; gap: 8px 12px; padding: 10px 12px; align-items: start; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.bl-rem-entry:last-child { border-bottom: 0; }
-.bl-rem-entry-what, .bl-rem-entry-adjust, .bl-rem-entry-more { display: grid; gap: 4px; min-width: 0; }
-.bl-rem-adjust-row { display: flex; gap: 6px; align-items: center; }
-.bl-rem-group { width: 72px; flex: none; }
-.bl-rem-reason { width: 90px; flex: none; }
-.bl-rem-amount.ant-input-number { width: 120px; }
-.bl-rem-total { display: flex; gap: 8px 12px; flex-wrap: wrap; align-items: center; padding: 10px 12px; border-radius: var(--ant-border-radius-lg); background: var(--ant-color-fill-quaternary); position: sticky; bottom: var(--ss-bottom); }
-@media (max-width: 1100px) {
-  .bl-rem-entry { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .bl-rem-entry-adjust, .bl-rem-entry-more { grid-column: 1 / -1; }
-}
-@media (max-width: 575px) {
-  .bl-rem-deposit-form, .bl-rem-header { grid-template-columns: minmax(0, 1fr); }
-  .bl-rem-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .bl-rem-entry-what { grid-column: 1 / -1; }
-  .bl-rem-field .ant-input-number, .bl-rem-amount.ant-input-number { width: 100%; }
-  .bl-rem-adjust-row { flex-wrap: wrap; }
-  .bl-rem-tiles { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .bl-rem-tiles .ant-statistic-content { font-size: 18px; }
-  .bl-rem-match { max-width: none; }
-}
 @media print {
-  .bl-rem-claim-card { break-inside: avoid; }
   .ss-bulk-bar, .ant-tabs-nav { display: none !important; }
-}
-.bl-fu-drawer .bl-stack > *, .bl-fu-drawer .bl-stack-tight > *, .bl-fu-summary > * { min-width: 0; }
-.bl-fu-drawer .ant-alert, .bl-fu-drawer .ant-typography, .bl-fu-code > span { overflow-wrap: anywhere; }
-.bl-fu-reason-cell { max-width: 260px; }
-@media (max-width: 767px) {
-  .bl-fu-drawer .ant-drawer-content-wrapper { width: 100vw !important; }
-  .bl-fu-drawer .ant-drawer-body { padding: 16px 12px; }
-  .bl-fu-reason-cell { max-width: 100%; }
 }
 /* Reports and extras: wide tables scroll inside their own box instead of pushing the page wider. */
 .bl-ext.bl-stack, .bl-rep-card .bl-stack, .bl-page > .ant-tabs .bl-stack { grid-template-columns: minmax(0, 1fr); }
 .bl-ext section, .bl-ext .ant-card, .bl-rep-card { min-width: 0; }
 .bl-ext .ant-alert { min-width: 0; }
-.bl-rem-lines { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-.bl-rem-postdate.ant-picker { width: 140px; }
-.bl-rem-did { min-width: 220px; }
-.bl-card-item .bl-rem-match, .bl-rem-phone-line .bl-rem-match { max-width: none; }
-.bl-rem-tiles { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
 
 /* ----- Billing setup (bl-set-) ----- */
 .bl-set-scroll { overflow-x: auto; padding-bottom: 4px; }
@@ -246,7 +152,6 @@
   .bl-set-savebar { bottom: 8px; }
   .bl-set-wrap { max-width: 100%; }
 }
-.bl-rem-state { display: inline-flex; flex-direction: column; gap: 4px; align-items: flex-start; }
 
 /* ----- Work queue, charges, claims and batches ----- */
 .bl-plain-list { margin: 0; padding-inline-start: 18px; display: grid; gap: 4px; }
@@ -354,33 +259,20 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 @media (max-width: 600px) { .bl-fee-codes, .bl-fee-money { grid-template-columns: 1fr 1fr; } }
 
 /* Follow-up: the ways forward with their last days. */
-.bl-ways { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; }
-.bl-ways li { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 10px 0; border-block-end: 1px solid var(--ant-color-border-secondary); }
-.bl-ways li:last-child { border-block-end: 0; }
-.bl-ways-date { display: flex; align-items: center; gap: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .bl-radio-stack { display: grid; gap: 8px; }
-@media (max-width: 560px) { .bl-ways li { flex-direction: column; gap: 6px; } }
 
 /* An overpayment case: its steps in order. */
-.bl-ovp-step { display: grid; gap: 8px; padding-block-end: 16px; border-block-end: 1px solid var(--ant-color-border-secondary); }
-.bl-ovp-step h5 { margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.bl-ovp-checks { display: grid; gap: 6px; }
-.bl-ovp-step > .ant-btn, .bl-ovp-step form > .ant-btn { justify-self: start; }
 
 /* The dispute or appeal packet: tools on screen, sheets for print. */
-.bl-packet { display: grid; gap: 24px; }
-.bl-packet-tools { display: grid; gap: 12px; max-width: 860px; }
 .bl-packet-sheet { background: #fff; color: #111; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; padding: 32px; max-width: 860px; display: grid; gap: 32px; }
 .bl-packet-page { display: grid; gap: 12px; }
 .bl-packet-page h1 { font-size: 22px; margin: 0; }
 .bl-packet-page h2 { font-size: 16px; margin: 0; }
 .bl-packet-letter { white-space: pre-wrap; font: inherit; margin: 0; }
-.bl-packet-sign { display: grid; grid-template-columns: 2fr 1fr; gap: 32px; margin-block-start: 40px; }
-.bl-packet-sign span { border-block-start: 1px solid #111; padding-block-start: 4px; font-size: 12px; }
 .bl-packet-table { width: 100%; border-collapse: collapse; font-size: 13px; }
 .bl-packet-table th, .bl-packet-table td { border: 1px solid #bbb; padding: 6px 8px; text-align: start; vertical-align: top; }
 @media print {
-  .bl-no-print, .bl-packet-tools { display: none !important; }
+  .bl-no-print { display: none !important; }
   .bl-packet-sheet { border: 0; padding: 0; max-width: none; }
   .bl-packet-page { break-after: page; }
   .bl-packet-page:last-child { break-after: auto; }
@@ -479,8 +371,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 @media (max-width: 767px) { .bl-extra-form { grid-template-columns: minmax(0, 1fr); } }
 
 .bl-close-item { display: flex; align-items: baseline; gap: 8px; }
-.bl-batch { min-width: 0; }
-.bl-batch > * { min-width: 0; max-width: 100%; }
 
 .bl-code-option { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .bl-code-option > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -497,11 +387,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-share { display: grid; grid-template-columns: minmax(0, 1fr) 120px 32px; gap: 8px; align-items: end; }
 .bl-share .ant-form-item { margin-bottom: 10px; }
 .bl-share > .ant-btn { margin-bottom: 10px; }
-.bl-credit-facts { display: grid; grid-template-columns: minmax(110px, max-content) 1fr; gap: 6px 16px; margin: 0 0 24px; }
-.bl-credit-facts dt { color: var(--ant-color-text-secondary); }
-.bl-credit-facts dd { margin: 0; }
-.bl-credit-moves { list-style: none; margin: 0; padding: 0; }
-.bl-credit-moves li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .bl-stack-tight > .ss-row-link { white-space: nowrap; }
 
 /* ----- Dialogs, forms and the charge panel ----- */
@@ -613,3 +498,76 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
 .ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }
+
+.bl-packet-wide { overflow-x: auto; }
+.bl-closed { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }
+.bl-block { display: block; }
+@media (max-width: 600px) { .bl-packet-sheet { padding: var(--ss-16); } }
+@media print { .bl-letter .pg-head, .bl-letter .pg-notice, .bl-packet-section > header, .bl-packet-section > h2 { display: none !important; } }
+.bl-payer { display: block; min-width: 11rem; }
+
+/* Remittances: what the payer decided in a row, and entry by hand (bl-rem-). */
+.bl-rem-did { display: grid; gap: var(--ss-4); min-width: 10rem; max-width: 24rem; white-space: normal; justify-items: start; }
+.bl-rem-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.bl-rem-reasons .bl-under { display: inline; }
+.bl-rem-way { margin-bottom: var(--ss-24); }
+.bl-rem-header { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--ss-16); max-width: 960px; }
+.bl-rem-claim-pick { width: 420px; max-width: 100%; }
+.bl-rem-keys { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
+.bl-rem-keys kbd { padding: 0 6px; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius-sm); font: inherit; font-weight: 600; color: var(--ant-color-text); }
+.bl-rem-claim { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); margin-bottom: var(--ss-16); }
+.bl-rem-claim > header { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ss-8) var(--ss-16); padding: var(--ss-12) var(--ss-16); border-bottom: 1px solid var(--ant-color-border-secondary); }
+.bl-rem-claim > header > div:first-child { flex: 1 1 200px; align-self: center; }
+.bl-rem-back { margin: 0; padding: var(--ss-12) var(--ss-16) 0; }
+.bl-rem-field { display: grid; gap: 2px; min-width: 0; align-content: start; }
+.bl-rem-field > span:first-child { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.bl-rem-field > .ant-input-number { width: 130px; }
+.bl-rem-entry { display: grid; grid-template-columns: minmax(150px, 1fr) 130px 130px minmax(330px, 1.4fr) 200px; gap: var(--ss-8) var(--ss-12); padding: var(--ss-12) var(--ss-16); align-items: start; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.bl-rem-entry:last-child { border-bottom: 0; }
+.bl-rem-entry > .bl-form-error { grid-column: 1 / -1; margin: 0; }
+.bl-rem-more { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(3, minmax(0, 260px)); gap: var(--ss-8) var(--ss-12); }
+.bl-rem-more .is-wide { grid-column: 1 / -1; }
+.bl-rem-end { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); min-height: 32px; }
+.bl-rem-adjusts { display: grid; gap: 6px; justify-items: start; }
+.bl-rem-adjust-row { display: flex; gap: 6px; align-items: center; max-width: 100%; }
+.bl-rem-group { width: 76px; flex: none; }
+.bl-rem-reason { width: 90px; flex: none; }
+.bl-rem-amount.ant-input-number { width: 120px; min-width: 0; }
+.bl-rem-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8) var(--ss-12); margin-top: var(--ss-24); padding: var(--ss-12) 0; position: sticky; bottom: 0; background: var(--ant-color-bg-container); border-top: 1px solid var(--ant-color-border-secondary); z-index: 20; }
+.bl-rem-foot > span:first-child { flex: 1 1 260px; }
+.bl-actions { display: inline-flex; align-items: center; gap: var(--ss-8); }
+.bl-rem-paste { display: grid; gap: var(--ss-8); justify-items: start; }
+.bl-rem-read { display: grid; gap: var(--ss-24); margin-top: var(--ss-24); }
+.bl-rem-read > * { min-width: 0; }
+.bl-totals { margin-bottom: var(--ss-16); }
+.bl-totals dl { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-24); margin: 0; }
+.bl-totals dl > div { display: flex; gap: var(--ss-8); padding: 0; border: 0; }
+.bl-doc-page { break-before: page; margin-top: var(--ss-24); }
+@media (max-width: 1100px) { .bl-rem-entry { grid-template-columns: repeat(3, minmax(0, 1fr)); } .bl-rem-entry > :nth-child(4) { grid-column: 1 / 3; } .bl-rem-field > .ant-input-number { width: 100%; } }
+@media (max-width: 767px) {
+  .bl-rem-header, .bl-rem-more { grid-template-columns: minmax(0, 1fr); }
+  .bl-rem-entry { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .bl-rem-entry > :first-child, .bl-rem-entry > :nth-child(4), .bl-rem-entry > :nth-child(5) { grid-column: 1 / -1; }
+  .bl-rem-foot > span:first-child { flex-basis: 100%; }
+  .bl-rem-foot > .ant-btn { flex: 1 1 auto; }
+  .bl-rem-keys { display: none; }
+  .bl-rem-claim > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .bl-rem-claim > header > .bl-rem-field { grid-column: 1 / -1; }
+  .bl-rem-claim > header > .bl-rem-field:nth-of-type(3) { grid-column: 1; }
+  .bl-rem-claim > header > :last-child { grid-area: 1 / 2; justify-self: end; }
+  .bl-rem-claim > header .ant-input-number { width: 100%; }
+}
+@media print { .bl-doc-table tr { break-inside: avoid; } }
+/* A panel is raised above the page: the pinned first cell of a table in it takes the panel's color. */
+.ant-drawer .bl-panel-table .ant-table-tbody > tr:not(:hover) > [class*='ant-table-cell-fix'] { background: var(--ant-color-bg-elevated); }
+
+/* Member accounts: a card on file, the answer of a sliding fee, its bands, and a switch with its words. */
+.bl-card-line { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--ss-8); padding: var(--ss-8) 0; }
+.bl-worked { display: grid; gap: var(--ss-4); margin-bottom: var(--ss-16); padding: var(--ss-12) var(--ss-16); border-radius: var(--ant-border-radius); background: var(--ant-color-fill-quaternary); }
+.bl-band { display: grid; grid-template-columns: 1fr 1.4fr 1fr 32px; gap: var(--ss-12); align-items: start; }
+.bl-band-off.ant-btn { margin-top: 30px; }
+.bl-switch { display: flex; align-items: flex-start; gap: var(--ss-12); margin-bottom: var(--ss-16); }
+.bl-setup-form { max-width: 640px; }
+.pay-form { display: grid; gap: var(--ss-16); margin-top: var(--ss-24); }
+.calb-intro .pay-amount { color: var(--ant-color-text); font-size: 32px; font-weight: 600; }
+@media (max-width: 767px) { .bl-band { grid-template-columns: 1fr 1fr; } .bl-band-off.ant-btn { margin-top: 0; } }

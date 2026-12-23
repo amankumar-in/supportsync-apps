@@ -37,8 +37,8 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 // ----- Paths -----
 export const paths = {
   home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
-  remittances: '/billing/remittances', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up?item=${id}`,
-  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', record: (object: string, id: string) => `/o/${object}/${id}`,
+  remittances: '/billing/remittances', addRemittance: '/billing/remittances/new', unapplied: '/billing/unapplied', unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: '/billing/payment-batches', paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: '/billing/deposits', posted: '/billing/posted', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: '/billing/balances', overpayments: '/billing/overpayments', overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
+  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 
 // ----- Tags -----
@@ -85,6 +85,8 @@ export function DeadlineTag({ date, warnDays, showDate = true }: { date: string 
     </span>
   );
 }
+/** Beside the title: only when the day is near or past. The day itself stands among the facts. */
+export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }
 /** Age of an open item, with the color bands billers use (0–30, 31–60, 61–90, over 90 days). */
 export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return null;

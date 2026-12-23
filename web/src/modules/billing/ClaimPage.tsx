@@ -102,6 +102,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     can('claim.edit') && { key: 'worked', label: claim.worked ? 'Mark not worked' : 'Mark worked', onClick: () => void run('worked', async () => { await billingPost('/claims/worked', { claimIds: [claim.id], worked: !claim.worked }); return claim.worked ? 'Marked not worked' : 'Marked worked'; }) },
     claim.form !== 'invoice' && !(approved && way.way === 'paper') && { key: 'print', label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: print },
     claim.form === 'invoice' && !approved && { key: 'invoice', label: 'Download invoice', onClick: () => void invoice() },
+    can('billing_transaction.view') && lines.length > 0 && { key: 'history', label: 'Print payment history', onClick: () => navigate(`${paths.posted}/print?claim=${claim.id}`) },
     { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('claim', claim.id)) },
     canSubmit && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { type: 'divider' as const },
     canSubmit && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { key: 'void', danger: true, label: sent ? 'Void claim' : isFix ? 'Discard replacement' : 'Discard claim', onClick: cancel },
@@ -109,6 +110,9 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
 
   // ----- What is in the way, once -----
   const goes = { claimId: claim.id, onCharge: canCorrect ? (id: string, field: string | null) => { const charge = lines.find((l) => l.id === id); if (charge) setCorrecting({ charge, field }); } : undefined, onClaim: canEdit ? (field: string | null) => (field === 'facility' ? setAsk('facility') : field === 'delay_reason' ? setAsk('edit') : canCorrect && lines[0] ? setCorrecting({ charge: lines[0], field: field === 'diagnosis_codes' ? 'diagnosis_1' : field === 'authorization_number' ? 'authorization_id' : field }) : setAsk('edit')) : undefined };
+  // A follow-up item sends the person here to correct one field: `?correct=<charge or claim>.<field>`.
+  const correct = params.get('correct'); const [met, setMet] = useState<string | null>(null);
+  if (correct && correct !== met && draft) { setMet(correct); const [where, field] = correct.split('.'); if (where === 'claim') goes.onClaim?.(field ?? null); else if (where) goes.onCharge?.(where, field ?? null); }
   const turnedBack = detail.rejection ?? []; const returned = submissions.find((s) => s.status === 'rejected'); const open = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status))); const late = filing.data?.status && filing.data.status.state !== 'on_time' ? filing.data.status : null; const changed = approved ? sources.filter((s) => s.changed) : [];
   const small = 'ant-btn ant-btn-default ant-btn-sm'; const again = waiting && open.length === 1 && open[0]!.type === 'rejection' ? open[0]! : null; const newer = related.find((r) => r.relation === 'replacement');
   const situations: Array<Situation | false | null | undefined | ""> = [
@@ -187,8 +191,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       {ask === 'attach' && <AttachDialog claim={claim} onClose={() => setAsk(null)} />}
       {ask === 'facility' && facility && <FacilityDrawer claim={claim} form={facility} diagnoses={detail.document.diagnoses} onClose={() => setAsk(null)} />}
       {attach && <AttachmentSentDialog claim={claim} attachment={attach} onClose={() => setSending(null)} />}
-      <NegativePayment claim={claim} lines={lines} open={ask === 'negative'} onClose={() => setAsk(null)} />
-      <MoveBalance charges={lines} open={ask === 'move'} onClose={() => setAsk(null)} />
+      {ask === 'negative' && <NegativePayment claim={claim} lines={lines} onClose={() => setAsk(null)} />}
+      {ask === 'move' && <MoveBalance charges={lines} onClose={() => setAsk(null)} />}
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />
     </Page>
   );
@@ -239,6 +243,7 @@ function Services({ detail, canCorrect, canSplit, canRemove, onCorrect, onDone, 
 /** Entries that lower what is owed, as the charges count them. */
 const REDUCES = ['payment', 'recoupment', 'patient_payment', 'refund', 'adjustment', 'other_adjustment', 'write_off'];
 function Payments({ detail: { claim, remittanceLines, ledger, workItems } }: { detail: ClaimDetail }) {
+  const pick = usePickLabel();
   const start = ['superseded', 'voided'].includes(claim.status) ? null : Number(claim.total_charge ?? 0);
   const running = ledger.reduce<Array<LedgerEntry & { running: number | null }>>((out, t) => { const before = out.length ? out[out.length - 1]!.running : start; return [...out, { ...t, running: before === null ? null : REDUCES.includes(String(t.type)) && t.status === 'posted' ? Math.round((before - Number(t.amount ?? 0)) * 100) / 100 : before }]; }, []);
   if (!remittanceLines.length && !ledger.length && !workItems.length) return <Nothing title="No payments" />;
@@ -250,8 +255,8 @@ function Payments({ detail: { claim, remittanceLines, ledger, workItems } }: { d
         { title: 'Adjustments', key: 'adj', render: (_, r) => <>{(r.adjustments ?? []).map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}{(r.remarks ?? []).map((m) => <p key={m.code} className="ss-quiet">{m.meaning ?? m.code}</p>)}</> }, { title: 'Posted', key: 'posted', render: (_, r) => (r.reversed ? 'Reversed' : r.posted ? formatDate(r.posted_at) : 'Not posted') },
       ]} /></Section>}
       {running.length > 0 && <Section title="Ledger" count={running.length}><DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={running} cards={['Date', 'Amount', 'Balance']} columns={[
-        { title: 'Entry', key: 't', render: (_, t) => <><PickName list="billing_tx_type" value={t.type} />{t.status !== 'posted' && <> <PickTag list="billing_tx_status" value={t.status} /></>}</> }, { title: 'Number', dataIndex: 'number' }, { title: 'Date', key: 'd', render: (_, t) => formatDate(t.posted_on) },
-        { title: 'Reason', key: 'r', render: (_, t) => [t.reason_text ?? (t.reason_code ? `${t.group_code}-${t.reason_code}` : null), t.write_off_reason, t.reference].filter(Boolean).join(', ') || 'None' }, { title: 'Amount', key: 'a', align: 'right', render: (_, t) => <Money value={t.amount} /> }, { title: 'Balance', key: 'run', align: 'right', render: (_, t) => (t.running === null ? '' : <Money value={t.running} strong />) },
+        { title: 'Entry', key: 't', render: (_, t) => <><PickName list="billing_tx_type" value={t.type} />{t.status !== 'posted' && <> <PickTag list="billing_tx_status" value={t.status} /></>}</> }, { title: 'Number', dataIndex: 'number' }, { title: 'Date', key: 'd', render: (_, t) => formatDate(t.posted_on) }, { title: 'By', key: 'by', render: (_, t) => <>{label(t, 'created_by', 'SupportSync')}{t.approved_by && t.approved_by !== t.created_by && <span className="bl-under">Approved by {label(t, 'approved_by')}</span>}</> },
+        { title: 'Reason', key: 'r', render: (_, t) => [t.write_off_reason ? pick('write_off_reason', t.write_off_reason) : t.reason_text ?? (t.reason_code ? `${t.group_code}-${t.reason_code}` : null), t.reference].filter(Boolean).join(', ') || 'None' }, { title: 'Amount', key: 'a', align: 'right', render: (_, t) => <Money value={t.amount} /> }, { title: 'Balance', key: 'run', align: 'right', render: (_, t) => (t.running === null ? '' : <Money value={t.running} strong />) },
       ]} /></Section>}
       {workItems.length > 0 && <Section title="Follow-up" count={workItems.length}><DataTable opens={{ to: (w) => paths.followUpItem(w.id) }} size="small" rowKey="id" pagination={false} dataSource={workItems} cards={['Status', 'Amount', 'Due']} columns={[
         { title: 'Item', key: 'n', render: (_, w) => <b>{w.number} <PickName list="work_item_type" value={w.type} /></b> }, { title: 'Status', key: 's', render: (_, w) => <PickTag list="work_item_status" value={w.status} /> }, { title: 'Reason', key: 'r', render: (_, w) => w.payer_reason_text ?? w.payer_reason_codes ?? 'None' },

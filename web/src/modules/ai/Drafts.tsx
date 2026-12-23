@@ -22,7 +22,7 @@ const day = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
 
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
-const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up?item=${d.record_id}&draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
+const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
 
 export function DraftsCard() {
   const q = useDrafts(); const navigate = useNavigate(); const [visit, setVisit] = useState<Draft<Visit> | null>(null); const rows = q.data?.drafts ?? []; if (!rows.length) return null;

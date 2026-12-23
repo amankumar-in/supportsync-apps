@@ -271,6 +271,18 @@ export async function submitRequest(ctx: Ctx, memberId: string, input: SubmitInp
   return { authorizationId: saved.id, decisionDue };
 }
 
+/** An electronic request left for the plan. It starts the same decision clock as a request that staff sent themselves. */
+export async function markSentElectronically(ctx: Ctx, authorizationId: string, i: { units: number; diagnosis: string | null }): Promise<RecordRow> {
+  const today = todayOf(ctx); const { closeTask } = await import('../clinical/common.js');
+  const saved = await updateRecord(ctx, 'authorization', authorizationId, {
+    status: 'submitted', requested_on: today, units_requested: i.units, submitted_via: 'Electronic request (278)', decision_due: addBusinessDays(today, 5, await calendarFor(ctx.agency.id)), decision_on: null, decision_overdue_flagged_at: null,
+    info_requested: null, info_requested_on: null, info_due: null, info_replied_on: null, info_reply_reference: null, info_reply_proof_id: null, ...(i.diagnosis ? { diagnosis_code: i.diagnosis } : {}),
+  }, { system: true, reason: 'Authorization request sent to the plan' });
+  for (const s of ['renew', 'request']) await closeTask(ctx, `authorization:${authorizationId}:${s}`); return saved;
+}
+/** The plan has the request and has not decided. */
+export const markPended = (ctx: Ctx, authorizationId: string, words: string) => updateRecord(ctx, 'authorization', authorizationId, { status: 'pended' }, { system: true, reason: `Plan’s answer to the 278: ${words}` });
+
 async function openRequest(ctx: Ctx, authorizationId: string, statuses: string[]) {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.');
   const a = await getRecord(ctx, 'authorization', authorizationId);
@@ -362,7 +374,7 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
     await decided(ctx, a, decisionOn);
     // The plan sends the member its own notice. Care records are kept, and a person decides what happens next.
     const owner = String((a.episode_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [a.episode_id]))[0]?.care_manager_id : null) ?? ctx.user.id);
-    await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the ECM authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: a.member_id, episode_id: a.episode_id ?? null, due_date: addCalendarDays(today, 2), priority: 'high', status: 'open' }, { system: true });
     return { ok: true };
   }
   if (!input.planReference?.trim()) throw badRequest('Enter the plan’s authorization number from its notice.');

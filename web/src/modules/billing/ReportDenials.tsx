@@ -39,7 +39,7 @@ export function DenialsReportTab() {
                 { label: 'Denial rate by amount', value: percent(r.denialRateByAmount), hint: <><Money value={r.amountDenied} /> denied</> },
                 { label: 'Clean claim rate', value: clean.data ? percent(clean.data.cleanClaimRate) : '…', hint: clean.data ? `${clean.data.takenIn} of ${count(clean.data.answered, 'claim')} taken in without a rejection` : undefined },
                 { label: 'First-pass rate', value: clean.data ? percent(clean.data.firstPassRate) : '…', hint: clean.data ? `${clean.data.right} of ${count(clean.data.decided, 'claim')} with an answer were right the first time` : undefined },
-                { label: 'Rejections', value: r.rejections, hint: <Link to={`${paths.followUp}?type=rejection`}>View rejections</Link> },
+                { label: 'Rejections', value: r.rejections, hint: <Link to={`${paths.followUp}?tab=rejection`}>View rejections</Link> },
               ]} />
               <Alert type="info" showIcon title={r.note} description={clean.data?.note} />
 
@@ -53,7 +53,7 @@ export function DenialsReportTab() {
                     { title: 'Share', width: 140, render: (_, row) => <StackBar name={`${row.code} share of denied amount`} total={r.amountDenied || row.amount} parts={[{ key: 'a', label: 'Denied', value: row.amount, tone: 'bad' }]} /> },
                     { title: 'Lines', align: 'right', dataIndex: 'lines' },
                     { title: 'Amount', align: 'right', render: (_, row) => <Money value={row.amount} strong /> },
-                    { title: '', render: () => <Link to={`${paths.followUp}?type=denial`}>View denials</Link> },
+                    { title: '', render: () => <Link to={`${paths.followUp}?tab=denial`}>View denials</Link> },
                   ]}
                 />
               </div>
