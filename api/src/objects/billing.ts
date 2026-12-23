@@ -541,7 +541,7 @@ defineObject({
 // The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
 // electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
 definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)')], true);
-definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
+definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
   key: 'billing_route', label: 'Route', plural: 'Route register', group: 'billing', icon: 'swap', hidden: true, numberPrefix: 'RT', stageField: 'status',

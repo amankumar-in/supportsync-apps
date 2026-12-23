@@ -108,7 +108,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     decision_late: String(a.status) === 'submitted' && Boolean(a.decision_due) && day(a.decision_due)! < today, info_late: String(a.status) === 'pended' && Boolean(a.info_due) && !a.info_replied_on && day(a.info_due)! < today,
   });
   return {
-    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null, route: payer.auth_route ?? null } : null,
+    episode: { id: episode.id, number: episode.number, stage: episode.stage }, payer: payer ? { id: payer.id, name: payer.name, portal: payer.provider_portal_url ?? null, route: await (await import('../planforms/hand.js')).requestRoute(ctx.agency.id, String(payer.id)) } : null,
     // The plan's form for this request was already sent by hand: its date, method and number are offered, so that nobody types them twice.
     sent_form: payer && !(open && ['submitted', 'pended'].includes(String(open.status))) ? await (await import('../planforms/hand.js')).sentRequestForm(ctx.agency.id, String(episode.id)) : null,
     required: payer ? payer.requires_auth_ecm !== false : null, kind,

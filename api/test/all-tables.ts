@@ -5,7 +5,8 @@ export default async function allTables(): Promise<void> {
   Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
   await (await import('../src/db/migrate.js')).runMigrations();
   // Building the app loads every route, and with it the modules that name their own tables.
-  const app = await (await import('../src/app.js')).buildApp({ logger: false });
+  // The first load of every route on a busy machine can take longer than Fastify's own ten seconds.
+  const app = await (await import('../src/app.js')).buildApp({ logger: false, pluginTimeout: 120_000 });
   await (await import('../src/platform/ddl.js')).syncObjectTables();
   // These two make their own tables when their background work starts, which is off in tests.
   await (await import('../src/modules/workflow/store.js')).ensureWorkflowTables(); await (await import('../src/modules/scheduling/tables.js')).ensureSchedulingTables();
