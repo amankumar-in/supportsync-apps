@@ -18,6 +18,7 @@ import { createRecord, updateRecord } from '../platform/engine.js';
 import * as claims from '../modules/billing/claims.js';
 import { importEdi } from '../modules/billing/inbound.js';
 import { recordDeposit } from '../modules/billing/posting.js';
+import { addRoute, approveRoute, ONBOARDING, saveRoute, setOnboardingStep } from '../modules/billing/route-register.js';
 import { saveBillingSettings } from '../modules/billing/store.js';
 import { systemCtx } from '../modules/workflow/store.js';
 
@@ -78,7 +79,8 @@ for (const [i, [first, last, dob, cin]] of people.entries()) {
   await make('coverage', { member_id: member.id, payer_id: plan.id, plan_name: 'ZZTEST Community Health Plan', member_number_text: cin, rank: 1, effective_date: '2026-01-01', status: 'active', last_verified_on: '2026-12-01', last_verified_result: 'Active' });
   const episode = await make('episode', { member_id: member.id, program_id: ecm!.id, payer_id: plan.id, stage: 'enrolled', engagement_status: 'accepted', engagement_status_date: '2026-09-15', enrolled_on: '2026-09-15', care_manager_id: careManager.user_id });
   const auth = i === 3 ? null : await make('authorization', { member_id: member.id, episode_id: episode.id, payer_id: plan.id, program_id: ecm!.id, type: 'initial', status: 'approved', plan_reference: `W${7000000 + i}`, start_date: '2026-09-15', end_date: '2027-03-14', units_authorized: 120, diagnosis_code: 'Z59.00' });
-  for (const month of ['2026-10', '2026-11', '2026-12']) await make('eligibility_check', { member_id: member.id, payer_id: plan.id, service_date: `${month}-01`, active: true, status: 'active', run_at: `${month}-01T16:00:00Z`, headline: 'Active (fictional check)' }).catch(() => undefined);
+  // A check answers for its own date and the covered days before it, so each is dated after that month's services.
+  for (const day of ['2026-10-31', '2026-11-30', '2026-12-15']) await make('eligibility_check', { member_id: member.id, payer_id: plan.id, service_date: day, coverage_start: '2026-01-01', coverage_end: '2026-12-31', active: true, status: 'active', run_at: `${day}T16:00:00Z`, headline: 'Active (fictional check)' });
   members.push({ id: member.id, episode: episode.id, auth: auth?.id ?? '' });
 }
 
@@ -101,6 +103,11 @@ for (const [i, m] of members.entries()) {
 // the queue at different stages; December charges stay ready to bill. Member 4 has no authorization, so their charges hold.
 const settingsBefore = (base.agency.settings?.billing ?? {}) as Record<string, unknown>;
 await saveBillingSettings(prep, { edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } as never);
+// Claims leave only by an approved route: the administrator prepares it with its (fictional) evidence and the biller approves it.
+const route = String((await addRoute(prep, { payer_id: String(plan.id), transaction: 'claims_out', route_type: 'direct_edi' })).id);
+await saveRoute(prep, route, { owner_user_id: biller.user_id, backup_user_id: admin.user_id, enrollment_evidence: 'ZZTEST enrollment letter (fictional)', agreement_reference: 'ZZTEST agreement 1 (fictional)', test_evidence: 'ZZTEST test file accepted (fictional)', payer_identifiers: 'ZZTESTPLAN' });
+for (const step of ONBOARDING) await setOnboardingStep(prep, route, { key: step.key, done: true, on: '2026-10-15', reference: 'ZZTEST record (fictional)' });
+await approveRoute(approver, route);
 const october = (await claims.buildClaims(prep, { payerId: plan.id, through: '2026-10-31' })).claims;
 for (const c of october) await claims.approveClaim(approver, c.id, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
 const batch = await claims.createBatch(approver, { claimIds: october.map((c) => c.id) });

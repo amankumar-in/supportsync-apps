@@ -84,7 +84,7 @@ export interface Rule { id: string; name: string; description: string | null; ob
 export interface ActionResult { index: number; type: string; status: 'would_do' | 'done' | 'skipped' | 'failed' | string; detail: string; data?: unknown }
 export interface TestResult { status: 'dry_run' | 'conditions_not_met'; conditionsMet: boolean; conditions: Array<{ field: string; op: string; expected: unknown; actual: unknown; passed: boolean }>; results: ActionResult[]; triggerNote: string | null }
 export interface RuleRun { id: string; rule_id: string; rule_name: string; rule_version: number; object: string; record_id: string | null; trigger_type: string; status: string; dry_run: boolean; started_at: string; finished_at: string | null; steps: ActionResult[]; error: string | null; resume_at: string | null }
-export interface MessageTemplate { key: string; name: string; channel: 'email' | 'sms'; subject?: string | null; body: string; active?: boolean }
+export interface MessageTemplate { id: string; name: string; channel: 'email' | 'sms' | 'any'; subject?: string | null; body: string; approved: boolean | null }
 
 export type Approver = { type: 'agency_role'; roleKey: string } | { type: 'user'; userId: string } | { type: 'supervisor_of_submitter' } | { type: 'supervisor_of_owner' } | { type: 'record_field'; field: string } | { type: 'team_lead' };
 export interface ProcessBody { entry?: ConditionGroup; steps: Array<{ label: string; approver: Approver; require?: 'any' | 'all' }>; lockFields: string[]; onSubmit?: Action[]; onApprove?: Action[]; onReject?: Action[]; noSelfApproval?: boolean; gate?: { field: string; values: string[] } }

@@ -7,7 +7,7 @@ import { audit } from '../../platform/audit.js';
 import { getObject } from '../../platform/registry.js';
 import { forgetAgencyWorkflows, idle, loadVersion, startInstance, withInstance, type Actor, type DefinitionRow } from './runtime.js';
 import { getTemplate } from './templates/index.js';
-import { validateBody, workflowBodySchema, type StepDef, type WorkflowBody } from './types.js';
+import { messageProblems, validateBody, workflowBodySchema, type StepDef, type WorkflowBody } from './types.js';
 
 export interface VersionRow { id: string; definition_id: string; version: number; status: 'draft' | 'published' | 'retired'; body: WorkflowBody; notes: string | null; created_at: Date; created_by: string | null; updated_at: Date; published_at: Date | null; published_by: string | null }
 
@@ -115,7 +115,7 @@ export async function ensureDraft(agencyId: string, definitionId: string, actor:
 
 export function checkBody(raw: unknown): { body: WorkflowBody; problems: string[] } {
   const body = workflowBodySchema.parse(raw) as WorkflowBody;
-  return { body, problems: validateBody(body) };
+  return { body, problems: [...validateBody(body), ...body.steps.flatMap((s) => messageProblems([...(s.onEnter ?? []), ...(s.onComplete ?? [])]).map((p) => `${s.title}: ${p}`))] };
 }
 
 export async function saveDraft(agencyId: string, definitionId: string, actor: Actor, raw: unknown, notes?: string | null): Promise<{ version: number; problems: string[] }> {

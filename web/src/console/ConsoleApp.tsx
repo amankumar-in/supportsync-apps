@@ -24,6 +24,8 @@ const OnboardingPage = page(() => import('./pages/OnboardingPage'), 'OnboardingP
 const TemplatePage = page(() => import('./pages/TemplatePage'), 'TemplatePage');
 const ReadinessPage = page(() => import('./pages/ReadinessPage'), 'ReadinessPage');
 const GuidancePage = page(() => import('./pages/GuidancePage'), 'GuidancePage');
+const PlanFormsPage = page(() => import('./pages/PlanFormsPage'), 'PlanFormsPage');
+const PlanFormMapPage = page(() => import('./pages/PlanFormMapPage'), 'PlanFormMapPage');
 const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'ReadinessSetupPage');
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
@@ -43,7 +45,7 @@ const AREAS: Array<{ key: string; label: string; icon: IconName; pages: Item[] }
     { path: '/console/agencies', label: 'All agencies' }, { path: '/console/requests', label: 'Requests', needs: 'tenants.manage' }, { path: '/console/onboarding', label: 'Onboarding' }, { path: '/console/readiness', label: 'Go-live' }, { path: '/console/migrations', label: 'Migrations', needs: 'imports.manage' },
   ] },
   { key: 'catalog', label: 'Catalog', icon: 'tag', pages: [
-    { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' },
+    { path: '/console/packages', label: 'Packages' }, { path: '/console/packs', label: 'Setup packs', needs: 'packs.manage' }, { path: '/console/prices', label: 'Price book', needs: 'entitlements.edit' }, { path: '/console/guidance', label: 'Guidance' }, { path: '/console/plan-forms', label: 'Plan forms' },
   ] },
   { key: 'operations', label: 'Operations', icon: 'vitals', pages: [
     { path: '/console/health', label: 'System health' }, { path: '/console/incidents', label: 'Incidents' }, { path: '/console/controls', label: 'Controls' }, { path: '/console/release-notes', label: 'Release notes' },
@@ -103,6 +105,8 @@ export function ConsoleApp() {
               <Route path="readiness" element={<ReadinessPage />} />
               <Route path="migrations" element={<MigrationsPage />} />
               <Route path="guidance" element={<GuidancePage />} />
+              <Route path="plan-forms" element={<PlanFormsPage />} />
+              <Route path="plan-forms/:id" element={<PlanFormMapPage />} />
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />
               <Route path="setup/readiness" element={<ReadinessSetupPage />} />

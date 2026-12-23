@@ -58,7 +58,7 @@ async function startForMember(view: View, form: ConsentForm, words: FormLanguage
   return request;
 }
 
-export type VisitConsent = 'telehealth_video' | 'telehealth_audio';
+export type VisitConsent = 'telehealth_video' | 'telehealth_audio' | 'text_messaging';
 /** The form a member can sign before a video or phone visit, with the language it can be given in. Null when the consent is on
  *  file, or when the agency has no usable wording: staff then ask for it at the start of the visit. */
 export async function visitConsentForm(view: View, type: VisitConsent, language: FormLanguage): Promise<{ form: ConsentForm; language: FormLanguage } | null> {

@@ -1,6 +1,7 @@
 // Relationship management: the organizations and people an agency works with, the people who ask
 // for help (leads), partnership and contract opportunities, and outreach campaigns.
 import { now } from '../lib/clock.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import { checkOpportunity } from '../modules/crm/pipelines.js';
 import { defineObject } from '../platform/registry.js';
 import { address, addressKeys, area, bool, date, datetime, email, money, multi, num, pct, phone, pick, ref, tags, text, url, user } from './helpers.js';
@@ -22,7 +23,7 @@ defineObject({
     text('service_area', 'Service area'),
     multi('programs', 'Referral programs', 'lead_interest'),
     bool('baa_on_file', 'BAA on file'), date('baa_expires', 'BAA expiration'),
-    bool('mou_on_file', 'MOU on file'),
+    bool('mou_on_file', 'MOU on file'), date('mou_expires', 'MOU expiration'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     num('referrals_received', 'Referrals received', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
@@ -30,7 +31,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Organization', columns: 2, fields: ['name', 'type', 'relationships', 'tier', 'parent_id', 'owner_id'] },
     { key: 'contact', label: 'Contact details', columns: 2, fields: ['phone', 'fax', 'email', 'website', ...addressKeys(), 'county', 'service_area'] },
-    { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'last_contact_date', 'next_follow_up', 'referrals_received'] },
+    { key: 'partner', label: 'Partnership', columns: 2, fields: ['programs', 'baa_on_file', 'baa_expires', 'mou_on_file', 'mou_expires', 'last_contact_date', 'next_follow_up', 'referrals_received'] },
     { key: 'ids', label: 'Identifiers', columns: 2, fields: ['npi', 'tax_id'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
@@ -56,7 +57,7 @@ defineObject({
     phone('phone', 'Work phone'), text('extension', 'Extension', { maxLength: 10 }), phone('mobile', 'Mobile'), phone('fax', 'Fax'),
     email('email', 'Email', { searchable: true }),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), pick('language', 'Language', 'language'),
-    bool('email_opt_out', 'Do not email'), bool('is_primary', 'Primary contact'),
+    bool('consent_to_contact', 'Consent to contact'), bool('sms_ok', 'OK to text'), bool('email_opt_out', 'Do not email'), bool('is_primary', 'Primary contact'),
     date('birthday', 'Birthday'), url('linkedin', 'LinkedIn'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     area('notes', 'Notes'), tags('tags', 'Tags'),
@@ -64,7 +65,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Person', columns: 2, fields: ['first_name', 'last_name', 'job_title', 'role', 'organization_id', 'department', 'npi', 'is_primary', 'status', 'owner_id'] },
-    { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'email_opt_out'] },
+    { key: 'reach', label: 'Contact details', columns: 2, fields: ['phone', 'extension', 'mobile', 'fax', 'email', 'preferred_contact', 'language', 'consent_to_contact', 'sms_ok', 'email_opt_out'] },
     { key: 'follow', label: 'Follow-up', columns: 2, fields: ['last_contact_date', 'next_follow_up', 'birthday', 'linkedin'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
@@ -113,11 +114,15 @@ defineObject({
   hooks: {
     // Every new lead gets a time by which someone should answer it. The agency sets how many hours; 0 turns it off.
     beforeSave: async (ctx, next, existing) => {
+      if (existing?.status === 'converted' && !ctx.system) throw badRequest('This lead was converted. Change the record it became.');
+      // A closed lead says why, whichever screen, list or board closed it.
+      if (['unqualified', 'lost'].includes(String(next.status)) && next.status !== existing?.status && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Closed reason is required.');
       if (existing || (next.status && next.status !== 'new')) return;
       const [agency] = await ctx.query<{ settings: { crm?: { lead_response_hours?: number } } | null }>(`select settings from agency where id = $1`, [ctx.agencyId]);
       const hours = agency?.settings?.crm?.lead_response_hours ?? 24;
       if (hours > 0) next.response_due_at = new Date(now().getTime() + hours * 3_600_000).toISOString();
     },
+    beforeDelete: (_ctx, lead) => { if (lead.status === 'converted') throw badRequest('A converted lead is kept as the source of the record it became.'); },
   },
 });
 

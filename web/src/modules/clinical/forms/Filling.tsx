@@ -1,0 +1,116 @@
+// One form being filled by the person it is about: page by page or one question at a time, saved as they go and kept on the device while there is no
+// connection, a check of their answers before sending, and what happens next. Used by the private link, the member website and a handed-over device.
+// Precedents: Typeform (one question at a time), Jotform (review before sending), Phreesia (intake before a visit).
+import { Button, Progress, Skeleton } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError } from '../../../lib/api';
+import { Icon } from '../../../ui/Icon';
+import { Nothing, Notice } from '../../../ui/Page';
+import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from '../FormRenderer';
+import { allFields, isInput, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
+import '../../../styles/clinical.css';
+
+export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
+export interface FormTheme { accent: string; background: string; logo?: string | null }
+export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
+export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
+
+const WORDS = {
+  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will go over them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of' },
+  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de' },
+};
+
+/** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
+const PREFIX = 'ss-form-waiting:';
+export const clearWaitingForms = () => { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(PREFIX)) localStorage.removeItem(k); } };
+const read = (key: string): Answers | null => { try { return JSON.parse(localStorage.getItem(PREFIX + key) ?? 'null') as Answers | null; } catch { return null; } };
+const keep = (key: string, answers: Answers | null) => { try { if (answers) localStorage.setItem(PREFIX + key, JSON.stringify(answers)); else localStorage.removeItem(PREFIX + key); } catch { /* a full or closed store only means no offline copy */ } };
+
+export interface FillingProps {
+  view: FillView;
+  /** Names the copy kept on the device while offline. Never holds anything about the person. */
+  storageKey: string;
+  lang: Lang;
+  save: (answers: Answers, submit: boolean) => Promise<Sent>;
+  upload?: (field: string, file: File) => Promise<FileValue>;
+  onSent?: () => void;
+  /** Where "Sign now" leads. */
+  onSign?: (url: string) => void;
+}
+
+export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }: FillingProps) {
+  const def = view.definition; const t = WORDS[lang];
+  const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
+  const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
+  const [at, setAt] = useState(0);
+  const [review, setReview] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const [sent, setSent] = useState<Sent | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const evaluation = useFormEvaluation(def, answers, { lang, ctx: view.ctx });
+  const oneByOne = def.settings?.layout === 'one_at_a_time';
+  // A step is a page, or a question when the form asks one at a time.
+  const steps = useMemo(() => {
+    const pages = def.pages.filter((p) => evaluation?.pages.find((x) => x.key === p.key)?.reachable !== false && evaluation?.pages.find((x) => x.key === p.key)?.visible !== false);
+    if (!oneByOne) return pages.map((p) => ({ key: p.key, def: null as FormDefinition | null }));
+    return pages.flatMap((p) => p.sections.flatMap((s) => s.fields.filter((f) => evaluation?.visible[f.key] !== false && !f.hidden && f.type !== 'hidden').map((f) => ({ key: f.key, def: { ...def, pages: [{ ...p, sections: [{ ...s, fields: [f] }] }] } }))));
+  }, [def, evaluation, oneByOne]);
+  const step = steps[Math.min(at, Math.max(steps.length - 1, 0))];
+  const latest = useRef(answers); useEffect(() => { latest.current = answers; }, [answers]);
+  const timer = useRef<number | undefined>(undefined);
+  const store = useCallback(async () => {
+    setState('saving');
+    try { await save(latest.current, false); keep(storageKey, null); setState('saved'); }
+    catch (e) { if (e instanceof ApiError) { setState('saved'); setProblem(e.message); } else { keep(storageKey, latest.current); setState('offline'); } }
+  }, [save, storageKey]);
+  const onChange = (next: Answers) => { setAnswers(next); latest.current = next; setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  useEffect(() => { const again = () => { if (read(storageKey)) void store(); }; window.addEventListener('online', again); return () => window.removeEventListener('online', again); }, [store, storageKey]);
+
+  const goTo = (key: string) => {
+    const i = steps.findIndex((s) => (s.def ? s.key === key : def.pages.find((p) => p.key === s.key)?.sections.some((x) => x.fields.some((f) => f.key === key))));
+    setReview(false); if (i >= 0) setAt(i); window.setTimeout(() => focusFormField('fill', key), 80);
+  };
+  const errors = evaluation?.errors ?? [];
+  const toReview = () => { setShowErrors(true); if (errors.length) { goTo(errors[0]!.field); return; } setReview(true); window.scrollTo({ top: 0 }); };
+  const submit = async () => {
+    setBusy(true); setProblem(''); window.clearTimeout(timer.current);
+    try { const r = await save(answers, true); keep(storageKey, null); setSent(r); onSent?.(); }
+    catch (e) { if (e instanceof ApiError) setProblem(e.message); else { keep(storageKey, answers); setState('offline'); } }
+    finally { setBusy(false); }
+  };
+
+  if (!evaluation) return <Skeleton active />;
+  if (sent) return (
+    <div className="cl-fill-done">
+      <Nothing title={t.done} action={<div className="cl-fill-nav is-center">
+        <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>
+        {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
+      </div>}>{sent.closing ?? t.doneSub}</Nothing>
+      <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" /></div>
+    </div>
+  );
+  const percent = evaluation.progress.percent;
+  const labels = new Map(allFields(def).filter(isInput).map((f) => [f.key, tr(f.label, lang)]));
+  return (
+    <div className="cl-fill">
+      <Progress percent={percent} size="small" showInfo={false} aria-label={`${percent}%`} />
+      <div className="cl-fill-state" role="status" aria-live="polite">{state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US')}`}{oneByOne && !review && steps.length > 1 && ` · ${at + 1} ${t.step} ${steps.length}`}</div>
+      <Notice of={[
+        problem && { tone: 'bad', title: problem },
+        showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },
+      ]} />
+      {review
+        ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" /></>
+        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} />}
+      <div className="cl-fill-nav cl-no-print">
+        {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); }}>{review ? t.edit : t.back}</Button>}
+        <span className="ss-toolbar-spacer" />
+        {review ? <Button size="large" type="primary" loading={busy} onClick={() => void submit()}>{t.send}</Button>
+          : at < steps.length - 1 ? <Button size="large" type="primary" onClick={() => { setAt(at + 1); window.scrollTo({ top: 0 }); }}>{t.next}</Button>
+            : <Button size="large" type="primary" onClick={toReview}>{t.review}</Button>}
+      </div>
+    </div>
+  );
+}

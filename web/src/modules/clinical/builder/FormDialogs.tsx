@@ -1,13 +1,12 @@
 // Dialogs shared by the form library and the builder: new form, copy, import, licence, wording.
-import { UploadOutlined } from '@ant-design/icons';
+import { Icon } from '../../../ui/Icon';
 import { Alert, App, Button, Form, Input, Modal, Select, Typography, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { cPost, errorText, type FormDetail, type FormRow } from '../api';
 import { checkDefinition, tr, type FormDefinition } from '../forms-eval';
-import { CATEGORY_LABELS, toKey } from './defs';
+import { toKey } from './defs';
 
-const CATEGORY_OPTIONS = [['note_template', 'Note template'], ['instrument', 'Screening tool'], ['assessment', 'Assessment'], ['consent', 'Consent'], ['intake', 'Intake'], ['other', 'Other']].map(([value, label]) => ({ value: value!, label: label! }));
 
 function readDefinition(source: string): { definition?: FormDefinition; problems: string[] } {
   if (!source.trim()) return { problems: [] };
@@ -23,6 +22,7 @@ function readDefinition(source: string): { definition?: FormDefinition; problems
 export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, defaultCategory }: { open: boolean; onClose: () => void; onCreated: (detail: FormDetail) => void; copyFrom?: FormRow | null; importing?: boolean; defaultCategory?: string }) {
   const { message } = App.useApp();
   const { picklist } = useMeta();
+  const categories = (picklist('form_category')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const [form] = Form.useForm();
   const [keyEdited, setKeyEdited] = useState(false);
   const [source, setSource] = useState('');
@@ -33,7 +33,7 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
     if (!open) return;
     setKeyEdited(false); setSource('');
     form.resetFields();
-    form.setFieldsValue(copyFrom ? { name: `${copyFrom.name} (copy)`, key: toKey(`${copyFrom.key}_custom`, 'form'), category: copyFrom.category, note_types: copyFrom.note_types ?? [] } : { category: defaultCategory && CATEGORY_LABELS[defaultCategory] ? defaultCategory : 'other', note_types: [] });
+    form.setFieldsValue(copyFrom ? { name: `${copyFrom.name} (copy)`, key: toKey(`${copyFrom.key}_custom`, 'form'), category: copyFrom.category, note_types: copyFrom.note_types ?? [] } : { category: defaultCategory ?? 'other', note_types: [] });
   }, [open, copyFrom, defaultCategory, form]);
   const loadSource = (value: string) => {
     setSource(value);
@@ -59,7 +59,7 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
       <Form form={form} layout="vertical" requiredMark="optional" onFinish={(values) => void submit(values)}>
         {importing && (
           <Form.Item label="Form file" required help={read.definition && !read.problems.length ? `${tr(read.definition.title)} · ${read.definition.pages.reduce((n, p) => n + p.sections.reduce((m, s) => m + s.fields.length, 0), 0)} questions` : undefined}>
-            <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(loadSource); return false; }}><Button icon={<UploadOutlined />}>Select file</Button></Upload>
+            <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(loadSource); return false; }}><Button icon={<Icon name="upload" />}>Select file</Button></Upload>
             <Input.TextArea className="clb-gap-top clb-mono" aria-label="File contents" rows={5} placeholder="Paste file contents" value={source} onChange={(e) => loadSource(e.target.value)} />
             {read.problems.length > 0 && <Alert type="error" showIcon className="clb-gap-top" title="File cannot be imported" description={<ul className="clb-list">{read.problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul>} />}
           </Form.Item>
@@ -70,7 +70,7 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
         <Form.Item name="key" label="Form key" extra="Lowercase letters, numbers, and underscores. Locked after publishing." rules={[{ required: true, message: 'Form key is required.' }, { pattern: /^[a-z][a-z0-9_]*$/, message: 'Enter a key that starts with a letter, using lowercase letters, numbers, and underscores.' }]}>
           <Input maxLength={60} className="clb-mono" onChange={() => setKeyEdited(true)} />
         </Form.Item>
-        <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={CATEGORY_OPTIONS} /></Form.Item>
+        <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={categories} /></Form.Item>
         {category === 'note_template' && (
           <Form.Item name="note_types" label="Note types" extra="Empty applies to all note types.">
             <Select mode="multiple" showSearch={{ optionFilterProp: 'label' }} options={(picklist('note_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
@@ -128,7 +128,7 @@ export function LoadWordingModal({ form, onClose, onDone }: { form: FormRow | nu
     <Modal title={form ? `Load wording: ${form.name}` : ''} open={Boolean(form)} onCancel={onClose} okText="Load wording" confirmLoading={saving} okButtonProps={{ disabled: !read.definition }} onOk={() => void save()} destroyOnHidden width={640}>
       <div className="cl-stack-sm">
         <Typography.Paragraph>Questions, order, answer values, and scoring must match the exported form. Only the wording may differ.</Typography.Paragraph>
-        <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(setSource); return false; }}><Button icon={<UploadOutlined />}>Select file</Button></Upload>
+        <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(setSource); return false; }}><Button icon={<Icon name="upload" />}>Select file</Button></Upload>
         <Input.TextArea className="clb-mono" aria-label="File contents" rows={6} placeholder="Paste file contents" value={source} onChange={(e) => setSource(e.target.value)} />
         {source && !read.definition && <Alert type="error" showIcon title={read.problems[0] ?? 'File cannot be read.'} />}
       </div>

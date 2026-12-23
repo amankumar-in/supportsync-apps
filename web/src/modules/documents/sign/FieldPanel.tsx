@@ -1,0 +1,50 @@
+// The properties of the chosen box on the page. Precedent: the field panel of DocuSign.
+import { Button, Checkbox, Input, InputNumber, Select } from 'antd';
+import type { FieldProps, FieldType } from './types';
+
+export interface Box { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; choice?: string | null; name: string; props: FieldProps }
+export const FIELD_LABEL: Record<FieldType, string> = { signature: 'Signature', initials: 'Initials', date: 'Date signed', name: 'Name', email: 'Email', company: 'Company', title: 'Title', text: 'Text', number: 'Number', checkbox: 'Checkbox', radio: 'Single choice', dropdown: 'Dropdown', attachment: 'Attachment', formula: 'Formula', approval: 'Approve or decline', note: 'Note' };
+
+const PREFILL = [['member.first_name', 'First name'], ['member.last_name', 'Last name'], ['member.date_of_birth', 'Date of birth'], ['member.phone', 'Phone'], ['member.email', 'Email'], ['member.preferred_name', 'Preferred name'], ['member.street', 'Street'], ['member.city', 'City'], ['member.zip', 'ZIP'], ['member.cin', 'Medi-Cal ID (CIN)'], ['episode.number', 'Episode number']].map(([value, label]) => ({ value: value!, label: label! }));
+const WRITABLE = ['member.phone', 'member.email', 'member.preferred_name', 'member.street', 'member.city', 'member.zip'];
+const EMPTY_START: FieldType[] = ['signature', 'initials', 'name', 'date', 'attachment', 'approval', 'formula', 'checkbox'];
+const CHECKS = [['email', 'Email address'], ['date', 'Date'], ['number', 'Number'], ['ssn4', 'Last 4 digits'], ['zip', 'ZIP code'], ['pattern', 'Pattern']].map(([value, label]) => ({ value: value!, label: label! }));
+
+export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onEveryPage, onRemove }: { box: Box; boxes: Box[]; recipients: Array<{ value: string; label: string }>; pages: number; onPatch: (patch: Partial<Box>) => void; onCopy: () => void; onEveryPage: () => void; onRemove: () => void }) {
+  const set = (p: Partial<FieldProps>) => onPatch({ props: { ...box.props, ...p } });
+  const others = boxes.filter((b) => b.name && b.local !== box.local);
+  const fixed = box.type === 'signature' || box.type === 'date' || box.type === 'note';
+  return (
+    <div className="sg-props" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
+      <b>{FIELD_LABEL[box.type]}</b>
+      <label>For<Select size="small" value={box.signer} onChange={(v) => onPatch({ signer: v })} options={recipients} /></label>
+      {!fixed && <>
+        <label>Label<Input size="small" value={box.label} maxLength={120} onChange={(e) => onPatch({ label: e.target.value })} /></label>
+        <Checkbox checked={box.required} onChange={(e) => onPatch({ required: e.target.checked })}>Required</Checkbox>
+        <label>Field name<Input size="small" value={box.name} maxLength={40} onChange={(e) => onPatch({ name: e.target.value })} /></label>
+        <label>Help text<Input size="small" value={box.props.tooltip ?? ''} maxLength={200} onChange={(e) => set({ tooltip: e.target.value })} /></label>
+      </>}
+      {(box.type === 'radio' || box.type === 'dropdown') && <label>Options<Select size="small" mode="tags" open={false} suffixIcon={null} value={box.props.options ?? []} onChange={(v) => set({ options: v })} /></label>}
+      {box.type === 'formula' && <label>Formula<Input size="small" value={box.props.formula ?? ''} placeholder="visits * 2" onChange={(e) => set({ formula: e.target.value })} /></label>}
+      {box.type === 'note' && <label>Note text<Input size="small" value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /></label>}
+      {!EMPTY_START.includes(box.type) && box.type !== 'note' && <>
+        <label>Fill from record<Select size="small" allowClear value={box.props.prefill || undefined} onChange={(v) => set({ prefill: v, writeback: false })} options={PREFILL} /></label>
+        {!box.props.prefill && <label>Starts with<Input size="small" value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /></label>}
+        <Checkbox checked={Boolean(box.props.readOnly)} onChange={(e) => set({ readOnly: e.target.checked })}>Read-only</Checkbox>
+        {WRITABLE.includes(box.props.prefill ?? '') && <Checkbox checked={Boolean(box.props.writeback)} onChange={(e) => set({ writeback: e.target.checked })}>Offer changes back to the record</Checkbox>}
+        {(box.type === 'text' || box.type === 'company' || box.type === 'title') && <>
+          <label>Check<Select size="small" allowClear value={box.props.validation ?? undefined} onChange={(v) => set({ validation: v ?? null })} options={CHECKS} /></label>
+          {box.props.validation === 'pattern' && <label>Pattern<Input size="small" value={box.props.pattern ?? ''} onChange={(e) => set({ pattern: e.target.value })} /></label>}
+          <label>Character limit<InputNumber size="small" min={1} max={500} value={box.props.maxLength ?? null} onChange={(v) => set({ maxLength: v ?? undefined })} /></label>
+        </>}
+      </>}
+      {box.type !== 'signature' && others.length > 0 && <>
+        <label>Show only when<Select size="small" allowClear value={box.props.showWhen?.field} onChange={(v) => set({ showWhen: v ? { field: v, value: box.props.showWhen?.value ?? '' } : null })} options={others.map((b) => ({ value: b.name, label: b.label || b.name }))} /></label>
+        {box.props.showWhen && <label>Equals<Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} /></label>}
+      </>}
+      <Button size="small" onClick={onCopy}>Copy</Button>
+      {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
+      <Button size="small" danger onClick={onRemove}>Remove</Button>
+    </div>
+  );
+}

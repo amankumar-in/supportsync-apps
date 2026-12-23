@@ -13,4 +13,5 @@ export async function consoleRoutes(app: FastifyInstance) {
   await app.register((await import('../modules/platform-console/tenants/life-http.js')).lifeRoutes);
   await app.register((await import('../modules/platform-console/operations-http.js')).operationsRoutes);
   await app.register((await import('../modules/guidance/http.js')).guidanceConsoleRoutes);
+  await app.register((await import('../modules/planforms/library/http.js')).formLibraryRoutes);
 }

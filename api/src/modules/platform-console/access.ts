@@ -33,6 +33,8 @@ export const OPERATOR_KEYS: Record<string, string> = {
   'entitlements.edit': 'Change packages and what an agency holds',
   'flags.change': 'Change feature flags and kill switches',
   'readiness.manage': 'Work onboarding questionnaires, health plan readiness and go-live checklists',
+  'forms.map': 'Add health plans’ forms and decide what each box is filled from',
+  'forms.approve': 'Approve form maps and new editions, and take forms out of use',
   'golive.approve': 'Approve go-live for SupportSync',
   'production.switch': 'Switch production on for a health plan',
   'packs.manage': 'Export and install configuration packs',
