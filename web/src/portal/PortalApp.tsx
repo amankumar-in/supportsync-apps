@@ -108,7 +108,7 @@ function SignedIn() {
     return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
   }
   const data = me.data!;
-  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.message ?? t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.waitingApproval : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
   return (
     <Shell me={data}>
       <Routes>

@@ -97,6 +97,8 @@ export interface ObjectHooks {
 }
 
 export interface ObjectDef {
+  /** Records in these states are left out of the list people start from and out of pickers until someone searches for them. */
+  outOfUse?: { field: string; values: string[] };
   key: string;
   label: string;
   plural: string;

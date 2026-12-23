@@ -53,6 +53,7 @@ describe.skipIf(!url)('one contact log', () => {
 
     // The member has not agreed to voicemail, so a message left on the phone is refused.
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'left_message' })).rejects.toThrow(/not agreed to voicemail/);
+    await expect(contact.logContact(admin, memberId, { method: 'email', outcome: 'no_answer' })).rejects.toThrow(/not agreed to email/);
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'no_answer', attemptedAt: '2027-03-02T18:00:00Z' })).rejects.toThrow(/future/);
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'no_answer', nextAttemptOn: '2027-02-27' })).rejects.toThrow(/before this one/);
     await expect(contact.logContact(viewer, memberId, { method: 'phone', outcome: 'no_answer' })).rejects.toThrow(/cannot log contact attempts/);
@@ -70,6 +71,20 @@ describe.skipIf(!url)('one contact log', () => {
     const wrong = await contact.logContact(admin, memberId, { method: 'phone', outcome: 'wrong_number' });
     expect(wrong.next.map((n) => n.label)).toEqual(['Correct the member’s phone number']);
   });
+
+  it('records a contact made without consent only with its reason, and never counts it as an attempt', async () => {
+    const other = String((await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Sinpermiso', date_of_birth: '1981-03-03', phone: '8055550122', phone_no_calls: true }, { system: true })).id);
+    await expect(contact.logContact(admin, other, { method: 'text', outcome: 'reached' })).rejects.toThrow(/If this contact did take place, say why/);
+    await expect(engine.createRecord(admin, 'outreach_attempt', { member_id: other, method: 'phone', outcome: 'reached' })).rejects.toThrow(/do not call/);
+    const { attempt } = await contact.logContact(admin, other, { method: 'text', outcome: 'reached', consentException: 'The member texted first' });
+    expect(attempt).toMatchObject({ consent_exception: 'The member texted first', billable: false, not_billable_reason: 'no_contact_consent' });
+    const byHand = await engine.createRecord(admin, 'outreach_attempt', { member_id: other, method: 'phone', outcome: 'reached', consent_exception: 'The member called the office' });
+    expect(byHand).toMatchObject({ billable: false, not_billable_reason: 'no_contact_consent' });
+    // Where nothing was against it, no reason is kept and the attempt counts.
+    const visit = await engine.createRecord(admin, 'outreach_attempt', { member_id: other, method: 'mail', outcome: 'no_answer', consent_exception: 'not needed' });
+    expect(visit).toMatchObject({ consent_exception: null, billable: true });
+  });
+
 
   it('counts a text that really went out from the Inbox, once, and never a simulated or bulk one', async () => {
     const sender = await import('../../src/modules/messaging/sender.js');

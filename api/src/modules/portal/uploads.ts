@@ -61,7 +61,7 @@ export async function finishUpload(view: View, id: string, category: UploadCateg
   if (row.for_message) throw badRequest('This file goes with a message.');
   const received = await receive(Readable.from([bytes]));
   try {
-    const file = await storeUpload(view, fileName(view, category, row.name), received, row.todo_id ? await todoEpisode(view, row.todo_id) : null);
+    const file = await storeUpload(view, fileName(view, category, row.name), received, { episodeId: row.todo_id ? await todoEpisode(view, row.todo_id) : null });
     const result = await respondTodo(view, row.todo_id ?? await sentFileTodo(view, category), { file, category });
     await forget(row.id);
     return result;
@@ -76,7 +76,7 @@ export async function takeForMessage(view: View, id: string): Promise<{ name: st
   try {
     // Named in the member's own words for it: a photo or a file, and the day.
     const word = row.name.match(/\.(png|jpe?g|heic|heif|gif|webp)$/i) ? (view.lang === 'es' ? 'Foto' : 'Photo') : view.lang === 'es' ? 'Archivo' : 'File';
-    const file = await storeUpload(view, fileName(view, 'other', row.name).replace(WHAT.other, word), received, null);
+    const file = await storeUpload(view, fileName(view, 'other', row.name).replace(WHAT.other, word), received);
     return { name: file.name, mime: file.mime, size: file.size, bytes, done: () => forget(row.id) };
   } finally { await discard(received); }
 }

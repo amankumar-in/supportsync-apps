@@ -46,14 +46,16 @@ export async function closeAfterDecline(ctx: Ctx, episode: RecordRow, reason: st
   await (await import('./closing.js')).startDecided(ctx, episode.id, { from: `The member declined ${(await rulesFor(query, ctx.agency.id, episode.program_id)).name}`, why: `The member declined. In their words: ${reason}` });
 }
 
-/** A death stops messages elsewhere (clinical/transitions.ts). Here the member's to-dos end and every open case goes to closing for the supervisor. */
+/** A death stops messages elsewhere (clinical/transitions.ts). Here the member's to-dos and calls to make end, and every open case goes to closing, with a task for its lead care manager. */
 export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<number> {
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The member died', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, memberId, now()]);
+  const attempts = await query<{ id: string }>(`select id from o_task where agency_id = $1 and member_id = $2 and deleted_at is null and type in ('outreach_attempt', 'call') and status not in ('done', 'cancelled')`, [ctx.agency.id, memberId]);
+  for (const t of attempts) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member died' }, { system: true, reason: 'The member died' });
   const open = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') not in ('closed')`, [ctx.agency.id, memberId]);
   for (const { id } of open) {
     const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, e.program_id)).type, 'deceased') }, { system: true, reason: 'The member died' });
     await (await import('./closing.js')).startDecided(ctx, id, { from: 'The member died', why: 'The member died.', means: 'deceased' }); const lead = (e.care_manager_id as string | null) ?? ctx.user.id;
-    await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death` });
+    await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death` });
   }
   return open.length;
 }

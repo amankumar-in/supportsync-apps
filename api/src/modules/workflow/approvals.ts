@@ -109,6 +109,11 @@ async function approversFor(agencyId: string, rule: ApproverRule, record: Record
 
 // ---------- Requests ----------
 
+/** A module that asked for an approval from its own screen learns how it ended here, once: approved or rejected at the final decision, or recalled (request.status says which). */
+type Decided = (ctx: Ctx, request: RequestRow, processKey: string, comment: string | null) => Promise<void>;
+const decidedListeners: Decided[] = [];
+export const onApprovalDecided = (listener: Decided): void => { decidedListeners.push(listener); };
+
 async function runProcessActions(process: ProcessRow, actions: Action[] | undefined, ctx: Ctx, record: RecordRow, vars: Record<string, unknown>, actorId: string): Promise<void> {
   if (!actions?.length) return;
   const system = systemCtxFor(ctx.agency);
@@ -197,6 +202,7 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   if (status !== 'pending') {
     await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Not approved'}: ${process.name}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval' });
     await runProcessActions(process, status === 'approved' ? process.body.onApprove : process.body.onReject, ctx, record, vars, ctx.user.id);
+    for (const listener of decidedListeners) await listener(ctx, updated[0], process.key, comment?.trim() || null);
     // A workflow decision tied to this approval is answered by it.
     const { answerFromApproval } = await import('./runtime-approval.js');
     await answerFromApproval(ctx, process.key, request.object, request.record_id, status === 'approved', comment ?? null).catch((error) => console.error('Workflow could not be answered from approval', error));
@@ -211,6 +217,7 @@ export async function recall(ctx: Ctx, requestId: string): Promise<RequestRow> {
   const [row] = await query<RequestRow>(`update approval_request set status = 'recalled', completed_at = $2 where id = $1 and status = 'pending' returning *`, [request.id, now()]);
   if (!row) throw conflict('This request was just decided.');
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'approval_recalled', object: request.object, recordId: request.record_id, recordLabel: request.record_label, summary: 'Took back an approval request', ip: ctx.ip });
+  if (decidedListeners.length) { const { key } = await getProcess(ctx.agency.id, row.process_id); for (const listener of decidedListeners) await listener(ctx, row, key, null); }
   return row;
 }
 

@@ -4,6 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { seedFederalHolidays } from '../../lib/us-holidays.js';
 import { restoreSeparateContacts } from '../billing/lines.js';
+import { remindEndingGrants } from '../portal/service.js';
 import { fillTaskGaps } from '../tasks/defaults.js';
 import { clearSetupCache } from '../workflow/store.js';
 import { fillMissingDates } from './due-dates.js';
@@ -49,7 +50,7 @@ async function removeUnreportedAwareness(agencyId?: string): Promise<void> {
 }
 
 export async function keepRecordsInStep(agencyId?: string): Promise<void> {
-  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts })) {
+  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, remindEndingGrants })) {
     try { await part(agencyId); } catch (error) { console.error(`Upkeep: ${what} failed`, error); }
   }
 }
