@@ -172,7 +172,7 @@ export function FormDialog<T extends object>({ open = true, title, ok, danger, w
     <Modal open={open} title={title} width={wide ? 640 : 480} onCancel={close} destroyOnHidden
       footer={<div className="bl-dialog-foot"><span>{extra}</span><Button onClick={close}>Cancel</Button><Button type="primary" danger={danger} loading={busy} disabled={disabled} onClick={() => void save()}>{ok}</Button></div>}>
       {about && <p className="bl-dialog-about">{about}</p>}
-      <Form form={form} layout="vertical" requiredMark="optional" preserve={false} initialValues={initial as Record<string, unknown>} onFinish={() => void save()}>{typeof children === 'function' ? children(form) : children}</Form>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial as Record<string, unknown>} onFinish={() => void save()}>{typeof children === 'function' ? children(form) : children}</Form>
       <FormError>{error}</FormError>
     </Modal>
   );

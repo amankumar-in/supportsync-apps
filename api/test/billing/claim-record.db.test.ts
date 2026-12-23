@@ -23,7 +23,7 @@ describe.skipIf(!url)('the record behind a claim', () => {
   it('names the record and field where a finding is fixed, and checks many claims at once', async () => {
     const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!;
     await t.engine.updateRecord(t.ctx, 'member', m.member.id, { street: null }, { system: true }); await t.sql('update o_service_line set units = 0 where id = $1', [line!.id]);
-    const other = await t.approvedClaim(); const checked = await t.act(t.ctx, 'check_claims', { claim_ids: [claim.id, other.claim.id] });
+    const other = await t.approvedClaim(); const checked = await t.act(t.ctx, 'recheck_claims', { claim_ids: [claim.id, other.claim.id] });
     expect(checked.results).toMatchObject([{ id: claim.id, state: 'errors' }, { id: other.claim.id, state: expect.stringMatching(/clean|warnings/) }]);
     const found = (await t.claims.claimDetail(t.ctx, claim.id)).findings!; const fix = (code: string) => found.errors.find((e) => e.code === code)?.fix;
     expect(fix('member_address')).toEqual({ object: 'member', id: m.member.id, field: 'street' }); expect(fix('line_units')).toEqual({ object: 'service_line', id: line!.id, field: 'units', line: 1 });

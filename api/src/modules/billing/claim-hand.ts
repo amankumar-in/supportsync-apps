@@ -8,7 +8,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, ifRefused } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
 import { approvedRoute, requireRoute, type RouteType } from './route-register.js';
@@ -58,14 +58,26 @@ export async function rememberRoute(ctx: Ctx, route: RecordRow): Promise<void> {
 
 /**
  * May a submission by hand be recorded for this claim? Yes when the route in force covers it, when the route in force on the day it was sent
- * or approved did, or when it is a correction, which goes the way the payer takes corrections. The payer needs an approved route in every case.
+ * or approved did, when it is a correction, which goes the way the payer takes corrections, or when a person chose this way for this one claim and said why. The payer needs an approved route in every case.
  */
 export async function routeForHand(ctx: Ctx, claim: Row, way: Exclude<Way, 'edi_837p'>, sentAt: string): Promise<RecordRow | null> {
   const past = async () => (await query(`select 1 from billing_route_past where agency_id = $1 and payer_id = $2 and transaction = 'claims_out' and route_type = $3 and (($4::timestamptz between from_at and until_at) or ($5::timestamptz between from_at and until_at)) limit 1`, [ctx.agency.id, claim.payer_id, way, sentAt, claim.approved_at ?? sentAt])).length > 0;
   const current = await approvedRoute(ctx, String(claim.payer_id), 'claims_out');
   if (current?.route_type === way) return current;
   if (await past()) return null;
-  return requireRoute(ctx, String(claim.payer_id), 'claims_out', claim.frequency === '7' || claim.frequency === '8' ? undefined : [way as RouteType]);
+  return requireRoute(ctx, String(claim.payer_id), 'claims_out', claim.frequency === '7' || claim.frequency === '8' || claim.send_by === way ? undefined : [way as RouteType]);
+}
+/** The payer's name when nothing on the register lets this claim go, so that the page says so before anybody mails it or types it in. */
+export async function routeMissing(ctx: Ctx, claim: Row, way: Way): Promise<string | null> {
+  if (!OPEN.includes(String(claim.status)) || !claim.payer_id) return null;
+  const may = way === 'edi_837p' ? Boolean(await approvedRoute(ctx, String(claim.payer_id), 'claims_out')) : await routeForHand(ctx, claim, way, now().toISOString()).then(() => true).catch(ifRefused(false));
+  if (may) return null; const payer = await find(ctx, 'payer', claim.payer_id as string); return String(payer?.short_name ?? payer?.name ?? 'The payer');
+}
+
+/** Nothing that can be mailed or typed in comes out for a claim whose payer has no approved entry on the route register (BILL-029). What was sent before can always be printed as a copy. */
+export async function refuseWithoutRoute(ctx: Ctx, claim: Row): Promise<void> {
+  const { way } = await wayOf(ctx, claim); if (!(await routeMissing(ctx, claim, way))) return;
+  if (way === 'edi_837p') await requireRoute(ctx, String(claim.payer_id), 'claims_out'); else await routeForHand(ctx, claim, way, now().toISOString());
 }
 
 /** The latest submission, when a person sent it. */
@@ -82,7 +94,7 @@ async function proofOn(ctx: Ctx, claimId: string, documentId: string | null | un
 
 defineAction({
   name: 'record_payer_answer', title: 'Record the payer’s answer to a claim sent by hand', effect: 'final', permission: ['billing.submit'],
-  description: 'For a claim entered on the payer’s website, mailed or invoiced: records that the payer accepted it for processing with its claim number, or returned it unprocessed with the reason. A returned claim opens follow-up and can be corrected and sent again.',
+  description: 'For a claim entered on the payer’s website, mailed or invoiced: records that the payer accepted it for processing with its claim number, or rejected it unprocessed with the reason. A rejected claim opens follow-up and can be corrected and sent again.',
   input: z.object({
     claim_id: z.uuid().describe('The claim.'), answer: z.enum(['accepted', 'returned']).describe('accepted: the payer has it and is processing it. returned: the payer sent it back without processing it.'),
     on: z.iso.date('Enter a date.').describe('The day of the payer’s answer.'), payer_claim_number: z.string().trim().max(50).nullish().describe('The payer’s own number for the claim.'),

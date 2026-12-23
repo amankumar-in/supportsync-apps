@@ -18,6 +18,7 @@ import { badRequest, forbidden, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
 import { withoutDots } from '../modules/billing/restricted.js';
+import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
@@ -473,7 +474,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   /** The claim's own paper form with every value placed on it, for the print page. */
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/print', async (request) => {
-    const ctx = await member(request, 'claim.view');
+    const ctx = await member(request, 'claim.view'); await refuseWithoutRoute(ctx, await get(ctx, 'claim', params(request)));
     const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request));
     return doc.facility ? { kind: 'ub04', copy, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
   });
@@ -484,6 +485,15 @@ export async function billingRoutes(app: FastifyInstance) {
     return { claim: await claims.saveFacility(ctx, params(request), body) };
   });
 
+  /** What staff printed, entered or invoiced for one submission, as it was that day: a printed form, or the values typed on the payer's website. */
+  app.get<{ Params: { id: string } }>('/api/billing/submissions/:id/copy', async (request) => {
+    const ctx = await member(request, 'claim.view'); const s = await get(ctx, 'claim_submission', params(request));
+    if (s.transport !== 'manual' || !s.file_content) throw badRequest('No printed or typed copy was kept for this submission.');
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'claim_submission', recordId: s.id, recordLabel: String(s.number), ip: ctx.ip, userAgent: ctx.userAgent });
+    const kept = JSON.parse(String(s.file_content)); const claim = await get(ctx, 'claim', String(s.claim_id));
+    return kept.sheets && s.route === 'paper' ? { kind: 'ub04', copy: true, account: claim.number, data: { sheets: kept.sheets } } : s.route === 'paper' ? { kind: 'cms1500', copy: true, data: kept } : { kind: 'values', copy: true, data: kept };
+  });
+
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/cms1500', async (request) => {
     const ctx = await member(request, 'claim.view');
     const claim = await get(ctx, 'claim', params(request)); const form = cms1500(await claims.buildClaimDoc(ctx, claim), await claims.printedSignature(ctx, claim));
@@ -491,7 +501,7 @@ export async function billingRoutes(app: FastifyInstance) {
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/worksheet', async (request) => {
-    const ctx = await member(request, 'claim.view');
+    const ctx = await member(request, 'claim.view'); const typed = await get(ctx, 'claim', params(request)); if (typed.status === 'approved') await refuseWithoutRoute(ctx, typed);
     return portalWorksheet(await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))));
   });
 
@@ -502,7 +512,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   /** The invoice as an Excel file, every cell as text: the plan's confirmed template, the DHCS default layout or the county contract's format. */
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/invoice.xlsx', async (request, reply) => {
-    const ctx = await member(request, 'claim.view'); const { invoiceWorkbook } = await import('../modules/billing/claim-invoice.js');
+    const ctx = await member(request, 'claim.view'); await refuseWithoutRoute(ctx, await get(ctx, 'claim', params(request))); const { invoiceWorkbook } = await import('../modules/billing/claim-invoice.js');
     const out = await invoiceWorkbook(ctx, params(request), async (claim) => ({ doc: await claims.buildClaimDoc(ctx, claim), lines: await claims.linesAsSent(ctx, claim), member: await claims.invoiceMember(ctx, claim) }), today(ctx));
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'claim', recordId: params(request), recordLabel: out.name, ip: ctx.ip, userAgent: ctx.userAgent });
     return reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition', `attachment; filename="${out.name}"`).send(out.file);

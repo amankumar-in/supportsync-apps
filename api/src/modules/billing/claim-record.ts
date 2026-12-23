@@ -30,6 +30,14 @@ export async function fillClaimFinders(ctx: Ctx): Promise<void> {
   await query(`update o_claim c set staff_ids = coalesce((select array_agg(distinct l.rendering_user_id::text) from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.rendering_user_id is not null), '{}'), site_ids = coalesce((select array_agg(distinct l.site_id::text) from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.site_id is not null), '{}') where c.agency_id = $1 and c.deleted_at is null and c.staff_ids is null`, [ctx.agency.id]);
 }
 
+/** Puts the names of people and remittances beside their ids, as record lists do. */
+export async function named(ctx: Ctx, list: Row[], people: string[]): Promise<Row[]> {
+  const ids = [...new Set(list.flatMap((r) => people.map((k) => r[k])).filter(Boolean).map(String))]; const files = [...new Set(list.map((r) => r.remittance_id).filter(Boolean).map(String))];
+  const users = ids.length ? await query<{ id: string; name: string }>(`select u.id::text as id, u.name from "user" u join membership m on m.user_id = u.id where m.agency_id = $1 and u.id::text = any($2::text[])`, [ctx.agency.id, ids]) : [];
+  const remits = files.length ? await query<{ id: string; number: string }>(`select id::text as id, number from o_remittance where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, files]) : [];
+  return list.map((r) => ({ ...r, _labels: { ...(r._labels ?? {}), ...Object.fromEntries(people.flatMap((k) => { const u = users.find((x) => x.id === String(r[k])); return u ? [[k, u.name]] : []; })), ...(r.remittance_id ? { remittance_id: remits.find((x) => x.id === String(r.remittance_id))?.number } : {}) } }));
+}
+
 // ----- Sources -----
 export interface Source { object: string; id: string; name: string; /** When the record was last changed: its version. */ version: string | null; /** Fingerprint of the values a claim takes from it. */ mark?: string; /** Which service lines it stands behind; none means the whole claim. */ lines?: number[] }
 const NAMES: Record<string, string> = {
@@ -93,7 +101,9 @@ export async function placedFindings(ctx: Ctx, claim: Row, doc: ClaimDoc): Promi
   const r = claim.scrub_results as (ScrubResult & { version?: string }) | null; if (!r) return null;
   const people = [...new Set([...r.errors, ...r.warnings].map((x) => x.staff_user_id).filter(Boolean))];
   const staff = new Map((people.length ? await rows(ctx, 'staff_profile', 't.user_id::text = any($2::text[])', [people]) : []).map((p) => [String(p.user_id), String(p.id)]));
-  const put = (list: ScrubIssue[]) => list.map((f) => ({ ...f, fix: fixPlace(f, claim, doc, staff) }));
+  // Lines without a rendering provider lead to the first staff member who has no NPI.
+  const bare = doc.lines.filter((l) => !l.rendering).map((l) => l.serviceLineId); const noNpi = [...r.errors, ...r.warnings].some((x) => x.code === 'no_rendering_provider') && bare.length ? (await rows(ctx, 'service_line', 't.id = any($2::uuid[]) and t.rendering_user_id is not null', [bare], 'order by t.number limit 1'))[0]?.rendering_user_id : null;
+  const put = (list: ScrubIssue[]) => list.map((f) => ({ ...f, ...(f.code === 'no_rendering_provider' && noNpi ? { staff_user_id: String(noNpi) } : {}), fix: fixPlace(f, claim, doc, staff) }));
   return { passed: r.passed, version: r.version ?? null, checked_at: r.checked_at ?? null, errors: put(r.errors), warnings: put(r.warnings) };
 }
 
@@ -141,7 +151,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
     if (x.action === 'create') { add(x.at, 'created', claim.frequency === '7' ? 'Correction started' : claim.frequency === '8' ? 'Void prepared' : 'Claim created', { by: x.user_name }); continue; }
     if (change.status) {
       const s = change.status.to; const approved = s === 'approved' && change.status.from === 'draft';
-      if (['submitted', 'accepted'].includes(String(s))) continue; // Told by the submission itself, with its file and answer.
+      if (['submitted', 'accepted', 'rejected'].includes(String(s))) continue; // Told by the submission itself, with its file and answer.
       add(x.at, String(s), approved ? 'Approved to send' : s === 'draft' ? 'Returned to draft' : `${label(statusOf, s)}`, { by: x.user_name, detail: x.reason ?? null, version: approved ? String((change.approved_checker?.to as string) ?? '') || null : null });
     } else if (change.send_by || (x.reason && change.payer_claim_number)) add(x.at, 'changed', x.reason ?? 'Submission method changed', { by: x.user_name });
   }
@@ -153,7 +163,7 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
     add(together ? x.sent_at : x.created_at, 'output', x.transport === 'manual' ? `Copy kept of what was sent ${WAY[x.route] ?? ''}`.trim() : `File ${x.file_name ?? ''} made`.trim(), { by: who(x.created_by), hash: x.file_sha256 ?? null, detail: x.batch_id ?? null });
     if (x.sent_at) add(x.sent_at, 'submitted', test ?? `Sent ${WAY[x.route] ?? ''}`.trim(), { by: who(x.sent_by), detail: x.portal_confirmation ?? (x.set_control ? `Control number ${x.set_control}` : null) });
     add(x.ack_999_at, 'answer', 'File acknowledged (999)', { detail: x.ack_999_result }); add(x.clearinghouse_ack_at, 'answer', 'Clearinghouse answered', { detail: x.clearinghouse_ack_result }); add(x.ack_277_at, 'answer', 'Payer answered (277CA)', { detail: [x.ack_277_result, x.errors].filter(Boolean).join('. ') || null });
-    if (x.answered_on) add(x.updated_at, 'answer', x.status === 'rejected' ? `Returned by the payer on ${usDay(iso(x.answered_on).slice(0, 10))}` : `Accepted by the payer on ${usDay(iso(x.answered_on).slice(0, 10))}`, { by: who(x.answered_by), detail: x.errors ?? null });
+    if (x.answered_on) add(x.updated_at, 'answer', x.status === 'rejected' ? `Rejected by the payer on ${usDay(iso(x.answered_on).slice(0, 10))}` : `Accepted by the payer on ${usDay(iso(x.answered_on).slice(0, 10))}`, { by: who(x.answered_by), detail: x.errors ?? null });
     if (x.status === 'withdrawn') add(x.updated_at, 'changed', 'Submission taken back', { by: who(x.updated_by), detail: x.errors ?? null });
   }
   const paid = new Map<string, Row[]>(); for (const p of payments) paid.set(p.remittance_id, [...(paid.get(p.remittance_id) ?? []), p]);
@@ -172,7 +182,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'check_claims', title: 'Check claims', effect: 'change', permission: ['claim.view'],
+  name: 'recheck_claims', title: 'Check claims again', effect: 'change', permission: ['claim.view'],
   description: 'Runs the claim checks on up to 200 claims that have not been sent and says for each one whether it is clean, has warnings or has errors.',
   input: z.object({ claim_ids: z.array(z.uuid()).min(1).max(200).describe('The claims.') }),
   run: async (ctx, i) => {

@@ -60,6 +60,16 @@ describe.skipIf(!url)('claims sent by hand', () => {
     await t.sql(`update o_payer set correction_method = 'electronic_replacement' where id = $1`, [t.payer.id]);
   });
 
+  it('records one claim that a person chose to send another way, and names a payer without an approved route', async () => {
+    await t.useRoute(t.payer.id, 'direct_edi'); const { claim } = await t.approvedClaim(); await t.act(t.approver, 'set_claim_way', { claim_id: claim.id, way: 'portal', reason: 'ZZTEST file service down' });
+    const missing = async () => (await t.claims.claimDetail(t.ctx, claim.id)).route_missing; expect(await missing()).toBeNull();
+    await expect(t.claims.recordManualSubmission(t.approver, claim.id, { route: 'paper', confirmation: 'ZZTEST' })).rejects.toThrow('does not cover');
+    await t.sql(`update o_billing_route set status = 'draft' where payer_id = $1 and transaction = 'claims_out'`, [t.payer.id]); expect(await missing()).toBeTruthy(); const { refuseWithoutRoute } = await import('../../src/modules/billing/claim-hand.js');
+    await expect(refuseWithoutRoute(t.ctx, await t.read('claim', claim.id))).rejects.toThrow('No approved route is on the register');
+    await t.useRoute(t.payer.id, 'direct_edi'); const { submission } = await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST950' });
+    expect(submission).toMatchObject({ transport: 'manual', route: 'portal' }); expect(await missing()).toBeNull();
+  });
+
   it('takes back a submission recorded by mistake, until the payer answers', async () => {
     await t.useRoute(t.payer.id, 'portal'); const { claim } = await t.approvedClaim(); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST900A' });
     const back = await t.act(t.approver, 'undo_hand_submission', { claim_id: claim.id, reason: 'ZZTEST wrong claim' }); expect(back.claim).toMatchObject({ status: 'approved', submitted_at: null, payer_claim_number: null });

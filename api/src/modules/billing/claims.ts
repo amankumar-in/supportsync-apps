@@ -9,8 +9,8 @@ import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
-import { routeForHand, WAY_WORDS, wayOf } from './claim-hand.js';
-import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, sourcedBoxes, sourcesOf, type SourcedBox } from './claim-record.js';
+import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
+import { CHECKER_VERSION, claimSources, noteCheck, placedFindings, sourcedBoxes, sourcesOf, type SourcedBox, named } from './claim-record.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -1032,7 +1032,7 @@ export async function markWorked(ctx: Ctx, claimIds: string[], worked: boolean):
 
 /** Everything a claim screen needs in one call. */
 export async function claimDetail(ctx: Ctx, claimId: string) {
-  const claim = await get(ctx, 'claim', claimId);
+  const claim = await get(ctx, 'claim', claimId); const way = await wayOf(ctx, claim);
   const [doc, lines, submissions, transactions, workItems, remittanceLines, related] = await Promise.all([
     buildClaimDoc(ctx, claim), linesAsSent(ctx, claim), rows(ctx, 'claim_submission', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
     rows(ctx, 'billing_transaction', 't.claim_id = $2', [claimId], 'order by t.posted_on asc, t.created_at asc'), rows(ctx, 'work_item', 't.claim_id = $2', [claimId], 'order by t.created_at desc'),
@@ -1042,7 +1042,7 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
   const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
-    claim, way: await wayOf(ctx, claim), findings: await placedFindings(ctx, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim), lines, difference, submissions: submissions.map(({ file_content: _file, ...s }) => s), ledger: transactions, workItems, remittanceLines,
+    claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
     related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
   };
 }

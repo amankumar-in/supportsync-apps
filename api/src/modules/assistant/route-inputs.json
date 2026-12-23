@@ -194,6 +194,7 @@
 {"method":"POST","path":"/api/billing/statements/run","body":{"type":"object","properties":{"message":{"anyOf":[{"type":"string","maxLength":600},{"type":"null"}]},"member_ids":{"anyOf":[{"maxItems":500,"type":"array","items":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"}},{"type":"null"}]},"make":{"type":"boolean"},"reasons":{"type":"boolean"},"ignore_cycle":{"type":"boolean"}}}},
 {"method":"POST","path":"/api/billing/status-inquiry","body":{"type":"object","properties":{"claimIds":{"minItems":1,"maxItems":50,"type":"array","items":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"}}},"required":["claimIds"]}},
 {"method":"POST","path":"/api/billing/status-inquiry/no-response"},
+{"method":"GET","path":"/api/billing/submissions/:id/copy"},
 {"method":"GET","path":"/api/billing/submissions/:id/file"},
 {"method":"GET","path":"/api/billing/till","query":{"type":"object","properties":{"user_id":{"type":"string","maxLength":80},"day":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"}}}},
 {"method":"POST","path":"/api/billing/till/:id/reopen","body":{"type":"object","properties":{"reason":{"type":"string","maxLength":300}},"required":["reason"]}},
