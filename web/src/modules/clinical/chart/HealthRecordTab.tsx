@@ -13,6 +13,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { cGet, cPost, errorText, useChart, useRefreshClinical, type ChartView } from '../api';
 import { LabTrend } from '../../meds/LabTrend';
 import { MedOrderDrawer } from '../../meds/MedOrderDrawer';
+import { MemberRx } from '../../rx/MemberRx';
 import { OrderDrawer } from '../../meds/OrderDrawer';
 import { LoadError, PickTag } from '../shared';
 import { HistoryTab } from './HistoryTab';
@@ -142,10 +143,12 @@ function Medications({ chart, member, onAdd, onEdit, onChanged }: { chart: Chart
           { title: 'Dose and frequency', key: 'd', render: (_, r: RecordRow) => [r.dose, r.frequency].filter(Boolean).join(', ') },
           { title: 'Indication', dataIndex: 'indication' },
           { title: 'Prescriber', dataIndex: 'prescriber' },
+          ...(rows.some((m) => m.long_acting) ? [{ title: 'Next injection', key: 'inj', render: (_: unknown, r: RecordRow) => formatDate(r.injection_next_on) }] : []),
           { title: 'Adherence', key: 'ad', render: (_, r: RecordRow) => <PickTag list="med_adherence" value={r.adherence} /> },
           { title: show === 'active' ? 'Last verified' : 'Stopped', key: 'v', render: (_, r: RecordRow) => formatDate(show === 'active' ? r.last_verified_on : r.stop_date) },
           ...(show === 'active' && can('feature.medications') && can('med_order.create') ? [{ title: '', key: 'more', width: 48, fixed: 'right' as const, render: (_: unknown, r: RecordRow) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'order', label: 'New medication order' }], onClick: () => setOrdering(String(r.id)) }}><Button type="text" icon={<EllipsisOutlined />} aria-label={`Actions for ${String(r.name)}`} /></Dropdown> }] : []),
         ]} />
+      <MemberRx member={member} medications={chart.medications.active} />
       {ordering && <MedOrderDrawer member={{ id: memberId, name: String(member._name ?? '') }} from={ordering} onClose={() => setOrdering(null)} onSaved={(r) => navigate(`/medications/orders/${r.id}`)} />}
       {recon && <ReconcileModal reconciliation={recon} meds={chart.medications.active} onClose={() => setRecon(null)} onDone={() => { setRecon(null); onChanged(); }} />}
     </>

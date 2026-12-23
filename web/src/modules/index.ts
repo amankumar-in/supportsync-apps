@@ -11,6 +11,7 @@ import './billing';
 import './compliance'; import './workforce'; import './time';
 import './foster';
 import './meds';
+import './rx';
 import './health-exchange';
 import './clinical';
 import './calendar';
