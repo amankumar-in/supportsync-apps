@@ -15,6 +15,12 @@ const listActions = new Map<string, Array<() => ReactNode>>();
 /** Adds a button beside "New" on the list of one record type. */
 export function registerListAction(object: string, fn: () => ReactNode) { listActions.set(object, [...(listActions.get(object) ?? []), fn]); }
 export const listActionFor = (object: string): ReactNode => { const all = listActions.get(object); return all ? <>{all.map((fn, i) => <Fragment key={i}>{fn()}</Fragment>)}</> : null; };
+/** Adds a column that is worked out on the screen, after the name, to the list of one record type. `useValues` is a hook: it gets the rows'
+ *  ids and answers what to draw for one of them, or null when the person may not see it. */
+export interface ListColumn { title: string; useValues: (ids: string[]) => ((id: string) => ReactNode) | null }
+const listColumns = new Map<string, ListColumn>();
+export function registerListColumn(object: string, column: ListColumn) { listColumns.set(object, column); }
+export const listColumnFor = (object: string): ListColumn | undefined => listColumns.get(object);
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */

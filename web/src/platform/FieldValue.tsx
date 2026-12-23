@@ -8,6 +8,8 @@ import type { FieldDef, RecordRow } from '../lib/types';
 
 export const recordPath = (object: string, id: string) => `/o/${object}/${id}`;
 
+const STANDS = /status|stage|state$|outcome|decision|result/;
+
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
 export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
   const { option, personName } = useMeta();
@@ -20,6 +22,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
   switch (field.type) {
     case 'picklist': {
       const opt = option(field.picklist, value);
+      // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
+      if (value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
     }
     case 'multipicklist':

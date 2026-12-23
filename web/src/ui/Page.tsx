@@ -1,10 +1,12 @@
 /* The parts every screen is built from (docs/engineering.md, "Design standard"). A screen is a head and one of five layouts: a list,
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
+import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { Back } from './Frame';
 import { Icon, type IconName } from './Icon';
+import { useSize } from './size';
 
 export { Back };
 
@@ -30,6 +32,15 @@ export function Head({ title, status, about, actions, back, photo, tab }: { titl
       {actions && <div className="pg-actions">{actions}</div>}
     </header>
   );
+}
+
+/** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,
+ *  where they go into the menu too, so that a phone shows one main action. */
+export function MoreActions({ items, children, label = 'More actions' }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string }) {
+  const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
+  const button = <Button icon={<Icon name="more" />} aria-label={label} />;
+  if (!phone || !children) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
+  return <Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{children}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>;
 }
 
 /** Work on the left, what is about it on the right. The right column goes under the main one on an upright tablet and a phone. */

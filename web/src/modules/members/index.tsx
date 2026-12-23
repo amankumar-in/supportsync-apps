@@ -1,8 +1,9 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
 import { lazy } from 'react';
-import { registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationStanding } from './AuthorizationsPage';
 import { CaseOverview } from './CaseOverview';
+import { useNextStep } from './next-step';
 import { TimelineTab } from './TimelineTab';
 import '../../styles/members.css';
 
@@ -14,6 +15,8 @@ registerModule({ routes: [
   { path: '/o/member/:id/face-sheet', element: lazy(() => import('./FaceSheetPage').then((m) => ({ default: m.FaceSheetPage }))) },
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
+
+registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
 registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
 

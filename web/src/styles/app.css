@@ -137,8 +137,17 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-breakdown-row .ss-num { text-align: right; }
 
 /* Lists */
-.ss-view-tabs .ant-tabs-nav { margin-bottom: 12px; }
-.ss-list-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ss-list-toolbar { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; margin-bottom: var(--ss-8); }
+.ls-on.ant-btn { background: var(--ss-selected); }
+.ls-on b { margin-inline-start: var(--ss-4); font-weight: 600; font-variant-numeric: tabular-nums; }
+.ls-name, .ls-next { display: grid; line-height: 20px; }
+.ls-name small, .ls-next small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); line-height: 18px; }
+.ls-next, .ls-next:hover, .ss-list td a:is([href^='tel:'], [href^='mailto:']) { color: var(--ant-color-text); }
+.ls-next:hover span { text-decoration: underline; text-underline-offset: 3px; }
+th.ls-wide, td.ls-wide { min-width: 220px; }
+.ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
+.ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
+.ss-quiet { color: var(--ant-color-text-tertiary); }
 .ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open) { border-color: var(--ss-edge); }
 .ss-list-search { width: 280px; max-width: 100%; }
 .ss-row-link { font-weight: 550; }
@@ -213,7 +222,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 @media (max-width: 991px) {
   .ss-setup { grid-template-columns: minmax(0, 1fr); }
   .ss-setup-nav { position: static; }
-  .ss-list-search { width: 100%; }
+  .ss-list-search { flex: 1 1 200px; width: auto; }
   .ss-option-row { grid-template-columns: 28px minmax(0, 1fr) 90px 32px; }
   .ss-option-row .ss-hide-mobile { display: none; }
 }
@@ -257,6 +266,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-view-tabs .ant-tabs-nav { margin-bottom: var(--ss-16); }
 /* Counts on tabs are totals: gray figures beside the word, not alarms. */
 .ant-tabs-tab .ant-badge { color: inherit; }
+.ss-view-tabs .ant-tabs-tab .ant-badge { margin-inline-start: var(--ss-8); }
 .ant-tabs-tab .ant-badge-count { min-width: 0; height: 19px; padding: 0 6px; border-radius: 4px; background: var(--ss-none-bg) !important; color: var(--ss-none); box-shadow: none; font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; }
 /* Tabs inside a tab are quiet pills. */
 .ant-tabs-card.ant-tabs-top > .ant-tabs-nav::before { border-bottom: 0; }
@@ -499,6 +509,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td :is(.ant-typography, span) { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row.ant-table-row-selected { background: var(--ant-color-primary-bg); }
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary, .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td.ss-cell-primary * { white-space: normal; overflow: visible; }
+  .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:has(> .ss-empty, > .ss-keep > .ss-empty) { display: none; }
   /* A card shows the name and the first five facts; the full record is one tap away. */
   .ss-list .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td[data-label]:not(.ss-cell-primary):nth-child(n+8) { display: none; }
 }
@@ -579,8 +590,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table-tbody > tr.ss-opens:hover > td.ant-table-cell { background: var(--ant-color-fill-quaternary, var(--ss-surface-sunken)); }
 .ss-opens:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 /* The row's own record is the bold name. A link to anything else reads as a link: colored, underlined. */
-.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
-.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link):not(.ant-btn):hover { text-decoration-color: currentColor; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']) { color: var(--ant-color-link); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 3px; }
+.ant-table-wrapper .ant-table-tbody > tr.ss-opens > td a:not(.ss-row-link, .ant-btn, .ls-next, [href^='tel:'], [href^='mailto:']):hover { text-decoration-color: currentColor; }
 
 /* A strip of choices wider than the screen scrolls by itself, not the page. */
 .ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }

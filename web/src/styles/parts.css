@@ -7,6 +7,9 @@
 .pg-who a { font-weight: 600; }
 .pg-who .is-alert { display: inline-flex; align-items: center; gap: 5px; color: var(--ss-bad); font-weight: 600; }
 .pg-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); }
+.pg-more .ant-popover-container { padding: var(--ss-4); }
+.pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }
+.pg-more .ant-menu { border: 0 !important; background: none; }
 .pg-actions .pg-actions { display: contents; }
 .pg-actions .ant-btn[aria-label='More actions'] { order: -1; }
 
