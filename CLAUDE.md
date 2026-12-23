@@ -16,6 +16,7 @@ This repository is public: no secrets, no site addresses, no customer or competi
 | Words on screen, and the glossary of standard terms | `docs/ui-text-brief.md` |
 | Which leading product or research screen a screen follows | `docs/requirements/screen-precedents.md` |
 | Requirements by area | `docs/requirements/` |
+| Database accounts, what the server needs to start, going back | `docs/setup/database-accounts.md` |
 | Faults set aside until the modules are built | `docs/parked-after-build.md` |
 
 ## How a module is built
@@ -98,6 +99,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - A record about one member links only to that member's records: the engine checks it on every save (`sameMember`). Code that takes a member and another record as separate inputs checks that they belong together.
   `test/assistant/one-member.db.test.ts` sends two full records past every AI place and form; a new place that reads a member's record is added there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
+- The database keeps agencies apart by itself: each question runs for one agency, and a table shows only its rows (`docs/setup/database-accounts.md`). `requireMember` names the agency of a request. A job goes through its
+  agencies with `inAgency(id, …)`, a page without a sign-in finds its agency with `queryAs('public', …)` and then calls `enterAgency`. Work over all agencies needs a named way (`WAYS` in `db/scope.ts`). "This work names no agency" means one of these is missing.
+- A new table has `agency_id uuid not null references agency(id) on delete cascade`. One that belongs to no agency, or gets it from its parent, is named with the reason in `db/shared-tables.ts`. A lock number stands in `db/locks.ts`. `test/platform/isolation.db.test.ts` checks all of it.
 - A picker shows what the person may open, and nothing else: `RecordSelect` or `LookupInput` in the web app (`web/src/lib/lookup.ts`), `POST /api/o/:object/lookup` on the server. A chosen record they may not see reads "Restricted".
   Work that must find a member outside the caseload names its purpose (`platform/lookup-purposes.ts`: booking, intake, filing, reporting; `/api/meta` puts it on the member field of a form), asks for enough to know the person, and is logged. The same file lets that work save the member; every other save refuses.
   A list written in SQL by hand adds `openSql(ctx, object, column, p)`, or it shows other people's members; `test/security/caseload.db.test.ts` asks every list as four limited people, with a record of every type and status (`one-of-each.ts`, from the registry). A new list asked with POST is added to `ASKED` there. A masked field answers no filter, sort or total.
