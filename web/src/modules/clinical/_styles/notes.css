@@ -102,3 +102,6 @@
   .cln-sign-preview { padding: 10px; }
 }
 @media print { .cln-bar { display: none !important; } }
+
+/* The line that says who is writing, over the note. */
+.ss-page.cln-pen { padding-bottom: 0; }

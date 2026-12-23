@@ -31,7 +31,7 @@ function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; s
   let body: ReactNode;
   if (state === 'saving') body = <><CloudSyncOutlined spin /> Saving…</>;
   else if (state === 'dirty') body = <><EditOutlined /> Unsaved changes</>;
-  else if (state === 'error' || state === 'conflict') body = <><ExclamationCircleFilled /> Could not save{error ? `: ${error.replace(/\.$/, '')}` : ''}. <Button type="link" size="small" className="cln-link-button" onClick={onRetry}>{state === 'conflict' ? 'Load latest version' : 'Retry'}</Button></>;
+  else if (state === 'error' || state === 'conflict') body = <><ExclamationCircleFilled /> Could not save{error ? `: ${error.replace(/\.$/, '')}` : ''}. <Button type="link" size="small" disabled={false} className="cln-link-button" onClick={onRetry}>{state === 'conflict' ? 'Load latest version' : 'Retry'}</Button></>;
   else if (savedAt) body = <><CheckCircleFilled /> Saved {formatDateTime(savedAt).split(' ').slice(-2).join(' ')}</>;
   else body = <><CheckCircleFilled /> No changes</>;
   return <Tooltip title={state === 'error' || state === 'conflict' ? undefined : 'Ctrl+S or ⌘S saves now'}><span className={`cln-save cln-save-${state}`} role="status" aria-live="polite">{body}</span></Tooltip>;
@@ -149,7 +149,8 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
   }, [save, openSign, signOpen, message]);
 
   // Somebody took the pen. With nothing unsaved this window follows them; otherwise the words stay here until the person has copied them.
-  useEffect(() => { if (!writing && saveState !== 'saving' && saveState !== 'conflict' && !Object.keys(pending.current).length) reload(); }, [writing]); // eslint-disable-line react-hooks/exhaustive-deps -- only at the moment the pen changes hands
+  const wrote = useRef(writing);
+  useEffect(() => { const lost = wrote.current && !writing; wrote.current = writing; if (lost && saveState !== 'saving' && saveState !== 'conflict' && !Object.keys(pending.current).length) reload(); }, [writing]); // eslint-disable-line react-hooks/exhaustive-deps -- only at the moment the pen changes hands
 
   const afterServerChange = () => { pending.current = {}; refresh(); reload(); };
   const retry = () => { if (saveState === 'conflict') kept(Object.entries(pending.current).filter(([k, v]) => typeof v === 'string' && ['narrative', 'shared_section', 'plan', 'member_response'].includes(k)).map(([, v]) => String(v)).concat(Object.values((pending.current.content ?? {}) as Record<string, unknown>).filter((v): v is string => typeof v === 'string' && v.length > 20)).join('\n\n'), () => { pending.current = {}; setLocal({}); reload(); }); else void save(); };
@@ -195,7 +196,7 @@ function NoteEditor({ view, reload, tab, writing }: { view: NoteView; reload: ()
         sub={aging ? <span className={`cln-aging-${aging.tone}`}>{aging.text}</span> : undefined}
         extra={(
           <>
-            <Button icon={<BookOutlined />} onClick={() => setReferenceOpen(true)}>Reference</Button>
+            <Button icon={<BookOutlined />} disabled={false} onClick={() => setReferenceOpen(true)}>Reference</Button>
             <Button icon={<HistoryOutlined />} onClick={() => void save().then(() => setHistoryOpen(true))}>History</Button>
             <Dropdown
               trigger={['click']}
