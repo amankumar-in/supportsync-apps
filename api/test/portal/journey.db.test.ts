@@ -129,6 +129,13 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/records-requests', member)).json()).toMatchObject({ inspect_days: 5, copies_days: 15, requests: [{ stage: 'done', some_withheld: true, second_review: 'can_ask' }] });
     expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(200);
     expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(400);
+    // A denied correction: the statement is kept on the chart, once.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST the date is wrong' })).statusCode).toBe(200); const [fix] = await db.query<{ id: string }>(`select id from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]);
+    expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'ZZTEST I was there' })).statusCode).toBe(404);
+    await db.query(`update o_records_request set status = 'denied', amendment_decision = 'denied', amendment_ground = 'accurate', completed_on = received_on where id = $1`, [fix!.id]);
+    expect((await call('GET', '/api/portal/records-requests', member)).json().requests.find((r: { id: string }) => r.id === fix!.id)).toMatchObject({ stage: 'denied', correction: 'can_disagree' });
+    expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'ZZTEST I was there' })).statusCode).toBe(200); expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'again' })).statusCode).toBe(400);
+    expect((await db.query(`select disagreement, amend_document_id is not null as filed from o_records_request where id = $1`, [fix!.id]))[0]).toEqual({ disagreement: 'ZZTEST I was there', filed: true });
     // What staff would see as the member, without changing anything.
     const preview = (await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json();
     expect(preview).toMatchObject({ self: true, as: 'Mila Zztestportal' });
@@ -819,7 +826,7 @@ describe.skipIf(!url)('member app journey', () => {
     // A correction to the record needs what is wrong, and goes on the same register as other records requests.
     expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
     expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST: my address in the note is wrong.' })).statusCode).toBe(200);
-    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]))[0]!.n).toBe(1);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment' and request_note like '%my address%'`, [memberId]))[0]!.n).toBe(1);
     // A step the member says is done is told to staff once; the plan itself is not changed.
     const [episode] = await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null limit 1`, [memberId]);
     const plan = await make('care_plan', { status: 'draft', episode_id: episode?.id ?? (await make('episode', { program_id: (await db.query<{ id: string }>(`select id from o_program where agency_id = $1 limit 1`, [a!.agency_id]))[0]!.id })).id });

@@ -261,9 +261,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
       purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
-      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(), at: z.iso.datetime({ offset: true }).nullish(), happened: z.boolean().optional(),
     }).parse(request.body);
-    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+    return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, at: body.at ? new Date(body.at) : null, categories: body.categories as DisclosureCategory[] }));
   });
   // The notice page that goes with substance use treatment records, made from the consent that allows it.
   app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/clinical/members/:id/part2-notice', async (request, reply) => {

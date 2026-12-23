@@ -64,9 +64,9 @@ describe.skipIf(!url)('compliance registers', () => {
     const contact = items.find((i) => i.object === 'member_contact') ?? items[0]!;
     await expect(requests.decideItem(officer, r.id, contact.id, { action: 'leave_out' })).rejects.toThrow(/whole record/);
     await requests.decideItem(officer, r.id, contact.id, { action: 'ask', reason: 'Names another person', reviewer: reviewer.user.id });
-    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/still has to decide on 1 record/);
-    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Ground' })).rejects.toThrow(/License number/);
-    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Ground', license: 'ZZ-100' });
+    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/not open/);
+    await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/License number/);
+    await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person', license: 'ZZ-100' });
     const built = await steps(officer, 'records_request', r.id, 'packet');
     expect(built).toMatchObject({ status: 'ready', some_withheld: true });
     const doc = await get('document', String(built.packet_id));
@@ -74,9 +74,8 @@ describe.skipIf(!url)('compliance registers', () => {
     const pdf = await PDFDocument.load(await readBlob(agencyId, String(doc.sha256)));
     expect(pdf.getPageCount()).toBe(items.length); // the contents page and one page for each record but the withheld one
     expect(pdf.catalog.get(PDFName.of('Outlines'))).toBeTruthy();
-    await expect(steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 5 })).rejects.toThrow(/\$0/);
-    const done = await steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 0 });
-    expect(done).toMatchObject({ status: 'completed', late: false, member_note: 'Some records were not included. You can ask why and ask for a review.' });
+    const done = await steps(officer, 'records_request', r.id, 'release', { delivery: 'pickup', released_on: '2026-12-22', fee: 5, letter: 'Dear Zztest Hale,\n\nSome records are not included.' }); // a fee is not asked for, and none is taken
+    expect(done).toMatchObject({ status: 'completed', fee: 0, late: false, member_note: 'Some records were not included. You can ask why and ask for a review.' });
     expect(await get('disclosure', String(done.disclosure_id))).toMatchObject({ member_id: member, legal_basis: 'member_request', purpose: 'member_request' });
   });
 

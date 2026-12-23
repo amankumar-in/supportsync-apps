@@ -2,6 +2,7 @@
 import { lazy } from 'react';
 import { registerListAction, registerListColumn, registerModule, registerRecordExtras } from '../registry';
 import { DisclosureActions, DisclosureNotice, useEntryStates } from './Disclosures';
+import { useTimeLeft } from './timeLeft';
 import { LogAttempts } from './LogAttempts';
 import { DutyHistory, PolicyAcks, ProgramActions, ReviewPeople } from './ProgramActions';
 import { MemberActions, MemberTab } from './MemberCompliance';
@@ -17,6 +18,7 @@ registerModule({ routes: [
 
 registerRecordExtras('disclosure', (record) => ({ actions: <DisclosureActions record={record} />, banner: <DisclosureNotice record={record} /> }));
 registerListColumn('disclosure', { title: 'Status', useValues: useEntryStates });
+for (const register of ['grievance', 'incident_report', 'privacy_incident', 'records_request']) registerListColumn(register, { title: 'Time left', useValues: useTimeLeft });
 registerListAction('privacy_incident', () => <LogAttempts />);
 registerRecordExtras('member', (record, _def, can) => ({ actions: <MemberActions member={record} />, tabs: can('compliance.manage') ? [{ key: 'compliance', label: 'Compliance', children: <MemberTab member={record} /> }] : [] }));
 for (const object of ['compliance_duty', 'policy', 'corrective_action', 'legal_hold', 'retention_rule', 'access_review']) {

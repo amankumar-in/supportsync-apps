@@ -58,7 +58,9 @@
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }
+.pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 36px; }
 .pt-main .ant-btn-lg { min-height: 42px; }
+@media (max-width: 767px) { .pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 44px; } }
 .pt-ask { display: grid; gap: 8px; width: 100%; }
 .pt-list, .pt-steps, .pt-switches, .pt-thread { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 12px; }
 .pt-list li, .pt-switches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ss-line); }
@@ -108,6 +110,7 @@
 .pt-pre { white-space: pre-line; }
 .pt-back.ant-btn { padding: 0; justify-self: start; }
 .pt-wide { width: 100%; }
+.pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }
