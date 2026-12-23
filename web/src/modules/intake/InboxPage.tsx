@@ -19,11 +19,11 @@ import { Head } from '../../ui/Page';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
 
-type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email';
+type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'waitlist' | 'duplicates' | 'late' | 'decided' | 'all' | 'status' | 'email';
 export interface InboxRow {
   id: string; number: string; status: string; urgency: string | null; origin: string | null; source_name: string | null; program_id: string | null; payer_id: string | null; name: string; dob: string | null; member_id: string | null;
   received_at: string; age_hours: number; owner_id: string | null; backup_owner_id: string | null; acknowledge_by: string | null; acknowledged_at: string | null; decision_due: string | null; opened_at: string | null;
-  episode_id: string | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
+  episode_id: string | null; place: number | null; missing: number; duplicates: Array<{ object: string; id: string; number: string | null; name: string; why: string }>; late: boolean; not_opened: boolean; ack_late: boolean;
 }
 interface Inbox { view: View; counts: Record<View, number>; rows: InboxRow[]; settings: TimingValues }
 
@@ -34,6 +34,7 @@ const VIEWS: Array<{ key: View; label: string; hint: string }> = [
   { key: 'backup', label: 'My backup', hint: 'Open referrals where you are the backup owner' },
   { key: 'late', label: 'Late', hint: 'Past the acknowledgment date or not opened in time' },
   { key: 'waiting', label: 'Pending information', hint: 'Missing details requested from the referrer' },
+  { key: 'waitlist', label: 'Waitlist', hint: 'Waiting for a place, highest priority first' },
   { key: 'duplicates', label: 'Possible duplicates', hint: 'Matches another referral or member' },
   { key: 'decided', label: 'Decided', hint: 'Accepted, declined, or marked duplicate' },
   { key: 'all', label: 'All', hint: 'All incoming referrals' },
@@ -142,8 +143,9 @@ export function InboxPage() {
                   {r.not_opened && <Tag color="red" variant="filled">Not opened</Tag>}
                 </span>
               ) },
+              ...(view === 'waitlist' ? [{ title: 'Place', key: 'place', width: 90, sorter: (a: InboxRow, b: InboxRow) => (a.place ?? 0) - (b.place ?? 0), defaultSortOrder: 'ascend' as const, render: (_: unknown, r: InboxRow) => r.place ?? '' }] : []),
               { title: 'Status', dataIndex: 'status', width: 150, render: (v: string) => { const o = option('referral_status', v); return <Tag color={o?.color ?? 'default'} variant="filled">{o?.label ?? v}</Tag>; } },
-              { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting'].includes(r.status) ? (
+              { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
                     <Button type="text" aria-label={`Actions for ${r.name}`}>⋯</Button>

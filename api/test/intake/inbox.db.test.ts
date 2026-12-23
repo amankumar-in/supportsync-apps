@@ -170,6 +170,19 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(await act('start_referral_review', { referral_id: r.id })).toMatchObject({ locked: null, reviews: 1 });
   });
 
+  it('keeps a full program’s referrals in line by priority, and records why one is not taken on', async () => {
+    const one = await hospitalReferral({ person_first_name: 'Uma', person_last_name: 'Zztestone' });
+    const two = await hospitalReferral({ person_first_name: 'Vic', person_last_name: 'Zztesttwo' });
+    await act('set_referral_waitlist', { referral_id: one.id, priority: 10, reason: 'No place yet' });
+    await act('set_referral_waitlist', { referral_id: two.id, priority: 90, reason: 'No place yet' });
+    const places = await intake.waitlistPositions(intakeUser.agency.id);
+    expect([places.get(two.id), places.get(one.id)]).toEqual([1, 2]);
+    await act('set_referral_waitlist', { referral_id: two.id, priority: null, reason: 'A place opened' });
+    expect((await engine.getRecord(intakeUser, 'referral', two.id)).status).toBe('in_review');
+    await intake.decline(intakeUser, one.id, { reason: 'Moved to another county', outcome: 'referred_elsewhere' });
+    expect(await engine.getRecord(intakeUser, 'referral', one.id)).toMatchObject({ status: 'declined', decision_outcome: 'referred_elsewhere', waitlist_priority: null });
+  });
+
   it('keeps an email in the intake mailbox unchanged until a person keys it, and refuses a personal mailbox', async () => {
     await import('../../src/modules/intake/mailbox.js');
     const eml = Buffer.from('From: ZZTEST Desk <desk@example.test>\r\nSubject: Referral\r\nMessage-ID: <zz1@example.test>\r\n\r\nPlease see this person.\r\n');

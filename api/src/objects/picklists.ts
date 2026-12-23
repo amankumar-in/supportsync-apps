@@ -85,7 +85,8 @@ list('referral_direction', 'Direction', [c('in', 'Received'), c('out', 'Sent')],
 list('referral_origin', 'Origin', ['Plan assignment file', 'Plan portal', 'Hospital', 'Provider', 'Community partner', 'County', 'Self or family', 'Staff identified', 'Other']);
 list('referral_arrival', 'How the referral arrived', ['Paper', 'Phone', 'Fax', 'In person', 'Email', 'Web form', 'Electronic file']);
 list('referral_urgency', 'Type', [c('routine', 'Routine'), c('expedited', 'Expedited', 'red')], true);
-list('referral_status', 'Referral status', [c('new', 'New', 'blue'), c('in_review', 'In review', 'gold'), c('waiting', 'Pending information', 'orange'), c('converted', 'Accepted', 'green', true), c('declined', 'Declined by agency', 'default', true), c('duplicate', 'Duplicate', 'default', true)]);
+list('decision_outcome', 'Intake decision', [c('declined', 'Declined by the agency'), c('referred_elsewhere', 'Referred elsewhere'), c('unable_to_contact', 'Unable to contact')], true);
+list('referral_status', 'Referral status', [c('new', 'New', 'blue'), c('in_review', 'In review', 'gold'), c('waiting', 'Pending information', 'orange'), c('waitlisted', 'On the waitlist', 'purple'), c('converted', 'Accepted', 'green', true), c('declined', 'Not taken on', 'default', true), c('duplicate', 'Duplicate', 'default', true)]);
 list('ecm_population', 'ECM population of focus', [
   c('homeless_adult', 'Adults and families experiencing homelessness'), c('homeless_child', 'Children and youth experiencing homelessness'),
   c('avoidable_utilization', 'At risk for avoidable hospital or ED use'), c('smi_sud_adult', 'Adults with serious mental health or substance use needs'),

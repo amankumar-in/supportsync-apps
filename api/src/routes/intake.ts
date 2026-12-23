@@ -31,7 +31,7 @@ export async function intakeRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/accept', async (request) => intake.accept(await requireMember(request), id.parse(request.params).id, z.object({
     otherProgram: z.enum(['no', 'yes', 'later'], { error: 'Answer whether the member is in another care management program.' }), otherProgramName: z.string().max(250).nullish(), careManagerId: z.string().nullish(), backupCareManagerId: z.string().nullish(), eligibilityReason: z.string().max(200).nullish(),
   }).parse(request.body)));
-  app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/decline', async (request) => intake.decline(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/intake/referrals/:id/decline', async (request) => intake.decline(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.string().min(1).max(1000), outcome: z.enum(['declined', 'referred_elsewhere', 'unable_to_contact']).optional() }).parse(request.body)));
   app.post('/api/intake/referrals/bulk', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ ids: z.array(uuid).min(1).max(200), action: z.enum(['claim', 'assign']), ownerId: z.string().nullable().optional(), backupOwnerId: z.string().nullable().optional() }).parse(request.body);
