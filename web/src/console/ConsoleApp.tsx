@@ -1,6 +1,6 @@
 // SupportSync's own administration: the agencies it serves, their onboarding and go-live, packages and Operators.
 // Separate from an agency's app, as Shopify Partners and Stripe Connect separate the platform from its accounts.
-import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined, SwapOutlined, ControlOutlined, DollarOutlined, AppstoreOutlined } from '@ant-design/icons';
+import { AuditOutlined, BankOutlined, GiftOutlined, InboxOutlined, LogoutOutlined, MenuOutlined, ProfileOutlined, RocketOutlined, SafetyCertificateOutlined, SettingOutlined, ShopOutlined, TeamOutlined, ReadOutlined, SwapOutlined, ControlOutlined, DollarOutlined, AppstoreOutlined, HeartOutlined, AlertOutlined, NotificationOutlined } from '@ant-design/icons';
 import { Button, Drawer, Dropdown, Grid, Layout, Menu, Result, Typography } from 'antd';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
@@ -25,6 +25,9 @@ const ReadinessPage = page(() => import('./pages/ReadinessPage'), 'ReadinessPage
 const GuidancePage = page(() => import('./pages/GuidancePage'), 'GuidancePage');
 const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'ReadinessSetupPage');
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
+const HealthPage = page(() => import('./pages/HealthPage'), 'HealthPage');
+const IncidentsPage = page(() => import('./pages/IncidentsPage'), 'IncidentsPage');
+const ReleaseNotesPage = page(() => import('./pages/ReleaseNotesPage'), 'ReleaseNotesPage');
 const PacksPage = page(() => import('./pages/PacksPage'), 'PacksPage');
 const PricesPage = page(() => import('./pages/PricesPage'), 'PricesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
@@ -44,6 +47,9 @@ const MENU: Array<{ path: string; label: string; icon: ReactNode; needs?: string
   { path: '/console/prices', label: 'Price book', icon: <DollarOutlined />, needs: 'entitlements.edit' },
   { path: '/console/setup/onboarding', label: 'Onboarding template', icon: <ProfileOutlined />, needs: 'readiness.manage' },
   { path: '/console/setup/readiness', label: 'Readiness setup', icon: <SettingOutlined />, needs: 'readiness.manage' },
+  { path: '/console/health', label: 'System health', icon: <HeartOutlined /> },
+  { path: '/console/incidents', label: 'Incidents', icon: <AlertOutlined /> },
+  { path: '/console/release-notes', label: 'Release notes', icon: <NotificationOutlined /> },
   { path: '/console/controls', label: 'Controls', icon: <ControlOutlined /> },
   { path: '/console/operators', label: 'Operators', icon: <TeamOutlined />, needs: 'operators.manage' },
   { path: '/console/audit', label: 'Audit trail', icon: <AuditOutlined />, needs: 'audit.view' },
@@ -106,6 +112,9 @@ export function ConsoleApp() {
               <Route path="readiness" element={<ReadinessPage />} />
               <Route path="migrations" element={<MigrationsPage />} />
               <Route path="guidance" element={<GuidancePage />} />
+              <Route path="health" element={<HealthPage />} />
+              <Route path="incidents" element={<IncidentsPage />} />
+              <Route path="release-notes" element={<ReleaseNotesPage />} />
               <Route path="packs" element={<PacksPage />} />
               <Route path="prices" element={<PricesPage />} />
               <Route path="packages" element={<PackagesPage />} />
