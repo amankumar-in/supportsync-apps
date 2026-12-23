@@ -21,6 +21,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { createTask } from '../clinical/common.js';
 import { dueDatePatch } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 
@@ -52,6 +53,12 @@ async function episodeFor(ctx: Ctx, record: RecordRow): Promise<RecordRow | null
   return open.length === 1 ? getRecord(ctx, 'episode', open[0]!.id, SYS).catch(() => null) : null;
 }
 
+/** Outreach is a stage of a case with a lead and a coverage answer. Until both are there the case stays in Referral and somebody is asked; the work done meanwhile counts. */
+async function leaveReferral(ctx: Ctx, episode: RecordRow): Promise<{ stage?: string }> {
+  const { askForCoverage, coverageAnswered, outreachGaps } = await import('./care-rules.js'); const gaps = await outreachGaps(query, ctx.agency.id, episode); if (!gaps.length) { await coverageAnswered(ctx, String(episode.id)); return { stage: 'outreach' }; }
+  if (episode.care_manager_id) await askForCoverage(ctx, episode); return {};
+}
+
 async function patchEpisode(ctx: Ctx, episode: RecordRow, patch: Record<string, unknown>, reason: string) {
   const changed = Object.fromEntries(Object.entries(patch).filter(([k, v]) => JSON.stringify(episode[k] ?? null) !== JSON.stringify(v ?? null)));
   if (Object.keys(changed).length) await updateRecord(ctx, 'episode', String(episode.id), changed, { ...SYS, reason });
@@ -66,7 +73,9 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
   if (!['referral', 'outreach'].includes(String(episode.stage ?? 'referral')) || episode.engagement_status !== 'accepted') return;
   const owner = typeof episode.care_manager_id === 'string' ? episode.care_manager_id : typeof episode.supervisor_id === 'string' ? episode.supervisor_id : null;
   try {
-    await patchEpisode(ctx, episode, { stage: 'enrolled', enrolled_on: serviceDate, benefit_start: serviceDate }, `Enrolled: first ECM service (${noteNumber}) after the member agreed`);
+    // Everything enrollment needs is there. The lead care manager confirms it: the software does not enroll anyone (flow p4 d_enroll).
+    const { enrollmentGaps } = await import('./gates.js'); const gaps = await enrollmentGaps(query, ctx.agency.id, { ...episode, benefit_start: serviceDate }, serviceDate); if (gaps.length) throw new Error(`The episode cannot be Enrolled yet: ${gaps.join('; ')}.`);
+    await patchEpisode(ctx, episode, { benefit_start: serviceDate }, `First ECM service (${noteNumber}) after the member agreed`);
   } catch (error) {
     // The enrollment gate refused (no consent choice, coverage or authorization): say what is missing, once.
     const reason = (error as Error).message;
@@ -77,14 +86,8 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
     }, { ...SYS, reason: 'Enrollment gate' });
     return;
   }
-  if (typeof episode.member_id === 'string') {
-    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(() => null);
-    if (member && member.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
-  }
-  await createRecord(ctx, 'task', {
-    subject: `Confirm the ECM benefit start date: ${serviceDate}`, type: 'review', priority: 'normal', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
-    description: `The member agreed to ECM, and note ${noteNumber} on ${serviceDate} is the first ECM service, so the episode is now Enrolled with that benefit start date. Check the date is right; if this service was still outreach, change the episode back and correct the date.`,
-  }, { ...SYS, reason: 'Enrollment to confirm' });
+  await createTask(ctx, { subject: `Confirm enrollment: first ECM service on ${serviceDate}`, type: 'review', assignee_id: owner, member_id: episode.member_id as string, episode_id: String(episode.id), due_date: todayIn(ctx), source: 'Case', source_key: `episode:${String(episode.id)}:enroll`,
+    description: `The member agreed to ECM, and note ${noteNumber} on ${serviceDate} is the first ECM service. Confirm the enrollment on the case. If that service was still outreach, correct the note.` });
 }
 
 /** When the last missing piece arrives (the consent choice, an active coverage answer, the authorization), an episode
@@ -96,8 +99,8 @@ async function retryEnrollment(ctx: Ctx, memberId: string) {
     const first = await firstEcmService(query, ctx.agency.id, id);
     if (!first) continue;
     await enrollFromService(ctx, episode, first.service_date, first.number);
-    // The waiting task is done once the enrollment went through.
-    if ((await getRecord(ctx, 'episode', id, SYS)).stage === 'enrolled') await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: the member is enrolled');
+    // Nothing is missing any more: only the confirmation is left.
+    if ((await getRecord(ctx, 'episode', id, SYS)).benefit_start) await closeTasks(ctx, `episode_id = $2 and subject like 'Enrollment is waiting%'`, [id], 'Done: nothing is missing any more');
   }
 }
 
@@ -175,7 +178,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   const stage = String(episode.stage ?? 'referral');
   if ((created || changes.care_manager_id) && typeof episode.care_manager_id === 'string') {
     if (!episode.assigned_on) patch.assigned_on = todayIn(ctx);
-    if (stage === 'referral') patch.stage = 'outreach';
+    if (stage === 'referral') Object.assign(patch, await leaveReferral(ctx, { ...episode, ...patch } as RecordRow));
   }
   if (created || changes.care_manager_id || changes.backup_care_manager_id) await carryCareTeam(ctx, episode, changes);
   if ((created && stage === 'enrolled') || changes.stage?.to === 'enrolled') {
@@ -220,10 +223,13 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const required = await attemptsRequired(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: stats?.n ?? 0, outreach_in_person: stats?.in_person ?? 0, outreach_attempts_required: required, outreach_minimum_met: (stats?.n ?? 0) >= required && (stats?.in_person ?? 0) >= 1, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);
-  if (String(episode.stage ?? 'referral') === 'referral') patch.stage = 'outreach';
+  if (String(episode.stage ?? 'referral') === 'referral') Object.assign(patch, await leaveReferral(ctx, episode));
   if (!episode.engagement_status || episode.engagement_status === 'pending') patch.engagement_status = 'outreach_initiated';
   if (attempt.outcome === 'declined') { patch.engagement_status = 'declined'; patch.engagement_status_date = agencyDay(ctx, attempt.attempted_at) ?? todayIn(ctx); }
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
+  // The member said no before enrollment: the case goes to closing with the reason they gave.
+  const said = String(attempt.comment ?? '').trim();
+  if (attempt.outcome === 'declined' && said && !attempt.corrects_id && ['referral', 'outreach'].includes(String(episode.stage ?? 'referral'))) await (await import('./care-rules.js')).closeAfterDecline(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), said);
 }
 
 export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
@@ -237,7 +243,7 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
   // A contact only with other people (a discharge planner, family) is not a contact with the member.
   const withMember = note.member_present !== false && note.contact_method !== 'collateral';
-  if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? { stage: 'outreach' } : {}) }, 'Signed note recorded a contact');
+  if (withMember) await patchEpisode(ctx, episode, { last_contact_on: last, next_contact_due: due, ...(String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) }, 'Signed note recorded a contact');
   // A completed service that is not outreach, after the member agreed, is the first ECM service.
   const service = withMember && note.type !== 'outreach' && note.billable !== false && !['no_show', 'cancelled', 'failed', 'attempted'].includes(String(note.encounter_status ?? 'completed'));
   if (service) await enrollFromService(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), served, String(note.number ?? 'the note'));
@@ -258,6 +264,8 @@ export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {
+  // Any answer about coverage lets a case with a lead go on to outreach.
+  if (typeof check.active === 'boolean' && typeof check.member_id === 'string') for (const { id } of await openEpisodes(ctx, check.member_id)) { const e = await getRecord(ctx, 'episode', id, SYS); if (String(e.stage ?? 'referral') === 'referral') await patchEpisode(ctx, e, await leaveReferral(ctx, e), 'Coverage was checked'); }
   if (check.active !== true || typeof check.member_id !== 'string') return;
   if (typeof check.coverage_id === 'string') {
     const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(() => null);

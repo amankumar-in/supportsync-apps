@@ -23,6 +23,7 @@ describe.skipIf(!url)('case engine', () => {
     await runMigrations();
     await syncObjectTables();
     (await import('../../src/modules/casework/engine.js')).installCasework();
+    await import('../../src/modules/clinical/transitions.js'); await import('../../src/modules/clinical/careplans.js');
     const slug = `zztest-case-${Date.now()}`;
     const agency = await createAgency({ name: 'ZZTEST Case Agency', slug, timezone: 'America/Los_Angeles' });
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
@@ -53,10 +54,13 @@ describe.skipIf(!url)('case engine', () => {
     let episode = await get('episode', episodeId);
     expect(episode).toMatchObject({ member_id: member.id, program_id: program.id, payer_id: payer.id, referral_id: referral.id });
 
-    // A care manager: assigned today, Outreach.
+    // A care manager is assigned today. Coverage was never checked, so the case stays in Referral and one task asks for the check.
     await engine.updateRecord(admin, 'episode', episodeId, { care_manager_id: admin.user.id });
     episode = await get('episode', episodeId);
-    expect(episode).toMatchObject({ stage: 'outreach', assigned_on: '2027-03-01' });
+    expect(episode).toMatchObject({ stage: 'referral', assigned_on: '2027-03-01' });
+    const asked = () => db.query<{ status: string }>(`select status from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:coverage`]);
+    expect((await asked()).map((t) => t.status)).toEqual(['open']);
+    await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'outreach' })).rejects.toThrow(/check the member’s coverage/);
 
     // Two outreach attempts, the second reaches the member.
     await engine.createRecord(admin, 'outreach_attempt', { member_id: member.id, attempted_at: '2027-03-01T18:00:00Z', method: 'phone', outcome: 'no_answer' });
@@ -75,7 +79,9 @@ describe.skipIf(!url)('case engine', () => {
     await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, coverage_id: coverage.id, service_date: '2027-03-01', active: true, coverage_start: '2027-01-01', county_code: '42', run_at: '2027-03-01T18:00:00Z' }, { system: true });
     expect(await get('coverage', coverage.id)).toMatchObject({ effective_date: '2027-01-01', county: 'santa_barbara' });
     expect((await get('member', member.id)).county).toBe('santa_barbara');
-    expect((await get('episode', episodeId)).eligibility_verified_on).toBe('2027-03-01');
+    // The answer lets the case go on, and the task that asked for it is done.
+    expect(await get('episode', episodeId)).toMatchObject({ eligibility_verified_on: '2027-03-01', stage: 'outreach' });
+    expect((await asked()).map((t) => t.status)).toEqual(['done']);
 
     // Accepted plus an approved authorization: still not enrolled. The authorization's dates are the authorized period, not the benefit.
     await engine.updateRecord(admin, 'episode', episodeId, { engagement_status: 'accepted' });
@@ -94,9 +100,19 @@ describe.skipIf(!url)('case engine', () => {
     expect(waiting!.description).toMatch(/ASCMI/);
     await expect(engine.updateRecord(admin, 'episode', episodeId, { stage: 'enrolled' })).rejects.toThrow(/cannot be Enrolled yet: no ASCMI/);
     // The member declined to sign the sharing form (allowed: the choice is what must be recorded). That was the last missing
-    // piece, so the episode enrolls from the signed service's date and the waiting task closes.
+    // piece: the benefit start is the signed service's date, the waiting task closes, and the care manager confirms the enrollment.
     await engine.createRecord(admin, 'consent', { member_id: member.id, type: 'ascmi_ab133', declined: true, declined_on: '2027-03-04' }, { system: true });
     expect((await db.query<{ status: string }>(`select status from o_task where episode_id = $1 and subject like 'Enrollment is waiting%'`, [episodeId]))[0]!.status).toBe('done');
+    expect(await get('episode', episodeId)).toMatchObject({ stage: 'outreach', benefit_start: '2027-03-05' });
+    const confirm = () => db.query<{ status: string }>(`select status from o_task where episode_id = $1 and source_key = $2`, [episodeId, `episode:${episodeId}:enroll`]);
+    expect((await confirm()).map((t) => t.status)).toEqual(['open']);
+    const { runAction } = await import('../../src/platform/actions.js');
+    await expect(runAction(admin, 'confirm_enrollment', { episode_id: episodeId, on: '2027-12-01' })).rejects.toThrow(/future/);
+    await expect(runAction(admin, 'confirm_enrollment', { episode_id: episodeId, on: '2027-03-01' })).rejects.toThrow(/can’t be earlier/);
+    clock.setClockOffset(new Date('2027-03-05T20:00:00Z').getTime() - Date.now());
+    await runAction(admin, 'confirm_enrollment', { episode_id: episodeId });
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    expect((await confirm()).map((t) => t.status)).toEqual(['done']);
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
     expect((await get('member', member.id)).status).toBe('active');
     // The member page's case overview (CM-S06) shows the stage, the consent choice and the authorization.
@@ -107,8 +123,7 @@ describe.skipIf(!url)('case engine', () => {
     expect(overview.consent.ascmi!.status).toBe('declined');
     expect(overview.authorizations.service).toMatchObject({ status: 'approved' });
     expect(overview.contacts.some((c) => c.kind === 'note')).toBe(true);
-    const confirm = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and episode_id = $2 and subject like 'Confirm the ECM benefit start date%'`, [admin.agency.id, episodeId]);
-    expect(confirm).toHaveLength(1);
+    expect(await confirm()).toHaveLength(1);
 
     // Closing: closing date, and the member becomes Inactive with no other open episode.
     const [reason] = (await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'closure_reason')!.options;
@@ -157,6 +172,39 @@ describe.skipIf(!url)('case engine', () => {
     expect([...story.entries].sort((a, b) => b.at.localeCompare(a.at)).map((e) => e.id)).toEqual(story.entries.map((e) => e.id));
   });
 
+  it('allows one care management program at a time, and closes after a decline or a death', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const { logContact } = await import('../../src/modules/casework/contact.js');
+    const ecm = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM rules', type: 'ecm' }, { system: true }); const ccm = await engine.createRecord(admin, 'program', { name: 'ZZTEST CCM', type: 'ccm' }, { system: true });
+    const open = async (last: string) => { const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: last, date_of_birth: '1980-02-02' }, { system: true }); const e = await engine.createRecord(admin, 'episode', { member_id: m.id, program_id: ecm.id, stage: 'outreach', care_manager_id: admin.user.id }, { system: true }); return { m, e }; };
+    const closing = async (id: string) => (await db.query<{ status: string; decision_reason: string; dhcs_reason: string | null }>(`select status, decision_reason, dhcs_reason from case_closing where episode_id = $1`, [id]));
+
+    const one = await open('Declines');
+    await expect(engine.createRecord(admin, 'episode', { member_id: one.m.id, program_id: ccm.id, stage: 'referral' })).rejects.toThrow(/can’t have both/);
+    await expect(runAction(admin, 'confirm_enrollment', { episode_id: one.e.id })).rejects.toThrow(/No ECM service is signed/);
+    await expect(logContact(admin, one.m.id, { method: 'phone', outcome: 'declined' })).rejects.toThrow(/reason the member gave/);
+    const said = await logContact(admin, one.m.id, { method: 'phone', outcome: 'declined', comment: 'My daughter already helps me.' });
+    expect(said.next.map((n) => n.path)).toContain(`/closing/${one.e.id}`);
+    expect(await get('episode', one.e.id)).toMatchObject({ stage: 'closing', engagement_status: 'declined' });
+    // The state's reason is not chosen by the software; the member's own is on file.
+    expect(await closing(one.e.id)).toEqual([{ status: 'in_progress', decision_reason: 'The member declined. In their words: My daughter already helps me.', dhcs_reason: null }]);
+    await expect(engine.deleteRecord(admin, 'outreach_attempt', String(said.attempt.id))).rejects.toThrow(/never deleted/);
+
+    const two = await open('Passed'); await engine.updateRecord(admin, 'member', two.m.id, { date_of_death: '2027-02-27' });
+    await expect.poll(async () => (await get('episode', two.e.id)).stage).toBe('closing');
+    expect(await get('member', two.m.id)).toMatchObject({ status: 'deceased', portal_enabled: false }); expect((await closing(two.e.id))[0]).toMatchObject({ dhcs_reason: '14' });
+    expect(await db.query(`select 1 from o_task where source_key = $1 and status = 'open'`, [`episode:${two.e.id}:death`])).toHaveLength(1);
+  });
+
+  it('removes the goals and actions of a care plan with the plan, and brings them back with it', async () => {
+    const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Goals', date_of_birth: '1980-02-02' }, { system: true });
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM goals', type: 'ecm' }, { system: true }); const e = await engine.createRecord(admin, 'episode', { member_id: m.id, program_id: program.id, stage: 'referral' }, { system: true });
+    const plan = await engine.createRecord(admin, 'care_plan', { member_id: m.id, episode_id: e.id, status: 'draft' }, { system: true });
+    const goal = await engine.createRecord(admin, 'care_plan_goal', { care_plan_id: plan.id, member_id: m.id, domain: 'housing', goal: 'Stable housing' }, { system: true });
+    const live = async () => (await db.query(`select 1 from o_care_plan_goal where id = $1 and deleted_at is null`, [goal.id])).length;
+    await engine.deleteRecord(admin, 'care_plan', plan.id); expect(await live()).toBe(0);
+    await engine.restoreRecord(admin, 'care_plan', plan.id); expect(await live()).toBe(1);
+  });
+
   describe('in the evening and at the end of a month', () => {
     const at = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
     let program: Record<string, unknown>; let payer: Record<string, unknown>;
@@ -177,6 +225,7 @@ describe.skipIf(!url)('case engine', () => {
       return { member, episodeId: String(episode.id) };
     };
     const check = (memberId: string, day: string) => engine.createRecord(admin, 'eligibility_check', { member_id: memberId, payer_id: payer.id, service_date: day, active: true, coverage_start: '2027-01-01', run_at: clock.now().toISOString() }, { system: true });
+    const enroll = async (episodeId: string) => (await import('../../src/platform/actions.js')).runAction(admin, 'confirm_enrollment', { episode_id: episodeId });
     const visit = async (memberId: string, day: string) => { const n = await engine.createRecord(admin, 'note', { member_id: memberId, type: 'care_coordination', service_date: day, status: 'draft' }, { system: true }); await engine.updateRecord(admin, 'note', n.id, { status: 'signed' }, { system: true }); };
     const approve = (memberId: string, episodeId: string, decision: string | null) => engine.createRecord(admin, 'authorization', { member_id: memberId, payer_id: payer.id, episode_id: episodeId, program_id: program.id, type: 'initial', status: 'approved', decision_on: decision, start_date: '2027-03-31', end_date: '2027-09-30' }, { system: true });
 
@@ -186,6 +235,7 @@ describe.skipIf(!url)('case engine', () => {
       await check(member.id, '2027-03-31');
       expect((await get('episode', episodeId)).eligibility_verified_on).toBe('2027-03-31');
       await visit(member.id, '2027-03-31');
+      await enroll(episodeId);
       expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-31', benefit_start: '2027-03-31' });
       // No decision yet: no date is made up, and the case is listed with the reason.
       const { undatedCases } = await import('../../src/modules/casework/due-dates.js');
@@ -210,6 +260,7 @@ describe.skipIf(!url)('case engine', () => {
       expect((await get('episode', first.episodeId)).stage).toBe('outreach');
       at('2027-04-01T01:00:00Z');
       await check(first.member.id, '2027-03-31');
+      await enroll(first.episodeId);
       expect(await get('episode', first.episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-29', assessment_due: '2027-04-29', care_plan_due: '2027-05-29' });
 
       // A person moves the stage by hand: refused while there is no service, then dated from the service.

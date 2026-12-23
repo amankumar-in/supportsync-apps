@@ -1,6 +1,7 @@
 // What the model is given to work with. Everything it does goes through the app's own routes with the person's own session
 // (TELE-241), so every permission, check and audit entry is the one a click would meet. A step that is final is not run here:
 // it is written down and waits for the person's click (run.ts).
+import { marksOn } from './filled.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -163,12 +164,12 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const p = Search.safeParse(args); if (!p.success) return failed(`Looked for ${plural}`, p.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`).join(' ')); const i = p.data;
       const r = await call(c, 'POST', `/api/o/${type}/query`, { ...(i.search ? { q: i.search } : {}), ...(i.filters ? { filters: i.filters } : {}), ...(i.match ? { match: i.match } : {}), ...(i.sort ? { sort: i.sort } : {}), page: i.page ?? 1, pageSize: i.page_size }); if (r.status >= 400) return answer(r, `Looked for ${plural}`);
       const b = obj(r.body); const want = new Set(['id', '_name', 'number', 'safety_hold', ...(i.fields ?? o!.listColumns)]); const records = (b.records as Array<Record<string, unknown>>).map((x) => ({ ...Object.fromEntries(Object.entries(x).filter(([k]) => want.has(k))), _labels: x._labels })); const n = Number(b.total);
-      return { model: wrap({ total: n, page: b.page, records }, zone), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}`, ...(records.length ? { read: { one: label, many: plural, ids: records.map((x) => String((x as { id?: unknown }).id ?? '')) } } : {}) };
+      return { model: wrap({ total: n, page: b.page, records }, zone), ok: true, title: n === 0 ? `Found no ${plural}` : `Found ${n} ${n === 1 ? label : plural}`, ...(records.length ? { read: { one: label, many: plural, ids: (b.records as Array<Record<string, unknown>>).map((x) => String(x.lineage_id ?? x.id ?? '')) } } : {}) };
     }
     case 'count_records': { const [fn, field] = String(args.metric ?? '').split(':'); return answer(await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }), `Counted ${plural}`); }
     case 'get_record': {
       const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) { b.pronouns = 'Not recorded. Write the name or “they”, never she or he.'; }
-      return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(args.id)] } } : {}) };
+      return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(b.lineage_id ?? args.id)] } } : {}) };
     }
     case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Created ${label} ${b.number ?? b._name ?? ''}`) : `Tried to create a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Created' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
     case 'update_record': { const r = await call(c, 'PATCH', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Changed ${label} ${b.number ?? b._name ?? ''}`) : `Tried to change a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Changed' as const, one: label, many: plural, id: String(b.id ?? args.id ?? '') } } : {}) }; }
@@ -191,17 +192,18 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       // The card names the kind of record: “Delete task”, not “Delete a record”.
       const kind = d.name === 'delete_record' ? (await agencyObjects(c.ctx.agency.id)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
       if (d.effect === 'final') return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input } };
-      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); const out = answer(r, past(d.title), d.effect !== 'read'); return r.status < 400 ? { ...out, ...formStep(r.body) } : out;
+      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); const out = answer(r, past(d.title), d.effect !== 'read'); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
   }
 }
 const short = (s: string) => { const t = s.trim(); return t.length > 90 ? `${t.slice(0, 87).replace(/\s+\S*$/, '')}…` : t; };
 const answerKind = (q: any): Question['answer'] => ((Array.isArray(q?.options) ? q.options : []).length ? 'choice' : q?.answer === 'date' || (q?.answer !== 'text' && /\b(date|what day|when)\b/i.test(String(q?.question ?? ''))) ? 'date' : 'text');
-/** After answers go onto a plan form, the step says how many of its answers are filled and leads to the ones to check. */
-function formStep(body: unknown): Partial<Outcome> {
+/** After answers go onto a plan form, the step says how many the assistant wrote (the number on the page’s Review button), how many are filled in all, and leads to the ones to check. */
+async function formStep(body: unknown): Promise<Partial<Outcome>> {
   const b = obj(body); const v = Array.isArray(b.controls) ? b : obj(b.form); const p = obj(v.answers); if (!v.id || !p.total) return {};
-  return { title: `Filled ${Number(p.filled)} of ${Number(p.total)} answers`, one: `form:${String(v.id)}`, link: { path: `/plan-forms/${String(v.id)}?review=1`, title: 'Review the answers' } };
+  const marks = new Set(await marksOn('plan_form', String(v.id))); const mine = ((v.controls ?? []) as Array<{ name: string; type: string; checked?: boolean }>).filter((x) => marks.has(x.name) && (x.type !== 'check' || x.checked)).length;
+  return { title: `Filled ${mine} ${mine === 1 ? 'answer' : 'answers'}. ${Number(p.filled)} of ${Number(p.total)} are filled now.`, one: `form:${String(v.id)}`, link: { path: `/plan-forms/${String(v.id)}?review=1`, title: 'Review the answers' } };
 }
 async function heldMember(ctx: Ctx, input: Record<string, unknown>): Promise<boolean> { const ids = Object.entries(input).filter(([k, v]) => /member/i.test(k) && isUuid(v)).map(([, v]) => v); if (!ids.length) return false; return (await query(`select 1 from o_member where agency_id = $1 and id = any($2::uuid[]) and safety_hold`, [ctx.agency.id, ids])).length > 0; }
 

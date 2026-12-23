@@ -25,6 +25,9 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   await query(`insert into assistant_filled (agency_id, object, record_id, fields, updated_at) values ($1, $2, $3, $4, $5) on conflict (object, record_id) do update set fields = excluded.fields, updated_at = excluded.updated_at`, [ctx.agency.id, object, record.id, JSON.stringify(fields), now()]);
 });
 
+/** The names of the answers on one record that the assistant wrote and nobody has changed. */
+export async function marksOn(object: string, id: string): Promise<string[]> { const [row] = await query<{ fields: Record<string, string> }>(`select fields from assistant_filled where object = $1 and record_id = $2`, [object, id]); return Object.keys(row?.fields ?? {}); }
+
 defineAction({
   name: 'get_assistant_answers', title: 'Get answers the assistant wrote', effect: 'read', permission: [], description: 'The answers on a note, form or plan form that the assistant filled in and nobody has changed since.',
   input: z.object({ record_type: z.enum(['note', 'form_response', 'plan_form']).describe('The kind of record.'), id: z.uuid('Record is required.').describe('The record.') }),

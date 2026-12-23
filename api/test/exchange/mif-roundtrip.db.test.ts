@@ -187,6 +187,8 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     await engine.createRecord(casey, 'eligibility_check', { member_id: alma.id, payer_id: payer.id, service_date: '2026-12-09', active: true, run_at: '2026-12-09T18:00:00Z' }, { system: true });
     const note = await engine.createRecord(casey, 'note', { member_id: alma.id, episode_id: almaEpisode.id, type: 'care_coordination', service_date: '2026-12-10', status: 'draft' }, { system: true });
     await engine.updateRecord(casey, 'note', note.id, { status: 'signed' }, { system: true });
+    // The care manager confirms it.
+    await (await import('../../src/platform/actions.js')).runAction(admin, 'confirm_enrollment', { episode_id: almaEpisode.id });
     const episode = await engine.getRecord(admin, 'episode', String(almaEpisode.id), { system: true });
     expect(episode.stage).toBe('enrolled');
     expect(String(episode.enrolled_on).slice(0, 10)).toBe('2026-12-10');

@@ -19,6 +19,7 @@
 .cs-card h5.ant-typography { margin: 0; }
 .cs-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .cs-card-warn { border-color: var(--ant-color-warning-border); }
+.cs-ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .cs-needs ul { margin: 4px 0 0; padding-left: 4px; list-style: none; display: grid; gap: 4px; color: var(--ant-color-warning-text); }
 .cs-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
 .cs-facts dt { color: var(--ant-color-text-secondary); }

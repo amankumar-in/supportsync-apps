@@ -104,6 +104,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 5 * 60_000) throw badRequest('The time of the attempt cannot be in the future.');
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
+  if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
   if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system) throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   const attempt = await createRecord(ctx, 'outreach_attempt', {
@@ -120,6 +121,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     next.push({ label: 'Record the consent', path: `/o/member/${memberId}?group=documents&tab=chart-consents` });
   } else if (reached && episode && ['referral', 'outreach'].includes(stage) && episode.engagement_status !== 'accepted') next.push({ label: 'Record whether the member agreed', path: `/o/member/${memberId}?contact=1` });
   if (reached && episode && stage === 'enrolled') next.push({ label: 'Write the note for this contact', path: `/notes/new?member=${memberId}&episode=${String(episode.id)}` });
+  if (input.outcome === 'declined' && episode && ['referral', 'outreach'].includes(stage)) next.push({ label: 'Continue closing the case', path: `/closing/${String(episode.id)}` });
   if (input.outcome === 'wrong_number') next.push({ label: 'Correct the member’s phone number', path: `/o/member/${memberId}?edit=1` });
   if (input.outcome === 'deceased') next.push({ label: 'Record the date of death', path: `/o/member/${memberId}?edit=1` });
   return { attempt, next, episodeId: episode?.id ?? null };

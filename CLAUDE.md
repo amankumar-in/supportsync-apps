@@ -153,6 +153,11 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
   What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
   agrees unless the agency turns on automatic posting. National coding edits are shared tables loaded by script; each payer says whether they apply.
+- **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
+  The first signed ECM service sets the benefit start, and the care manager confirms the enrollment (`confirm_enrollment`). A decline with its reason, or a death, starts the closing.
+  ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
+- **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
+  Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.

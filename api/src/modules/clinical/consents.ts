@@ -201,6 +201,11 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
     });
     reminders++;
   }
+  // A helper's access was given for a child. Before the 18th birthday somebody looks at each one with the member.
+  const soon = await query<{ member_id: string; dob: string; n: number; lead: string | null }>(
+    `select m.id as member_id, m.date_of_birth::text as dob, count(*)::int as n, m.care_manager_id as lead from o_member m join portal_grant g on g.member_id = m.id and g.agency_id = m.agency_id and g.revoked_at is null
+      where m.agency_id = $1 and m.deleted_at is null and m.date_of_birth + interval '18 years' between $2::date and $2::date + $3::int group by 1, 2, 4`, [ctx.agency.id, today, settings.consentReminderDays]);
+  for (const r of soon) { await createTask(ctx, { subject: `Review ${r.n === 1 ? 'one helper’s access' : `the access of ${r.n} helpers`}: the member turns 18 soon`, due_date: addDays(addYears(r.dob, 18), -7) > today ? addDays(addYears(r.dob, 18), -7) : today, member_id: r.member_id, assignee_id: r.lead ?? ctx.user.id, source: 'Consent reminder', source_key: `helper_access_18:${r.member_id}` }); reminders++; }
   return { reminders, statusChanges };
 }
 

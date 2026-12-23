@@ -4,6 +4,7 @@
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
+import { outreachGaps, refuseSecondCareManagement } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
 import { missingElements } from '../modules/intake/elements.js';
 import { badRequest } from '../lib/errors.js';
@@ -384,6 +385,7 @@ defineObject({
         if (staff?.id && staff.id !== lead) next.supervisor_id = staff.id;
       }
       if (next.populations_confirmed !== undefined) await confirmPopulations(ctx, next, existing);
+      if (!existing || next.program_id !== undefined || (next.stage === 'enrolled' && existing.stage !== 'enrolled')) await refuseSecondCareManagement(ctx.query, ctx.agencyId, { ...(existing ?? {}), ...next }, (existing?.id as string | undefined) ?? null);
       const stage = (next.stage ?? existing?.stage) as string;
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
@@ -394,6 +396,7 @@ defineObject({
       if (existing && !ctx.system && next.stage && next.stage !== existing.stage) {
         const ORDER = ['referral', 'outreach', 'enrolled', 'closing', 'closed'];
         if (next.stage === 'closing' || next.stage === 'closed') throw badRequest('A case is closed from “Close this case” on the case, where the reasons, the talk with the member and the handoff are recorded.');
+        if (existing.stage === 'referral' && next.stage === 'outreach') { const left = await outreachGaps(ctx.query, ctx.agencyId, { ...existing, ...next }); if (left.length) throw badRequest(`Before outreach: ${left.join('; ')}. Calls and visits can be recorded meanwhile.`); }
         if (ORDER.indexOf(String(next.stage)) < ORDER.indexOf(String(existing.stage))) throw badRequest(existing.stage === 'closing' ? 'To keep this case open, stop the closing on its closing screen.' : 'A case does not move back a stage. If it was moved by mistake, ask a supervisor to correct the record that moved it.');
       }
       // Enrolled is earned, not clicked (docs/ehr-flow.md phase 4): agreement, the consent choice, active coverage and
@@ -432,12 +435,15 @@ defineObject({
     beforeSave: (ctx, next, existing) => {
       // Meeting in person can be at the office, a home, a shelter or the street: a person says where, because the charge needs the place and it is never guessed.
       if (!existing && !ctx.system && next.method === 'in_person' && !next.place_of_service) throw badRequest('Choose the place where you met the member. The charge for an in-person contact needs it.');
+      if (!existing && next.outcome === 'declined' && !String(next.comment ?? '').trim()) throw badRequest('Write the reason the member gave for declining, in the comments.');
       // DHCS: a mass mailing, distribution email or bulk text is not an outreach attempt and never counts (BILL-045).
       if (next.method === 'mass') { next.billable = false; next.not_billable_reason = 'mass_communication_not_outreach'; }
       else if (next.billable === true) next.not_billable_reason = null;
       else if (next.billable === false && !next.not_billable_reason) throw badRequest('Say why this attempt does not count toward billing. Every individual attempt counts unless there is a reason.');
       if (next.method === 'in_person' && ['02', '10'].includes(String(next.place_of_service ?? ''))) throw badRequest('The attempt was in person, but the place of service is telehealth (02 or 10). Change one of them.');
     },
+    // What was tried stays on record, also when it failed. A mistake is corrected with a new entry that names it.
+    beforeDelete: () => { throw badRequest('An outreach attempt is never deleted. Record a correction instead.'); },
     afterSave: async (ctx, saved, existing) => {
       if (existing) return;
       if (saved.episode_id && saved.method !== 'mass') {

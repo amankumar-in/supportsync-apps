@@ -155,7 +155,7 @@ defineObject({
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
     json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'Filing deadline', { readOnly: true }),
     pick('check_status', 'Check result', 'check_verdict', { readOnly: true }), tags('hold_reasons', 'All hold reasons', { readOnly: true }), json('overrides', 'Check overrides', { readOnly: true }),
-    bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'Telehealth'), text('contact_method', 'Contact method'), time('start_time', 'Start time'), time('end_time', 'End time'),
+    bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'Telehealth'), text('service_address', 'Service address', { readOnly: true }), text('contact_method', 'Contact method'), time('start_time', 'Start time'), time('end_time', 'End time'),
     bool('encounter_only', 'Encounter only'), bool('auth_counted', 'Counts against authorization', { readOnly: true }),
     money('allowed', 'Allowed', { readOnly: true }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('written_off', 'Written off', { readOnly: true, default: 0 }),
     text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Non-billable reason'), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),

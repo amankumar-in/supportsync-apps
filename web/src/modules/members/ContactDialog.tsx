@@ -159,7 +159,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 <Form.Item name="contactUsed" label="Contact used"><AutoComplete options={numbers} placeholder="Select or enter" allowClear /></Form.Item>
                 <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
-              <Form.Item name="comment" label="Comments"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
+              <Form.Item name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>
             </Form>
           )}
         </div>

@@ -62,6 +62,8 @@ export async function dueDatePatch(ctx: Ctx, episode: RecordRow, decisionChanged
   const wanted = ([['assessment_due', 'assessment_done'], ['care_plan_due', 'care_plan_done']] as const).filter(([due, done]) => !episode[done] && (decisionChanged || !episode[due]));
   if (!wanted.length) return {};
   const { dates } = await dueDatesFor(ctx, episode);
+  // The plan published 30 days for the adult assessment form only; for a member under 21 it published none, so no date is shown.
+  if (dates.assessment_due) { const [m] = await query<{ young: boolean }>(`select date_of_birth + interval '21 years' > $2::date as young from o_member where id = $1 and date_of_birth is not null`, [episode.member_id, dates.assessment_due]); if (m?.young) delete dates.assessment_due; }
   return Object.fromEntries(wanted.filter(([due]) => dates[due]).map(([due]) => [due, dates[due]]));
 }
 

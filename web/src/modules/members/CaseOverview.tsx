@@ -5,7 +5,7 @@
 // start closing.
 import { CheckCircleFilled, ExclamationCircleOutlined, PhoneOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Empty, Skeleton, Space, Steps, Tag, Typography } from 'antd';
+import { Alert, App, Button, Empty, Skeleton, Space, Steps, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -13,6 +13,8 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
+import { act } from '../cards/data';
+import { BenefitCard } from '../benefits/BenefitCard';
 import { CareGaps } from '../quality/CareGaps';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
@@ -38,7 +40,7 @@ interface Overview {
 
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient();
+  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ['case', member.id], queryFn: () => api<Overview>(`/api/members/${member.id}/case`) });
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
   // A workflow step opens the log here with ?contact=1.
@@ -49,6 +51,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const ep = d.episode;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
   const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
+  const enroll = async () => {
+    if (!ep) return; setBusy(true);
+    try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: ep.id }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.'); } finally { setBusy(false); }
+  };
   const label = (list: string, v: string | null) => (v ? option(list, v)?.label ?? v : '');
 
   return (
@@ -72,7 +79,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
               <Steps size="small" orientation="vertical" current={d.stages.findIndex((s) => s.state === 'current')} items={d.stages.map((s) => ({ title: s.label, status: s.state === 'done' ? 'finish' : s.state === 'current' ? 'process' : 'wait' }))} />
               {d.next && (d.next.needs.length ? (
                 <div className="cs-needs"><Typography.Text strong>Required before {d.next.stage}:</Typography.Text><ul>{d.next.needs.map((n) => <li key={n}><ExclamationCircleOutlined /> {n}</li>)}</ul></div>
-              ) : <Typography.Text type="success"><CheckCircleFilled /> Ready for {d.next.stage}.</Typography.Text>)}
+              ) : <div className="cs-ready"><Typography.Text type="success"><CheckCircleFilled /> {d.next.stage === 'enrolled' ? 'Ready to enroll' : `Ready for ${d.next.stage}`}</Typography.Text>{d.next.stage === 'enrolled' && can('episode.edit') && <Button type="primary" size="small" loading={busy} onClick={() => void enroll()}>Confirm enrollment</Button>}</div>)}
               <dl className="cs-facts">
                 {ep.stage === 'outreach' && <><dt>Outreach attempts</dt><dd>{ep.outreach_attempts}{ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}</dd></>}
                 {ep.enrolled_on && ['enrolled', 'closing', 'closed'].includes(ep.stage) && <><dt>Enrolled</dt><dd>{formatDate(ep.enrolled_on)}</dd></>}
@@ -138,6 +145,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           </section>
         </div>
       )}
+      {ep && <div className="cs-forms"><BenefitCard memberId={member.id} /></div>}
       {ep && can('authorization.view') && <div className="cs-forms"><AuthorizationCard memberId={member.id} onChanged={() => void refresh()} /></div>}
       {ep && can('plan_form.view') && <div className="cs-forms"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
       {ep && can('plan_form.view') && <div className="cs-forms"><FormHoldsCard episodeId={String(ep.id)} /></div>}

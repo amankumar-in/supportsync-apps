@@ -1,6 +1,7 @@
 // The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import { REVIEWED, type Limit } from '../benefits/rules.js';
 import { count } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
 import type { CodingFacts as EditFacts } from './coding-edits.js';
@@ -124,6 +125,8 @@ export interface LineFacts {
   noteStatus: string | null;
   /** A group participant with no signature or identity check, when the agency asks for one. */
   evidenceMissing?: string | null;
+  /** What the limits of community health worker, doula and asthma services say about this charge. */
+  benefit?: Limit[] | null;
   /** A hold a person put on the charge. */
   manualHold?: { reason: string; label: string; note: string | null; by_name: string } | null;
   /** The charge names the drug given (NDC). */
@@ -175,7 +178,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = ['bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
+export const overridableCodes = [...REVIEWED, 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
@@ -285,6 +288,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     } else if (f.authorization.found && f.authorization.inDates && (f.authorization.authorized === null || f.authorization.usedByOthers + L.units <= f.authorization.authorized)) authCounted = true;
   }
 
+  for (const b of f.benefit ?? []) add(b.code, b.level, 'benefit_limit', b.message, REVIEWED.includes(b.code) || b.code.endsWith('_minutes') ? 'Billing specialist' : 'Lead care manager');
   if (f.evidenceMissing) add('participation_evidence', 'hold', 'participation_evidence', f.evidenceMissing, 'Staff member who wrote the note');
   if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
   if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');

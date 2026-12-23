@@ -65,6 +65,12 @@ export async function stopMessagesFor(ctx: Ctx, memberId: string, date: string |
   return { blocked: blocked.length };
 }
 
+// A date of death typed on the member's record does the same as a death recorded as a transition.
+onRecordEvent(async ({ type, ctx, object, record, changes }) => {
+  if (object !== 'member' || type !== 'updated' || !changes.date_of_death?.to || changes.date_of_death.from) return;
+  await stopMessagesFor(ctx, record.id, toDay(record.date_of_death)); await (await import('../casework/care-rules.js')).closeAfterDeath(ctx, record.id);
+});
+
 // Whichever screen or import records the transition, the same follow-up starts.
 onRecordEvent(async (event) => {
   if (event.object !== 'transition_event' || event.type !== 'created') return;
@@ -107,7 +113,7 @@ onRecordEvent(async (event) => {
   await sysUpdate(ctx, 'transition_event', String(record.id), patch);
   await startStay(ctx, String(record.id));
   if (assignee && assignee !== ctx.user.id) await notify(ctx.agency.id, assignee, { title: `A transition was recorded for a member on your caseload (${String(record.number)})`, body: `Acknowledge it within ${count(ackHours(ctx), 'hour')}. Follow-up tasks are in your list.`, link: `/clinical/hospital-follow-ups/${String(record.id)}`, kind: 'action' });
-  if (type === 'death') await stopMessagesFor(ctx, String(record.member_id), toDay(record.admit_date));
+  if (type === 'death') { await stopMessagesFor(ctx, String(record.member_id), toDay(record.admit_date)); await (await import('../casework/care-rules.js')).closeAfterDeath(ctx, String(record.member_id)); }
 });
 
 /**

@@ -8,7 +8,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
@@ -17,6 +17,21 @@ type Row = Record<string, unknown>;
 const goalCopy = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'start_date', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'diagnosis_id', 'met_on', 'progress_log', 'position'];
 const actionCopy = ['description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'care_team_member_id', 'frequency', 'start_date', 'due_date', 'status', 'completed_on', 'task_id', 'notes', 'position'];
 const planCopy = ['start_date', 'review_cycle_months', 'summary', 'strengths', 'barriers', 'member_words', 'domains', 'assessment_id'];
+
+// Goals and actions belong to one version of a plan: they go with it when it is deleted, and come back with it.
+const PARTS = ['o_care_plan_goal', 'o_care_plan_intervention'];
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'care_plan') return;
+  if (type === 'deleted') for (const t of PARTS) await query(`update ${t} set deleted_at = $3, updated_at = $3 where agency_id = $1 and care_plan_id = $2 and deleted_at is null`, [ctx.agency.id, record.id, now()]);
+  if (type === 'restored') {
+    const [gone] = await query<{ at: Date }>(`select at from audit_log where agency_id = $1 and object = 'care_plan' and record_id::text = $2 and action = 'delete' order by at desc limit 1`, [ctx.agency.id, record.id]);
+    if (gone) for (const t of PARTS) await query(`update ${t} set deleted_at = null, updated_at = $4 where agency_id = $1 and care_plan_id = $2 and deleted_at >= $3::timestamptz - interval '2 seconds'`, [ctx.agency.id, record.id, gone.at, now()]);
+  }
+});
+/** Plans deleted before their goals went with them. Runs at start and finds nothing afterwards. */
+export async function removePartsOfDeletedPlans(): Promise<void> {
+  for (const t of PARTS) await query(`update ${t} x set deleted_at = p.deleted_at from o_care_plan p where p.id = x.care_plan_id and p.agency_id = x.agency_id and p.deleted_at is not null and x.deleted_at is null`);
+}
 
 async function children(ctx: Ctx, planId: string): Promise<{ goals: Row[]; interventions: Row[] }> {
   const [goals, interventions] = await Promise.all([
