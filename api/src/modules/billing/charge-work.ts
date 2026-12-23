@@ -14,6 +14,7 @@ import { agencyPicklists, getRecord } from '../../platform/engine.js';
 import { createTask } from '../clinical/common.js';
 import { calendarDaysBetween } from '../workflow/calendar.js';
 import { notify } from '../workflow/store.js';
+import { classesWithoutCharge } from './claim-county.js';
 import { correctLine } from './claims.js';
 import { overrideCheck, previewCharge, recheckLine, resolveCoverage, restoreBillable, setNonBillable, supervisorOfRecord } from './lines.js';
 import { billingSettings, find, get, logBilling, rows, today, update, type Row } from './store.js';
@@ -170,7 +171,7 @@ defineAction({
 // ---------- What is missing ----------
 
 defineAction({
-  name: 'get_missing_charges', title: 'Get missing charges', effect: 'read', permission: ['service_line.view'], description: 'Kept appointments without a charge, signed notes without a charge, and charges that are ready but went on no claim within the agency’s target days.',
+  name: 'get_missing_charges', title: 'Get missing charges', effect: 'read', permission: ['service_line.view'], description: 'Kept appointments without a charge, signed notes without a charge, classes on a county invoice without a charge, and charges that are ready but went on no claim within the agency’s target days.',
   input: z.object({ from: day.nullish().describe('First date; 90 days back when left out.'), to: day.nullish().describe('Last date; today when left out.') }),
   run: async (ctx, i) => {
     const to = i.to ?? today(ctx); const from = i.from ?? addDays(to, -90); if (from > to) throw fieldError('from', 'The first date is after the last.'); const target = billingSettings(ctx).claimTargetDays;
@@ -183,7 +184,8 @@ defineAction({
          and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and n.service_line_id is null order by n.service_date limit 500`, [ctx.agency.id, from, to]);
     const late = await query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, p.name as payer, t.charge::float as charge, ($4::date - t.service_date)::int as days from o_service_line t join o_member m on m.id = t.member_id left join o_payer p on p.id = t.payer_id
        where t.agency_id = $1 and t.deleted_at is null and t.claim_id is null and t.status in ('ready', 'encounter_only') and t.service_date between $2::date and $3::date and ($4::date - t.service_date) > $5 order by t.service_date limit 500`, [ctx.agency.id, from, to, today(ctx), target]);
-    return { from, to, target_days: target, visits, notes, late };
+    const { classes, classes_hidden } = await classesWithoutCharge(ctx, from, to);
+    return { from, to, target_days: target, visits, notes, late, classes, classes_hidden };
   },
 });
 defineAction({
@@ -286,4 +288,4 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }

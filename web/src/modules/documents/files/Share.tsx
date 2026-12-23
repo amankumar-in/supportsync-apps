@@ -129,7 +129,7 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
                   <div className="dx-row-end"><Button onClick={() => { setLink(null); setMade(null); }}>Close link</Button><Button type="primary" onClick={() => void navigator.clipboard.writeText(made).then(() => message.success('Link copied'))}>Copy link</Button></div>
                 </>
               ) : (
-                <Form form={form} layout="vertical" requiredMark={false} initialValues={{ days: 14 }}>
+                <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
                   {link === 'request' && <Form.Item name="title" label="Requested document" rules={[{ required: true, whitespace: true, message: 'Requested document is required.' }]}><Input maxLength={120} /></Form.Item>}
                   <Form.Item name="days" label="Ends after (days)" rules={[{ required: true, message: 'Ends after is required.' }]}><InputNumber min={1} max={link === 'view' ? 365 : 90} /></Form.Item>
                   {link === 'view' && (

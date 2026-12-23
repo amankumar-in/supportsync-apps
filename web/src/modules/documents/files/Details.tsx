@@ -110,12 +110,13 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   const details = !d ? null : (
     <>
       <Notice of={[
+        q.data!.newer && { tone: 'info', title: `Replaced by ${q.data!.newer.name}`, action: <Button size="small" onClick={() => onMade?.(q.data!.newer!.id)}>Open</Button> },
         d.mismatch && { tone: 'bad', title: 'This file no longer matches its hash', why: 'Stop and tell your administrator before using it.' },
         d.deleted_at && { tone: 'warn', title: `In trash since ${formatDate(d.deleted_at)}` },
         lock && { tone: heldByOther ? 'warn' : 'info', title: `${lock.kind === 'checkout' ? 'Checked out' : 'Locked'} by ${lock.user_id === me ? 'you' : lock.name ?? 'another user'}${lock.until ? ` until ${formatDateTime(lock.until)}` : ''}` },
         locked && { tone: 'info', title: 'Kept as it was', why: d.lock_reason },
       ]} />
-      <Form form={form} layout="vertical" requiredMark={false} disabled={!editable} onFinish={(values) => void save(values)}>
+      <Form form={form} layout="vertical" disabled={!editable} onFinish={(values) => void save(values)}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={200} disabled={!editable || locked} /></Form.Item>
         <Form.Item name="category" label="Category"><Select allowClear placeholder="Category" options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         {!recordScope && <Form.Item name="folder_id" label="Folder"><TreeSelect allowClear treeDefaultExpandAll placeholder="Folder" treeData={folderTree(folders).map(function map(n): { value: string; title: string; children: ReturnType<typeof map>[] } { return { value: n.key, title: n.title, children: n.children.map(map) }; })} /></Form.Item>}
@@ -172,6 +173,12 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
             </span>
           </li>
         ))}
+        {q.data.earlier.map((c) => (
+          <li key={c.id}>
+            <div><b>{d!.kind === 'signed' ? 'Unsigned original' : 'Earlier copy'}</b> <small>{c.number} · {formatDateTime(c.created_at)}</small></div>
+            <span className="dx-actions"><Button size="small" onClick={() => onMade?.(c.id)}>Open</Button></span>
+          </li>
+        ))}
       </ul>
     </>
   );
@@ -223,7 +230,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
           <Tabs activeKey={tab} onChange={setTab} items={[
             { key: 'details', label: 'Details', children: details },
             { key: 'comments', label: 'Comments', children: <Comments id={id} editable={q.data!.level !== 'viewer' && !d.deleted_at} /> },
-            { key: 'versions', label: `Versions (${q.data!.versions.length})`, children: versions },
+            { key: 'versions', label: `Versions (${q.data!.versions.length + q.data!.earlier.length})`, children: versions },
             { key: 'links', label: `Linked records (${q.data!.links.length})`, children: links },
             ...(can('audit.view') || (d.owner_id ?? d.created_by) === me ? [{ key: 'activity', label: 'Activity', children: activity.isLoading ? <Skeleton active /> : (
               <Timeline className="dx-activity" items={(activity.data ?? []).map((a) => ({ key: a.id, content: <><span>{a.summary ?? ACTIONS[a.action] ?? a.action}</span><br /><small>{a.user_name ?? 'System'} · {formatDateTime(a.at)}{a.reason ? ` · Reason: ${a.reason}` : ''}</small></> }))} />

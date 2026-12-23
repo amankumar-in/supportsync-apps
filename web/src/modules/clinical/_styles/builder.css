@@ -6,12 +6,11 @@
 .clb-pane-props { padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ant-color-border-secondary); }
 .clb-canvas { display: flex; flex-direction: column; gap: var(--ss-16); min-width: 0; }
 .clb-palette { display: flex; flex-direction: column; gap: var(--ss-12); }
-.clb-palette-group { display: flex; flex-direction: column; gap: var(--ss-4); }
+.clb-palette-group { display: flex; flex-direction: column; }
 .clb-palette-title { font-size: var(--ss-text-tag); font-weight: 600; color: var(--ant-color-text-secondary); }
-.clb-palette-item { display: flex; flex-direction: column; align-items: flex-start; text-align: start; min-height: var(--ss-48); justify-content: center; padding: var(--ss-4) var(--ss-8); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); color: var(--ant-color-text); cursor: grab; font: inherit; }
-.clb-palette-item:hover { border-color: var(--ant-color-primary-border-hover); }
+.clb-palette-item { display: flex; align-items: center; gap: var(--ss-8); text-align: start; min-height: var(--ss-32); padding: var(--ss-4) var(--ss-8); border: 1px solid transparent; border-radius: var(--ant-border-radius); background: none; color: var(--ant-color-text); cursor: grab; font: inherit; }
+.clb-palette-item:hover { background: var(--ant-color-fill-tertiary); }
 .clb-palette-item:disabled { cursor: not-allowed; color: var(--ant-color-text-disabled); }
-.clb-palette-hint { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .clb-page { display: flex; flex-direction: column; gap: var(--ss-12); padding: var(--ss-12); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
 .clb-page-head, .clb-section-head { display: flex; align-items: center; gap: var(--ss-8); flex-wrap: wrap; }
 .clb-page-title, .clb-section-title { flex: 1; min-width: calc(var(--ss-48) * 4); font-weight: 600; }
@@ -100,6 +99,14 @@
 .clb-subhead { font-size: var(--ss-text-section); margin: var(--ss-24) 0 var(--ss-8); }
 .clb-drawer-do { display: flex; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-16); }
 @media (max-width: 900px) { .clb-field-tools .ant-btn, .clb-handle { min-width: var(--ss-32); min-height: var(--ss-32); } }
+/* The questions lead: a part's tools appear when it is pointed at, focused or picked. A touch screen has only the menu, always there. */
+@media (hover: hover) and (min-width: 901px) {
+  .clb-field-tools .ant-btn, .clb-handle { opacity: 0; }
+  .clb-field:hover .ant-btn, .clb-field:focus-within .ant-btn, .clb-field.clb-selected .ant-btn, .clb-field:hover .clb-handle, .clb-field:focus-within .clb-handle, .clb-field.clb-selected .clb-handle,
+  .clb-page-head:hover .ant-btn, .clb-page-head:focus-within .ant-btn, .clb-page.clb-selected > .clb-page-head .ant-btn, .clb-section-head:hover .ant-btn, .clb-section-head:focus-within .ant-btn, .clb-section.clb-selected > .clb-section-head .ant-btn, .clb-field-tools .ant-dropdown-open { opacity: 1; }
+}
+.clb-required { color: var(--ant-color-error); }
 .clb-rule-box { display: flex; flex-direction: column; gap: var(--ss-8); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ant-color-border-secondary); min-width: 0; }
 .clb-rule-box > header { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-8); }
 .clb-missing { color: var(--ant-color-warning-text); margin: 0; }
+@media (max-width: 900px) { .clb-handle { display: none; } }

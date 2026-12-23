@@ -51,7 +51,7 @@ export function DocumentAdminPage() {
       <Head title="Documents" />
       <Tabs activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
         { key: 'rules', label: 'Sharing and storage', children: (
-          <Form key={JSON.stringify([d.settings, limit])} layout="vertical" requiredMark={false} className="dx-admin" initialValues={{ ...d.settings, storage_limit_gb: limit }} onFinish={(v: Setup['settings'] & { storage_limit_gb: number }) => void run(async () => {
+          <Form key={JSON.stringify([d.settings, limit])} layout="vertical" className="dx-admin" initialValues={{ ...d.settings, storage_limit_gb: limit }} onFinish={(v: Setup['settings'] & { storage_limit_gb: number }) => void run(async () => {
             const { storage_limit_gb, ...rest } = v;
             await act('update_library_settings', rest);
             await api('/api/documents/settings', { method: 'PUT', json: { storage_limit_gb } });
@@ -103,7 +103,7 @@ export function DocumentAdminPage() {
       ]} />
       {editing && (
         <Drawer open title={editing.label} onClose={() => setEditing(null)} destroyOnHidden>
-          <Form layout="vertical" requiredMark={false} initialValues={{ required_fields: editing.required_fields, folders: editing.folders }} onFinish={(v: { required_fields: string[]; folders?: Record<string, string> }) => void run(() => act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) }), 'Category saved').then((ok) => { if (ok) setEditing(null); })}>
+          <Form layout="vertical" initialValues={{ required_fields: editing.required_fields, folders: editing.folders }} onFinish={(v: { required_fields: string[]; folders?: Record<string, string> }) => void run(() => act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) }), 'Category saved').then((ok) => { if (ok) setEditing(null); })}>
             <Form.Item name="required_fields" label="Required details"><Select mode="multiple" options={DETAILS} placeholder="None" /></Form.Item>
             {CHARTS.map((c) => <Form.Item key={c.key} name={['folders', c.key]} label={c.label}><Input maxLength={80} placeholder={editing.label} /></Form.Item>)}
             <div className="dx-row-end"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save category</Button></div>
