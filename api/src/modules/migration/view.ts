@@ -8,6 +8,7 @@ import { latestMapping, sheetKey, sheetProblems, fieldsOf } from './mapping.js';
 import { disposalDue, signOffBlocks } from './project.js';
 import { RESULT_STATES, type Run } from './run.js';
 import { CATEGORIES, loadProject, openProject, REASONS, SLOTS, slotsOf, SPECIALS, STAGES, type Mapping, type Project, type Stage } from './tables.js';
+import { OWN_EXPORT } from './own-export.js';
 import { LEFT_OUT, shownRow, TARGETS } from './targets.js';
 
 const COUNTS = `(select count(*)::int from mig_exception e where e.project_id = p.id and e.state = 'open') as exceptions, (select count(*)::int from mig_item i where i.project_id = p.id and i.state = 'open') as review, (select count(*)::int from mig_item i where i.project_id = p.id and i.state = 'open' and i.critical) as critical`;
@@ -32,7 +33,7 @@ export async function projectView(ctx: Ctx, id: string) {
   const docs = files.filter((f) => f.kind === 'document' && !f.replaced_by); return { ...head, detail: {
     files: files.filter((f) => f.kind !== 'document').slice(0, 2000).map(({ profile: _p, ...f }) => f), documents: { count: docs.length, size: docs.reduce((n, f) => n + Number(f.size), 0), pages: docs.reduce((n, f) => n + (f.pages ?? 0), 0) },
     categories: Object.entries(CATEGORIES).map(([key, label]) => { const c = categories.find((x) => x.category === key); return { key, label, state: c?.state ?? 'missing', reason: c?.reason ?? null, decided_by_name: c?.decided_by_name ?? null, files: files.filter((f) => f.category === key && !f.replaced_by).length }; }), exceptions, runs, result_states: RESULT_STATES, checks, snapshots, signoffs, waves, disposals, readers, disposal_due: disposalDue(p),
-    review: review.map((r) => ({ ...r, label: REASONS[r.reason] })), sign_off_blocks: await signOffBlocks(p, null), mapping: mapping ? { version: mapping.version, state: mapping.state } : null, targets: [...Object.values(TARGETS).map((t) => ({ value: t.key, label: t.plural })), { value: LEFT_OUT, label: 'Not imported' }], } };
+    review: review.map((r) => ({ ...r, label: REASONS[r.reason] })), sign_off_blocks: await signOffBlocks(p, null), mapping: mapping ? { version: mapping.version, state: mapping.state } : null, targets: [...Object.values(TARGETS).map((t) => ({ value: t.key, label: t.plural })), { value: OWN_EXPORT, label: 'Full export' }, { value: LEFT_OUT, label: 'Not imported' }], } };
 }
 export async function mappingView(ctx: Ctx, id: string, version: number | null) {
   const p = await openProject(ctx, id); const [m] = version ? await query<Mapping>(`select * from mig_mapping where project_id = $1 and version = $2`, [p.id, version]) : [await latestMapping(p.id)]; const versions = await query(`select version, state, reason, author_name, created_at, published_at from mig_mapping where project_id = $1 order by version desc`, [p.id]); if (!m) return { mapping: null, versions, sheets: [] }; const files = (await manifest(p.id)).filter((f) => f.kind === 'table' && !f.replaced_by); const { stagedTable } = await import('./files.js'); const { picklistOptions } = await import('../../platform/engine.js'); const { guessValue } = await import('../imports/detect.js'); const { cellOf } = await import('../imports/rows.js');

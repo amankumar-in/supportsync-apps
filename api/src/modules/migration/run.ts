@@ -17,7 +17,8 @@ import { systemCtx } from '../workflow/store.js';
 import { currentFiles, raise, stagedBytes, stagedTable, warnPrivacy } from './files.js';
 import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mapping.js';
 import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap, usDay } from './tables.js';
-import { TARGETS } from './targets.js';
+import { TARGETS, targetOf } from './targets.js';
+import { loadOwn, OWN_EXPORT, ownKind, type OwnTable } from './own-export.js';
 
 export type Mode = 'dry' | 'real' | 'delta'; export type ResultState = 'created' | 'updated' | 'unchanged' | 'quarantined' | 'held' | 'skipped' | 'failed';
 export const RESULT_STATES: ResultState[] = ['created', 'updated', 'unchanged', 'quarantined', 'held', 'skipped', 'failed'];
@@ -278,8 +279,23 @@ async function workThrough(w: W): Promise<'done' | 'stopped'> {
       await store(w, list); at += part.length; if (!(await progress(w, a, at))) return 'stopped';
     }
   }
+  if (!(await fullExport(w))) return 'stopped';
   await store(w, await looseFiles(w)); await missingNotes(w); return 'done';
 }
+
+/** Files of our own full export: loaded as they are, with every record type and the documents. */
+async function fullExport(w: W): Promise<boolean> {
+  const files = (await currentFiles(w.p.id, w.run.wave_id)).filter((f) => f.kind === 'table' && f.object === OWN_EXPORT); if (!files.length) return true; const tables: OwnTable[] = []; for (const file of files) tables.push({ file, kind: ownKind(file.name, file.headers)!, headers: file.headers, rows: (await stagedTable(w.p.agency_id, file)).rows });
+  const staff = new Map((await query<{ source: string; user_id: string }>(`select source, user_id from mig_staff where project_id = $1 and user_id is not null`, [w.p.id])).map((s) => [s.source, s.user_id])); const { extractText } = await import('../documents/text.js'); const { blobPath } = await import('../documents/storage.js'); const safe = (v: string) => v.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 120);
+  // The files of documents belong to their rows, also when a row is already here.
+  const numbers = new Set(tables.filter((t) => t.kind === 'document').flatMap((t) => { const at = t.headers.findIndex((h) => /number$/i.test(h)); return t.rows.map((r) => (r[at] ?? '').toLowerCase()); })); for (const f of new Set([...w.docs.values()].flat())) if (numbers.has(f.name.split(' ')[0]!.toLowerCase()) || f.name === 'files not included.csv') w.used.add(f.id);
+  return loadOwn({ ctx: w.ctx, dry: w.dry, staff, reason: `Loaded from a full export: run ${w.run.number}`,
+    document: async (number, name) => { const want = safe(`${number} ${name}`).toLowerCase(); const f = [...w.docs.values()].flat().find((x) => x.name.toLowerCase() === want || x.name.toLowerCase().startsWith(`${number.toLowerCase()} `)); if (!f) return null; w.used.add(f.id); const data = await stagedBytes(w.p.agency_id, f); if (w.dry) return { data, text: null }; await keepBuffer(w.p.agency_id, data, f.mime ?? 'application/octet-stream'); return { data, text: (await extractText(blobPath(w.p.agency_id, f.sha256), f.mime ?? ''))?.text ?? null }; },
+    keep: async (data, mime) => { if (!w.dry) await keepBuffer(w.p.agency_id, data, mime); }, known: async (object, ext) => (await query<{ record_id: string }>(`select record_id from mig_record where agency_id = $1 and project_id = $2 and object = $3 and external_id = $4`, [w.p.agency_id, w.p.id, object, ext]))[0]?.record_id ?? null,
+    remember: async (object, file, n, ext, id, missing) => { const [now_] = await query<Record<string, unknown>>(`select * from ${tableOf(object)} where id = $1`, [id]); await query(`insert into mig_record (agency_id, project_id, object, external_id, record_id, run_id, file_id, n, mapping_version, row_hash, saved, source_dates, missing, action, imported_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'{"in":{},"out":{}}','{}',$11,'created',$12) on conflict do nothing`, [w.p.agency_id, w.p.id, object, ext, id, w.run.id, file.id, n, w.run.mapping_version, hashOf(now_?.updated_at ?? null), missing, now()]); },
+    done: async (rows) => { await store(w, rows as Result[]); return (await outsideIf(() => query(`update mig_run set lease_until = $2 where id = $1 and status = 'running' returning id`, [w.run.id, new Date(now().getTime() + LEASE_MS)]))).length > 0; } }, tables);
+}
+const outsideIf = <T>(run: () => Promise<T>): Promise<T> => (rehearsing() ? outside(run) : run());
 
 async function close(w: W): Promise<void> {
   const counts: Run['counts'] = {}; for (const r of await query<{ object: string; state: ResultState; n: number }>(`select object, state, count(*)::int as n from mig_result where run_id = $1 group by 1, 2`, [w.run.id])) (counts[r.object] ??= {})[r.state] = r.n;
@@ -318,7 +334,7 @@ async function takeBackSummary(ctx: Ctx, recordId: string, reason: string): Prom
 }
 async function undo(run: Run): Promise<void> {
   const ctx = await systemCtx(run.agency_id); const kept: NonNullable<Run['rollback_result']>['kept'] = []; let removed = 0; let restored = 0; const reason = `Rolled back run ${run.number}: ${run.rollback_reason}`; const { keptBecause } = await import('./kept.js');
-  const rows = await query<{ object: string; record_id: string; state: ResultState; external_id: string; before: Record<string, unknown> | null }>(`select r.object, r.record_id, r.state, r.external_id, r.before from mig_result r where r.run_id = $1 and r.state in ('created', 'updated') and r.record_id is not null`, [run.id]); rows.sort((a, b) => TARGETS[b.object]!.order - TARGETS[a.object]!.order);
+  const rows = await query<{ object: string; record_id: string; state: ResultState; external_id: string; before: Record<string, unknown> | null }>(`select r.object, r.record_id, r.state, r.external_id, r.before from mig_result r where r.run_id = $1 and r.state in ('created', 'updated') and r.record_id is not null`, [run.id]); rows.sort((a, b) => targetOf(b.object).order - targetOf(a.object).order);
   for (const r of rows) {
     const why_ = await keptBecause(run, r); if (why_) { kept.push({ object: r.object, record_id: r.record_id, why: why_ }); continue; }
     try {

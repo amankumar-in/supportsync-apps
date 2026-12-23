@@ -10,6 +10,7 @@ import { guessFields, guessValue, norm, profile } from '../imports/detect.js';
 import { cellOf, type ColumnMap } from '../imports/rows.js';
 import { currentFiles, refreshCategories, stagedTable } from './files.js';
 import { log, openProject, reach, SPECIALS, type FileRow, type Mapping, type Project, type SheetMap, type Special } from './tables.js';
+import { OWN_EXPORT, ownKind, ownStaff, type OwnTable } from './own-export.js';
 import { isCredential, LEFT_OUT, targetFields, TARGETS } from './targets.js';
 
 /** A later export of the same report has the same name but for its date, so dates and numbers in a name are left out. */
@@ -42,7 +43,7 @@ async function fill(p: Project, fields: FieldDef[], map: ColumnMap, values: stri
 
 /** The working draft. Changing a published version starts the next one from it. */
 export async function draftMapping(ctx: Ctx, projectId: string): Promise<Mapping> {
-  const p = await openProject(ctx, projectId, { lead: true }); const last = await latestMapping(p.id); const tables = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const files = tables.filter((f) => f.object && TARGETS[f.object]); if (!files.length) throw badRequest('Upload a spreadsheet and choose its record type first.');
+  const p = await openProject(ctx, projectId, { lead: true }); const last = await latestMapping(p.id); const tables = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const files = tables.filter((f) => f.object && TARGETS[f.object]); if (!files.length && !tables.some((f) => f.object === OWN_EXPORT)) throw badRequest('Upload a spreadsheet and choose its record type first.');
   const out = new Set(tables.filter((f) => f.object === LEFT_OUT).map(sheetKey)); const sheets = (last?.content.sheets ?? []).filter((x) => !out.has(x.file_name)); let changed = !last || sheets.length !== last.content.sheets.length;
   for (const f of files) { const at = sheets.findIndex((s) => s.file_name === sheetKey(f)); if (at < 0 || sheets[at]!.object !== f.object) { const s = await draftSheet(p, f); if (at < 0) sheets.push(s); else sheets[at] = s; changed = true; } else { const fresh = f.headers.filter((h) => !sheets[at]!.columns.some((c) => c.column === h)); if (fresh.length) { sheets[at] = { ...sheets[at]!, columns: [...sheets[at]!.columns, ...fresh.map((column) => ({ column, field: null }))] }; changed = true; } } }
   if (last?.state === 'draft') { if (!changed) return last; const [m] = await query<Mapping>(`update mig_mapping set content = $2 where id = $1 returning *`, [last.id, JSON.stringify({ sheets })]); return m!; }
@@ -73,7 +74,7 @@ export async function sheetProblems(p: Project, s: SheetMap, f: FileRow): Promis
 export async function publishMapping(ctx: Ctx, projectId: string, reason: string): Promise<Mapping> {
   const p = await openProject(ctx, projectId, { lead: true }); const m = await latestMapping(p.id); if (!m || m.state !== 'draft') throw badRequest('There is no draft to publish.'); if (m.version > 1 && !reason.trim()) throw badRequest('Reason is required.');
   const files = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const stop: string[] = []; for (const s of m.content.sheets) { const f = files.find((x) => sheetKey(x) === s.file_name); if (!f) continue; for (const x of await sheetProblems(p, s, f)) stop.push(`${f.name}: ${x}`); } if (stop.length) throw badRequest(stop.slice(0, 5).join(' '));
-  const loose = files.filter((f) => f.object !== LEFT_OUT && !m.content.sheets.some((s) => s.file_name === sheetKey(f))); if (loose.length) throw badRequest(`${loose[0]!.name} has no record type. Choose one or replace the file.`); if (!m.content.sheets.length) throw badRequest('There is nothing to publish.');
+  const loose = files.filter((f) => ![LEFT_OUT, OWN_EXPORT].includes(f.object ?? '') && !m.content.sheets.some((s) => s.file_name === sheetKey(f))); if (loose.length) throw badRequest(`${loose[0]!.name} has no record type. Choose one or replace the file.`); if (!m.content.sheets.length && !files.some((f) => f.object === OWN_EXPORT)) throw badRequest('There is nothing to publish.');
   const [x] = await query<Mapping>(`update mig_mapping set state = 'published', published_at = $2, reason = $3, author_name = $4 where id = $1 and state = 'draft' returning *`, [m.id, now(), reason.trim() || null, ctx.user.name]); await refreshCategories(p.id); await log(ctx, p.id, 'publish_mapping', `Version ${m.version}`); return x!;
 }
 
@@ -83,6 +84,7 @@ export async function publishMapping(ctx: Ctx, projectId: string, reason: string
 export async function staffNames(p: Project): Promise<Array<{ source: string; count: number; name: string | null; user_id: string | null; historical: boolean; suggested: string | null }>> {
   const m = await latestMapping(p.id); const files = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const seen = new Map<string, number>();
   for (const s of m?.content.sheets ?? []) { const f = files.find((x) => sheetKey(x) === s.file_name); if (!f) continue; const fields = await fieldsOf(p.agency_id, s.object); const table = await stagedTable(p.agency_id, f); const maps = [...s.columns.filter((c) => fields.find((x) => x.key === c.field)?.type === 'user'), ...(s.special.author ? [{ column: s.special.author, field: 'author' }] : [])]; for (const r of table.rows) for (const c of maps) { const v = cellOf(c, (x) => r[f.headers.indexOf(x)] ?? ''); if (v) seen.set(v, (seen.get(v) ?? 0) + 1); } }
+  const mine: OwnTable[] = []; for (const f of files) if (f.object === OWN_EXPORT) mine.push({ file: f, kind: ownKind(f.name, f.headers)!, headers: f.headers, rows: (await stagedTable(p.agency_id, f)).rows }); for (const [name, n] of await ownStaff(p.agency_id, mine)) seen.set(name, (seen.get(name) ?? 0) + n);
   const decided = new Map((await query<{ source: string; user_id: string | null; historical: boolean; name: string | null }>(`select s.source, s.user_id, s.historical, u.name from mig_staff s left join "user" u on u.id = s.user_id where s.project_id = $1`, [p.id])).map((x) => [x.source, x])); const people = await query<{ id: string; name: string; email: string }>(`select u.id, u.name, u.email from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [p.agency_id]);
   const same = (v: string) => people.filter((u) => u.email.toLowerCase() === v.toLowerCase() || norm(u.name) === norm(v.includes(',') ? v.split(',').reverse().join(' ') : v)); return [...seen].sort((a, b) => b[1] - a[1]).map(([source, count]) => { const d = decided.get(source); const s = same(source); return { source, count, name: d?.name ?? null, user_id: d?.user_id ?? null, historical: d?.historical ?? false, suggested: !d && s.length === 1 ? s[0]!.id : null }; });
 }

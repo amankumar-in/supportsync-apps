@@ -136,7 +136,7 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
   if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
 }
 
-async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
+export async function seedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
   const { members } = await loadDemoRecords({ ...ctx, user: { id: ids.supervisor!, name: 'ZZTEST Sam Supervisor', email: '' } }, ids);

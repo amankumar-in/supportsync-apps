@@ -16,6 +16,7 @@ import { guessFields, isCredential, profile } from '../imports/detect.js';
 import { agencyKey, seal, unseal } from './agency-key.js';
 import { fhirLeftOut, fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
+import { OWN_EXPORT, ownKind } from './own-export.js';
 import { LEFT_OUT, TARGETS, targetFields } from './targets.js';
 import { looksLikeZip, readZip } from './unzip.js';
 
@@ -81,8 +82,8 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
   }
 }
 function describe(t: Table, name = ''): Partial<FileRow> {
-  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; // Our own full export names each file by its record type.
-  const own = headers.includes('Record ID') && headers.includes('Created by ID') ? name.replace(/\.csv$/i, '') : headers.join() === 'File,What it holds,Rows' || headers[0] === 'Entry ID' ? LEFT_OUT : null; const object = own ? (TARGETS[own] ? own : LEFT_OUT) : best && best.n >= 2 ? best.k : null;
+  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; // Our own full export needs no mapping.
+  const own = ownKind(name, headers); const object = own ? OWN_EXPORT : best && best.n >= 2 ? best.k : null;
   return { kind: 'table', mime: 'text/csv', sheet: t.sheet ?? null, rows: t.rows.length, headers, profile: Object.fromEntries(headers.map((h, i) => [h, profile(t.rows.map((r) => (isCredential(h) ? '' : r[i] ?? '')))])), object, category: TARGETS[object ?? '']?.category ?? null };
 }
 async function describeDocument(data: Buffer, type: string): Promise<Partial<FileRow>> {
@@ -117,6 +118,6 @@ export async function setCategory(ctx: Ctx, projectId: string, category: Categor
   await log(ctx, p.id, 'category', `${CATEGORIES[category]}: ${input.state === 'na' ? 'not applicable' : 'needed'}`);
 }
 export async function setFile(ctx: Ctx, projectId: string, id: string, patch: { category?: Category | null; object?: string | null; wave_id?: string | null }): Promise<void> {
-  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object] && patch.object !== LEFT_OUT) throw badRequest('Record type: choose one from the list.');
+  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object] && patch.object !== LEFT_OUT && !(patch.object === OWN_EXPORT && ownKind(f.name, f.headers))) throw badRequest('Record type: choose one from the list.');
   await query(`update mig_file set category = $2, object = $3, wave_id = $4 where id = $1`, [f.id, patch.category === undefined ? (patch.object && patch.object !== f.object ? TARGETS[patch.object]?.category ?? (patch.object === LEFT_OUT ? null : f.category) : f.category) : patch.category, patch.object === undefined ? f.object : patch.object, patch.wave_id === undefined ? f.wave_id : patch.wave_id]); await refreshCategories(p.id);
 }
