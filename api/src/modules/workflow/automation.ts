@@ -6,8 +6,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { isUuid } from '../../lib/context.js';
-import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, ifMissing, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, listRecords, relativeRange } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
@@ -15,6 +14,7 @@ import type { Filter } from '../../platform/types.js';
 import { executeActions, type ActionEnv, type ActionResult } from './actions.js';
 import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './calendar.js';
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
+import { recordScope } from './scope.js';
 import { conditionWords, fieldName, lengthWords, typeName, valueName } from './words.js';
 import { count } from '../../lib/words.js';
 import { actionWords, type Said } from './describe.js';
@@ -115,26 +115,6 @@ export async function deleteRule(ctx: Ctx, id: string): Promise<void> {
 
 // ---------- The record a rule works on ----------
 
-async function buildScope(ctx: Ctx, object: string, record: Record<string, unknown>, body: RuleBody, event?: TriggerEvent): Promise<{ scope: Scope; relatedObjects: ActionEnv['relatedObjects'] }> {
-  const def = getObject(object);
-  const text = JSON.stringify(body);
-  const related: Record<string, Record<string, unknown> | null> = {};
-  const relatedObjects: ActionEnv['relatedObjects'] = {};
-  for (const field of def?.fields ?? []) {
-    if (field.type !== 'lookup' || !field.ref || !field.key.endsWith('_id')) continue;
-    const alias = field.key.slice(0, -3);
-    if (!text.includes(`${alias}.`) && !text.includes(`"${alias}"`)) continue;
-    const value = record[field.key];
-    related[alias] = isUuid(value) ? await getRecord(ctx, field.ref, value, { system: true }).catch(ifMissing(null)) : null;
-    if (related[alias]) relatedObjects[alias] = { object: field.ref, id: value as string };
-  }
-  if (text.includes('owner.') && typeof record.owner_id === 'string') {
-    const [owner] = await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [record.owner_id]);
-    related.owner = owner ?? null;
-  }
-  return { scope: { record, previous: event?.previous ?? null, changes: event?.changes ?? {}, related, vars: { agency: { name: ctx.agency.name } } }, relatedObjects };
-}
-
 const evalOptions = (ctx: Ctx, me?: string | null): EvalOptions => ({ today: dateInZone(now(), ctx.agency.timezone), relativeRange: (token) => relativeRange(token, ctx.agency.timezone), me: me ?? undefined });
 
 // ---------- Running ----------
@@ -179,7 +159,7 @@ export async function runRule(rule: RuleRow, record: Record<string, unknown>, in
   const ctx = systemCtxFor(agency);
   const recordId = String(record.id);
   const options = evalOptions(ctx, input.triggeredBy);
-  const { scope, relatedObjects } = await buildScope(ctx, rule.object, record, rule.body, input.event);
+  const { scope, relatedObjects } = await recordScope(ctx, rule.object, record, rule.body, input.event);
   const conditions = explain(rule.body.conditions, scope, options);
   const conditionsMet = input.skipConditions || evaluate(rule.body.conditions, scope, options);
   if (!conditionsMet) {
@@ -263,7 +243,7 @@ export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordI
   const record = await getRecord(system, object, recordId, { system: true });
   const stand: RuleRow = rule ? { ...rule, body } : { id: '00000000-0000-0000-0000-000000000000', agency_id: ctx.agency.id, name: 'Unsaved rule', description: null, object, category: 'automation', enabled: false, version: 0, body, seed_key: null, run_count: 0, last_run_at: null, last_status: null, created_at: now(), updated_at: now() };
   const options = evalOptions(system, ctx.user.id);
-  const { scope, relatedObjects } = await buildScope(system, object, record, body);
+  const { scope, relatedObjects } = await recordScope(system, object, record, body);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
   const triggerNote = await describeTrigger(ctx.agency.id, body.trigger, object);
@@ -450,7 +430,7 @@ async function resumeWaiting(agencyId?: string): Promise<number> {
       const ctx = systemCtxFor(agency);
       const record = await getRecord(ctx, rule.object, run.record_id, { system: true }).catch(ifMissing(null));
       if (!record) { await query(`update auto_run set status = 'cancelled', finished_at = $2, error = $3 where id = $1`, [id, now(), 'The record no longer exists.']); continue; }
-      const { scope, relatedObjects } = await buildScope(ctx, rule.object, record, pinned.body);
+      const { scope, relatedObjects } = await recordScope(ctx, rule.object, record, pinned.body);
       await finishRun(pinned, id, record, ctx, scope, relatedObjects, evalOptions(ctx, run.triggered_by), { triggerType: 'resume', triggeredBy: run.triggered_by }, run.chain ?? [], run.next_index, run.steps ?? []);
       resumed += 1;
     } catch (error) {

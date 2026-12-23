@@ -172,6 +172,7 @@ export class Run {
         if (found?.records[0]) relatedObjects[alias.alias] = { object: alias.object, id: found.records[0].id };
       }
     }
+    if (this.def.aliases.has('owner') && subject?.owner_id) related.owner = (await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [subject.owner_id]))[0] ?? null;
     const scope: Scope = { record: subject ?? {}, related, vars: { clock: {} } };
     this.loaded = { scope, options, relatedObjects, subject };
     // Dates of confirmed clocks, for merge fields such as {{vars.clock.assessment_due}}. Unconfirmed clocks are left out on purpose.

@@ -60,22 +60,23 @@ const STYLES: Array<[LineKind, string]> = [['text', 'Text'], ['h1', 'Heading'], 
 const TESTS: Array<{ value: Test; label: string }> = [{ value: 'filled', label: 'is filled' }, { value: 'empty', label: 'is empty' }, { value: 'is', label: 'is' }, { value: 'not', label: 'is not' }];
 type Asking = { at: number | null; kind: 'field'; path: string; filters: string; fallback: string } | { at: number | null; kind: 'if'; condition: Condition } | { at: number; kind: 'raw'; code: string };
 
-/** Works inside a Form.Item (value, onChange) and by itself. */
-export function MergeEditor({ value = '', onChange, groups, label, disabled, id }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string }) {
+/** Works inside a Form.Item (value, onChange) and by itself. `plain` is for words without a layout, such as the subject of a task: a line, or a few lines, with fields and nothing else. */
+export function MergeEditor({ value = '', onChange, groups, label, disabled, id, plain }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string; plain?: 'line' | 'text' }) {
   const [ask, setAsk] = useState<Asking | null>(null); const last = useRef(value); const told = useRef(onChange); useEffect(() => { told.current = onChange; });
   const editor = useEditor({
     extensions: EXTENSIONS, content: toDoc(value), editable: !disabled, immediatelyRender: true,
     editorProps: {
-      attributes: { class: 'dc-words dm-words', role: 'textbox', 'aria-multiline': 'true', 'aria-label': label, spellcheck: 'true', ...(id ? { id } : {}) },
+      attributes: { class: 'dc-words dm-words', role: 'textbox', 'aria-multiline': plain === 'line' ? 'false' : 'true', 'aria-label': label, spellcheck: 'true', ...(id ? { id } : {}) },
+      handleKeyDown: (_view, event) => plain === 'line' && event.key === 'Enter',
       // Text from elsewhere comes in line by line, and codes in it become fields.
-      handlePaste: (view, event) => { const text = event.clipboardData?.getData('text/plain'); if (!text || event.clipboardData?.types.includes('application/x-supportsync-merge')) return false; const doc = view.state.schema.nodeFromJSON(toDoc(text)); view.dispatch(view.state.tr.replaceSelection(doc.slice(1, doc.content.size - 1)).scrollIntoView()); return true; },
+      handlePaste: (view, event) => { const text = event.clipboardData?.getData('text/plain'); if (!text || event.clipboardData?.types.includes('application/x-supportsync-merge')) return false; const doc = view.state.schema.nodeFromJSON(toDoc(plain === 'line' ? text.replace(/\s*\n\s*/g, ' ') : text)); view.dispatch(view.state.tr.replaceSelection(doc.slice(1, doc.content.size - 1)).scrollIntoView()); return true; },
     },
     onUpdate: ({ editor: e }) => { last.current = toText(e.getJSON()); told.current?.(last.current); },
   });
   useEffect(() => { editor.setEditable(!disabled, false); }, [editor, disabled]);
   useEffect(() => { if (value !== last.current) { last.current = value; editor.commands.setContent(toDoc(value), { emitUpdate: false }); } }, [editor, value]);
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ kind: (e.state.selection.$from.parent.attrs.kind ?? 'text') as LineKind, undo: e.can().undo(), redo: e.can().redo(), inside: insideOf(e, e.state.selection.from) }) });
-  const around = useMemo<Around>(() => ({ groups, editable: !disabled, edit: (at, code) => { const c = code.trim(); if (!c.startsWith('#if')) { setAsk({ at, kind: 'field', ...readField(c) }); return; } const condition = readCondition(c); setAsk(condition ? { at, kind: 'if', condition } : { at, kind: 'raw', code: c.slice(4) }); } }), [groups, disabled]);
+  const around = useMemo<Around>(() => ({ groups, editable: !disabled && !plain, edit: (at, code) => { const c = code.trim(); if (!c.startsWith('#if')) { setAsk({ at, kind: 'field', ...readField(c) }); return; } const condition = readCondition(c); setAsk(condition ? { at, kind: 'if', condition } : { at, kind: 'raw', code: c.slice(4) }); } }), [groups, disabled, plain]);
   const here = (inside: string | null) => groups.filter((g) => !g.list || g.key === inside).sort((a, b) => Number(Boolean(b.list)) - Number(Boolean(a.list)));
   const put = (code: string) => editor.chain().focus().insertContent({ type: 'field', attrs: { code } }).run();
   const surround = (start: string, end: string, list?: boolean) => {
@@ -92,6 +93,14 @@ export function MergeEditor({ value = '', onChange, groups, label, disabled, id 
   const at = ask?.at ?? editor.state.selection.from; const choices = here(insideOf(editor, at)).map((g) => ({ label: g.label.replace(/\s*\(a list\)$/, ''), options: [...new Map(g.fields.map((f) => [f.path.split('|')[0]!.trim(), f])).entries()].map(([path, f]) => ({ value: path, label: f.label })) }));
   const all = [...choices, ...(ask?.kind === 'if' && lists.length ? [{ label: 'Lists', options: lists.map((g) => ({ value: g.key, label: nameOf(g.key, groups) })) }] : [])];
   const known = (path: string) => (all.some((g) => g.options.some((o) => o.value === path)) || !path ? all : [...all, { label: 'Other', options: [{ value: path, label: nameOf(path, groups) }] }]);
+  if (plain) return (
+    <Fields.Provider value={around}>
+      <div className={`dm is-plain is-${plain}${disabled ? ' is-off' : ''}`}>
+        <EditorContent editor={editor} />
+        {!disabled && <Select className="dm-put" variant="borderless" value={null} placeholder="Add field" aria-label={`Add a field to ${label}`} popupMatchSelectWidth={320} options={choices} showSearch={{ optionFilterProp: 'label' }} onChange={(path: string | null) => { if (path) put(path); }} />}
+      </div>
+    </Fields.Provider>
+  );
   return (
     <Fields.Provider value={around}>
       <div className="dc dm">

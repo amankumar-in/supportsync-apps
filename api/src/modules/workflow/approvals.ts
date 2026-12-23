@@ -15,6 +15,7 @@ import type { HookContext, RecordRow } from '../../platform/types.js';
 import { executeActions, supervisorOf, type ActionEnv } from './actions.js';
 import { dateInZone } from './calendar.js';
 import { actionWords, assigneeWords, type Said } from './describe.js';
+import { recordScope } from './scope.js';
 import { conditionWords, fieldName, typeName, valueName } from './words.js';
 import { recordSetupChange } from '../../platform/setup-history.js';
 import { evaluate, explain, type Scope } from './conditions.js';
@@ -146,9 +147,9 @@ async function runProcessActions(process: ProcessRow, actions: Action[] | undefi
   if (!actions?.length) return;
   const system = systemCtxFor(ctx.agency);
   const setup = await agencySetup(ctx.agency.id);
-  const scope: Scope = { record, related: {}, vars };
+  const { scope: read, relatedObjects } = await recordScope(system, process.object, record, actions); const scope: Scope = { ...read, vars: { ...read.vars, ...vars } };
   const env: ActionEnv = {
-    ctx: system, object: process.object, record: { ...record }, scope, options: { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t) => relativeRange(t, ctx.agency.timezone), me: actorId }, calendar: setup.calendar,
+    ctx: system, object: process.object, record: { ...record }, scope, relatedObjects, options: { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t) => relativeRange(t, ctx.agency.timezone), me: actorId }, calendar: setup.calendar,
     timezone: ctx.agency.timezone, triggeringUserId: actorId, source: { kind: 'approval', key: `approval:${process.id}`, label: `Approval “${process.name}”` },
   };
   const outcome = await executeActions(actions.filter((a) => a.type !== 'wait'), env);
@@ -161,8 +162,9 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   if (!ctx.can(`${process.object}.edit`)) throw forbidden();
   const record = await getRecord(ctx, process.object, recordId);
   const options = { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t: string) => relativeRange(t, ctx.agency.timezone), me: ctx.user.id };
-  if (process.body.entry && !evaluate(process.body.entry, { record }, options)) {
-    const failing = explain(process.body.entry, { record }, options).filter((c) => !c.passed).map((c) => getObject(process.object)?.fields.find((f) => f.key === c.field)?.label ?? c.field);
+  const { scope } = await recordScope(systemCtxFor(ctx.agency), process.object, record, process.body.entry);
+  if (process.body.entry && !evaluate(process.body.entry, scope, options)) {
+    const failing = [...new Set(await Promise.all(explain(process.body.entry, scope, options).filter((c) => !c.passed).map((c) => fieldName(ctx.agency.id, process.object, c.field))))];
     throw badRequest(`This record cannot be submitted yet. Check: ${failing.join(', ')}.`);
   }
   const steps: RequestStep[] = [];

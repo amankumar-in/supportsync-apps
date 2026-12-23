@@ -1,14 +1,15 @@
 // The flow chart: steps are boxes, arrows are what happens next. Rows are lanes (who the step belongs to),
 // phases run left to right. Drag a box to move it (to another column or lane), drag from the dot on its right
 // edge to another box to add an arrow, click an arrow to edit it.
-import { ArrowRightOutlined, BranchesOutlined, CheckSquareOutlined, ClockCircleOutlined, FileTextOutlined, FlagOutlined, HourglassOutlined, PlusOutlined } from '@ant-design/icons';
 import { Background, Controls, Handle, MarkerType, MiniMap, Position, ReactFlow, type Connection, type Edge, type Node, type NodeProps, type OnNodesChange } from '@xyflow/react';
 import '@xyflow/react/style.css';
-import { App, Button, Empty, Input, Select, Space, Tag } from 'antd';
-import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { describeConditions } from '../shared/ConditionEditor';
-import { SOURCE_LABELS, type StepDef, type WorkflowBody } from '../types';
-import { KIND_WORDS, useEditor } from './model';
+import { App } from 'antd';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Icon, type IconName } from '../../../ui/Icon';
+import { Nothing } from '../../../ui/Page';
+import type { Words } from '../shared/words';
+import type { StepDef, WorkflowBody } from '../types';
+import { KIND_WORDS, MODE_WORDS, useEditor } from './model';
 import { BranchModal } from './StepPanel';
 
 const COL = 250;
@@ -26,19 +27,20 @@ type StepNode = Node<StepData, 'step'>;
 type BandNode = Node<BandData, 'lane' | 'phase'>;
 type AnyNode = StepNode | BandNode;
 
-const KIND_ICON: Record<StepDef['kind'], ReactNode> = { action: <CheckSquareOutlined />, decision: <BranchesOutlined />, document: <FileTextOutlined />, timer: <HourglassOutlined />, milestone: <FlagOutlined /> };
+const KIND_ICON: Record<StepDef['kind'], IconName> = { action: 'tasks', decision: 'automation', document: 'file', timer: 'clock', milestone: 'flag' };
+const GONE = 'a step that no longer exists';
 
 const StepBox = memo(function StepBox({ data, selected }: NodeProps<StepNode>) {
   const { step, role, exits, flagged, dim } = data;
   return (
-    <div className={`wfb-node wfb-node-${step.kind}${selected ? ' wfb-node-selected' : ''}${step.informational ? ' wfb-node-info' : ''}${dim ? ' wfb-node-dim' : ''}`}>
+    <div className={`wfb-node${selected ? ' is-selected' : ''}${step.informational ? ' is-info' : ''}${dim ? ' is-dim' : ''}`}>
       <Handle type="target" position={Position.Left} className="wfb-handle" />
-      <div className="wfb-node-title"><span className="wfb-node-icon" title={KIND_WORDS[step.kind]}>{KIND_ICON[step.kind]}</span><span className="wfb-node-text">{step.title}</span></div>
+      <div className="wfb-node-title"><Icon name={KIND_ICON[step.kind]} label={KIND_WORDS[step.kind]} /><span className="wfb-node-text">{step.title}</span></div>
       <div className="wfb-node-meta">
-        <span className="wfb-node-role">{role ?? (step.informational ? 'Informational' : 'No responsible role')}</span>
-        {step.deadline && <ClockCircleOutlined title="Has a deadline" />}
-        {flagged && <span className="wfb-node-flag" title="Not confirmed">?</span>}
-        {exits.length > 0 && <span className="wfb-node-exit" title={`Next: ${exits.join(', ')}`}><ArrowRightOutlined /></span>}
+        <span className="wfb-node-role">{role ?? (step.informational ? 'Only shown' : 'Nobody responsible')}</span>
+        {step.deadline && <Icon name="late" label="Has a deadline" />}
+        {flagged && <Icon name="warning" label="Not confirmed" className="wfb-node-flag" />}
+        {exits.length > 0 && <Icon name="next" label={`Goes on in another phase: ${exits.join(', ')}`} />}
       </div>
       <Handle type="source" position={Position.Right} className="wfb-handle" />
     </div>
@@ -48,19 +50,18 @@ const LaneBand = memo(function LaneBand({ data }: NodeProps<BandNode>) {
   return <div className="wfb-lane"><span className="wfb-lane-name">{data.title}</span></div>;
 });
 const PhaseHead = memo(function PhaseHead({ data }: NodeProps<BandNode>) {
-  return <div className="wfb-phase-head"><strong>{data.title}</strong>{data.sub && <span>{data.sub}</span>}</div>;
+  return <div className="wfb-phase-head"><b>{data.title}</b>{data.sub && <span>{data.sub}</span>}</div>;
 });
 const nodeTypes = { step: StepBox, lane: LaneBand, phase: PhaseHead };
 
-interface Layout { nodes: AnyNode[]; edges: Edge[]; lanes: Array<{ key: string; y: number; h: number }>; phases: Array<{ key: string; x: number; cols: number }> }
+interface Layout { width: number; nodes: AnyNode[]; edges: Edge[]; lanes: Array<{ key: string; y: number; h: number }>; phases: Array<{ key: string; x: number; cols: number }> }
 
-function buildLayout(body: WorkflowBody, shown: string[], subject: string, search: string): Layout {
+function buildLayout(body: WorkflowBody, shown: string[], subject: string, words: Words, found: ((s: StepDef) => boolean) | null): Layout {
   const phases = body.phases.filter((p) => shown.includes(p.key)).sort((a, b) => a.n - b.n);
   const steps = body.steps.filter((s) => shown.includes(s.phase));
   const visible = new Set(steps.map((s) => s.key));
   const roles = new Map(body.responsibilities.map((r) => [r.key, r.label]));
   const titles = new Map(body.steps.map((s) => [s.key, s.title]));
-  const term = search.trim().toLowerCase();
 
   // Place each step in its phase: column and row come from its saved position; steps without one go after the others.
   const cell = new Map<string, { col: number; row: number }>();
@@ -98,35 +99,35 @@ function buildLayout(body: WorkflowBody, shown: string[], subject: string, searc
   const nodes: AnyNode[] = [];
   for (const lane of lanes) {
     const def = body.lanes.find((l) => l.key === lane.key)!;
-    nodes.push({ id: `lane:${lane.key}`, type: 'lane', position: { x: 0, y: lane.y }, width, height: lane.h - 6, data: { title: def.name }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -2, className: `wfb-lane-node wfb-lane-${def.type}` });
+    nodes.push({ id: `lane:${lane.key}`, type: 'lane', position: { x: 0, y: lane.y }, width, height: lane.h - 6, data: { title: def.name }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -2, className: `wfb-lane-node` });
   }
   for (const phase of phaseX) {
     const def = phases.find((p) => p.key === phase.key)!;
-    nodes.push({ id: `phase:${phase.key}`, type: 'phase', position: { x: phase.x, y: 0 }, width: phase.cols * COL - (COL - NODE_W), height: HEAD_H - 10, data: { title: `${def.n}. ${def.title}`, sub: def.mode === 'ongoing' ? 'Ongoing' : def.mode === 'repeatable' ? 'Repeatable' : undefined }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -1, className: 'wfb-phase-node' });
+    nodes.push({ id: `phase:${phase.key}`, type: 'phase', position: { x: phase.x, y: 0 }, width: phase.cols * COL - (COL - NODE_W), height: HEAD_H - 10, data: { title: `${def.n}. ${def.title}`, sub: def.mode === 'once' ? undefined : MODE_WORDS[def.mode] }, draggable: false, selectable: false, connectable: false, focusable: false, zIndex: -1, className: 'wfb-phase-node' });
   }
   for (const step of steps) {
     const at = cell.get(step.key)!;
     const lane = lanes.find((l) => l.key === step.lane);
     const phase = phaseX.find((p) => p.key === step.phase)!;
-    const exits = step.next.filter((b) => !visible.has(b.to)).map((b) => titles.get(b.to) ?? b.to);
+    const exits = step.next.filter((b) => !visible.has(b.to)).map((b) => titles.get(b.to) ?? GONE);
     const flagged = !step.source.confirmed || step.source.labels.includes('TV');
-    const dim = Boolean(term) && !`${step.title} ${step.description} ${roles.get(step.role ?? '') ?? ''}`.toLowerCase().includes(term);
+    const dim = Boolean(found && !found(step));
     nodes.push({ id: step.key, type: 'step', position: { x: phase.x + at.col * COL, y: (lane?.y ?? HEAD_H) + LANE_PAD / 2 + at.row * ROW + (ROW - NODE_H) / 2 - 4 }, width: NODE_W, height: NODE_H, data: { step, role: step.roleLabel ?? roles.get(step.role ?? '') ?? null, exits, flagged, dim }, ariaLabel: `${KIND_WORDS[step.kind]}: ${step.title}` });
   }
   const edges: Edge[] = [];
   for (const step of steps) {
     step.next.forEach((branch, index) => {
       if (!visible.has(branch.to)) return;
-      const condition = branch.when ? describeConditions(subject, branch.when) : '';
-      const label = [branch.label, condition ? `if ${condition}` : branch.when ? 'on a condition' : ''].filter(Boolean).join(' · ');
+      const condition = branch.when ? words.conditions(subject, branch.when) : '';
+      const label = [branch.label, condition && !branch.label ? `if ${condition}` : ''].filter(Boolean).join(' · ');
       edges.push({
         id: `${step.key}>${index}`, source: step.key, target: branch.to, type: 'smoothstep', label: label.length > 46 ? `${label.slice(0, 44)}…` : label || undefined,
         className: `wfb-edge wfb-edge-${branch.kind}`, markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 }, interactionWidth: 18, data: { step: step.key, index },
-        ariaLabel: `Arrow from ${step.title} to ${titles.get(branch.to) ?? branch.to}${branch.label ? `, ${branch.label}` : ''}`,
+        ariaLabel: `Arrow from ${step.title} to ${titles.get(branch.to) ?? GONE}${branch.label ? `, ${branch.label}` : ''}`,
       });
     });
   }
-  return { nodes, edges, lanes, phases: phaseX };
+  return { width, nodes, edges, lanes, phases: phaseX };
 }
 
 function useColorMode(): 'light' | 'dark' {
@@ -140,18 +141,15 @@ function useColorMode(): 'light' | 'dark' {
   return mode;
 }
 
-export function FlowCanvas() {
+export function FlowCanvas({ phase, found, onPhase }: { phase: string | null; found: ((s: StepDef) => boolean) | null; onPhase: (key: string) => void }) {
   const editor = useEditor();
-  const { body, readOnly, subject } = editor;
+  const { body, readOnly, subject, words } = editor;
   const { message } = App.useApp();
   const colorMode = useColorMode();
-  const big = body.steps.length > 60;
-  const sortedPhases = useMemo(() => [...body.phases].sort((a, b) => a.n - b.n), [body.phases]);
-  const [phaseFilter, setPhaseFilter] = useState<string[]>(() => (big ? sortedPhases.slice(0, 1).map((p) => p.key) : []));
-  const [search, setSearch] = useState('');
+  const frame = useRef<HTMLDivElement>(null);
   const [branch, setBranch] = useState<{ step: string; index: number } | null>(null);
-  const shown = useMemo(() => (phaseFilter.length ? phaseFilter.filter((k) => body.phases.some((p) => p.key === k)) : body.phases.map((p) => p.key)), [phaseFilter, body.phases]);
-  const layout = useMemo(() => buildLayout(body, shown, subject, search), [body, shown, subject, search]);
+  const shown = useMemo(() => (phase ? [phase] : body.phases.map((p) => p.key)), [phase, body.phases]);
+  const layout = useMemo(() => buildLayout(body, shown, subject, words, found), [body, shown, subject, words, found]);
   const [nodes, setNodes] = useState<AnyNode[]>(layout.nodes);
   useEffect(() => { setNodes(layout.nodes); }, [layout]);
   const onNodesChange: OnNodesChange<AnyNode> = useCallback((changes) => setNodes((current) => changes.applyTo(current)), []);
@@ -167,7 +165,7 @@ export function FlowCanvas() {
     const col = Math.max(0, Math.round((node.position.x - phase.x) / COL));
     const row = Math.max(0, Math.round((node.position.y - lane.y - LANE_PAD / 2) / ROW));
     if (col === (step.layout?.col ?? -1) && row === (step.layout?.row ?? 0) && lane.key === step.lane) { setNodes(layout.nodes); return; }
-    if (lane.key !== step.lane) message.info(`Moved to lane “${body.lanes.find((l) => l.key === lane.key)?.name ?? lane.key}”`);
+    if (lane.key !== step.lane) message.info(`Moved to lane “${body.lanes.find((l) => l.key === lane.key)?.name ?? ''}”`);
     void editor.savePart('steps', { ...step, lane: lane.key, layout: { col, row } });
   }, [body.lanes, body.steps, editor, layout, message]);
 
@@ -179,37 +177,12 @@ export function FlowCanvas() {
     void editor.savePart('steps', { ...from, next }).then((ok) => { if (ok) setBranch({ step: from.key, index: next.length - 1 }); });
   }, [body.steps, editor, message]);
 
-  const legend = (
-    <div className="wfb-legend" aria-label="Legend">
-      {(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((kind) => <span key={kind} className="wfb-legend-item"><span className={`wfb-legend-dot wfb-node-${kind}`}>{KIND_ICON[kind]}</span>{KIND_WORDS[kind]}</span>)}
-      <span className="wfb-legend-item"><span className="wfb-legend-line" />Next</span>
-      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-loop" />Loop back</span>
-      <span className="wfb-legend-item"><span className="wfb-legend-line wfb-legend-ref" />Reference</span>
-      <span className="wfb-legend-item"><span className="wfb-node-flag">?</span>{SOURCE_LABELS.TV.text}</span>
-    </div>
-  );
+  const exits = useMemo(() => (phase ? [...new Set(body.steps.filter((s) => s.phase === phase).flatMap((s) => s.next.map((b) => body.steps.find((x) => x.key === b.to)?.phase)))].filter((k): k is string => Boolean(k) && k !== phase) : []), [body.steps, phase]);
 
   return (
-    <div className="wfb-flow-wrap">
-      <div className="wfb-bar">
-        <Select
-          mode="multiple" allowClear maxTagCount="responsive" className="wfb-phase-filter" placeholder="Phases" aria-label="Phases shown" value={phaseFilter} onChange={setPhaseFilter}
-          options={sortedPhases.map((p) => ({ value: p.key, label: `${p.n}. ${p.title} (${body.steps.filter((s) => s.phase === p.key).length})` }))} showSearch={{ optionFilterProp: 'label' }}
-        />
-        {phaseFilter.length === 1 && (
-          <Space.Compact>
-            <Button aria-label="Previous phase" disabled={sortedPhases[0]?.key === phaseFilter[0]} onClick={() => { const i = sortedPhases.findIndex((p) => p.key === phaseFilter[0]); if (i > 0) setPhaseFilter([sortedPhases[i - 1]!.key]); }}>‹</Button>
-            <Button aria-label="Next phase" disabled={sortedPhases[sortedPhases.length - 1]?.key === phaseFilter[0]} onClick={() => { const i = sortedPhases.findIndex((p) => p.key === phaseFilter[0]); if (i < sortedPhases.length - 1) setPhaseFilter([sortedPhases[i + 1]!.key]); }}>›</Button>
-          </Space.Compact>
-        )}
-        {phaseFilter.length > 0 && <Button type="link" onClick={() => setPhaseFilter([])}>Show all {body.steps.length} steps</Button>}
-        <Input.Search allowClear className="wfb-flow-search" placeholder="Search steps" aria-label="Search steps" onChange={(e) => setSearch(e.target.value)} />
-        <span className="ss-toolbar-spacer" />
-        {!readOnly && <Button icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] ?? body.phases[0]?.key ?? '' })}>Add step</Button>}
-      </div>
-      {legend}
-      {!layout.nodes.some((n) => n.type === 'step') ? <Empty description="No steps">{!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => editor.newStep({ phase: shown[0] })}>Add step</Button>}</Empty> : (
-        <div className="wfb-flow" role="application" aria-label="Workflow chart">
+    <div>
+      {!layout.nodes.some((n) => n.type === 'step') ? <Nothing title="No steps" /> : (
+        <div className="wfb-flow" ref={frame} role="application" aria-label="Workflow chart">
           <ReactFlow<AnyNode, Edge>
             key={shown.join(',')}
             nodes={nodes} edges={layout.edges} nodeTypes={nodeTypes} forceColorMode={colorMode} onNodesChange={onNodesChange}
@@ -217,15 +190,19 @@ export function FlowCanvas() {
             onNodeDragStop={onDragStop} onConnect={onConnect}
             onEdgeClick={(_e, edge) => { const data = edge.data as { step: string; index: number } | undefined; if (data) setBranch(data); }}
             nodesDraggable={!readOnly} nodesConnectable={!readOnly} edgesFocusable deleteKeyCode={null} onlyRenderVisibleElements={layout.nodes.length > 80}
-            fitView fitViewOptions={{ padding: 0.08, maxZoom: 1 }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}
+            onInit={(flow) => { const wide = (frame.current?.clientWidth ?? 0) / (layout.width + 24); void flow.setViewport({ x: 12, y: 12, zoom: Math.min(1, Math.max(0.7, wide)) }); }} minZoom={0.08} maxZoom={1.6} proOptions={{ hideAttribution: true }}
           >
             <Background gap={24} />
             <Controls showInteractive={false} />
-            <MiniMap pannable zoomable nodeClassName={(node) => (node.type === 'step' ? `wfb-mini wfb-mini-${(node.data as StepData).step.kind}` : 'wfb-mini-band')} />
+            {body.steps.length > 30 && !phase && <MiniMap pannable zoomable nodeClassName={(node) => (node.type === 'step' ? 'wfb-mini' : 'wfb-mini-band')} />}
           </ReactFlow>
         </div>
       )}
-      {shown.length < body.phases.length && <Tag>Showing {shown.length} of {body.phases.length} phases</Tag>}
+      <div className="wfb-legend">
+        {(Object.keys(KIND_WORDS) as StepDef['kind'][]).map((kind) => <span key={kind}><Icon name={KIND_ICON[kind]} />{KIND_WORDS[kind]}</span>)}
+        <span><Icon name="warning" className="wfb-node-flag" />Not confirmed</span><span><i className="is-loop" />Goes back</span><span><i className="is-ref" />Only refers to</span>
+      </div>
+      {exits.length > 0 && <p className="wfb-exits">Goes on in {exits.map((key, i) => { const p = body.phases.find((x) => x.key === key); return p && <span key={key}>{i > 0 && ', '}<button type="button" className="wf-link-button" onClick={() => onPhase(key)}>{p.n}. {p.title}</button></span>; })}</p>}
       <BranchModal target={branch} onClose={() => setBranch(null)} />
     </div>
   );

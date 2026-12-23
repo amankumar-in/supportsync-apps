@@ -8,8 +8,9 @@ import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { FieldDef, ObjectDef } from '../../../lib/types';
 import { FieldInput, LookupInput, TimeInput } from '../../../platform/FieldInput';
-import { actionProblem, ActionsEditor, cleanActions, describeAction } from '../shared/ActionsEditor';
-import { cleanConditions, ConditionEditor, describeConditions } from '../shared/ConditionEditor';
+import { actionsProblem, ActionsEditor, cleanActions } from '../shared/ActionsEditor';
+import { cleanConditions, ConditionEditor, conditionProblem } from '../shared/ConditionEditor';
+import { useWords } from '../shared/words';
 import { useBuilderOptions } from '../shared/options';
 import type { Rule, RuleBody, TestResult, Trigger } from '../types';
 import { ACTION_STATUS, CATEGORIES, triggerProblem, triggerSentence, useRefreshAutomation, useRule, weekdayOptions, type RuleVersion } from './data';
@@ -101,7 +102,7 @@ function TestPanel({ object, def, body, problem }: { object: string; def: Object
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<TestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const { data: options } = useBuilderOptions();
+  const words = useWords();
   const run = async () => {
     if (!recordId) return;
     setBusy(true); setError(null); setResult(null);
@@ -128,7 +129,7 @@ function TestPanel({ object, def, body, problem }: { object: string; def: Object
             <DataTable opens={null}
               size="small" className="ss-gap-top" rowKey={(_, index) => String(index)} pagination={false} dataSource={result.conditions} scroll={{ x: 'max-content' }}
               columns={[
-                { title: 'Condition', render: (_, c) => describeConditions(object, { match: 'all', conditions: [{ field: c.field, op: c.op as never, value: c.expected }] }) },
+                { title: 'Condition', render: (_, c) => words.conditions(object, { match: 'all', conditions: [{ field: c.field, op: c.op as never, value: c.expected }] }) },
                 { title: 'Record value', render: (_, c) => <Typography.Text>{showCell(c.actual)}</Typography.Text> },
                 { title: 'Result', width: 110, render: (_, c) => (c.passed ? <span className="ss-yes"><CheckCircleFilled /> Met</span> : <span className="au-fail"><CloseCircleFilled /> Not met</span>) },
               ]}
@@ -142,7 +143,7 @@ function TestPanel({ object, def, body, problem }: { object: string; def: Object
                 icon: step.status === 'failed' ? <CloseCircleFilled className="au-fail" /> : step.status === 'skipped' ? <MinusCircleOutlined /> : <CheckCircleFilled className="au-ok" />,
                 content: (
                   <div>
-                    <Typography.Text strong>{step.index + 1}. {body.actions[step.index] ? describeAction(body.actions[step.index]!, options) : step.type}</Typography.Text>{' '}
+                    <Typography.Text strong>{step.index + 1}. {body.actions[step.index] ? words.action(object, body.actions[step.index]!) : step.type}</Typography.Text>{' '}
                     <Tag color={ACTION_STATUS[step.status]?.color} variant="filled">{ACTION_STATUS[step.status]?.label ?? step.status}</Tag>
                     <div><Typography.Text type="secondary">{step.detail}</Typography.Text></div>
                   </div>
@@ -176,6 +177,7 @@ function Versions({ versions, current, onRestore, busy }: { versions: RuleVersio
 
 export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string; initial?: RuleDraft; open: boolean; onClose: (savedId?: string) => void }) {
   const { object: getObject, option } = useMeta();
+  const words = useWords();
   const { message, modal } = App.useApp();
   const wide = Boolean(Grid.useBreakpoint().lg);
   const refresh = useRefreshAutomation();
@@ -206,15 +208,14 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
   const dirty = JSON.stringify(draft) !== saved;
   const optionLabel = (list: string | undefined, value: unknown) => option(list, value)?.label ?? String(value);
   const body = useMemo<RuleBody>(() => ({ trigger: draft.body.trigger, ...(cleanConditions(draft.body.conditions) ? { conditions: cleanConditions(draft.body.conditions) } : {}), actions: cleanActions(draft.body.actions) }), [draft.body]);
-  const firstActionProblem = draft.body.actions.map((a, i) => ({ i, p: actionProblem(a) })).find((x) => x.p);
   const problem = !draft.object ? 'Record type is required.'
     : triggerProblem(draft.body.trigger, def)
     ?? (draft.body.actions.length === 0 ? 'Add at least one action.' : null)
-    ?? (firstActionProblem ? `Action ${firstActionProblem.i + 1}: ${firstActionProblem.p}` : null);
+    ?? conditionProblem(draft.body.conditions) ?? actionsProblem(draft.body.actions);
   const nameProblem = draft.name.trim().length < 2 ? 'Rule name is required.' : null;
   const patchBody = (patch: Partial<RuleBody>) => setDraft((d) => ({ ...d, body: { ...d.body, ...patch } }));
 
-  const sentence = `${triggerSentence(draft.body.trigger, def, optionLabel)}${body.conditions ? `, if ${describeConditions(draft.object, body.conditions)}` : ''}${draft.body.actions.length ? `, then ${draft.body.actions.map((a) => { const t = describeAction(a, options.data); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; then ')}` : ''}.`;
+  const sentence = `${triggerSentence(draft.body.trigger, def, optionLabel)}${body.conditions ? `, if ${words.conditions(draft.object, body.conditions)}` : ''}${draft.body.actions.length ? `, then ${draft.body.actions.map((a) => { const t = words.action(draft.object, a); return t.charAt(0).toLowerCase() + t.slice(1); }).join('; then ')}` : ''}.`;
 
   const close = () => {
     if (!dirty) return onClose();
@@ -299,10 +300,10 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
               className="au-sections" defaultActiveKey={['when', 'if', 'then', 'test']}
               items={[
                 { key: 'when', label: <span className="au-section-title"><Tag color="blue" variant="filled">When</Tag> Trigger</span>, children: <TriggerEditor def={def} value={draft.body.trigger} kinds={kinds} onChange={(trigger) => patchBody({ trigger })} /> },
-                { key: 'if', label: <span className="au-section-title"><Tag color="gold" variant="filled">Only if</Tag> Conditions {draft.body.conditions?.conditions.length ? <Tag>{draft.body.conditions.conditions.length}</Tag> : null}</span>, children: <ConditionEditor object={draft.object} value={draft.body.conditions} onChange={(conditions) => patchBody({ conditions })} allowChanged={['record_updated', 'field_changed', 'stage_changed'].includes(draft.body.trigger.type)} emptyText="No conditions" /> },
+                { key: 'if', label: <span className="au-section-title"><Tag color="gold" variant="filled">Only if</Tag> Conditions {draft.body.conditions?.conditions.length ? <Tag>{draft.body.conditions.conditions.length}</Tag> : null}</span>, children: <ConditionEditor object={draft.object} value={draft.body.conditions} check={tried} onChange={(conditions) => patchBody({ conditions })} allowChanged={['record_updated', 'field_changed', 'stage_changed'].includes(draft.body.trigger.type)} emptyText="No conditions" /> },
                 { key: 'then', label: <span className="au-section-title"><Tag color="green" variant="filled">Then</Tag> Actions {draft.body.actions.length ? <Tag>{draft.body.actions.length}</Tag> : null}</span>, children: (
                   <>
-                    <ActionsEditor object={draft.object} value={draft.body.actions} onChange={(actions) => patchBody({ actions })} context="rule" />
+                    <ActionsEditor object={draft.object} value={draft.body.actions} onChange={(actions) => patchBody({ actions })} context="rule" check={tried} />
                     <Typography.Paragraph type="secondary" className="au-hint ss-gap-top">Rules never sign forms, tick attestations, verify member answers, clear holds, or release claims. Those need a person.</Typography.Paragraph>
                   </>
                 ) },

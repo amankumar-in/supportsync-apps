@@ -91,6 +91,9 @@ function same(a: unknown, b: unknown): boolean {
   return compare(a, b) === 0;
 }
 
+/** A value (or one value of a list) is one of the values asked for. */
+const among = (actual: unknown, wanted: unknown) => (Array.isArray(wanted) ? wanted : [wanted]).some((w) => same(actual, w) || (Array.isArray(actual) && actual.some((v) => same(v, w))));
+
 function resolveValue(value: unknown, scope: Scope, options: EvalOptions): unknown {
   if (value === '$today') return options.today;
   if (value === '$me' || value === 'me') return options.me ?? value;
@@ -142,8 +145,8 @@ export function evaluateCondition(condition: Condition, scope: Scope, options: E
       return (!from || day >= from) && (!to || day <= to);
     }
     case 'changed': return Boolean(change);
-    case 'changed_to': return Boolean(change) && same(change!.to, expected);
-    case 'changed_from': return Boolean(change) && same(change!.from, expected);
+    case 'changed_to': return Boolean(change) && among(change!.to, expected);
+    case 'changed_from': return Boolean(change) && among(change!.from, expected);
     default: return false;
   }
 }
@@ -256,8 +259,8 @@ export function matchesTrigger(trigger: Trigger, event: TriggerEvent, stageField
       // On create, a field "changes" from empty to its first value.
       const change = event.type === 'created' ? (isEmpty(event.record[trigger.field]) ? undefined : { from: null, to: event.record[trigger.field] }) : event.changes[trigger.field];
       if (!change || (event.type !== 'created' && event.type !== 'updated')) return false;
-      if (trigger.to !== undefined && !same(change.to, trigger.to)) return false;
-      if (trigger.from !== undefined && !same(change.from, trigger.from)) return false;
+      if (trigger.to !== undefined && !among(change.to, trigger.to)) return false;
+      if (trigger.from !== undefined && !among(change.from, trigger.from)) return false;
       return true;
     }
     case 'stage_changed': {

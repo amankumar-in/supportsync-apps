@@ -257,7 +257,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
       query(`select id, name from o_task_queue where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]),
       query(`select id, name from o_document_template where agency_id = $1 and deleted_at is null and coalesce(kind, '') <> 'pdf_form' and coalesce(status, '') <> 'retired' order by name`, [ctx.agency.id]),
-      query(`select key, name from wf_definition where agency_id = $1 and status = 'active' order by name`, [ctx.agency.id]), signableForms(ctx.agency.id),
+      query(`select key, name, subject_object as object from wf_definition where agency_id = $1 and status = 'active' order by name`, [ctx.agency.id]), signableForms(ctx.agency.id),
     ]);
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
