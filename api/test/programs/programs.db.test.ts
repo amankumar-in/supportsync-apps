@@ -101,6 +101,14 @@ describe.skipIf(!url)('programs and health plans', () => {
     await engine.updateRecord(ctx, 'transition_event', out.id, { follow_up_done_on: today }, { system: true }); await expect.poll(async () => (await tasks(`custody:${id2}:first`))[0]!.status).toBe('done');
   });
 
+  it('counts outreach once per attempt, as corrected, and never a contact made without consent', async () => {
+    const e = await caseIn('ecm'); const { outreachMade } = await import('../../src/modules/programs/outreach.js'); const made = () => outreachMade(db.query as any, ctx.agency.id, e.id); const before = await made();
+    const add = async (method: string, more: Record<string, unknown> = {}) => (await make('outreach_attempt', { member_id: e.member_id, episode_id: e.id, attempted_at: new Date().toISOString(), method, outcome: 'no_answer', ...more }, false)).id as string; const first = await add('phone'); const noConsent = await add('text');
+    expect(await made()).toEqual({ n: before.n + 2, in_person: before.in_person, methods: before.methods + 2 });
+    await db.query(`update o_outreach_attempt set billable = false, not_billable_reason = 'no_contact_consent' where id = $1`, [noConsent]); const fix = await add('in_person'); await db.query(`update o_outreach_attempt set corrects_id = $2 where id = $1`, [fix, first]);
+    expect(await made()).toEqual({ n: before.n + 1, in_person: before.in_person + 1, methods: before.methods + 1 });
+  });
+
   describe('county referrals', () => {
     let m: any; let r: any; let sessions: string[] = [];
     it('is used only after a person compared it with the original, and a change is a new version', async () => {
