@@ -31,6 +31,11 @@ describe.skipIf(!url)('claims sent by hand', () => {
     await expect(t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'returned', on: day })).rejects.toThrow('Reason is required');
     const back = await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'returned', on: day, reason: 'Provider not found.' });
     expect(back.claim.status).toBe('rejected'); expect(back.work_item).toMatchObject({ type: 'rejection', claim_id: claim.id, status: 'open' });
+    // Sent again by hand, the follow-up stays open until the payer accepts the claim, and then it closes.
+    await t.claims.returnToDraft(t.ctx, claim.id, 'ZZTEST again'); await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked', payerFixed: 'ZZTEST provider added by the payer' }); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', confirmation: 'ZZTEST receipt 2' });
+    expect(await t.read('work_item', back.work_item.id)).toMatchObject({ status: 'open' }); const second = await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'accepted', on: day, payer_claim_number: 'ZZTEST901' });
+    expect(second.claim.status).toBe('accepted'); expect(await t.read('work_item', back.work_item.id)).toMatchObject({ status: 'resolved', outcome_code: 'accepted' });
+    const again = await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'returned', on: day, reason: 'Provider not found.' }); expect(again.claim.status).toBe('rejected');
     await t.useRoute(t.payer.id, 'direct_edi'); await t.claims.returnToDraft(t.ctx, claim.id, 'ZZTEST fixing'); expect(await way(claim.id)).toEqual({ way: 'edi_837p', because: null });
     await expect(t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' })).rejects.toThrow('Nothing on this claim changed');
     await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked', payerFixed: 'ZZTEST provider added by the payer' });

@@ -4,6 +4,11 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
 .ss-full { width: 100%; }
 .ss-num { font-variant-numeric: tabular-nums; }
+.ss-duration { display: flex; gap: var(--ss-8); }
+.ss-duration > * { flex: 1; min-width: 0; }
+/* The icon changes under the pointer; the press belongs to the star around it. */
+.ant-rate-star .anticon { pointer-events: none; }
+.ss-rating { font-size: inherit; white-space: nowrap; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
@@ -236,7 +241,7 @@ th.ls-own, td.ls-own { min-width: 9rem; }
 @media (max-width: 991px) {
   .ss-setup { grid-template-columns: minmax(0, 1fr); }
   .ss-setup-nav { position: static; }
-  .ss-list-search { flex: 1 1 200px; width: auto; }
+  .ss-list-search { flex: 1 1 140px; width: auto; }
   .ss-option-row { grid-template-columns: 28px minmax(0, 1fr) 90px 32px; }
   .ss-option-row .ss-hide-mobile { display: none; }
 }
@@ -296,6 +301,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table-tbody > tr > td { border-bottom-color: var(--ss-line); }
 .ant-table-wrapper .ant-table-tbody > tr.ant-table-row > td { height: 40px; }
 .ant-table-wrapper .ant-table-container { border-radius: 0; }
+/* In a dialog or a drawer a table stands on their color, which in the dark look is lighter than the page. */
+:is(.ant-modal, .ant-drawer) .ant-table-wrapper :is(.ant-table, .ant-table-thead > tr > :is(th, td)) { background: transparent; }
 .ss-row-link, .ant-table-wrapper .ant-table-tbody > tr > td a.ss-row-link { font-weight: 600; color: var(--ss-ink); }
 .ss-row-link:hover { color: var(--ant-color-link); text-decoration: underline; text-underline-offset: 3px; }
 
@@ -321,6 +328,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
 .ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
 .ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+/* A label over its value stands close to it, and well away from the value above. */
+.ant-descriptions tr > th.ant-descriptions-item { padding-bottom: 0 !important; }
+.ant-descriptions tr:has(> th.ant-descriptions-item) + tr > td.ant-descriptions-item { padding-bottom: var(--ss-16) !important; }
 .ss-highlight-label, .ss-record-kind, .ant-statistic .ant-statistic-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-tertiary); }
 .ant-statistic .ant-statistic-content, .ss-stat-value { font-weight: 600; color: var(--ss-ink); font-variant-numeric: tabular-nums; }
 .ant-divider-horizontal.ant-divider-with-text { font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
@@ -517,6 +527,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 .ss-card-title { display: none; }
 .ss-stack .ss-card-title { display: block; margin-bottom: 2px; font-size: var(--ss-text-section); font-weight: 600; color: var(--ant-color-text); }
+/* The card already carries the member's name as its title. */
+.ss-stack .ss-card-repeat { display: none; }
 .ss-stack .ss-has-card-title .ss-row-link { font-weight: 500; font-size: var(--ss-text-small); }
 /* A row of a record list shows the name and the first facts; the full record is one tap away. */
 .ss-list .ss-stack tbody > tr > td[data-place='value']:nth-child(n+9) { display: none; }
@@ -655,6 +667,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 /* A switch, a tick box and a row of buttons always hold an answer: there is nothing optional to say. A long label keeps the word beside it. */
 .ant-form-item:has(.ant-switch, .ant-radio-group, .ant-checkbox-wrapper) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
 .ant-form-item .ant-form-item-label > label { display: inline-block; height: auto; }
+/* The room the library keeps for a colon that is never shown sends a label that just fits to a second line. */
+.ant-form-vertical .ant-form-item-label > label::after { display: none; }
 /* A finger needs more than the drawing of a switch. */
 @media (pointer: coarse) { .ant-switch::after { content: ''; position: absolute; inset: -11px -6px; } }
 /* On a phone a row of steps shows the numbers and the name of the one you are on. */

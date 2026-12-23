@@ -4,6 +4,7 @@
 // without member names or notes) unless the person turned "send details" on for the connection.
 // SupportSync stays the record for appointments: an edit made outside never moves an appointment. It becomes a proposed
 // change that a person accepts or turns down (outside-changes.ts).
+import { createHash } from 'node:crypto';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
 import { inAgency } from '../../../db/scope.js';
@@ -71,6 +72,8 @@ registerTables(async () => {
   await query(`create index if not exists calendar_sync_link_external_idx on calendar_sync_link (connection_id, external_id)`);
   // Which outside calendar the entry is in (empty means the connection's main one), and whether it waits for an answer.
   await query(`alter table calendar_sync_link add column if not exists external_calendar_id text, add column if not exists waiting boolean not null default false`);
+  // A fingerprint of what the outside calendar has from us. `synced_at` is the version of our entry it came from. Empty: the outside entry may differ, so the next change goes out whatever it is.
+  await query(`alter table calendar_sync_link add column if not exists sent text`);
 });
 
 export function providers(ctx: Ctx): Array<{ provider: string; name: string; available: boolean; allowed: boolean }> {
@@ -296,10 +299,12 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
   const ctx = userCtx(agency, user);
   const tokens = await freshTokens(connection, adapter);
   const externalCalendar = connection.external_calendar_id;
-  const links = () => query<{ event_id: string; external_id: string; etag: string | null; synced_at: Date; external_calendar_id: string | null; waiting: boolean }>(`select event_id, external_id, etag, synced_at, external_calendar_id, waiting from calendar_sync_link where connection_id = $1`, [connection.id]);
-  const link = async (eventId: string, externalId: string, etag: string | null | undefined, from: string = externalCalendar) => {
-    await query(`insert into calendar_sync_link (connection_id, event_id, external_id, etag, synced_at, external_calendar_id) values ($1,$2,$3,$4,$5,$6)
-                 on conflict (connection_id, event_id) do update set external_id = excluded.external_id, etag = excluded.etag, synced_at = excluded.synced_at, waiting = false`, [connection.id, eventId, externalId, etag ?? null, new Date(now().getTime() + 1000), from]);
+  const links = () => query<{ event_id: string; external_id: string; etag: string | null; synced_at: Date; external_calendar_id: string | null; waiting: boolean; sent: string | null }>(`select event_id, external_id, etag, synced_at, external_calendar_id, waiting, sent from calendar_sync_link where connection_id = $1`, [connection.id]);
+  const bodyOf = (row: EventRow) => localToExternal(row, agency.timezone, connection.push_details && outsideDetailAllowed(agency), `${publicBaseUrl()}/calendar/day/${localDate(row.start_at, row.time_zone || agency.timezone)}`);
+  const print = (row: EventRow) => createHash('sha256').update(JSON.stringify(bodyOf(row))).digest('hex');
+  const link = async (row: EventRow, externalId: string, etag: string | null | undefined, from: string, same: boolean) => {
+    await query(`insert into calendar_sync_link (connection_id, event_id, external_id, etag, synced_at, external_calendar_id, sent) values ($1,$2,$3,$4,$5,$6,$7)
+                 on conflict (connection_id, event_id) do update set external_id = excluded.external_id, etag = excluded.etag, synced_at = excluded.synced_at, waiting = false, sent = excluded.sent`, [connection.id, row.id, externalId, etag ?? null, row.updated_at, from, same ? print(row) : null]);
   };
   const localRow = async (id: string) => (await query<EventRow>(`select * from ${TABLE} where id = $1 and agency_id = $2`, [id, agency.id]))[0] ?? null;
   /** An appointment was moved or deleted outside. It stays as it is here; the staff member is asked. `occurrence` names one visit of a series. */
@@ -368,7 +373,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
           if (existing.kind === 'appointment') {
             // Our own newer change has yet to go out, and will replace what is outside.
             if (existing.updated_at > known!.synced_at) { await query(`update calendar_sync_link set etag = $3 where connection_id = $1 and event_id = $2`, [connection.id, existing.id, e.etag ?? null]); result.skipped++; continue; }
-            await link(existing.id, e.id, e.etag, source.id);
+            await link(existing, e.id, e.etag, source.id, false);
             // Only a different time matters.
             if (start && end && (start.getTime() !== existing.start_at.getTime() || end.getTime() !== existing.end_at.getTime())) await propose(existing, 'moved', { start, end });
             else if (known!.waiting) await withdraw(existing.id);
@@ -378,7 +383,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
           // Our own entry went out as "Busy" with no details, so only its time and dates come back, never that title.
           const taken = ours && !(connection.push_details && outsideDetailAllowed(agency)) ? Object.fromEntries(Object.entries(fields).filter(([k]) => ['all_day', 'start_at', 'end_at', 'start_date', 'end_date', 'rrule', 'exdates'].includes(k))) : ours ? Object.fromEntries(Object.entries(fields).filter(([k]) => !['attendees', 'telehealth_url', 'time_zone'].includes(k))) : fields;
           await updateRecord(ctx, 'calendar_event', existing.id, taken, { system: true, reason: changedOutside });
-          await link(existing.id, e.id, e.etag, source.id);
+          await link((await localRow(existing.id))!, e.id, e.etag, source.id, true);
         } else {
           const extra: Record<string, unknown> = {};
           if (e.recurringEventId) {
@@ -395,8 +400,8 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
             ...fields, ...extra, kind: 'event', calendar_id: connection.calendar_id, staff_id: user.id, organizer_id: user.id, owner_id: user.id, status: 'scheduled',
             visibility: 'private', use_default_reminders: false, external_source: adapter.provider, external_id: e.id, external_etag: e.etag ?? null,
           }, { system: true });
-          await link(created.id, e.id, e.etag, source.id);
-          byExternal.set(e.id, { event_id: created.id, external_id: e.id, etag: e.etag ?? null, synced_at: now(), external_calendar_id: source.id, waiting: false });
+          await link((await localRow(created.id))!, e.id, e.etag, source.id, true);
+          byExternal.set(e.id, { event_id: created.id, external_id: e.id, etag: e.etag ?? null, synced_at: now(), external_calendar_id: source.id, waiting: false, sent: null });
         }
         result.pulled++;
       } catch (error) {
@@ -428,12 +433,14 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
             const series = linked.get(row.series_id);
             const master = series ? await localRow(row.series_id) : null; const from = known?.external_calendar_id ?? externalCalendar;
             const id = known?.external_id ?? (series && row.original_start > now() && await adapter.occurrenceId?.(tokens, from, series.external_id, row.original_start, master?.all_day === true, master?.time_zone || agency.timezone));
-            if (id) { await adapter.remove(tokens, from, id); await link(row.id, id, 'removed', from); result.removed++; }
+            if (id) { await adapter.remove(tokens, from, id); await link(row, id, 'removed', from, false); result.removed++; }
             continue;
           }
           if (known) { await adapter.remove(tokens, known.external_calendar_id ?? externalCalendar, known.external_id); await query(`delete from calendar_sync_link where connection_id = $1 and event_id = $2`, [connection.id, row.id]); result.removed++; }
           continue;
         }
+        // Saved again here, with nothing that the outside calendar shows: it is not sent a second time.
+        if (known?.sent && row.updated_at > known.synced_at && known.sent === print(row)) { await query(`update calendar_sync_link set synced_at = $3 where connection_id = $1 and event_id = $2`, [connection.id, row.id, row.updated_at]); continue; }
         // Waiting for a person to answer a change made outside: nothing is written over it, until someone changes the entry here.
         if (known?.waiting && !gone) {
           if (row.updated_at <= known.synced_at) continue;
@@ -442,7 +449,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
         if (known && row.updated_at <= known.synced_at) continue;
         // Entries that came from the outside calendar are only sent back when they were changed here.
         if (!known && row.external_source === adapter.provider) continue;
-        const body = localToExternal(row, agency.timezone, connection.push_details && outsideDetailAllowed(agency), `${publicBaseUrl()}/calendar/day/${localDate(row.start_at, row.time_zone || agency.timezone)}`);
+        const body = bodyOf(row);
         const target = known?.external_calendar_id ?? externalCalendar;
         if (row.series_id && row.original_start) {
           const series = linked.get(row.series_id);
@@ -451,11 +458,11 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
           // The occurrence is gone outside for good (Microsoft cannot bring one back), so the visit goes out as an entry of its own.
           if (!id && !series) { result.skipped++; continue; }
           const saved = id ? await adapter.patch(tokens, target, id, { ...body, recurrence: undefined }) : await adapter.insert(tokens, target, { ...body, recurrence: undefined });
-          await link(row.id, saved.id, saved.etag, target);
+          await link(row, saved.id, saved.etag, target, true);
         } else {
           const saved = known ? await adapter.patch(tokens, target, known.external_id, body) : await adapter.insert(tokens, externalCalendar, body);
-          await link(row.id, saved.id, saved.etag, target);
-          linked.set(row.id, { event_id: row.id, external_id: saved.id, etag: saved.etag ?? null, synced_at: now(), external_calendar_id: target, waiting: false });
+          await link(row, saved.id, saved.etag, target, true);
+          linked.set(row.id, { event_id: row.id, external_id: saved.id, etag: saved.etag ?? null, synced_at: row.updated_at, external_calendar_id: target, waiting: false, sent: null });
           if (row.rrule && adapter.removedDatesApart) {
             const zone = row.time_zone || agency.timezone;
             for (const key of row.exdates ?? []) {

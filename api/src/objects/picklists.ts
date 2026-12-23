@@ -48,6 +48,7 @@ list('opportunity_pipeline', 'Opportunity pipeline', [c('partnerships', 'Partner
 list('opportunity_type', 'Opportunity type', ['Plan contract', 'Referral partnership', 'Grant', 'County contract', 'Program expansion', 'Renewal', 'Other']);
 list('lost_reason', 'Lost reason', ['No response', 'Chose another provider', 'Not eligible', 'Funding not available', 'Timing', 'Capacity', 'Other']);
 list('campaign_type', 'Campaign type', ['Outreach event', 'Email', 'Text message', 'Mailer', 'Health fair', 'Provider visit', 'Webinar', 'Social media', 'Other']);
+list('campaign_response', 'Campaign status of a person', [c('added', 'Added', 'default'), c('invited', 'Invited', 'blue'), c('responded', 'Responded', 'green'), c('attended', 'Attended', 'green'), c('declined', 'Declined', 'default')], true);
 list('campaign_status', 'Campaign status', [c('planned', 'Planned'), c('active', 'Active', 'green'), c('completed', 'Completed', 'default', true), c('cancelled', 'Canceled', 'default', true)]);
 
 // ----- Programs, payers -----
@@ -91,7 +92,8 @@ list('ecm_population', 'ECM population of focus', [
   c('child_welfare', 'Children and youth involved in child welfare'), c('birth_equity', 'Birth equity: pregnant and postpartum people'),
 ], true);
 list('registry_sharing', 'Immunization registry sharing', [c('share', 'Shared with other clinicians'), c('lock', 'Locked')], true);
-list('member_group_kind', 'Group type', [c('picked', 'Picked members'), c('rules', 'Rules')], true);
+list('member_group_of', 'Group of', [c('member', 'Members'), c('contact', 'Contacts'), c('lead', 'Leads'), c('organization', 'Organizations')], true);
+list('member_group_kind', 'Group type', [c('picked', 'Picked by hand'), c('rules', 'Rules')], true);
 list('employment_status', 'Employment status', ['Employed full time', 'Employed part time', 'Self-employed', 'Looking for work', 'Not working', 'Unable to work', 'Student', 'Retired']);
 list('episode_stage', 'Stage', [c('referral', 'Referral', 'blue'), c('outreach', 'Outreach', 'gold'), c('enrolled', 'Enrolled', 'green'), c('closing', 'Closing', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('referral_type', 'Referral type', [c('community', 'Community referral'), c('plan', 'Identified by the plan')], true);
@@ -120,7 +122,8 @@ list('closure_reason', 'Reason services ended', [
 ], true);
 
 // ----- Notes and tasks -----
-list('note_type', 'Note type', ['Outreach', 'Care coordination', 'Assessment', 'Care plan', 'Home visit', 'Phone contact', 'Collateral contact', 'Transition of care', 'Crisis', 'Group session', 'Supervision', 'Administrative', 'Other']);
+// The contact types of the owner's list (CLIN-017). The stored values of the earlier names are kept; an agency renames, adds or retires types in Picklists.
+list('note_type', 'Note type', [c('outreach', 'Outreach attempt'), c('successful_outreach', 'Successful outreach'), c('assessment', 'Assessment work'), c('care_plan', 'Care plan work'), c('care_coordination', 'Provider coordination'), c('accompaniment', 'Accompaniment'), c('transition_of_care', 'Transition support'), c('collateral_contact', 'Collateral contact'), c('member_engagement', 'Member engagement'), c('home_visit', 'Home visit'), c('phone_contact', 'Phone contact'), c('crisis', 'Crisis'), c('group_session', 'Group session'), c('supervision', 'Supervision'), c('administrative', 'Administrative'), c('other', 'Other')]);
 list('note_status', 'Note status', [c('draft', 'Draft', 'default'), c('pending_cosign', 'Pending co-signature', 'gold'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan'), c('superseded', 'Superseded', 'default'), c('entered_in_error', 'Entered in error', 'red'), c('closed_unsigned', 'Closed, never signed', 'default')], true);
 list('ecm_core_service', 'ECM core service', [c('outreach', 'Outreach and engagement'), c('assessment', 'Comprehensive assessment and care management plan'), c('coordination', 'Enhanced coordination of care'), c('health_promotion', 'Health promotion'), c('transitional', 'Comprehensive transitional care'), c('family_supports', 'Member and family supports'), c('community_referral', 'Coordination of and referral to community and social support services')], true);
 list('task_status', 'Task status', [c('open', 'To do', 'blue'), c('in_progress', 'In progress', 'gold'), c('waiting', 'Waiting', 'orange'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)]);

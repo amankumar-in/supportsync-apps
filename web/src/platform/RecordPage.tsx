@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Collapse, Descriptions, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Collapse, Descriptions, Result, Skeleton, Tabs, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -7,19 +7,20 @@ import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
+import { belongsTo } from '../lib/belongs';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Side } from '../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
+import { Changes, type HistoryEntry } from './Changes';
 import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
 import { RecordForm } from './RecordForm';
 
-interface HistoryEntry { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
 
@@ -30,42 +31,21 @@ export function RecordHistory({ object, id }: { object: string; id: string }) {
   return def ? <HistoryTab def={def} id={id} /> : null;
 }
 
+const ACTION: Record<string, string> = { create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', activity: 'Activity added', export: 'Exported', sign: 'Signed', submit: 'Submitted' };
+/** Content that only the record's own screen shows. */
+const OWN_SCREEN: Record<string, { to: (id: string) => string; label: string }> = { form_response: { to: (id) => `/forms/responses/${id}`, label: 'Open the form' } };
 function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
-  const { option, personName } = useMeta();
-  const { data, isLoading } = useQuery({ queryKey: ['history', def.key, id], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/${def.key}/${id}/history`) });
-  const show = (field: FieldDef | undefined, value: unknown): string => {
-    if (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length)) return 'Empty';
-    if (!field) return String(value);
-    if (field.type === 'picklist') return option(field.picklist, value)?.label ?? String(value);
-    if (field.type === 'multipicklist') return (value as string[]).map((v) => option(field.picklist, v)?.label ?? v).join(', ');
-    if (field.type === 'user') return personName(value);
-    if (field.type === 'boolean') return value ? 'Yes' : 'No';
-    if (field.type === 'lookup') return 'Record';
-    return Array.isArray(value) ? value.join(', ') : String(value);
-  };
-  const actionLabel: Record<string, string> = { create: 'Created', update: 'Updated', delete: 'Deleted', restore: 'Restored', activity: 'Timeline entry', export: 'Exported' };
+  const { data, isLoading, refetch } = useQuery({ queryKey: ['history', def.key, id], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/${def.key}/${id}/history`) }); const own = OWN_SCREEN[def.key];
   if (isLoading) return <Skeleton active />;
-  const rows = (data?.entries ?? []).flatMap((entry) => {
-    const changes = Object.entries(entry.changes ?? {});
-    if (!changes.length) return [{ key: `${entry.id}`, entry, field: null as string | null, from: '', to: '' }];
-    return changes.map(([key, change]) => {
-      const field = def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
-      return { key: `${entry.id}-${key}`, entry, field: field?.label ?? key, from: show(field, change.from), to: show(field, change.to) };
-    });
-  });
+  if (!data) return <Nothing title="The history could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />;
+  if (!data.entries.length) return <Nothing title="No changes yet" />;
   return (
-    <DataTable opens={null}
-      size="small" rowKey="key" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-      locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> }}
+    <DataTable<HistoryEntry> opens={null} size="small" rowKey="id" dataSource={data.entries} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
       columns={[
-        { title: 'Date and time', width: 190, render: (_, row) => formatDateTime(row.entry.at) },
-        { title: 'User', width: 170, render: (_, row) => row.entry.user_name ?? 'System' },
-        { title: 'Action', width: 130, render: (_, row) => <Tag>{actionLabel[row.entry.action] ?? row.entry.action}</Tag> },
-        { title: 'Field', dataIndex: 'field', render: (value: string | null, row) => value ?? row.entry.summary ?? '' },
-        { title: 'From', dataIndex: 'from', render: (v: string) => <Typography.Text type="secondary">{v}</Typography.Text> },
-        { title: 'To', dataIndex: 'to' },
-      ]}
-    />
+        { title: 'Date and time', key: 'at', render: (_, e) => <span className="ss-keep">{formatDateTime(e.at)}</span> },
+        { title: 'User', key: 'user', render: (_, e) => e.user_name ?? 'System' },
+        { title: 'Change', key: 'change', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
+      ]} />
   );
 }
 
@@ -74,7 +54,7 @@ function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; sai
   const { can } = useMeta(); const [all, setAll] = useState(false);
   // A link the software made to a record this person's role cannot open is left out.
   const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
-  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+  const filled = (f: FieldDef) => { const v = def.kept && record[f.key] === false ? null : record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
   const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
@@ -101,7 +81,7 @@ function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; sai
           />
         ),
       }))}
-    />{empty > 0 && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
+    />{empty > 0 && !def.kept && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
   );
 }
 
@@ -162,8 +142,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     );
   }
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
@@ -205,22 +185,22 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   });
 
   // Any record about a person, a partner or money can hold files, the way Salesforce records have Files.
-  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden;
+  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden && !def.addOnly;
 
   // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
   return (
     <div className="ss-page ss-record">
       <Head
-        back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
-        about={own?.about ?? (number && number !== record._name ? `${def.label} ${number}` : def.label)}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
+        about={own?.about ?? (number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
@@ -246,7 +226,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly ? own.shown ?? [] : undefined} /> },
+            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly || def.kept ? own?.shown ?? [] : undefined} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),

@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -586,7 +587,9 @@ export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, c
   for (const entry of entries) {
     const token = randomBytes(18).toString('base64url');
     const pseudo = { id: null, start_at: start, end_at: end, all_day: false, confirm_token: null, location_type: slot.location_type ?? null, address: null } as unknown as EventRow;
-    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: `${publicBaseUrl()}/offer/${token}`, notAfter: start });
+    // A member who has an account signs in before the time is shown (PORT-141).
+    const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, entry.member_id]);
+    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start });
     if (!sent.queued) { results.push({ waitlist_entry_id: entry.id, offered: false, reason: sent.reason }); continue; }
     await query(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, calendar_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [ctx.agency.id, token, entry.id, entry.member_id, slotKey, start, end, slot.staff_id, slot.appointment_type_id ?? null, slot.calendar_id ?? null, JSON.stringify({ site_id: slot.site_id ?? null, location_type: slot.location_type ?? null }), ctx.user.id, now()]);

@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Col, Descriptions, Drawer, Dropdown, Form, Input, Modal, Result, Row, Skeleton, Space, Tag, Typography, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router';
+import { RecordBack } from '../../platform/RecordBack';
 import { api, ApiError, download } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -17,7 +18,6 @@ import { RecordSelect } from '../calendar/shared';
 import { CalHost, useCalHost } from '../calendar/host';
 import { Side, StatusTag } from '../foster/CaseFrame';
 import type { Group, Item, PersonOn, RecordDetail, Suggestion } from './types';
-import { Back } from '../../ui/Page';
 
 const text = (e: unknown) => (e instanceof ApiError ? e.message : 'Could not save. Please try again.');
 const STATES: Record<string, [string, string | undefined]> = { added: ['Added', 'green'], updated: ['Updated', 'green'], in_chart: ['Already in the chart', undefined], left_out: ['Left out', undefined] };
@@ -45,7 +45,7 @@ function Review() {
   return (
     <div className="ss-page ss-record">
       <header className="ss-record-head">
-        <div className="ss-record-title"><Back to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
+        <div className="ss-record-title"><RecordBack record={r} to="/clinical/outside-records" label="Outside records" /><div><Typography.Title level={3} className="ss-page-title">{String(r.title)} <StatusTag list="outside_record_status" value={r.status} /></Typography.Title><Typography.Text type="secondary" className="ss-record-kind">Outside record {number}</Typography.Text></div></div>
         <div className="ss-record-actions"><Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>{live && d.member && <Button type="primary" loading={busy === 'finish'} onClick={() => void finish()}>Finish review</Button>}</div>
       </header>
       {problems.length > 0 && <Alert type="error" showIcon closable={{ onClose: () => setProblems([]) }} className="ss-gap-bottom" title={problems.length === 1 ? problems[0] : <ul className="hx-lines">{problems.map((p) => <li key={p}>{p}</li>)}</ul>} />}

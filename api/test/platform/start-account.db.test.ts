@@ -33,13 +33,18 @@ describe.skipIf(!url)('the account that serves requests', () => {
     await expect(isolation.checkServingAccount(as(`${name}_nobody`))).rejects.toThrow('could not sign in');
     // A table whose rule was loosened shows rows to nobody in particular.
     await sql(`create policy zz_open on agency for select to "${accounts.APP_ROLE}" using (true)`); try { await expect(isolation.checkServingAccount()).rejects.toThrow('Without an agency the account still sees rows in: agency'); } finally { await sql(`drop policy zz_open on agency`); }
-  });
+  }, 90_000);
   it('stops the start instead of going on with the first account', async () => {
     const small = await role('small', 'nocreaterole'); await sql(`grant all on schema public to ${small}`);
     const [first, none] = await Promise.all([start({ DATABASE_APP_URL: url! }, 4391), start({ DATABASE_APP_URL: as(`${name}_nobody`) }, 4392)]);
     expect(first.code, first.said.slice(-600)).toBe(1); expect(first.said).toContain('The server did not start, because the database would not keep agencies apart.'); expect(first.said).not.toContain('Server listening');
     expect(none.code).toBe(1); expect(none.said).toContain('does not exist on the database server'); expect(none.said).not.toContain('Server listening');
   }, 90_000);
+  it('starts again and again with a first account that may make accounts and is no superuser', async () => {
+    const first = await role('maker', 'createrole'); const base = `${name}_db`; await sql(`create database ${base} owner ${first}`); const own = new URL(as(first)); own.pathname = `/${base}`;
+    try { for (const [n, port] of [[1, 4394], [2, 4395]] as const) { const r = await start({ DATABASE_URL: own.toString() }, port); expect(r.code, `start ${n}: ${r.said.slice(-600)}`).toBeNull(); const p = running.at(-1)!; p.kill(); await new Promise((done) => (p.exitCode !== null || p.signalCode ? done(null) : p.once('exit', done))); } }
+    finally { await sql(`drop database if exists ${base} with (force)`); for (const r of [`${base}_app`, `${base}_app_system`]) await sql(`drop role if exists ${r}`); }
+  }, 180_000);
   it('serves on the limited account alone once it runs', async () => {
     const ok = await start({}, 4393); expect(ok.code, ok.said.slice(-800)).toBeNull(); expect((await fetch('http://127.0.0.1:4393/api/session')).status).toBeLessThan(500);
     const pid = running.at(-1)!.pid; expect(pid).toBeTruthy(); await new Promise((r) => setTimeout(r, 1500));

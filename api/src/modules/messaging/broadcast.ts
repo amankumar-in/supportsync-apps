@@ -16,7 +16,7 @@ import type { Purpose } from './rules.js';
 import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
 import { loadAgency } from './settings.js';
 
-export interface BroadcastInput { name?: string; audience: 'member' | 'contact' | 'lead'; channel: 'sms' | 'email'; templateId: string; filters?: ListOptions['filters']; match?: 'and' | 'or'; q?: string; throttlePerMinute?: number; scheduledAt?: string | null }
+export interface BroadcastInput { name?: string; audience: 'member' | 'contact' | 'lead'; channel: 'sms' | 'email'; templateId: string; filters?: ListOptions['filters']; match?: 'and' | 'or'; q?: string; throttlePerMinute?: number; scheduledAt?: string | null; /** The outreach campaign it counts for. */ campaignId?: string | null }
 export const BROADCAST_LIMIT = 5000;
 
 async function audience(ctx: Ctx, input: BroadcastInput): Promise<Array<{ id: string; name: string }>> {
@@ -78,7 +78,7 @@ export async function startBroadcast(ctx: Ctx, input: BroadcastInput) {
   const people = await audience(ctx, input);
   const record = await createRecord(ctx, 'broadcast', {
     name: input.name?.trim() || `${report.template.name}, ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium' }).format(at)}`, status: scheduled ? 'scheduled' : 'sending', audience: input.audience, channel: input.channel,
-    template_id: input.templateId, filters: { filters: input.filters ?? [], q: input.q ?? '' }, filter_match: input.match ?? 'and', throttle_per_minute: Math.min(600, Math.max(1, input.throttlePerMinute ?? 30)), scheduled_at: scheduled?.toISOString() ?? null,
+    template_id: input.templateId, filters: { filters: input.filters ?? [], q: input.q ?? '' }, filter_match: input.match ?? 'and', throttle_per_minute: Math.min(600, Math.max(1, input.throttlePerMinute ?? 30)), scheduled_at: scheduled?.toISOString() ?? null, campaign_id: input.campaignId ?? null,
   });
   await query(`update o_broadcast set total_count = $2, sent_count = 0, skipped_count = 0, failed_count = 0, started_at = $3 where id = $1`, [record.id, people.length, scheduled ? null : at]);
   for (let i = 0; i < people.length; i += 500) {

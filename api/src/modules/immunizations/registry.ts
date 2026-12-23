@@ -1,6 +1,8 @@
 // Reporting vaccines to the state immunization registry: which doses, what is missing, sending, and the answer kept on the dose.
 // Off until the agency records its enrollment. Law and message rules: Health and Safety Code 120440, AB 1797, and the
 // CAIR implementation guide named in vxu.ts. Transport: the CDC web service (submitSingleMessage), which CAIR uses.
+import { count } from '../../lib/words.js';
+import { writeDisclosure } from '../compliance/disclosures.js';
 import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOpen } from '../platform-console/holdings.js';
@@ -113,6 +115,8 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
       if (o.outcome !== 'rejected' && r.action === 'D') { await query(`delete from immunization_report where immunization_id = $1`, [r.immunization_id]); continue; }
       await query(`update immunization_report set state = case when state = 'sending' then $2 else state end, known = known or $3, messages = $4, sent_at = $5, message_id = $6 where immunization_id = $1`, [r.immunization_id, o.outcome, o.outcome !== 'rejected', JSON.stringify(list), now(), saved!.id]);
     }
+    // Providers must report vaccines to the registry (Health and Safety Code 120440(c)). A report required by law is on the accounting a member asks for.
+    if (ids.length > 0) await writeDisclosure(ctx, { memberId, recipientName: 'California Immunization Registry (CAIR2)', recipientState: 'CA', purpose: 'legal', purposeDetail: 'Immunization registry report', categories: ['general_medical'], description: `${count(ids.length, 'vaccine')} given: name, dates, lot and who gave ${ids.length === 1 ? 'it' : 'them'}`, route: 'other', documentRef: controlId, legalBasis: 'required_by_law', basisDetail: 'Required by law: Health and Safety Code 120440(c)', by: ctx.user.id.startsWith('system') ? null : ctx.user.id });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id.startsWith('system') ? null : ctx.user.id, userName: ctx.user.name, action: 'disclosure', object: 'member', recordId: memberId, summary: `Reported ${ids.length} ${ids.length === 1 ? 'vaccine' : 'vaccines'} to the immunization registry`, ip: ctx.ip });
   }
   return out;

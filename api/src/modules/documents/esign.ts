@@ -6,6 +6,8 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { completedListeners, declinedListeners } from './sign-events.js';
+export { onRequestCompleted, onRequestDeclined } from './sign-events.js';
 import { count } from '../../lib/words.js';
 import { query, queryAs, transaction } from '../../db/client.js';
 import { enterAgency, inAgency } from '../../db/scope.js';
@@ -242,7 +244,8 @@ async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTem
   const problem = signableProblem(facts) ?? releaseProblem(facts);
   if (problem) throw badRequest(problem);
   const member = memberId ? await getRecord(ctx, 'member', memberId, { system: true }).catch(ifMissing(null)) : null;
-  if (!member || draftAllowed(ctx.agency, member as Record<string, unknown>)) return;
+  // Without a member (people outside, or a member not named yet) only an agency that works with fictional people may use wording nobody approved.
+  if (draftAllowed(ctx.agency, (member ?? {}) as Record<string, unknown>)) return;
   if (!String(template.lawyer_approval ?? '').trim()) throw badRequest('This template has no lawyer approval on record, so it can be used with fictional members only. Add the approval reference on the template.');
   if (String(template.language ?? 'English').toLowerCase() !== 'english' && !String(template.translator_review ?? '').trim()) throw badRequest('This template has no translator review on record. Add who reviewed the translation before using it.');
 }
@@ -1193,11 +1196,6 @@ async function afterSignature(agencyId: string, requestId: string, signerId: str
 }
 
 /** Everyone has signed: draw the marks on the pages, add the certificate, keep the result unchangeable and file it with the member. */
-const completedListeners: Array<(ctx: Ctx, request: RequestRow) => Promise<void>> = [];
-/** Other parts of the product hear when every signer has signed. The context is the person who made the request. */
-const declinedListeners: Array<(ctx: Ctx, request: RequestRow, signer: SignerRow, reason: string) => Promise<void>> = [];
-export const onRequestDeclined = (listener: (typeof declinedListeners)[number]) => { declinedListeners.push(listener); };
-export const onRequestCompleted = (listener: (ctx: Ctx, request: RequestRow) => Promise<void>) => { completedListeners.push(listener); };
 
 async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const system = await systemCtx(agency.id, request.created_by);

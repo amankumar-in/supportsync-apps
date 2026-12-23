@@ -1,5 +1,6 @@
 // Referrals out and the closed loop: what was sent and on what basis, dated status entries,
 // outcomes, follow-ups, aging and reminders when nothing has come back.
+import { keepRefusal, needPart2Notice } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -28,12 +29,14 @@ async function followUpTask(ctx: Ctx, referral: Row, due: string) {
  */
 export async function createReferralOut(ctx: Ctx, input: Row & { shared_categories?: DisclosureCategory[] }) {
   assertCan(ctx, 'referral_out.create');
-  const { shared_categories: categories = [], ...fields } = input;
+  const { shared_categories: categories = [], part2_notice: part2Notice, ...fields } = input;
   const memberId = String(fields.member_id ?? '');
   let decisions: unknown[] = [];
   if (categories.length) {
     const check = await canDiscloseMany(ctx, { memberId, categories, recipientName: (fields.organization_name as string | null) ?? null, recipientOrganizationId: (fields.organization_id as string | null) ?? null, purpose: 'care_coordination' });
     decisions = check.decisions;
+    if (!check.allowed) await keepRefusal(ctx, { memberId, recipientName: fields.organization_name as string | null, categories: check.decisions.filter((d) => !d.allowed).map((d) => d.category), purpose: 'care_coordination', reason: check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' '), place: 'Outgoing referral' });
+    if (check.allowed) needPart2Notice(categories, check.decisions.find((d) => d.category === 'sud_part2')?.consent_id, part2Notice === true);
     if (!check.allowed) throw badRequest(`This referral cannot include that information. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')} Send the referral without it, or get the member’s consent first.`);
     if (!fields.consent_basis || fields.consent_basis === 'none') {
       const basis = check.decisions.map((d) => d.basis);
@@ -43,7 +46,7 @@ export async function createReferralOut(ctx: Ctx, input: Row & { shared_categori
   }
   let referral = await createRecord(ctx, 'referral_out', fields);
   if (categories.length && ctx.can('disclosure.create')) {
-    const logged = await logDisclosure(ctx, { memberId, episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id });
+    const logged = await logDisclosure(ctx, { memberId, episodeId: referral.episode_id as string | null, recipientName: String(referral.organization_name ?? 'Receiving organization'), recipientOrganizationId: referral.organization_id as string | null, purpose: 'care_coordination', purposeDetail: `Referral ${referral.number}`, categories, description: String(referral.what_was_sent ?? `Referral for ${referral.service}`), route: referral.route as string | null, referralOutId: referral.id, part2Notice: part2Notice === true, place: 'Outgoing referral' });
     referral = await sysUpdate(ctx, 'referral_out', referral.id, { disclosure_id: logged.disclosure.id });
   }
   const entry: LoopEntry = { status: 'pending', on: toDay(referral.sent_on) ?? todayOf(ctx), by: ctx.user.id, by_name: ctx.user.name, recorded_at: now().toISOString(), note: 'Referral sent' };

@@ -853,16 +853,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
     if (note) return { note, created: false, event: (await presentAll(ctx, [asInstance(row)]))[0] ?? null };
   }
   const tz = tzOf(row, ctx.agency.timezone);
-  // The note describes the visit as it was booked. The moments someone pressed Start and Complete are
-  // used only when they look like the real session: both pressed, on the visit's own day, in order.
-  // Visits are often written up later, and button presses then would give a wrong date of service.
-  const started = row.started_at instanceof Date ? row.started_at : null;
-  const completed = row.completed_at instanceof Date ? row.completed_at : null;
-  // Start/Complete presses count only when they look like a real visit (at least 5 minutes, same day, under 16 hours); pressed back to back they would record 0 minutes.
-  const actual = Boolean(started && completed && completed.getTime() - started.getTime() >= 5 * 60_000 && localDate(started, tz) === localDate(row.start_at, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
-  const startInstant = actual ? started! : row.start_at;
-  const endInstant = actual ? completed! : row.end_at;
-  const start = toLocal(startInstant, tz);
+  // The day of the visit is known; how long it took is what staff write. A calendar entry, or the moment someone pressed a button, is never a duration (CLIN-020, 036).
   const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null; place_of_service: string | null; template: string | null }>(`select t.note_type, t.service_code, t.place_of_service, f.id as template from o_appointment_type t left join o_form_definition f on f.id = t.note_template_id and f.deleted_at is null and f.category = 'note_template' and f.published_version is not null where t.agency_id = $1 and t.id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
   // CMS place-of-service codes for where the visit happened, when the visit or its type does not say.
   const POS_BY_LOCATION: Record<string, string> = { site: '11', member_home: '12', telehealth: '10', phone: '10', community: '99', address: '99' };
@@ -872,7 +863,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   // Created as the signed-in person, so their own permission to write notes applies.
   const written = {
     member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
-    service_date: localDate(startInstant, tz), start_time: timeOf(start), end_time: timeOf(toLocal(endInstant, tz)), duration_minutes: Math.max(0, Math.round((endInstant.getTime() - startInstant.getTime()) / 60000)),
+    service_date: localDate(row.start_at, tz),
     contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: placeOfService, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
     authorization_id: row.authorization_id, ...(row.billable === false ? { billable: false } : {}), participants: staffNames.join(', ') || null,
   };

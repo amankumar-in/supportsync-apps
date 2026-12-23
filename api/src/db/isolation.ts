@@ -23,7 +23,9 @@ async function accounts(): Promise<void> {
   const have = new Set((await q<{ rolname: string }>(`select rolname from pg_roles where rolname = any($1)`, [[APP_ROLE, SYSTEM_ROLE]])).map((r) => r.rolname));
   if (!have.has(SYSTEM_ROLE)) await q(`create role ${id(SYSTEM_ROLE)} nologin nosuperuser nobypassrls nocreatedb nocreaterole`);
   // Its password is made of letters, digits, "-" and "_" only.
-  if (!appUrlGiven) await q(`${have.has(APP_ROLE) ? 'alter' : 'create'} role ${id(APP_ROLE)} login noinherit nosuperuser nobypassrls nocreatedb nocreaterole password '${appPassword}'`);
+  if (!appUrlGiven && !have.has(APP_ROLE)) await q(`create role ${id(APP_ROLE)} login noinherit nosuperuser nobypassrls nocreatedb nocreaterole password '${appPassword}'`);
+  // Later starts set only what an account that may make accounts, and is no superuser, is allowed to set. What the account must not be is looked at before the first request (checkServingAccount).
+  else if (!appUrlGiven) await q(`alter role ${id(APP_ROLE)} login noinherit password '${appPassword}'`);
   else if (!have.has(APP_ROLE)) throw new Error('The account in DATABASE_APP_URL does not exist on the database server');
   // Not inherited: the application account has the wider access only while it has taken it on.
   const [is] = await q<{ member: boolean }>(`select pg_has_role($1, $2, 'member') as member`, [APP_ROLE, SYSTEM_ROLE]);

@@ -1,0 +1,85 @@
+// What an agency sets on a record type as a whole: its names, the columns of its list, and the page with its sections. The page has its own versions and a draft,
+// so that it can be arranged over some days and seen by everybody at once. The fields are in fields.ts.
+// Precedent: Salesforce Object Manager, “Details” and “Page layouts”, and the draft and activation of its app builder.
+import { z } from 'zod';
+import { query, transaction } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, fieldError, notFound } from '../../lib/errors.js';
+import { defineAction } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { invalidateAgencySetup, placeRest, resolveObject, type ObjectConfig } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
+import { discardDraftOf, draftOf, latestNumber, publishDraftOf, recordSetupChange, refuseStale, registerSetupItem, saveDraftOf, type SetupSource, type SetupState } from '../../platform/setup-history.js';
+
+const PARTS = { record_type: ['label', 'plural', 'listColumns'], record_layout: ['sections', 'offPage'] } as const; type Kind = keyof typeof PARTS;
+type Look = Pick<ObjectConfig, 'label' | 'plural' | 'sections' | 'offPage' | 'listColumns'>;
+const configOf = async (agencyId: string, object: string): Promise<ObjectConfig> => (await query<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2`, [agencyId, object]))[0]?.config ?? {};
+const lookOf = (c: ObjectConfig, kind: Kind): Look => Object.fromEntries((PARTS[kind] as readonly (keyof Look)[]).filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
+const SYSTEM_COLUMNS = ['owner_id', 'created_at', 'updated_at'];
+
+/** Puts the names and columns, or the page, in place. What is left out is the standard. */
+async function applyLook(kind: Kind, ctx: Ctx, object: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
+  const base = getObject(object); if (!base) throw notFound('Record type'); const s = lookOf((state ?? {}) as ObjectConfig, kind); const live = await resolveObject(ctx.agency.id, object); const known = new Set(live.fields.map((f) => f.key)); for (const f of base.fields) known.add(f.key);
+  for (const k of ['label', 'plural'] as const) { const words = s[k]?.trim(); if (!words || words === base[k]) delete s[k]; else s[k] = words; }
+  if (s.sections) {
+    const keys = new Set<string>(); const placed = new Set<string>();
+    s.sections = s.sections.map((x) => { const label = x.label.trim(); if (!label) throw fieldError('sections', 'Section name is required.'); if (keys.has(x.key)) throw badRequest(`Section “${label}” is listed twice.`); keys.add(x.key); return { ...x, label, fields: x.fields.filter((f) => known.has(f) && !placed.has(f) && placed.add(f)) }; });
+    if (!s.sections.length) throw fieldError('sections', 'A page needs at least one section.');
+    // A new record must be able to get what must be filled in.
+    const lost = live.fields.find((f) => f.required && !f.readOnly && (f.custom || base.sections.some((x) => x.fields.includes(f.key))) && !placed.has(f.key)); if (lost) throw fieldError('sections', `${lost.label} is needed to save a record, so it must stand in a section.`);
+    s.offPage = (s.offPage ?? live.fields.filter((f) => f.custom).map((f) => f.key)).filter((k) => !placed.has(k));
+  } else delete s.offPage;
+  if (s.listColumns) { s.listColumns = [...new Set(s.listColumns)].filter((k) => known.has(k) || SYSTEM_COLUMNS.includes(k)); if (!s.listColumns.length) throw fieldError('listColumns', 'A list needs at least one column.'); }
+  await transaction(async (q) => {
+    const [row] = await q<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2 for update`, [ctx.agency.id, object]); const config: ObjectConfig = { ...(row?.config ?? {}) }; const before = lookOf(config, kind);
+    for (const k of PARTS[kind]) delete config[k]; Object.assign(config, s);
+    await q(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, object, JSON.stringify(config), now()]);
+    await recordSetupChange(ctx, { kind, item: object, label: base.plural, before: before as SetupState, after: lookOf(config, kind) as SetupState, ...how }, q);
+  });
+  invalidateAgencySetup(ctx.agency.id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object, summary: `Changed the ${kind === 'record_layout' ? 'page layout' : 'names or list columns'} of ${base.plural}`, ip: ctx.ip });
+}
+for (const [kind, label] of [['record_type', 'Record type'], ['record_layout', 'Page layout']] as const) registerSetupItem({ kind, label, permission: 'setup.customize', read: async (ctx, item) => lookOf(await configOf(ctx.agency.id, item), kind) as SetupState, apply: (ctx, item, state, how) => applyLook(kind, ctx, item, state, how) });
+
+const OBJECT = z.string().max(60).describe('Record type key, such as member or referral.');
+const SECTIONS = z.array(z.object({ key: z.string().max(60), label: z.string().max(80), columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), collapsed: z.boolean().optional(), fields: z.array(z.string().max(80)).max(300) })).max(60);
+const VERSION = z.number().int().nullish().describe('Version from get_record_type, so that nobody else’s change is overwritten.');
+const ownFields = (ctx: Ctx, object: string) => query<{ key: string; section: string | null; config: Record<string, unknown> }>(`select key, section, config from custom_field where agency_id = $1 and object = $2 and active and deleted_at is null order by position, created_at`, [ctx.agency.id, object]);
+const leftOut = async (ctx: Ctx, object: string, sections: Array<{ fields: string[] }>) => { const placed = new Set(sections.flatMap((x) => x.fields)); return (await ownFields(ctx, object)).map((f) => f.key).filter((k) => !placed.has(k)); };
+const known = (object: string) => { const base = getObject(object); if (!base) throw notFound('Record type'); return base; };
+defineAction({
+  name: 'get_record_type', title: 'View a record type’s page and list', effect: 'read', permission: ['setup.customize'], description: 'The names, page sections and list columns of a record type as they are now, the standard ones, and the draft of the page.',
+  input: z.object({ object: OBJECT }),
+  run: async (ctx, { object }) => {
+    const base = known(object); const config = await configOf(ctx.agency.id, object); const look = { ...lookOf(config, 'record_type'), ...lookOf(config, 'record_layout') }; const [type, page, draft] = await Promise.all([latestNumber(ctx.agency.id, 'record_type', object), latestNumber(ctx.agency.id, 'record_layout', object), draftOf(ctx, 'record_layout', object)]);
+    const own = await ownFields(ctx, object); const standard = { label: base.label, plural: base.plural, sections: placeRest(base.sections, own), listColumns: base.listColumns };
+    return { key: object, standard, now: { ...standard, ...look, sections: look.sections ? placeRest(look.sections, own, look.offPage) : standard.sections }, changed: Object.keys(look).filter((k) => k !== 'offPage'), version: type.number, changed_by: type.by, page: { version: page.number, changed_by: page.by }, draft: draft ? { sections: placeRest(draft.body.sections as typeof base.sections, own, draft.body.offPage as string[] | undefined), saved_at: new Date(draft.updated_at).toISOString(), saved_by: draft.updated_by_name, outdated: draft.based_on !== page.number } : null };
+  },
+});
+defineAction({
+  name: 'change_record_type', title: 'Change a record type’s names or list columns', effect: 'change', permission: ['setup.customize'], description: 'Changes the names of a record type or the columns of its list. A part left out stays as it is; null puts the standard back.',
+  input: z.object({ object: OBJECT, label: z.string().max(60).nullish().describe('Name for one.'), plural: z.string().max(60).nullish().describe('Name for more than one.'), listColumns: z.array(z.string().max(80)).max(60).nullish().describe('Columns of the list, by field key, in order.'), version: VERSION }),
+  run: async (ctx, { object, version, ...parts }) => {
+    known(object); await refuseStale(ctx.agency.id, 'record_type', object, version); const next: Record<string, unknown> = { ...lookOf(await configOf(ctx.agency.id, object), 'record_type') };
+    for (const k of PARTS.record_type) if (parts[k] === null) delete next[k]; else if (parts[k] !== undefined) next[k] = parts[k]; await applyLook('record_type', ctx, object, next, { source: 'change' }); return { version: (await latestNumber(ctx.agency.id, 'record_type', object)).number };
+  },
+});
+defineAction({
+  name: 'change_record_layout', title: 'Change a record type’s page', effect: 'change', permission: ['setup.customize'], description: 'Puts the sections and fields of a record type’s page in place for everybody. A draft of the page is dropped. Null puts the standard page back.',
+  input: z.object({ object: OBJECT, sections: SECTIONS.nullable().describe('All sections of the page, in order, each with its fields.'), version: VERSION }),
+  run: async (ctx, { object, sections, version }) => { known(object); await refuseStale(ctx.agency.id, 'record_layout', object, version); await applyLook('record_layout', ctx, object, sections ? { sections } : {}, { source: 'change' }); await discardDraftOf(ctx, 'record_layout', object); return { version: (await latestNumber(ctx.agency.id, 'record_layout', object)).number }; },
+});
+defineAction({
+  name: 'save_layout_draft', title: 'Save a draft of a record type’s page', effect: 'change', permission: ['setup.customize'], description: 'Keeps the sections and fields of a record type’s page as a draft. Nobody’s page changes until it is published.',
+  input: z.object({ object: OBJECT, sections: SECTIONS.min(1).describe('All sections of the page, in order, each with its fields.'), seen: z.string().max(40).nullish().describe('When the draft that the person has open was saved; null when there was none.') }),
+  run: async (ctx, { object, sections, seen }) => { known(object); const d = await saveDraftOf(ctx, 'record_layout', object, { sections, offPage: await leftOut(ctx, object, sections) }, seen); return { saved_at: new Date(d.updated_at).toISOString(), saved_by: d.updated_by_name }; },
+});
+defineAction({
+  name: 'publish_layout_draft', title: 'Publish the draft of a record type’s page', effect: 'change', permission: ['setup.customize'], description: 'Puts the draft of a record type’s page in place for everybody, as a new version.',
+  input: z.object({ object: OBJECT, anyway: z.boolean().default(false).describe('Publish although the page was changed after the draft was started.') }),
+  run: async (ctx, { object, anyway }) => { known(object); await publishDraftOf(ctx, 'record_layout', object, { anyway }); return { version: (await latestNumber(ctx.agency.id, 'record_layout', object)).number }; },
+});
+defineAction({
+  name: 'discard_layout_draft', title: 'Discard the draft of a record type’s page', effect: 'change', permission: ['setup.customize'], description: 'Deletes the draft of a record type’s page. The page in use stays as it is.',
+  input: z.object({ object: OBJECT }), run: async (ctx, { object }) => { known(object); await discardDraftOf(ctx, 'record_layout', object); return { ok: true }; },
+});

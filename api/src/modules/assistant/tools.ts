@@ -9,7 +9,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { actionsFor, type ActionEffect } from '../../platform/actions.js';
-import { agencyObjects, agencyPicklists, getRecord } from '../../platform/engine.js';
+import { agencyPicklists, getRecord, objectsFor } from '../../platform/engine.js';
 import { inputOf, routeActions, type RouteAction } from './catalog.js';
 import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
@@ -67,7 +67,8 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
 /** Steps of billing that decide whether money is asked for: a person holds, releases, codes and approves on the billing pages (BILL-286). */
 const BILLER = ['hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule'];
 /** Actions about the assistant itself stay with the person. */
-const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen'];
+const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen',
+  /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 export function doables(ctx: Ctx): Map<string, Doable> {
   if (!routeList.length) routeList.push(...routeActions.map(routeDoable));
   const named: Doable[] = actionsFor(ctx).filter((a) => !OWN.includes(a.name)).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: a.effect, contacts: false, input: obj(a.input), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
@@ -123,13 +124,13 @@ export const TOOLS: ToolSpec[] = [
 ];
 
 export async function describeType(ctx: Ctx, key: string) {
-  const o = (await agencyObjects(ctx.agency.id)).find((x) => x.key === key); if (!o || !ctx.can(`${key}.view`)) return null; const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
+  const o = (await objectsFor(ctx)).find((x) => x.key === key); if (!o || !ctx.can(`${key}.view`)) return null; const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
   return { record_type: o.key, label: o.label, can_create: ctx.can(`${key}.create`), can_edit: ctx.can(`${key}.edit`), fields: o.fields.filter((f) => !f.sensitive).map((f) => ({ name: f.key, label: f.label, type: f.type, ...(f.required ? { required: true } : {}), ...(f.readOnly ? { set_by_the_app: true } : {}), ...(f.ref ? { links_to: f.ref } : {}), ...(f.listOf ? { list_of: f.listOf } : {}), ...(f.picklist ? { values: (lists.get(f.picklist) ?? []).filter((v) => v.active !== false).slice(0, 80).map((v) => (v.value === v.label ? v.value : `${v.value} (${v.label})`)) } : {}), ...(f.help ? { help: f.help } : {}), ...(f.format ? { format: f.format } : {}) })) };
 }
 /** Pages the person may be sent to: inside the app, never an outside address. */
 export const safePath = (path: string): string | null => (/^\/(?!\/)[A-Za-z0-9/_\-?=&%.,:]*$/.test(path) && !path.includes('..') && !/^\/(api|fhir)\b/.test(path) ? path : null);
 
-const recordTypes = async (ctx: Ctx) => (await agencyObjects(ctx.agency.id)).filter((o) => ctx.can(`${o.key}.view`)).map((o) => `${o.key} (${o.plural})`).join(', ');
+const recordTypes = async (ctx: Ctx) => (await objectsFor(ctx)).filter((o) => ctx.can(`${o.key}.view`)).map((o) => `${o.key} (${o.plural})`).join(', ');
 export async function guideFor(ctx: Ctx): Promise<string> { return `Record types you can search: ${await recordTypes(ctx)}.\n\nPages of the app: ${pages().map((p) => `${p.path} (${p.label})`).join(', ')}.`; }
 
 const Search = z.object({ record_type: z.string().max(80), search: z.string().max(200).optional(), filters: z.array(z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() })).max(20).optional(), match: z.enum(['and', 'or']).optional(), sort: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']).default('asc') })).max(3).optional(), fields: z.array(z.string()).max(60).optional(), page: z.coerce.number().int().min(1).optional(), page_size: z.coerce.number().int().min(1).max(100).default(20) });
@@ -154,7 +155,7 @@ function noteMembers(c: Caller, url: string, body: unknown): void {
 export async function runTool(c: Caller, name: string, raw: string, all: Map<string, Doable>): Promise<Outcome> {
   const zone = c.ctx.agency.timezone; const answer = answerIn(zone);
   let args: Record<string, any>; try { args = noDashes(obj(JSON.parse(raw || '{}'))); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
-  const type = String(args.record_type ?? ''); const objects = await agencyObjects(c.ctx.agency.id); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
+  const type = String(args.record_type ?? ''); const objects = await objectsFor(c.ctx); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
   if (type && !o) return failed('Looked for records', `There is no record type “${type}”. Record types: ${await recordTypes(c.ctx)}`);
   // Text that will stand on the record: a guessed "she" is sent back once. The same words again are about someone else, and pass.
   if (['create_record', 'update_record', 'run_action'].includes(name)) {
@@ -196,7 +197,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: past(d.title) };
       if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { const member = await heldMember(c.ctx, input); if (member) return failed(past(d.title), 'This member has a safety hold. You may not write to or contact them, or draft it. Tell the person to follow the safety plan on the record.'); }
       // The card names the kind of record: “Delete task”, not “Delete a record”.
-      const kind = d.name === 'delete_record' ? (await agencyObjects(c.ctx.agency.id)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
+      const kind = d.name === 'delete_record' ? (await objectsFor(c.ctx)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
       if (d.effect === 'final') return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input } };
       const q = d.request(input); const r = await call(c, q.method, q.url, q.body); const out = answer(r, past(d.title), d.effect !== 'read'); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
@@ -222,7 +223,7 @@ const show = (v: unknown): string => (typeof v === 'boolean' ? (v ? 'Yes' : 'No'
 /** The facts on the card come from the app, not from the model: which record, whose, how much, and every value that will be sent. */
 export async function cardDetails(ctx: Ctx, d: Doable, input: Record<string, unknown>, path?: string): Promise<Array<{ label: string; value: string; path?: string }>> {
   const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options])); const when = (v: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(String(v instanceof Date ? v.toISOString() : v)));
-  const objects = await agencyObjects(ctx.agency.id); const rows: Array<{ label: string; value: string; path?: string }> = []; const route = path ?? routeActions.find((r) => r.name === d.name)?.path ?? '';
+  const objects = await objectsFor(ctx); const rows: Array<{ label: string; value: string; path?: string }> = []; const route = path ?? routeActions.find((r) => r.name === d.name)?.path ?? '';
   const guess = (key: string): string[] => { const seg = route.split('/'); const at = seg.indexOf(`:${key}`); const before = at > 0 ? seg[at - 1]! : ''; const base = key.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase().replace(/_ids?$|_id$/, ''); const one = before.replace(/-/g, '_').replace(/ies$/, 'y').replace(/s$/, ''); return [TYPE_OF[before], one, base, String(input.record_type ?? '')].filter((x): x is string => Boolean(x) && objects.some((o) => o.key === x)); };
   const named = async (key: string, id: string) => { for (const t of guess(key)) { const r = await getRecord(ctx, t, id).catch(ifMissing(null)); if (r) return { r, o: objects.find((x) => x.key === t)! }; } return null; };
   const add = (label: string, value: unknown, link?: string) => { if (value !== null && value !== undefined && value !== '' && rows.length < 14 && !rows.some((x) => x.label === label && x.value === show(value))) rows.push({ label, value: show(value), ...(link ? { path: link } : {}) }); };

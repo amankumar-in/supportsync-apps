@@ -27,14 +27,14 @@ import { formSettings, translationHash, type TranslationReview } from '../forms/
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
-import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard-forms.js';
+import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
 import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
 import { transitionTool } from './transition-tool-form.js';
 
-export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, { definition: transitionTool, category: 'other' }];
+export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, ...standardPlans, { definition: transitionTool, category: 'other' }];
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 /** The one check of a form's license, before it is published, copied or printed blank. An instrument needs a license on record; one whose owner sets terms needs a person's confirmation of them. */
@@ -707,7 +707,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   await openReview(ctx, { type: 'screening_override', object: 'form_response', record_id: id, summary: `Score override on ${response.form_name} ${response.number}`, member_id: String(response.member_id), episode_id: response.episode_id as string | null }).catch(ifMissing(null));
   const attached = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and screening_response_id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (attached.length) for (const r of attached) await sysUpdate(ctx, 'referral_out', r.id, { screening_summary: screeningSummary(saved) }, 'Screening score override');
-  else await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
+  else if (response.practice_mode !== true) await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
   return { response: saved, effectiveOutcome: reason.result };
 }
 
@@ -724,6 +724,7 @@ export async function attachToReferral(ctx: Ctx, id: string, referralId: string)
   assertCan(ctx, 'referral_out.edit');
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_') || response.status === 'draft') throw badRequest('Choose a completed screening.');
+  if (response.practice_mode === true) throw conflict('This screening was done in practice mode. It is not for referral.');
   const referral = await getRecord(ctx, 'referral_out', referralId);
   if (referral.member_id !== response.member_id) throw badRequest('That referral is for another member.');
   const saved = await sysUpdate(ctx, 'referral_out', referralId, { screening_response_id: id, screening_summary: screeningSummary(response) }, 'Screening attached');

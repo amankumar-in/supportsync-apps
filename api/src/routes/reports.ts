@@ -187,7 +187,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/library', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.view');
-    const objects = await loadObjects(ctx.agency.id);
+    const objects = await loadObjects(ctx);
     const installed = new Set((await query<{ library_key: string }>(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null union select library_key from dashboard where agency_id = $1 and deleted_at is null and library_key is not null`, [ctx.agency.id])).map((r) => r.library_key));
     const catalog = libraryCatalog();
     return {
@@ -243,7 +243,7 @@ export async function reportRoutes(app: FastifyInstance) {
       report.outside_sharing ? approvedRelease(ctx, report) : Promise.resolve(null),
       report.outside_sharing ? query(`select id, number, status, recipient, purpose, report_version, requested_by, requested_at, decided_by, decided_at, decision_note, expires_on from o_report_release where agency_id = $1 and deleted_at is null and report_id = $2 order by requested_at desc limit 20`, [ctx.agency.id, report.id]) : Promise.resolve([]),
       getSettings(ctx.agency.id),
-      loadObjects(ctx.agency.id),
+      loadObjects(ctx),
     ]);
     const root = objects.get(report.definition.object);
     return {

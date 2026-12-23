@@ -17,7 +17,7 @@ export function LoadFailures() {
       const said = document.querySelector('main .ant-alert-error, main .ant-result-warning, main .ant-result-error, .ant-drawer .ant-alert-error, .ant-modal .ant-alert-error') !== null; const list = lost();
       if (!list.length || said) { if (shown) notification.destroy(KEY); shown = false; return; }
       if (shown) return; shown = true;
-      notification.error({ key: KEY, duration: 0, placement: 'top', title: 'Part of this page could not be loaded', onClose: () => { shown = false; }, actions: <Button size="small" onClick={() => { notification.destroy(KEY); shown = false; for (const q of lost()) void q.fetch(); }}>Retry</Button> });
+      notification.error({ key: KEY, duration: 0, title: 'Part of this page could not be loaded', onClose: () => { shown = false; }, actions: <Button size="small" onClick={() => { notification.destroy(KEY); shown = false; for (const q of lost()) void q.fetch(); }}>Retry</Button> });
     };
     // Looked at a moment later, once the page has had the time to say it itself.
     const stop = client.getQueryCache().subscribe(() => { window.clearTimeout(timer); timer = window.setTimeout(look, 600); });

@@ -47,7 +47,7 @@ list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Memb
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
-list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
+list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('absent', 'Absent', 'default'), c('excused', 'Excused', 'default'), c('failed', 'Failed', 'red')], true);
 list('note_restriction_reason', 'Restriction reason', [c('part2', 'Substance use treatment record (42 CFR Part 2)'), c('minor_consent', 'Service a minor consented to'), c('safety', 'Safety'), c('county_service', 'Counseling or group for a county'), c('other', 'Other')]);
 list('group_attendance_status', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'default'), c('no_show', 'No-show', 'orange'), c('excused', 'Excused', 'default')], true);
 list('group_session_status', 'Session status', [c('draft', 'Draft', 'default'), c('notes_created', 'Notes created', 'green')], true);
@@ -129,7 +129,7 @@ list('disclosure_category', 'Information category', [
 ], true);
 list('disclosure_purpose', 'Purpose', [c('care_coordination', 'Care coordination'), c('treatment', 'Treatment'), c('payment', 'Payment'), c('operations', 'Health care operations'), c('member_request', 'Member asked'), c('legal', 'Required by law'), c('other', 'Other')]);
 list('disclosure_basis', 'Legal basis', [c('ascmi_permission', 'ASCMI permission'), c('ab133', 'AB 133 (no extra consent needed)'), c('treatment_payment_operations', 'Treatment, payment, operations'), c('release_of_information', 'Signed release'), c('required_by_law', 'Required by law'), c('member_request', 'Member’s own request'), c('none', 'None')], true);
-list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Other']);
+list('share_route', 'Submission method', ['Secure message', 'Fax', 'Secure email', 'Plan portal', 'Phone', 'In person', 'Mail', 'Health information exchange', 'Member website', 'Other']);
 
 list('referral_out_service', 'Service', ['Housing navigation', 'Housing deposits', 'Tenancy services', 'Recuperative care', 'Medically tailored meals', 'Food assistance', 'Transportation', 'Primary care', 'Mental health services', 'Substance use treatment', 'Dental', 'Vision', 'Benefits enrollment', 'Legal aid', 'In-home supportive services', 'Personal care', 'Respite', 'Employment', 'Education', 'Child care', 'Domestic violence services', 'Sobering center', 'Other']);
 list('referral_loop_status', 'Referral status', [c('pending', 'Pending', 'default'), c('accepted', 'Accepted', 'blue'), c('declined', 'Declined', 'orange'), c('outreach_initiated', 'Outreach Initiated', 'cyan'), c('loop_closed', 'Referral Loop Closed', 'green', true)], true);
@@ -146,6 +146,9 @@ defineObject({
     text('key', 'Key', { required: true, unique: true, maxLength: 60 }), text('name', 'Form name', { required: true, searchable: true }),
     pick('category', 'Category', 'form_category', { required: true, default: 'other' }), pick('status', 'Status', 'form_status', { default: 'draft', readOnly: true }),
     area('description', 'Description'), multi('note_types', 'Note types', 'note_type'), ref('program_id', 'Program', 'program'),
+    // Who a note template is offered to, and who approved it (CLIN-040, 055, 057).
+    json('appointment_type_ids', 'Appointment types', { listOf: 'appointment_type' }), tags('credentials', 'Staff credentials'), bool('copy_forward', 'Copy forward allowed', { default: false }),
+    num('approved_version', 'Approved version', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     tags('languages', 'Languages'), multi('who_may_fill', 'Completed by', 'form_filler'),
     json('draft', 'Draft', { }),
     num('published_version', 'Published version', { readOnly: true }), datetime('published_at', 'Published date', { readOnly: true }), user('published_by', 'Published by', { readOnly: true }),
@@ -157,8 +160,8 @@ defineObject({
     text('source_name', 'Source'), text('source_edition', 'Edition'), num('min_age', 'Minimum age', { min: 0, max: 120 }), num('max_age', 'Maximum age', { min: 0, max: 120 }),
   ],
   sections: [
-    { key: 'main', label: 'Form', columns: 2, fields: ['name', 'key', 'category', 'status', 'description', 'note_types', 'program_id', 'languages', 'who_may_fill', 'min_age', 'max_age'] },
-    { key: 'version', label: 'Version', columns: 3, fields: ['published_version', 'published_at', 'published_by', 'standard', 'locked_content', 'wording_pending'] },
+    { key: 'main', label: 'Form', columns: 2, fields: ['name', 'key', 'category', 'status', 'description', 'note_types', 'program_id', 'appointment_type_ids', 'credentials', 'copy_forward', 'languages', 'who_may_fill', 'min_age', 'max_age'] },
+    { key: 'version', label: 'Version', columns: 3, fields: ['published_version', 'published_at', 'published_by', 'approved_version', 'approved_at', 'approved_by', 'standard', 'locked_content', 'wording_pending'] },
     { key: 'license', label: 'Source and license', columns: 2, fields: ['source_name', 'source_edition', 'license_status', 'license_note', 'license_confirm_needed', 'license_confirmed_at', 'license_confirmed_by', 'license_reference'] },
   ],
   listColumns: ['name', 'category', 'status', 'published_version', 'published_at', 'languages'],
@@ -215,6 +218,8 @@ defineObject({
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
     json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
+    // A safety or crisis plan the member agreed to see on the member website (CLIN-159).
+    datetime('shared_to_member_at', 'Shared with the member on', { readOnly: true }), user('shared_to_member_by', 'Shared by', { readOnly: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
@@ -277,11 +282,11 @@ defineObject({
   description: 'Group session',
   nameTemplate: '{number} {title}',
   fields: [
-    text('title', 'Group name', { required: true, searchable: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'),
+    text('title', 'Group name', { required: true, searchable: true }), ref('event_id', 'Calendar entry', 'calendar_event', { readOnly: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'),
     date('session_date', 'Session date', { required: true, default: '$today' }), time('start_time', 'Start time'), time('end_time', 'End time'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 1440 }),
     user('facilitator_id', 'Facilitator', { default: '$me' }), text('co_facilitators', 'Co-facilitators'), pick('contact_method', 'Contact method', 'outreach_method'), pick('place_of_service', 'Place of service', 'place_of_service'),
     ref('template_form_id', 'Note template', 'form_definition'), area('shared_narrative', 'Shared narrative'), json('shared_content', 'Shared template answers'),
-    json('attendees', 'Attendees', { }),
+    json('attendees', 'Each person’s part', { }), multi('core_services', 'ECM core services', 'ecm_core_service'),
     text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), bool('billable', 'Billable', { default: true }),
     pick('status', 'Status', 'group_session_status', { default: 'draft', readOnly: true }), datetime('notes_created_at', 'Notes created date', { readOnly: true }),
   ],
@@ -952,30 +957,34 @@ defineObject({
 });
 
 defineObject({
-  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, dateField: 'disclosed_at',
+  key: 'disclosure', label: 'Disclosure', plural: 'Disclosure log', group: 'clinical', icon: 'export', numberPrefix: 'DIS', phi: true, addOnly: true, kept: true, route: '/compliance/disclosures', dateField: 'disclosed_at',
   description: 'Disclosures of member information',
   nameTemplate: '{number} {recipient_name}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), text('recipient_name', 'Recipient', { required: true, searchable: true }),
-    ref('recipient_organization_id', 'Recipient organization', 'organization'), ref('care_team_member_id', 'Care team member', 'care_team_member'), bool('out_of_state', 'Out-of-state recipient'),
+    ref('recipient_organization_id', 'Recipient organization', 'organization'), ref('care_team_member_id', 'Care team member', 'care_team_member'), pick('recipient_state', 'Recipient state', 'us_state'), text('recipient_address', 'Recipient address'), bool('out_of_state', 'Out-of-state recipient'),
     pick('purpose', 'Purpose', 'disclosure_purpose', { required: true }), text('purpose_detail', 'Purpose details'), multi('categories', 'Information categories', 'disclosure_category', { required: true }),
     area('description', 'Description', { required: true }), pick('route', 'Submission method', 'share_route'), pick('legal_basis', 'Legal basis', 'disclosure_basis', { required: true }),
     ref('consent_id', 'Consent', 'consent'), area('basis_detail', 'Basis detail', { readOnly: true }), json('check_result', 'Sharing check result', { readOnly: true }),
     datetime('disclosed_at', 'Date and time', { required: true, default: '$now' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
-    ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), bool('member_requested_accounting', 'Include in accounting of disclosures', { default: true }),
-    area('correction', 'Correction note', { help: 'Entries can\'t be edited. Add a correction note.' }),
+    ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), json('files', 'Files sent', { readOnly: true }), bool('part2_notice', 'Part 2 notice sent with it', { readOnly: true }),
+    ref('corrects_id', 'Corrects', 'disclosure', { readOnly: true }), area('correction', 'Correction', { readOnly: true }), bool('voided', 'Entered in error', { readOnly: true }),
+    date('suspended_until', 'Not shown to the member until', { readOnly: true }), text('suspended_for', 'Requested by agency', { readOnly: true }), pick('suspended_form', 'Request', 'delay_form', { readOnly: true }), date('suspended_stated_on', 'Request date', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'care_team_member_id', 'out_of_state', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'disclosed_at', 'disclosed_by', 'document_ref', 'referral_out_id'] },
-    { key: 'basis', label: 'Legal basis', columns: 2, fields: ['legal_basis', 'consent_id', 'basis_detail', 'member_requested_accounting', 'correction'] },
+    { key: 'main', label: 'Disclosure', columns: 2, fields: ['number', 'member_id', 'episode_id', 'recipient_name', 'recipient_organization_id', 'recipient_state', 'recipient_address', 'care_team_member_id', 'purpose', 'purpose_detail', 'categories', 'description', 'route', 'disclosed_at', 'disclosed_by', 'document_ref', 'files', 'referral_out_id'] },
+    { key: 'basis', label: 'Legal basis', columns: 2, fields: ['legal_basis', 'consent_id', 'basis_detail', 'part2_notice'] },
   ],
-  listColumns: ['number', 'disclosed_at', 'member_id', 'recipient_name', 'purpose', 'categories', 'legal_basis', 'disclosed_by'],
+  listColumns: ['disclosed_at', 'member_id', 'recipient_name', 'recipient_state', 'purpose', 'categories', 'route', 'legal_basis', 'disclosed_by'],
   defaultSort: { field: 'disclosed_at', dir: 'desc' },
   hooks: {
     beforeSave: (_ctx, next, existing) => {
-      if (existing && !isSystemWrite(next) && changed(next, existing, new Set(['correction'])).length) throw badRequest('Disclosure log entries cannot be changed. Add a correction note instead.');
+      if (existing && !isSystemWrite(next)) throw badRequest('Entries of the disclosure log cannot be changed. Correct the entry instead.');
+      // Every entry comes through writeDisclosure (modules/compliance/disclosures.ts), after the check of its own path.
+      if (!existing && !isSystemWrite(next)) throw badRequest('Log a disclosure from the member’s record, so that the sharing check runs first.');
       if (!existing && next.legal_basis === 'none') throw badRequest('Information cannot be shared without a legal basis.');
     },
+    beforeDelete: () => { throw badRequest('Entries of the disclosure log are kept and cannot be deleted. Correct the entry instead.'); },
   },
 });
 

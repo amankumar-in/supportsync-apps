@@ -1,6 +1,8 @@
 // Sharing files and folders, as Google Drive and Box do it: people, roles and teams with a level; rights that flow down
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
 // for a member's document are also a disclosure.
+import { keepRefusal, PART2_NOTICE, part2Page } from '../compliance/disclosures.js';
+import { joinPdfs } from './sign-pages.js';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -196,13 +198,12 @@ export async function revokePublicLink(ctx: Ctx, id: string): Promise<void> {
 
 // ---------- Sends outside the agency ----------
 
-/** The federal notice that goes with substance use treatment records (42 CFR 2.32(a)(2)). */
-export const PART2_NOTICE = '42 CFR part 2 prohibits unauthorized use or disclosure of these records.';
-
 export interface SendInput {
   documentId: string; recipient: string; detail?: string | null; route: string; purpose?: string | null; categories?: DisclosureCategory[]; requiredByLaw?: string | null; retryReason?: string | null; note?: string | null;
   /** When it left, if not now. */
   sentAt?: Date;
+  /** The federal notice and the scope of the consent went with substance use treatment records (42 CFR 2.32). */
+  part2Notice?: boolean;
 }
 
 /** The member a document is about: the one it is filed to, or the one behind a record it is linked to. A records packet, for example, is filed to the request and not to the member. */
@@ -229,10 +230,10 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
     const { disclosure } = await logDisclosure(ctx, {
       memberId: about, recipientName: input.recipient, purpose: input.purpose, categories: input.categories, requiredByLaw: input.requiredByLaw,
-      description: `Document ${doc.number}, version ${doc.version}`, route: ROUTE_LABEL[input.route] ?? 'Other', documentRef: doc.number,
+      description: `Document ${doc.number}, version ${doc.version}`, route: SHARE_ROUTE[input.route] ?? 'other', documentRef: doc.number, files: [{ document_id: doc.id, name: doc.name, sha256: doc.sha256 }], part2Notice: input.part2Notice, place: input.route === 'fax' ? 'Fax' : 'Document', at: input.sentAt,
     });
     disclosureId = disclosure.id;
-    if (input.categories.includes('sud_part2')) notice = PART2_NOTICE;
+    if (disclosure.part2_notice === true) notice = PART2_NOTICE;
   }
   const send = await createRecord(ctx, 'document_send', internal({
     document_id: doc.id, disclosure_id: disclosureId, destination: input.recipient, destination_detail: input.detail ?? null, route: input.route, retry_reason: input.retryReason ?? null, ...(input.sentAt ? { sent_at: input.sentAt.toISOString() } : {}),
@@ -243,7 +244,8 @@ export async function sendOutside(ctx: Ctx, input: SendInput) {
   return { send_id: send.id, number: send.number, disclosure_id: disclosureId, notice };
 }
 
-const ROUTE_LABEL: Record<string, string> = { portal: 'Plan portal', secure_email: 'Secure email', fax: 'Fax', mail: 'Mail', hand: 'In person' };
+/** The way it was sent, as a value of the disclosure log's own list. */
+const SHARE_ROUTE: Record<string, string> = { portal: 'plan_portal', secure_email: 'secure_email', fax: 'fax', mail: 'mail', hand: 'in_person' };
 
 /** Faxes a document and records it. A health plan is faxed only at the number approved for it in the route register. */
 export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'detail'> & { number?: string | null; payerId?: string | null }) {
@@ -261,15 +263,18 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   const doc = await getDocument(ctx, input.documentId);
   if (doc.mime !== 'application/pdf') throw badRequest('Only PDF documents can be faxed.');
   // Every check of the send runs before the pages leave, so a refused disclosure faxes nothing.
-  const about = await memberBehind(ctx, doc);
+  const about = await memberBehind(ctx, doc); let pages = await readBlob(ctx.agency.id, doc.sha256); let part2 = false;
   if (about) {
     if (!input.purpose) throw fieldError('purpose', 'Purpose is required.');
     if (!input.categories?.length) throw fieldError('categories', 'Information shared is required.');
     const check = await canDiscloseMany(ctx, { memberId: about, categories: input.categories, recipientName: input.recipient, purpose: input.purpose });
+    if (!check.allowed && !input.requiredByLaw?.trim()) await keepRefusal(ctx, { memberId: about, recipientName: input.recipient, categories: check.decisions.filter((d) => !d.allowed).map((d) => d.category), purpose: input.purpose, reason: check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' '), place: 'Fax' });
     if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
+    const consent = check.decisions.find((d) => d.category === 'sud_part2')?.consent_id; if (consent && !input.requiredByLaw?.trim()) { const notice = await part2Page(ctx, about, consent); pages = Buffer.from((await joinPdfs([{ bytes: notice, id: 'notice', name: 'Notice' }, { bytes: pages, id: doc.id, name: doc.name }])).bytes); part2 = true; }
   }
-  const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: await readBlob(ctx.agency.id, doc.sha256) });
-  return sendOutside(ctx, { ...input, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
+  // The notice goes as the first page, so that nobody has to remember it.
+  const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
+  return sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
 }
 
 // ---------- A health plan asks for documents ----------
@@ -349,8 +354,9 @@ defineAction({
     document_id: z.string().uuid().describe('The document.'), recipient: z.string().trim().min(1, 'Recipient is required.').max(200).describe('Who receives it.'), detail: z.string().max(300).optional().describe('Address, fax number, or portal.'),
     route: z.enum(['portal', 'secure_email', 'fax', 'mail', 'sftp', 'hand', 'other']).describe('How it was sent.'), purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why (member documents).'),
     categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information in it (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'), note: z.string().max(1000).optional().describe('Note.'),
+    part2_notice: z.boolean().optional().describe('The person confirms that the federal notice page and the scope of the consent went with substance use treatment records.'),
   }),
-  run: (ctx, i) => sendOutside(ctx, { documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
+  run: (ctx, i) => sendOutside(ctx, { part2Notice: i.part2_notice, documentId: i.document_id, recipient: i.recipient, detail: i.detail, route: i.route, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason, note: i.note }),
 });
 defineAction({
   name: 'fax_document', title: 'Send a document by fax', effect: 'final', permission: ['document.view', 'document_send.create'], description: 'Faxes a PDF and records the send. A health plan is faxed only at its approved number.',

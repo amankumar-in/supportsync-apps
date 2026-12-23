@@ -42,7 +42,7 @@ function NewExport({ parts, onClose }: { parts: Array<{ value: string; label: st
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ parts: ['records', 'documents'] }}>
         <Form.Item name="parts" label="Contents" rules={[{ required: true, type: 'array', min: 1, message: 'Contents is required.' }]}><Checkbox.Group className="de-parts" options={parts.map((p) => ({ ...p, disabled: Boolean(group) && p.value === 'audit' }))} /></Form.Item>
-        <Form.Item name="group_id" label="Member group"><LookupInput object="member_group" placeholder="All members" /></Form.Item>
+        <Form.Item name="group_id" label="Group of members"><LookupInput object="member_group" filters={[{ field: 'of_object', op: 'in', value: ['member'] }]} placeholder="All members" /></Form.Item>
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
       </Form>
     </Modal>

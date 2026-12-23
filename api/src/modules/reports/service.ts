@@ -111,7 +111,7 @@ async function peopleMap(agencyId: string) {
 async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, extraNotes: string[] = []): Promise<ExportMeta> {
   const filters: string[] = [];
   if (def && def.object !== 'pack') {
-    const [objects, picklists, people] = await Promise.all([loadObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
+    const [objects, picklists, people] = await Promise.all([loadObjects(ctx), agencyPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
     filters.push(...describeFilters(def, objects, new Map(picklists.map((p) => [p.key, p.options])), people));
   }
   if (period) filters.push(`Period: ${period}`);

@@ -56,6 +56,17 @@ describe.skipIf(!url)('working on leads', () => {
     expect([ana.user.id, ben.user.id]).toContain((await get(l.id)).owner_id);
   });
 
+  it('opens no member record because a lead or a task about the member stands in a queue', async () => {
+    const nell = await person(admin.agency, { care_manager: (await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]))[0]!.id }, 'ZZTEST Nell', 'care_manager'); expect(nell.role.record_access).not.toBe('all');
+    const q = await queue({ member_ids: [nell.user.id] });
+    const m = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Behindqueue', date_of_birth: '1980-02-03', owner_id: admin.user.id }, { system: true });
+    const t = await engine.createRecord(admin, 'task', { subject: 'ZZTEST call the member', queue_id: q.id, member_id: m.id }, { system: true });
+    const l = await lead({ queue_id: q.id }); await engine.updateRecord(admin, 'lead', l.id, { converted_member_id: m.id } as never, { system: true, skipHooks: true });
+    expect((await engine.getRecord(nell, 'task', t.id)).id).toBe(t.id);
+    await expect(engine.getRecord(nell, 'member', m.id)).rejects.toMatchObject({ statusCode: 404 });
+    expect((await engine.lookupSearch(nell, 'member', 'Behindqueue')).length).toBe(0);
+  });
+
   it('lets only one person take the same task from a queue', async () => {
     const { takeTasks } = await import('../../src/modules/tasks/my.js');
     const q = await queue({ member_ids: [ana.user.id, ben.user.id] }); const t = await engine.createRecord(admin, 'task', { subject: 'ZZTEST call back', queue_id: q.id });
