@@ -26,7 +26,7 @@ import { agencyObjects, getRecord, invalidateAgencySetup, resolveObject } from '
 import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { changeLines } from '../platform/readable.js';
-import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
+import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
 import { applyAgency, checkRole, roleChanged, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
 import { applyPicklist } from '../modules/setup/picklists.js';
