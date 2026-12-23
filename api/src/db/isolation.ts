@@ -3,7 +3,8 @@
 // account is let in only after the rule stands, so a table that was forgotten is closed, not open.
 // Precedents: PostgreSQL row-level security as AWS and Supabase describe it for shared tables, and Salesforce's organization ID on every row.
 import { CHILDREN, COMMON_ROWS, SHARED } from './shared-tables.js';
-import { APP_ROLE, SYSTEM_ROLE, appPassword, appUrlGiven } from './accounts.js';
+import pg from 'pg';
+import { APP_ROLE, SYSTEM_ROLE, appPassword, appUrl, appUrlGiven } from './accounts.js';
 import { ownerPool } from './owner.js';
 
 const q = async <T = Record<string, unknown>>(text: string, params: unknown[] = []) => (await ownerPool.query(text, params)).rows as T[];
@@ -78,6 +79,45 @@ export async function protectTables(): Promise<void> {
 }
 const VIEWS = `select c.relname as name, coalesce('security_invoker=true' = any(c.reloptions), false) as asks, has_table_privilege($1, c.oid, 'select') as app from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'v'`;
 const ruleStands = (t: Table) => t.rules.length === (COMMON_ROWS[t.name] ? 3 : 2) && (!COMMON_ROWS[t.name] || /^common_rows \(agency_id IS NULL\) +rtrue$/.test(t.rules[1]!)) && /^agency_only /.test(t.rules[0]!) && (t.rules[0]!.match(/current_setting\('app\.agency'/g) ?? []).length === 2 && /^agency_only .*\*true$/s.test(t.rules[0]!) && t.rules.at(-1) === 'named_way true true *true';
+
+/** The server does not start: the account that would serve requests is not the limited one. It never goes on with the account that owns the tables. */
+export class NotIsolated extends Error { constructor(reasons: string[]) { super(`The server did not start, because the database would not keep agencies apart.\n${reasons.map((r) => `- ${r}`).join('\n')}\nWhat is needed: docs/setup/database-accounts.md`); } }
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error));
+
+/** Makes the limited account and puts the rules on the tables, or says why the server cannot start. */
+export async function prepareAccounts(): Promise<void> {
+  await protectTables().catch((error: unknown) => {
+    const denied = (error as { code?: string }).code === '42501';
+    throw new NotIsolated([denied ? `The account in DATABASE_URL may not make the second database account ${APP_ROLE} (${reason(error)}). Give it CREATEROLE, or make the account by hand and name it in DATABASE_APP_URL.` : `The second database account ${APP_ROLE} could not be made ready: ${reason(error)}`]);
+  });
+  await checkServingAccount();
+}
+
+/** Signs in the way requests do and looks at what that account is and what it sees. Run at every start, before the first request. */
+export async function checkServingAccount(url = appUrl()): Promise<void> {
+  const client = new pg.Client({ connectionString: url, connectionTimeoutMillis: 15_000 });
+  try { await client.connect(); } catch (error) { throw new NotIsolated([`The second database account ${APP_ROLE} could not sign in: ${reason(error)}`]); }
+  try {
+    const wrong: string[] = [];
+    const { rows: [me] } = await client.query<{ name: string; first: boolean; superuser: boolean; bypass: boolean; makes: boolean; owns: number; stronger: string[] }>(
+      `select r.rolname as name, r.rolname = $1 as first, r.rolsuper as superuser, r.rolbypassrls as bypass, r.rolcreaterole as makes, (select count(*)::int from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') and pg_has_role(r.oid, c.relowner, 'member')) as owns,
+              coalesce((select array_agg(o.rolname::text) from pg_roles o where o.oid <> r.oid and pg_has_role(r.oid, o.oid, 'member') and (o.rolsuper or o.rolbypassrls or o.rolcreaterole)), '{}') as stronger from pg_roles r where r.rolname = session_user`, [(await q<{ name: string }>('select session_user::text as name'))[0]!.name]);
+    if (!me) throw new NotIsolated(['The account that serves requests could not be found.']);
+    if (me.first) wrong.push('Requests would run on the account that owns the tables (DATABASE_URL).');
+    if (me.superuser) wrong.push(`The account ${me.name} is a superuser, so no rule on a row counts for it.`);
+    if (me.bypass) wrong.push(`The account ${me.name} may bypass the rules on rows.`);
+    if (me.makes) wrong.push(`The account ${me.name} may make accounts.`);
+    if (me.owns) wrong.push(`The account ${me.name} owns ${me.owns} tables, so it could take their rules away.`);
+    if (me.stronger.length) wrong.push(`The account ${me.name} can take on ${me.stronger.join(', ')}.`);
+    // No agency is named here, so every table that belongs to agencies must look empty.
+    const kept = (await tables()).filter((t) => t.key && t.app && !COMMON_ROWS[t.name]);
+    if (kept.length && !me.superuser) {
+      const { rows } = await client.query<{ name: string }>(kept.map((t) => `select '${t.name}' as name where exists (select 1 from public.${id(t.name)})`).join(' union all '));
+      if (rows.length) wrong.push(`Without an agency the account still sees rows in: ${rows.slice(0, 10).map((r) => r.name).join(', ')}${rows.length > 10 ? ` and ${rows.length - 10} more` : ''}.`);
+    }
+    if (wrong.length) throw new NotIsolated(wrong);
+  } finally { await client.end().catch(() => undefined); }
+}
 
 /** What is wrong with the isolation, in words a builder can act on. The tests fail on any line, and the server writes them to its log. */
 export async function isolationProblems(): Promise<string[]> {

@@ -19,7 +19,7 @@ describe('the ways around the agency rule, in the code', () => {
   it('takes a connection of its own only for a lock', () => {
     // A question on a bare connection names no agency, so it would find nothing and say nothing.
     expect(uses(/\bpool\.(query|connect)\b/)).toEqual(['db/client.ts', 'workflow/jobs.ts'].map((p) => (p.startsWith('workflow') ? `modules/${p}` : p)));
-    expect(sources.filter((f) => /new pg\.(Pool|Client)/.test(f.text)).map((f) => f.path).sort()).toEqual(['db/client.ts', 'db/owner.ts']);
+    expect(sources.filter((f) => /new pg\.(Pool|Client)/.test(f.text)).map((f) => f.path).sort()).toEqual(['db/client.ts', 'db/isolation.ts', 'db/owner.ts']);
   });
   it('writes the number of a job’s lock in one place, once', async () => {
     const { LOCKS } = await import('../../src/db/locks.js'); expect(new Set(Object.values(LOCKS)).size).toBe(Object.keys(LOCKS).length);
