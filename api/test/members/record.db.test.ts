@@ -61,6 +61,28 @@ describe.skipIf(!url)('member record', () => {
     await expect(runCheck(admin, { memberId: m.id })).rejects.toThrow('has 8 characters. A CIN has 9');
   });
 
+  it('leaves inactive and deceased members out of the list and pickers until someone looks for them', async () => {
+    const gone = await engine.createRecord(admin, 'member', person({ last_name: 'Gonequist' }));
+    await engine.updateRecord(admin, 'member', gone.id, { status: 'inactive', inactive_reason: 'moved' });
+    const ids = async (o: Record<string, unknown>) => (await engine.listRecords(admin, 'member', { pageSize: 200, ...o })).records.map((r) => r.id);
+    expect(await ids({ current: true })).not.toContain(gone.id);
+    expect(await ids({ current: true, q: 'Gonequist' })).toContain(gone.id);
+    expect(await ids({ current: true, filters: [{ field: 'status', op: 'in', value: ['inactive'] }] })).toContain(gone.id);
+    expect((await engine.lookupSearch(admin, 'member', '', 50)).map((o) => o.id)).not.toContain(gone.id);
+    expect((await engine.lookupSearch(admin, 'member', 'Gonequist')).find((o) => o.id === gone.id)?.name).toContain('(inactive)');
+  });
+
+  it('keeps the date of death and the status together, and ends the calls still to be made', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Passed' }));
+    await expect(engine.updateRecord(admin, 'member', m.id, { status: 'deceased' })).rejects.toThrow('Give the date of death');
+    const call = await engine.createRecord(admin, 'task', { subject: 'Call the member back', type: 'call', status: 'open', member_id: m.id, assignee_id: admin.user.id });
+    const dead = await engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20', death_source: 'family' });
+    expect(dead.status).toBe('deceased');
+    await expect.poll(async () => (await engine.getRecord(admin, 'task', call.id)).status).toBe('cancelled');
+    const undone = await engine.updateRecord(admin, 'member', m.id, { date_of_death: null });
+    expect(undone).toMatchObject({ status: 'active', reminders_exempt: false, death_source: null });
+  });
+
   it('finds a person by a former name, and matches on it', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Valdez', former_names: 'Zztest Marquez' }));
     const found = await engine.listRecords(admin, 'member', { q: 'Marquez' });

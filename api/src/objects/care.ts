@@ -142,6 +142,7 @@ defineObject({
     { key: 'work', label: 'Employment and school', columns: 3, collapsed: true, fields: ['employment_status', 'employer_name', 'occupation', 'school_name', 'school_grade'] },
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
   ],
+  outOfUse: { field: 'status', values: ['inactive', 'deceased'] },
   listColumns: ['number', 'last_name', 'first_name', 'date_of_birth', 'cin', 'status', 'phone', 'care_manager_id', 'county', 'spoken_language'],
   related: [
     { object: 'episode', field: 'member_id', label: 'Program episodes' }, { object: 'referral', field: 'member_id' }, { object: 'coverage', field: 'member_id', label: 'Coverage' },
@@ -189,6 +190,10 @@ defineObject({
         next.inactive_on ??= await todayAt(ctx.query, ctx.agencyId);
       } else if (next.status !== undefined && next.status !== 'inactive' && existing?.status === 'inactive') { next.inactive_reason = null; next.inactive_on = null; }
       if (!ctx.system && next.date_of_death && !existing?.date_of_death && !(next.death_source ?? existing?.death_source)) throw fieldError('death_source', 'Say how the death was learned.');
+      // The date of death and the status say the same thing. Taking a wrong date away brings the member and their reminders back.
+      if (next.date_of_death && !existing?.date_of_death) next.status = 'deceased';
+      else if (next.date_of_death === null && existing?.date_of_death) { if ((next.status ?? existing.status) === 'deceased') next.status = 'active'; next.death_source = null; next.reminders_exempt = false; }
+      else if (!ctx.system && next.status === 'deceased' && existing?.status !== 'deceased' && !(next.date_of_death ?? existing?.date_of_death)) throw fieldError('date_of_death', 'Give the date of death.');
       if (typeof next.date_of_birth === 'string' && next.date_of_birth > (await todayAt(ctx.query, ctx.agencyId))) throw badRequest('Date of birth cannot be in the future.');
       if (typeof next.date_of_death === 'string' && typeof next.date_of_birth === 'string' && next.date_of_death < next.date_of_birth) throw badRequest('Date of death cannot be before the date of birth.');
     },

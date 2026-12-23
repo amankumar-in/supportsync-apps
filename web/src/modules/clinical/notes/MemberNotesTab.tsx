@@ -1,6 +1,6 @@
 // The Notes tab of the member chart: every note for the member, newest first, with search and filters.
 import { NOT_IN_CHART } from './data';
-import { PhoneOutlined, PlusOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
+import { PhoneOutlined, PlusOutlined, PrinterOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { Button, Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
@@ -39,6 +39,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} />
         <Select className="cln-filter-small" allowClear placeholder="Status" aria-label="Status" value={status ?? undefined} onChange={(v) => { setStatus(v ?? null); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }]} />
         <span className="cl-grow" />
+        <Link to={`/o/member/${memberId}/notes-report`}><Button icon={<PrinterOutlined />}>Notes report</Button></Link>
         {can('note.create') && (
           <div className="cln-new-buttons">
             <Link to={`/o/member/${memberId}?group=case&contact=1`}><Button icon={<PhoneOutlined />}>Log outreach attempt</Button></Link>

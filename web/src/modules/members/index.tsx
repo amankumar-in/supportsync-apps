@@ -1,4 +1,5 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
+import { DeathNotice } from './DeathNotice';
 import { lazy } from 'react';
 import { registerListColumn, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { AuthorizationStanding } from './AuthorizationsPage';
@@ -16,6 +17,7 @@ registerModule({ routes: [
   { path: '/member-groups', element: lazy(() => import('./GroupsPage').then((m) => ({ default: m.GroupsPage }))) },
   { path: '/member-groups/:id', element: lazy(() => import('./GroupsPage').then((m) => ({ default: m.GroupPage }))) },
   { path: '/o/member/:id/face-sheet', element: lazy(() => import('./FaceSheetPage').then((m) => ({ default: m.FaceSheetPage }))) },
+  { path: '/o/member/:id/notes-report', element: lazy(() => import('./NotesReportPage').then((m) => ({ default: m.NotesReportPage }))) },
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('./ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
@@ -23,7 +25,7 @@ registerListColumn('member', { title: 'Next step', useValues: useNextStep });
 
 registerRecordExtras('authorization', (record) => ({ banner: <AuthorizationStanding authorization={record} /> }));
 
-registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <StickyNotes memberId={record.id} />, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
+registerRecordExtras('member', (record) => ({ head: memberHead(record), banner: <><DeathNotice member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }] }));
 
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.

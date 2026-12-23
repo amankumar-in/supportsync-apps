@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { act } from '../cards/data';
 
-export function useChartPrint(object: string, id: string | undefined, what: 'face_sheet' | 'activity'): void {
+export function useChartPrint(object: string, id: string | undefined, what: 'face_sheet' | 'activity' | 'notes'): void {
   useEffect(() => {
     if (!id) return undefined;
     const record = () => void act('record_chart_print', { object, record_id: id, what }).catch(() => undefined);

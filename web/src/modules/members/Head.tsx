@@ -62,7 +62,9 @@ function About({ member }: { member: RecordRow }) {
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
       {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
       {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
-      {Boolean(member.interpreter_needed) && <span>{member.spoken_language ? `${label('language', member.spoken_language)}, interpreter` : 'Interpreter needed'}</span>}
+      {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
+      {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reads {label('language', member.written_language)}</span>}
+      {Boolean(member.preferred_contact || member.best_time) && <span>Best: {[member.preferred_contact ? label('contact_method', member.preferred_contact)?.toLowerCase() : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
       {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
       {ep && <span>{[episode?._labels?.program_id, label('episode_stage', ep.stage)].filter(Boolean).join(', ')}</span>}
       {manager && <span>Care manager {personName(manager)}</span>}
