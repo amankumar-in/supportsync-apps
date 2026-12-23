@@ -49,6 +49,8 @@ import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
 import { attachToBatch } from '../modules/billing/payment-batches.js';
+import { fieldError } from '../modules/billing/access.js';
+import { primaryRemittance } from '../modules/billing/remittance-work.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
 import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
@@ -282,11 +284,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const body = z.object({
       facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
       eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), holdEscalationDays: z.number().int().min(0).max(90), claimTargetDays: z.number().int().min(1).max(90), chargeApproval: z.boolean(), confirmNoteUnits: z.boolean(), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
-      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
+      contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoPostPayers: z.record(z.uuid(), z.boolean()), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), statusCheckAfterDays: z.number().int().min(1).max(365).nullable(), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
     }).partial().parse(request.body);
-    const before = billingSettings(ctx); const settings = await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]);
+    const before = billingSettings(ctx);
+    // A code leaves the case rate list here. A new one is a posting rule that a second person approves (posting-setup.ts).
+    const added = (body.caseRateCarcs ?? []).filter((c) => !before.caseRateCarcs.includes(c)); if (added.length) throw fieldError('caseRateCarcs', `Add ${added.join(', ')} as a posting rule. A second person approves it.`);
+    const settings = await saveBillingSettings(ctx, body as Parameters<typeof saveBillingSettings>[1]);
     void lines.recheckAfterSettings(ctx, before, settings).catch(logFailure('Checking charges after the billing settings changed'));
     return { settings };
   });
@@ -485,8 +490,8 @@ export async function billingRoutes(app: FastifyInstance) {
   /** The claim's own paper form with every value placed on it, for the print page. */
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/print', async (request) => {
     const ctx = await member(request, 'claim.view'); await refuseWithoutRoute(ctx, await get(ctx, 'claim', params(request)));
-    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request));
-    return doc.facility ? { kind: 'ub04', copy, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
+    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request)); const benefits = await primaryRemittance(ctx, params(request));
+    return doc.facility ? { kind: 'ub04', copy, benefits, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, benefits, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/billing/claims/:id/facility', async (request) => {
@@ -771,7 +776,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing.post');
     const body = z.object({
       payerId: id, paymentDate: date, paymentReference: z.string().max(80).nullable().optional(), paymentMethod: z.string().max(40).nullable().optional(), totalPaid: z.number(), notes: z.string().max(2000).nullable().optional(), post: z.boolean().optional(), batchItemId: id.optional(),
-      lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional() })).min(1).max(500),
+      lines: z.array(z.object({ claimId: id, serviceLineId: id.nullable().optional(), paid: z.number(), allowed: z.number().nullable().optional(), adjustments: z.array(adjustment).max(20).optional(), remarkCodes: z.array(z.string().max(6)).max(10).optional(), payerClaimNumber: z.string().max(50).nullable().optional(), denied: z.boolean().optional(), reversal: z.boolean().optional(), difference: z.enum(['pending', 'underpayment', 'posting_error']).nullable().optional(), comment: z.string().trim().max(500).nullable().optional() })).min(1).max(500),
     }).parse(request.body);
     reply.code(201);
     // A check in a payment batch: its claims are saved now and posted with the batch.
@@ -786,7 +791,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const { raw_835: _raw, ...remittance } = await get(ctx, 'remittance', params(request));
     const every = await rows(ctx, 'remittance_line', 't.remittance_id = $2', [remittance.id], 'order by t.created_at asc'); const open = await mineOf(ctx, 'remittance_line', every.map((l) => String(l.id))); const all = every.filter((l) => open.has(String(l.id)));
     const describe = (l: Row) => ({ ...l, adjustments: ((l.adjustments ?? []) as Row[]).map((a) => ({ ...a, meaning: ref.carcText(String(a.reason)), groupMeaning: ref.groupCodes[String(a.group)] ?? null })), remarks: String(l.remark_codes ?? '').split(/\s+/).filter(Boolean).map((code) => ({ code, meaning: ref.rarcText(code) })), claimStatusMeaning: ref.CLP_STATUS[String(l.claim_status_code)] ?? null });
-    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
+    return { remittance, hasFile: Boolean(_raw), hidden: every.length - all.length, lines: all.filter((l) => l.claim_id && l.service_line_id).map(describe), unmatched: all.filter((l) => !l.claim_id || !l.service_line_id).map(describe), proposals: await posting.proposals(ctx, remittance, all), auto_post: posting.postsByItself(ctx, remittance.payer_id), ledger: await rows(ctx, 'billing_transaction', 't.remittance_id = $2 and t.claim_id is null', [remittance.id]) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/remittances/:id/post', async (request) => {

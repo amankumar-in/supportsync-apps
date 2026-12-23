@@ -12,7 +12,7 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
   const send = async (claimId: string) => { const batch = await b.claims.createBatch(b.approver, { claimIds: [claimId] }); await b.claims.transmitBatch(b.approver, batch.id); await b.sql(`update o_claim set submitted_at = '2026-11-20T18:00:00Z' where id = $1`, [claimId]); };
   const sent = async () => { const x = await b.approvedClaim(); await send(x.claim.id); return x; };
   let trace = 0;
-  const answer = async (claimId: string, paid: number, more: Record<string, unknown> = {}, payerId: string = b.payer.id) => (await b.posting.createManualRemittance(b.ctx, { payerId, paymentDate: '2026-12-01', paymentReference: `ZZ-${(trace += 1)}`, totalPaid: paid, lines: [{ claimId, paid, payerClaimNumber: `PCN-${trace}`, ...more }] })).remittance;
+  const answer = async (claimId: string, paid: number, more: Record<string, unknown> = {}, payerId: string = b.payer.id) => (await b.posting.createManualRemittance(b.ctx, { payerId, paymentDate: '2026-12-01', paymentReference: `ZZ-${(trace += 1)}`, totalPaid: paid, lines: [{ claimId, paid, payerClaimNumber: `PCN-${trace}`, difference: 'pending' as const, ...more }] })).remittance;
   const plain = async (text: string) => (await b.sql<Record<string, any>>(text, [b.ctx.agency.id]));
   const one = async (text: string) => (await plain(text))[0]!;
   const report = (key: string) => run.runReport(b.ctx, library.libraryReport(key)!.definition, { details: { page: 1, pageSize: 100 } } as any);

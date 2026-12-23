@@ -911,7 +911,10 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   if (primary.crossover_forwarded_on && !options.afterCrossover) throw badRequest(`The first payer forwarded this claim to the next payer on ${primary.crossover_forwarded_on}. Wait for that payer’s remittance. Bill it again only if none arrives.`);
   const date = String(primary.service_from ?? '');
   const primaryCoverage = await raw(ctx, 'coverage', primary.coverage_id);
-  const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> $4 and coalesce(t.rank, 1) > $5`, [primary.member_id, date, primary.payer_id, n(primaryCoverage?.rank) || 1], 'order by coalesce(t.rank, 1) asc limit 1'))[0];
+  // The payers before are not billed again. Medi-Cal comes after every other coverage, wherever it stands in the list (BILL-198).
+  const before = [String(primary.payer_id)]; for (let at = primary.primary_claim_id; at && before.length < 5;) { const c = await get(ctx, 'claim', String(at)); before.push(String(c.payer_id)); at = c.primary_claim_id; }
+  const mediCal = `exists (select 1 from o_payer p where p.id = t.payer_id and p.type in ('medi_cal_mcp', 'medi_cal_ffs'))`; const [paidBy] = await rows(ctx, 'payer', 't.id = $2', [primary.payer_id]); const fromMediCal = ['medi_cal_mcp', 'medi_cal_ffs'].includes(String(paidBy?.type));
+  const next = (await rows(ctx, 'coverage', `t.member_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_date <= $3 and (t.end_date is null or t.end_date >= $3) and t.payer_id <> all($4::uuid[]) and (coalesce(t.rank, 1) > $5 or (not $6::boolean and ${mediCal}))`, [primary.member_id, date, before, n(primaryCoverage?.rank) || 1, fromMediCal], `order by ${mediCal} asc, coalesce(t.rank, 1) asc limit 1`))[0];
   if (!next) return null;
   const lines = await loadClaimLines(ctx, primary);
   const remitLines = await rows(ctx, 'remittance_line', 't.claim_id = $2 and t.posted and not coalesce(t.reversed, false) and not coalesce(t.is_reversal, false)', [primaryClaimId]);
@@ -929,7 +932,7 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   const contract = await rows(ctx, 'payer_contract', `t.payer_id = $2 and coalesce(t.status, 'active') = 'active' and t.effective_from <= $3 and (t.effective_to is null or t.effective_to >= $3)`, [next.payer_id, date], 'limit 1');
   const claim = await create(ctx, 'claim', {
     member_id: primary.member_id, payer_id: next.payer_id, coverage_id: next.id, billing_provider_id: primary.billing_provider_id ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, primary[k] ?? null])), contract_id: contract[0]?.id ?? null, form: contract[0]?.claim_form && contract[0].claim_form !== 'invoice' ? contract[0].claim_form : primary.form ?? '837p', facility: primary.facility ?? null, frequency: '1', status: 'draft',
-    payer_rank: n(next.rank) || 2, primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
+    payer_rank: Math.max(n(primary.payer_rank) + 1, n(next.rank), 2), primary_claim_id: primary.id, prepared_by: ctx.user.id, claim_period: primary.claim_period ?? null, diagnosis_codes: primary.diagnosis_codes ?? null, place_of_service: primary.place_of_service ?? null,
     prior_payments: { payerName: primaryPayer?.name ?? '', payerId: primaryPayer?.payer_id ?? '', filingIndicator: primaryContract?.claim_filing_indicator || filingIndicatorFor(primaryPayer?.type), memberId: primaryCoverage?.member_number_text ?? '', groupNumber: primaryCoverage?.group_number ?? null,
       paidAmount: round2(priorLines.reduce((s, l) => s + n(l.paid), 0)), paidDate, adjustments: [], lines: priorLines,
       // A claim to a third payer carries both decisions before it.

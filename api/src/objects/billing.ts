@@ -13,7 +13,8 @@ definePicklist('same_day_lines', 'Same service twice in a day', [o('separate', '
 definePicklist('claim_grouping', 'Claim grouping', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true), o('stopped', 'Stopped, not sent', 'orange'), o('simulated', 'Simulated, not sent', 'gold', true), o('cancelled', 'Canceled, not sent', 'default', true)], true);
 definePicklist('billing_transport', 'Submission method', [o('partner', 'Payer trading partner connection'), o('download', 'Manual upload'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Manual entry or mail')], true);
-definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('member_credit', 'Member credit not yet applied'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red')], true);
+definePicklist('billing_tx_type', 'Transaction type', [o('payment', 'Payer payment', 'green'), o('adjustment', 'Contractual adjustment'), o('other_adjustment', 'Other adjustment'), o('patient_responsibility', 'Moved to member responsibility'), o('denial', 'Denied amount (still owed)', 'red'), o('write_off', 'Write-off'), o('patient_payment', 'Member payment', 'green'), o('refund', 'Refund'), o('member_credit', 'Member credit not yet applied'), o('interest', 'Interest from payer'), o('provider_adjustment', 'Provider-level adjustment'), o('recoupment', 'Recoupment by payer', 'red'), o('payer_credit', 'Unapplied payer money'), o('payer_refund', 'Refund to payer')], true);
+definePicklist('remit_difference', 'Difference on a remittance line', [o('pending', 'Pending', 'gold'), o('underpayment', 'Underpayment', 'orange'), o('posting_error', 'Posting error', 'red')], true);
 definePicklist('financial_class', 'Financial class', [o('medicare_cost_sharing', 'Medicare cost sharing'), o('commercial_cost_sharing', 'Commercial plan cost sharing'), o('self_pay', 'Self-pay'), o('sliding_fee', 'Sliding fee')], true);
 definePicklist('receipt_method', 'Payment method', [o('cash', 'Cash'), o('check', 'Check'), o('money_order', 'Money order'), o('card', 'Card'), o('bank', 'Bank transfer'), o('other', 'Other')], true);
 definePicklist('receipt_status', 'Receipt status', [o('open', 'Not issued', 'gold'), o('issued', 'Issued', 'green'), o('voided', 'Voided', 'default', true)], true);
@@ -259,13 +260,14 @@ defineObject({
     area('raw_835', '835 file', { readOnly: true, maxLength: 5000000 }), text('file_sha256', 'File hash', { readOnly: true }), area('notes', 'Notes'),
     money('claims_paid', 'Claims paid', { readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { readOnly: true }), money('interest', 'Interest', { readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
     bool('balanced', 'Balanced', { readOnly: true }), json('issues', 'File issues', { readOnly: true }), text('payer_name_on_file', 'Payer name on file', { readOnly: true }), text('payee_npi', 'Payee NPI', { readOnly: true }),
+    num('claims_done', 'Claims posted', { readOnly: true }), num('claims_waiting', 'Claims to post', { readOnly: true }), tags('roster_months', 'Months on the roster', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'issued_on', 'received_on', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'balanced', 'payer_name_on_file', 'payee_npi'] },
+    { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'issued_on', 'received_on', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'claims_done', 'claims_waiting', 'balanced', 'payer_name_on_file', 'payee_npi', 'roster_months'] },
     { key: 'deposit', label: 'Bank deposit', columns: 3, fields: ['deposit_date', 'deposit_amount', 'deposit_reference', 'notes'] },
     { key: 'raw', label: 'File received', columns: 1, collapsed: true, fields: ['raw_835', 'file_sha256'] },
   ],
-  listColumns: ['number', 'payer_id', 'payment_date', 'payment_reference', 'total_paid', 'posted', 'unposted', 'status', 'source'],
+  listColumns: ['number', 'payer_id', 'payment_date', 'payment_reference', 'total_paid', 'posted', 'unposted', 'claims_done', 'claims_waiting', 'status', 'source'],
   related: [{ object: 'remittance_line', field: 'remittance_id', label: 'Lines' }],
   hooks: { beforeSave: engineOwned('Remittances', ['notes']) },
 });
@@ -281,8 +283,9 @@ defineObject({
     json('adjustments', 'Adjustments'), text('adjustment_summary', 'Adjustment reasons'), text('remark_codes', 'Remark codes'), bool('posted', 'Posted', { default: false }), bool('is_denial', 'Denied'),
     text('result', 'Result'), money('expected', 'Expected'), money('interest', 'Interest'), text('line_control', 'Line control number'), text('claim_number_on_file', 'Claim number on file'), text('patient_name', 'Member name on file'),
     bool('is_reversal', 'Reversal'), bool('reversed', 'Reversed', { default: false }), text('match_note', 'Match note'), datetime('posted_at', 'Posted at', { readOnly: true }), user('posted_by', 'Posted by', { readOnly: true }),
+    money('difference', 'Difference', { readOnly: true }), pick('difference_kind', 'What the difference is', 'remit_difference', { readOnly: true }), text('comment', 'Comment', { maxLength: 500 }),
   ],
-  sections: [{ key: 'main', label: 'Line', columns: 3, fields: ['remittance_id', 'claim_id', 'service_line_id', 'member_id', 'payer_claim_number', 'claim_status_code', 'service_date', 'service_code', 'modifiers', 'units_paid', 'billed', 'allowed', 'paid', 'patient_responsibility', 'adjustment_summary', 'remark_codes', 'posted', 'is_denial', 'result', 'expected', 'interest', 'line_control', 'claim_number_on_file', 'patient_name', 'is_reversal', 'reversed', 'match_note', 'posted_at', 'posted_by'] }],
+  sections: [{ key: 'main', label: 'Line', columns: 3, fields: ['remittance_id', 'claim_id', 'service_line_id', 'member_id', 'payer_claim_number', 'claim_status_code', 'service_date', 'service_code', 'modifiers', 'units_paid', 'billed', 'allowed', 'paid', 'patient_responsibility', 'adjustment_summary', 'remark_codes', 'posted', 'is_denial', 'result', 'expected', 'interest', 'line_control', 'claim_number_on_file', 'patient_name', 'is_reversal', 'reversed', 'match_note', 'difference', 'difference_kind', 'comment', 'posted_at', 'posted_by'] }],
   listColumns: ['claim_id', 'member_id', 'service_date', 'service_code', 'billed', 'allowed', 'paid', 'adjustment_summary', 'posted', 'is_denial'],
   hooks: { beforeSave: engineOwned('Remittance lines') },
 });
@@ -781,7 +784,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'payment_batch', label: 'Payment batch', plural: 'Payment batches', group: 'billing', icon: 'wallet', numberPrefix: 'PB', hidden: true, stageField: 'status', dateField: 'deposit_date', route: '/billing/remittances?show=batches',
+  key: 'payment_batch', label: 'Payment batch', plural: 'Payment batches', group: 'billing', icon: 'wallet', numberPrefix: 'PB', hidden: true, stageField: 'status', dateField: 'deposit_date', route: '/billing/payment-batches',
   description: 'Checks entered and posted together',
   nameField: 'name',
   fields: [
