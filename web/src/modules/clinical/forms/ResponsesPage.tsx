@@ -42,7 +42,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   const [category, setCategory] = useState<string>();
   const [alerts, setAlerts] = useState<string>();
   const [page, setPage] = useState(1);
-  const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : []), ...(alerts ? [{ field: 'flags', op: 'is_not_empty' }] : [])] as Filter[];
+  const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : []), ...(alerts ? [{ field: 'alerts', op: 'contains', value: 'severity' }] : [])] as Filter[];
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
   return (
     <Page>

@@ -147,6 +147,12 @@ function MultiChoice({ field, value, onChange, c, labelledBy }: { field: FormFie
     const exclusive = options.filter((o) => o.exclusive).map((o) => String(o.value));
     onChange([...list.filter((v) => !exclusive.includes(String(v))), option.value]);
   };
+  // A long list is searched, not scrolled past.
+  if (options.length > 7) return (
+    <Select mode="multiple" size={c.touch ? 'large' : 'middle'} className="ss-full" aria-labelledby={labelledBy} placeholder={TEXT[c.lang].choose} showSearch={{ optionFilterProp: 'label' }} disabled={field.readOnly}
+      value={list.map(String)} options={options.map((o) => ({ value: String(o.value), label: tr(o.label, c.lang) }))}
+      onSelect={(v: string) => { const o = options.find((x) => String(x.value) === v); if (o) toggle(o, true); }} onDeselect={(v: string) => { const o = options.find((x) => String(x.value) === v); if (o) toggle(o, false); }} />
+  );
   return (
     <div className="cl-choices" role="group" aria-labelledby={labelledBy}>
       {options.map((o) => <Checkbox key={String(o.value)} className="cl-choice" checked={list.some((v) => sameValue(v, o.value))} onChange={(e) => toggle(o, e.target.checked)}>{tr(o.label, c.lang)}</Checkbox>)}

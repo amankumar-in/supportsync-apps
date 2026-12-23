@@ -156,6 +156,19 @@ describe.skipIf(!url)('forms', () => {
     expect((await publish(later)).b.form.status).toBe('published');
   });
 
+  it('hands the device to the second signer after the first has signed', async () => {
+    await db.query(`insert into o_member_contact (agency_id, owner_id, created_at, updated_at, member_id, first_name, last_name, may_sign, authority_basis, authority_verified_on, valid_from, email) values ($1,$2,now(),now(),$3,'ZZTEST','Conservator',true,'Conservator, court order',current_date - 10,current_date - 30,'zz-cons@example.test')`, [agencyId, people.ana!.id, member.id]);
+    const id = await published([{ key: 'note', type: 'short_text', label: 'Note' }, { key: 'one', type: 'signature', label: 'Member', signer: 'member' }, { key: 'two', type: 'signature', label: 'Conservator', signer: 'helper' }]);
+    const r = (await start(id)).b.response; const done = await complete(r.id, { note: 'x' }); expect(done.b.response.signature_request_id, JSON.stringify(done.b)).toBeTruthy();
+    const request_id = done.b.response.signature_request_id;
+    expect((await act('ana', 'sign_form_in_person', { response_id: r.id })).s).toBe(200);
+    await db.query(`update sig_signer set status = 'signed' where request_id = $1 and kind = 'member'`, [request_id]);
+    const second = await act('ana', 'sign_form_in_person', { response_id: r.id }); expect(second.s, JSON.stringify(second.b)).toBe(200);
+    await db.query(`update sig_signer set status = 'signed' where request_id = $1`, [request_id]);
+    expect((await act('ana', 'sign_form_in_person', { response_id: r.id })).b.message).toMatch(/Everyone has signed/);
+    await db.query(`delete from o_member_contact where agency_id = $1 and first_name = 'ZZTEST' and last_name = 'Conservator'`, [agencyId]);
+  });
+
   it('asks for the date of birth, locks after five tries, takes a file and never a drawn signature', async () => {
     const id = await published([{ key: 'story', type: 'short_text', label: 'Story', required: true }, { key: 'pic', type: 'file', label: 'Photo', validation: { fileTypes: ['.png'], maxFiles: 1 } }, { key: 'sig', type: 'signature', label: 'Signature', required: true }]);
     await act('admin', 'save_form_rules', { form_id: id, rules: { linkCheck: 'dob', notify: [{ user_id: people.sol!.id }], approver: { user_id: people.sol!.id } } });
