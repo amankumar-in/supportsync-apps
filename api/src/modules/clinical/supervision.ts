@@ -95,7 +95,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
   const one = userId ? `and e.care_manager_id = $${p.push(userId)}` : '';
   const month = `$${p.push(monthStart)}::date`; const from = `$${p.push(today)}::date`; const to = `$${p.push(horizon)}::date`;
   const cases = await query<Row>(
-    `select e.id as episode_id, e.number, e.stage, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
+    `select e.id as episode_id, e.number, e.stage, e.engagement_status, e.acuity, e.outreach_attempts, coalesce(m.safety_hold, false) as safety_hold, m.spoken_language as language, e.care_manager_id, u.name as care_manager_name, e.member_id, m.first_name, m.last_name, e.assessment_due, e.assessment_done, e.care_plan_due, e.care_plan_done,
             e.next_contact_due, ${lastContactSql('e')} as last_contact_on, ${noContactSql('e', month)} as no_contact,
             (select array_agg(a.id::text) from o_authorization a where ${authEndingSql('a', from, to)} and ${caseOfAuthSql('a', 'e')}) as authorizations_ending,
             (select max(a.end_date) from o_authorization a where a.deleted_at is null and a.status in ('approved', 'partial') and coalesce(a.type, 'initial') <> 'outreach' and ${caseOfAuthSql('a', 'e')}) as authorization_ends
