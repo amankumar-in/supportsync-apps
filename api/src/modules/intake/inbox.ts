@@ -1,10 +1,12 @@
+import { z } from 'zod';
+import { defineAction } from '../../platform/actions.js';
 // The shared referral inbox (research CM-S03, CM-010; flow steps a_inbox, b_ident, b_elem, b_assign in
 // docs/ehr-flow.md). Every entry route (the plan's member file, a portal, a hospital, a call) ends here as one
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
 import { splitAddress } from '../../lib/address.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -175,7 +177,7 @@ export async function requestInformation(ctx: Ctx, id: string, input: { what: st
   if (!what) throw badRequest('Say what is missing.');
   const saved = await updateRecord(ctx, 'referral', id, { status: 'waiting', owner_id: r.owner_id ?? ctx.user.id, opened_at: r.opened_at ?? now().toISOString() }, { reason: 'Waiting on information' });
   await createRecord(ctx, 'task', {
-    subject: `Get missing referral information: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
+    subject: `Get missing referral information${r.referrer_name ? ` from ${String(r.referrer_name)}` : ''}: ${what.slice(0, 120)}`, type: 'follow_up', priority: r.urgency === 'expedited' ? 'high' : 'normal', status: 'open',
     assignee_id: r.owner_id ?? ctx.user.id, referral_id: id, member_id: r.member_id ?? null, due_date: input.dueDate ?? null,
     description: `Ask ${r.referrer_name ? String(r.referrer_name) : 'the referrer'}${r.referrer_phone ? ` (${String(r.referrer_phone)})` : r.referrer_email ? ` (${String(r.referrer_email)})` : ''} for: ${what}`, source: 'person',
   }, { reason: 'Referral waiting on information' });
@@ -261,9 +263,10 @@ export interface MemberMatch {
 export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch[]> {
   if (r.member_id || !ctx.can('member.view')) return [];
   const found = await memberCandidates(ctx, { first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin, phone: r.person_phone });
-  if (!found.length) return [];
+  const differs = new Set(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []);
+  if (!found.length || found.every((f) => differs.has(f.id))) return [];
   const rows = await query<{ id: string; number: string; first_name: string | null; last_name: string | null; dob: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null }>(
-    `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id)]);
+    `select id, number, first_name, last_name, to_char(date_of_birth, 'YYYY-MM-DD') as dob, cin, phone, city, status from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, found.map((f) => f.id).filter((x) => !differs.has(x))]);
   const by = new Map(rows.map((m) => [m.id, m]));
   const flat = (v: unknown) => String(v ?? '').trim().toLowerCase().replace(/[^a-z0-9]/g, '');
   const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10);
@@ -367,3 +370,21 @@ export async function escalateUnopened(): Promise<number> {
   });
   return sent;
 }
+
+// "Different person" is remembered, so the pair is not offered again; "not sure" keeps both and asks a supervisor to decide (MEMB-108, 109).
+defineAction({
+  name: 'answer_referral_match', title: 'Answer a possible match on a referral', effect: 'change', permission: ['referral.edit'],
+  description: 'Records that a member offered as a match is a different person, or that you are not sure and a supervisor should decide.',
+  input: z.object({ referral_id: z.uuid().describe('The referral.'), member_id: z.uuid().describe('The member offered as a match.'), answer: z.enum(['different', 'not_sure']).describe('Your answer.') }),
+  run: async (ctx, i) => {
+    const r = await referralFor(ctx, i.referral_id);
+    if (i.answer === 'different') {
+      const ids = [...new Set([...(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []), i.member_id])];
+      await updateRecord(ctx, 'referral', r.id, { not_same_ids: ids }, { system: true, reason: 'Marked as a different person' });
+      return { answered: i.answer };
+    }
+    const [supervisor] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'supervisor' order by m.user_id limit 1`, [ctx.agency.id]);
+    await createRecord(ctx, 'task', { subject: `Decide whether referral ${String(r.number)} is a person already on file`, type: 'follow_up', status: 'open', priority: 'normal', assignee_id: supervisor?.user_id ?? ctx.user.id, referral_id: r.id, due_date: addDays(agencyToday(ctx), 3), source: 'person', source_key: `referral:${r.id}:match:${i.member_id}` }, { system: true });
+    return { answered: i.answer };
+  },
+});

@@ -124,6 +124,9 @@ async function closeTasks(ctx: Ctx, where: string, params: unknown[], why: strin
   for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { ...SYS, reason: why });
 }
 
+const lastClosedEpisode = async (ctx: Ctx, memberId: string): Promise<string | null> =>
+  (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage = 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]))[0]?.id ?? null;
+
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   const decided = changes.status && ['converted', 'declined', 'closed', 'withdrawn'].includes(String(changes.status.to));
   if (decided) await closeTasks(ctx, `referral_id = $2 and source = 'Plan data files'`, [referral.id], `Done: the referral was ${String(changes.status!.to) === 'converted' ? 'accepted' : String(changes.status!.to)}`);
@@ -133,6 +136,7 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
     const open = await openEpisodes(ctx, referral.member_id, typeof referral.program_id === 'string' ? referral.program_id : null);
     const episodeId = open[0]?.id ?? (await createRecord(ctx, 'episode', {
       member_id: referral.member_id, program_id: referral.program_id ?? null, payer_id: referral.payer_id ?? null, referral_id: referral.id, stage: 'referral', engagement_status: 'pending',
+      prior_episode_id: await lastClosedEpisode(ctx, referral.member_id), // a new referral after a closed episode links the two (MEMB-140)
       // The care manager is whoever already leads the member's care; otherwise a supervisor assigns one (the workflow's assignment step).
       // The referral's owner is the person handling intake, not necessarily the care manager.
       care_manager_id: await memberCareManager(ctx, referral.member_id), populations: Array.isArray(referral.populations) ? referral.populations : null,

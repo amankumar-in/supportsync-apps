@@ -10,6 +10,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { act as actions } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -285,7 +286,11 @@ export function ReferralPage() {
               { title: 'Medi-Cal ID', key: 'cin', render: (_, m) => <span className={`ri-nowrap${m.same.cin ? ' ri-same' : ''}`}>{m.cin ?? ''}</span> },
               { title: 'Phone', key: 'phone', render: (_, m) => <span className={`ri-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },
               { title: 'Match reason', key: 'why', render: (_, m) => <Space size={4} wrap>{m.reasons.map((reason) => <Tag key={reason} color={m.strong ? 'red' : 'gold'} variant="filled">{reason}</Tag>)}</Space> },
-              { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right', render: (_, m) => <Button size="small" type="primary" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>Link member</Button> },
+              { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right', render: (_, m) => <Space size={4} wrap>
+                <Button size="small" type="primary" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>Link member</Button>
+                <Button size="small" onClick={() => void act('Marked as a different person', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'different' }))}>Different person</Button>
+                <Button size="small" onClick={() => void act('A supervisor will decide', () => actions('answer_referral_match', { referral_id: id, member_id: m.id, answer: 'not_sure' }))}>Not sure</Button>
+              </Space> },
             ]} />
           )}
           {d.matches.length > 0 && <Typography.Text type="secondary" className="ri-small">Bold values match the referral.</Typography.Text>}
