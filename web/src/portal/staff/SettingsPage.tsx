@@ -8,14 +8,14 @@ import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; todo_templates_only: boolean; privacy_notice?: string; privacy_notice_es?: string }
+interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
 interface Answer { settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, todo_templates_only: rest.todo_templates_only === true, hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, todo_templates_only: rest.todo_templates_only === true, message_topics: rest.message_topics === true, hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
@@ -28,7 +28,7 @@ export function MemberAppSettingsPage() {
           <Form.Item name="refills" valuePropName="checked" noStyle><Checkbox>Members can ask for a medication refill</Checkbox></Form.Item>
           <Form.Item name="todo_templates_only" valuePropName="checked" noStyle><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
         </Card>
-        <Card title="Messages" className="pa-card"><div className="pa-two">
+        <Card title="Messages" className="pa-card"><Form.Item name="message_topics" valuePropName="checked" extra="The member picks a question about care, an appointment, a bill or papers. Set which team takes each one under Admin, in Team inboxes."><Checkbox>Members choose a topic for a new message</Checkbox></Form.Item><div className="pa-two">
           <Form.Item name="privacy_notice" label="Privacy notice, English" extra="Members can always read it from Documents and Settings."><Input.TextArea rows={4} maxLength={20000} /></Form.Item><Form.Item name="privacy_notice_es" label="Privacy notice, Spanish"><Input.TextArea rows={4} maxLength={20000} /></Form.Item>
           <Form.Item name="response_time_text" label="Response time, English"><Input.TextArea rows={2} maxLength={300} placeholder="We answer within 2 business days. For an emergency, call 911." /></Form.Item><Form.Item name="response_time_text_es" label="Response time, Spanish"><Input.TextArea rows={2} maxLength={300} /></Form.Item>
         </div></Card>

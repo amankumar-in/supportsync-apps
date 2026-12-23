@@ -106,11 +106,11 @@ export function papiUpload<T>(path: string, form: FormData, onProgress: (percent
 }
 
 /** A file sent in pieces. Each piece that arrives is kept, so after a dropped connection only the rest is sent, also when the
- *  person presses Send again later (PORT-091). */
-export async function sendInPieces(todoId: string | null, file: File, category: string, onProgress: (percent: number) => void): Promise<void> {
+ *  person presses Send again later (PORT-091). `start` is where the upload is opened; the answer is the upload that now holds it. */
+export async function uploadPieces(start: string, file: File, onProgress: (percent: number) => void): Promise<string> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const sha256 = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  const { upload, received, piece } = await papi<{ upload: string; received: number; piece: number }>(todoId ? `/api/portal/todos/${todoId}/uploads` : '/api/portal/documents/uploads', { json: { name: file.name, size: bytes.length, sha256 } });
+  const { upload, received, piece } = await papi<{ upload: string; received: number; piece: number }>(start, { json: { name: file.name, size: bytes.length, sha256 } });
   const put = async (at: number) => {
     let response: Response;
     try { response = await fetch(`${API_URL}/api/portal/uploads/${upload}?at=${at}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/octet-stream', ...standing() }, body: bytes.slice(at, at + piece) }); }
@@ -130,5 +130,10 @@ export async function sendInPieces(todoId: string | null, file: File, category: 
     }
   }
   onProgress(100);
+  return upload;
+}
+
+export async function sendInPieces(todoId: string | null, file: File, category: string, onProgress: (percent: number) => void): Promise<void> {
+  const upload = await uploadPieces(todoId ? `/api/portal/todos/${todoId}/uploads` : '/api/portal/documents/uploads', file, onProgress);
   await papi(`/api/portal/uploads/${upload}/finish`, { json: { category } });
 }

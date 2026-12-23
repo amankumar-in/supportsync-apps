@@ -25,7 +25,13 @@ import { pendingChange } from './changes.js';
 import { STANDARD_TODOS, standardSpanish } from './standard-todos.js';
 import { addressOf, addressState, loadPerson } from '../messaging/people.js';
 import { itemWords, langOf } from '../messaging/rules.js';
-import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { env } from '../../env.js';
+import { isAway } from '../messaging/rules.js';
+import { userSetting } from '../messaging/settings.js';
+import { takeForMessage } from './uploads.js';
+import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, sentAlready, staffRead, toApp, type AppPerson } from '../messaging/member-app.js';
 import './tables.js';
 
 // ---------- Settings (every value is a setting, none is a confirmed rule) ----------
@@ -38,7 +44,7 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean;
+  todo_templates_only: boolean; message_topics?: boolean;
   privacy_notice?: string;
   privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
@@ -406,11 +412,53 @@ const personOf = (view: View): AppPerson => {
   return { object: 'member_contact', id: contact.id, memberId: view.member.id };
 };
 
+/** What a member may write about, when the agency turns topics on. The team that takes each one is set on the team inbox. */
+export const MESSAGE_TOPICS = ['Care question', 'Appointment', 'Billing', 'Documents'] as const;
+export const assertCanMessage = async (view: View) => { noPreview(view); await assertAllowed(view, { scope: 'messages' }, 'messages'); };
+
+/** Who is away among those who answer, and until when, so that the member does not wait on an empty chair (PORT-165). */
+async function away(agencyId: string, userIds: string[]) {
+  const found = new Map<string, { name: string; until: string | null; cover: string | null }>();
+  for (const id of userIds) {
+    const ooo = (await userSetting(agencyId, id)).out_of_office;
+    if (!isAway(ooo, now())) continue;
+    const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[id, ooo.coverUserId ?? '']])).map((u) => [u.id, u.name]));
+    const first = (who?: string | null) => (who ? names.get(who)?.split(' ')[0] ?? null : null);
+    found.set(id, { name: first(id) ?? '', until: ooo.until, cover: first(ooo.coverUserId) });
+  }
+  return found;
+}
+
 export async function listMessages(view: View) {
   await assertAllowed(view, { scope: 'messages' }, 'messages');
   const rows = await appMessages(view.agency.id, personOf(view));
+  const marks = new Map((view.account ? await query<{ thread_id: string; saved: boolean; hidden_at: Date | null }>(`select thread_id, saved, hidden_at from portal_thread_mark where account_id = $1 and agency_id = $2`, [view.account.id, view.agency.id]) : []).map((m) => [m.thread_id, m]));
+  const gone = await away(view.agency.id, [...new Set(rows.flatMap((m) => (m.assignee_id ? [m.assignee_id] : [])))]);
+  const threads = [...new Set(rows.map((m) => m.thread_id))].map((id) => {
+    const mine = rows.filter((m) => m.thread_id === id); const last = mine[mine.length - 1]!; const mark = marks.get(id);
+    return {
+      id, topic: last.category && (MESSAGE_TOPICS as readonly string[]).includes(last.category) ? last.category : null, last_at: last.created_at, preview: last.body.slice(0, 120),
+      unread: mine.filter((m) => m.direction === 'out' && !m.read_at).length, saved: mark?.saved === true,
+      // Put away until something new is written in it.
+      hidden: Boolean(mark?.hidden_at && mark.hidden_at >= last.created_at), away: last.assignee_id ? gone.get(last.assignee_id) ?? null : null,
+    };
+  }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
   // Staff appear by first name and role only.
-  return { can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), messages: rows.map((m) => ({ id: m.id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name })) })), response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text) };
+  return {
+    can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [], threads,
+    messages: rows.map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? m.author_role : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),
+    response_time_text: (view.lang === 'es' ? view.settings.response_time_text_es || view.settings.response_time_text : view.settings.response_time_text),
+  };
+}
+
+export async function markThread(view: View, threadId: string, patch: { saved?: boolean; hidden?: boolean }) {
+  await assertCanMessage(view);
+  if (!view.account || !(await appMessages(view.agency.id, personOf(view))).some((m) => m.thread_id === threadId)) throw notFound('Conversation');
+  await query(
+    `insert into portal_thread_mark (agency_id, account_id, thread_id, saved, hidden_at) values ($1,$2,$3,coalesce($4, false),$5)
+     on conflict (account_id, thread_id) do update set saved = coalesce($4, portal_thread_mark.saved), hidden_at = case when $6 then $5 else portal_thread_mark.hidden_at end`,
+    [view.agency.id, view.account.id, threadId, patch.saved ?? null, patch.hidden ? now() : null, patch.hidden !== undefined]);
+  return { ok: true };
 }
 
 /** A file is opened only from a message this person can see. */
@@ -427,14 +475,40 @@ export async function unreadMessages(view: View): Promise<number> {
   return allowed(view, { scope: 'messages' }).allow ? appUnread(view.agency.id, personOf(view)) : 0;
 }
 
-export async function sendMessage(view: View, body: string) {
-  noPreview(view);
-  await assertAllowed(view, { scope: 'messages' }, 'messages');
-  const text = clip(body, 4000);
-  if (!text) throw badRequest('Write a message first.');
-  const id = await fromApp(view.agency.id, personOf(view), text);
-  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id } });
+export interface NewMessage { body: string; thread_id?: string | null; topic?: (typeof MESSAGE_TOPICS)[number] | null; uploads?: string[]; key?: string | null }
+export async function sendMessage(view: View, input: NewMessage) {
+  await assertCanMessage(view);
+  const text = clip(input.body, 4000);
+  const uploads = input.uploads ?? [];
+  if (!text && !uploads.length) throw badRequest('Write a message first.');
+  const key = input.key ? `${view.account?.id}:${input.key}` : null;
+  const before = key ? await sentAlready(view.agency.id, key) : null;
+  if (before) return { ok: true, id: before };
+  // Every file is checked before a conversation is made, so a refused one leaves nothing half sent.
+  const files: Array<Awaited<ReturnType<typeof takeForMessage>>> = [];
+  for (const id of uploads) files.push(await takeForMessage(view, id));
+  const id = await fromApp(view.agency.id, personOf(view), text || (view.lang === 'es' ? 'Archivo adjunto' : 'File attached'), {
+    threadId: input.thread_id, category: input.thread_id || !view.settings.message_topics ? null : input.topic, key,
+    files: async (threadId) => {
+      const kept = [];
+      for (const file of files) kept.push(await messageAttachment(view.agency.id, threadId, file));
+      return kept;
+    },
+  });
+  for (const file of files) await file.done();
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'message_sent', detail: { id, files: files.length } });
   return { ok: true, id };
+}
+
+/** Kept where the Inbox keeps its own attachments, so staff open them from the message. */
+async function messageAttachment(agencyId: string, threadId: string, file: { name: string; mime: string; size: number; bytes: Buffer }) {
+  const [row] = await query<{ id: string }>(`insert into attachment (agency_id, object, record_id, name, mime, size, storage_key, category, created_at) values ($1,'conversation',$2,$3,$4,$5,'pending','message',$6) returning id`,
+    [agencyId, threadId, file.name, file.mime, file.size, now()]);
+  const storageKey = path.join('messaging', agencyId, row!.id);
+  await mkdir(path.dirname(path.resolve(env.UPLOAD_DIR, storageKey)), { recursive: true });
+  await writeFile(path.resolve(env.UPLOAD_DIR, storageKey), file.bytes);
+  await query(`update attachment set storage_key = $2 where id = $1`, [row!.id, storageKey]);
+  return { id: row!.id, name: file.name, mime: file.mime, size: file.size };
 }
 
 export async function markMessagesRead(view: View) {

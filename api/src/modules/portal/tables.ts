@@ -51,6 +51,11 @@ registerDdl(
   // A file sent from Documents has no to-do until it has arrived whole (PORT-154).
   `alter table portal_upload alter column todo_id drop not null`,
   `alter table portal_upload add column if not exists category text`,
+  `alter table portal_upload add column if not exists for_message boolean not null default false`,
+  // What a member saved or put away in their own list of conversations. Staff see every message as before (PORT-164).
+  `create table if not exists portal_thread_mark (
+     agency_id uuid not null references agency(id) on delete cascade, account_id uuid not null, thread_id uuid not null,
+     saved boolean not null default false, hidden_at timestamptz, primary key (account_id, thread_id))`,
   // A member asks us to send their records to someone else (PORT-157). Nothing goes until a signed release is on file.
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
   `create index if not exists portal_todo_member_idx on portal_todo (agency_id, member_id, status)`,

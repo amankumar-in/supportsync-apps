@@ -618,6 +618,44 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'signed' }] });
   });
 
+  it('takes a message with a topic and a photo to the Inbox, once however often the phone sends it, and says who is away', async () => {
+    expect((await act('save_portal_settings', { message_topics: true, hidden: [], refills: true, response_time_text: '', response_time_text_es: '', quick_exit_url: 'https://www.weather.gov/', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1' })).statusCode).toBe(200);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWYSlwAAAABJRU5ErkJggg==', 'base64');
+    const start = (await call('POST', '/api/portal/messages/uploads', member, { name: 'image.png', size: png.length, sha256: createHash('sha256').update(png).digest('hex') })).json() as { upload: string };
+    const put = await app.inject({ method: 'PUT', url: `/api/portal/uploads/${start.upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: png });
+    expect(put.statusCode, put.body).toBe(200);
+    const body = { body: 'Is this the right paper?', topic: 'Documents', uploads: [start.upload], key: 'zz-once' };
+    const first = await call('POST', '/api/portal/messages', member, body);
+    expect(first.statusCode, first.body).toBe(200);
+    expect((await call('POST', '/api/portal/messages', member, body)).json().id).toBe(first.json().id);
+    const [sent] = await db.query<{ thread_id: string; category: string; attachments: Array<{ id: string; name: string }> }>(`select m.thread_id, t.category, m.attachments from msg_message m join o_conversation t on t.id = m.thread_id where m.id = $1`, [first.json().id]);
+    expect(sent).toMatchObject({ category: 'Documents' });
+    expect(sent!.attachments).toHaveLength(1);
+    // The member opens it again, and staff open the same file from the Inbox.
+    expect((await call('GET', `/api/portal/messages/files/${sent!.attachments[0]!.id}`, member)).statusCode).toBe(200);
+    expect((await call('GET', `/api/messaging/files/${sent!.attachments[0]!.id}`, staff)).statusCode).toBe(200);
+    // A second message about something else starts its own conversation; a reply stays where it is written.
+    const other = (await call('POST', '/api/portal/messages', member, { body: 'Can we move my visit?', topic: 'Appointment' })).json() as { id: string };
+    const reply = (await call('POST', '/api/portal/messages', member, { body: 'Here is one more thing.', thread_id: sent!.thread_id })).json() as { id: string };
+    const threadOf = async (id: string) => (await db.query<{ thread_id: string }>(`select thread_id from msg_message where id = $1`, [id]))[0]!.thread_id;
+    expect(await threadOf(other.id)).not.toBe(sent!.thread_id);
+    expect(await threadOf(reply.id)).toBe(sent!.thread_id);
+    // Put away, it leaves the member's list only; a new message brings it back.
+    expect((await call('POST', `/api/portal/messages/threads/${sent!.thread_id}`, member, { hidden: true, saved: true })).statusCode).toBe(200);
+    const list = async () => (await call('GET', '/api/portal/messages', member)).json() as { threads: Array<{ id: string; hidden: boolean; saved: boolean; topic: string | null }>; topics: string[] };
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: true, saved: true, topic: 'Documents' });
+    await call('POST', '/api/portal/messages', member, { body: 'One more.', thread_id: sent!.thread_id });
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: false, saved: true });
+    // The person who answers is away: the member is told until when.
+    const [who] = await db.query<{ id: string; agency_id: string }>(`select u.id, t.agency_id from o_conversation t join membership m on m.agency_id = t.agency_id join "user" u on u.id = m.user_id where t.id = $1 limit 1`, [sent!.thread_id]);
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [sent!.thread_id, who!.id]);
+    await db.query(`insert into msg_user_setting (agency_id, user_id, out_of_office, notify, push_subscriptions, updated_at) values ($1, $2, $3, '{}', '[]', now()) on conflict (agency_id, user_id) do update set out_of_office = excluded.out_of_office`, [who!.agency_id, who!.id, JSON.stringify({ from: '2000-01-01', until: '2099-12-31' })]);
+    expect(((await list()).threads.find((t) => t.id === sent!.thread_id) as { away?: { name: string; until: string } }).away).toMatchObject({ until: '2099-12-31' });
+    await db.query(`update msg_user_setting set out_of_office = '{}' where user_id = $1`, [who!.id]);
+    expect((await call('POST', '/api/portal/messages', member, { body: 'x', thread_id: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+    expect((await call('POST', '/api/portal/messages', member, { body: '   ' })).statusCode).toBe(400);
+  });
+
   it('tells a helper who may see to-dos, and nobody else about a private one', async () => {
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
     const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'member_choice', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);

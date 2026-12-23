@@ -1,14 +1,14 @@
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
-import { CheckCircleFilled, PaperClipOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CheckCircleFilled, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { useChoices } from './booking';
 import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { say } from './say';
-import { papi, portalDownload, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Message, type Prefs } from './api';
+import { papi, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Prefs } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { LANGUAGE_NAMES } from './strings';
 import { formatPhone } from '../lib/format';
@@ -41,46 +41,6 @@ export function VisitLines({ a }: { a: Appointment }) {
 }
 
 // ---------- Messages ----------
-
-export function MessagesPage({ me }: { me: Me }) {
-  const { t, lang } = usePortal();
-  const { message } = App.useApp();
-  const queries = useQueryClient();
-  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; can_write: boolean; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const end = useRef<HTMLDivElement | null>(null);
-  const unread = q.data?.messages.some((m) => m.unread);
-  useEffect(() => { if (unread) void papi('/api/portal/messages/read', { json: {} }).then(() => queries.invalidateQueries({ queryKey: ['portal-home'] })).catch(() => undefined); }, [unread, queries]);
-  useEffect(() => { end.current?.scrollIntoView({ block: 'end' }); }, [q.data?.messages.length]);
-  if (q.isLoading) return <Loading />;
-  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
-  const send = async () => { setBusy(true); try { await papi('/api/portal/messages', { json: { body: text.trim() } }); setText(''); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); } };
-  return (
-    <>
-      <h1 className="pt-hello">{t.messages}</h1>
-      <p className="pt-emergency">{t.emergency} <a href="tel:911">911</a>. {t.crisis} <a href="tel:988">988</a>. {t.notWatched}</p>
-      <Card>
-        {q.data.messages.length === 0 ? <p className="pt-quiet">{t.noMessages}</p> : (
-          <ol className="pt-thread" aria-live="polite">
-            {q.data.messages.map((m) => (
-              <li key={m.id} className={m.from_team ? 'is-team' : 'is-me'}>
-                <div className="pt-bubble">{m.body}{m.files.map((f) => <Button key={f.id} type="link" icon={<PaperClipOutlined />} onClick={() => void portalDownload(`/api/portal/messages/files/${f.id}`).catch((e: unknown) => void message.error(say(e, t)))}>{f.name}</Button>)}</div>
-                <span className="pt-meta">{m.from_team ? [m.name, m.role].filter(Boolean).join(', ') || t.team : t.you} · {longDate(m.at, lang)}, {clockTime(m.at, lang)}</span>
-              </li>
-            ))}
-          </ol>
-        )}
-        <div ref={end} />
-        {q.data.can_write ? <>
-        <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder={t.writeMessage} aria-label={t.writeMessage} />
-        <Button type="primary" size="large" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t.send}</Button>
-        </> : <p className="pt-quiet">{t.messagesEnded}</p>}
-        {q.data.response_time_text && <p className="pt-quiet">{q.data.response_time_text}</p>}
-      </Card>
-    </>
-  );
-}
 
 // ---------- Appointments ----------
 
