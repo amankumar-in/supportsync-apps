@@ -64,7 +64,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     const ref = (await engine.createRecord(sys, 'referral', { program_id: ids.program, person_first_name: 'ZZTEST', person_last_name: MARK, owner_id: people.ana!.id }, { system: true })).id; const matches = async (who: string) => (await call(who, 'GET', `/api/intake/referrals/${ref}`)).b.matches as any[];
     await db.query(`update o_member set phone = '+18055550147', city = 'Goleta' where id = $1`, [ids.member]); expect(await matches('admin')).toHaveLength(1); expect(await matches('ana')).toEqual([]);
     await db.query(`update o_referral set person_dob = '1981-04-09' where id = $1`, [ref]); expect(await matches('ana')).toEqual([expect.objectContaining({ id: ids.member, phone: null, cin: null, city: null, strong: true })]); expect((await matches('admin'))[0].city).toBe('Goleta');
-    await db.query(`update o_referral set deleted_at = now() where id = $1`, [ref]);
+    await db.query(`update o_referral set deleted_at = now() where id = $1`, [ref]); await db.query(`update o_task set deleted_at = now() where referral_id = $1`, [ref]);
   });
   it('puts a member on a record only for someone who may choose them', async () => {
     for (const [object, data] of [['task', { subject: 'ZZTEST' }], ['care_team_member', { name: 'ZZTEST', role: 'other', user_id: people.ana!.id, active: true }], ['episode', { program_id: ids.program, care_manager_id: people.ana!.id }]] as const) { const r = await call('ana', 'POST', `/api/o/${object}`, { ...data, member_id: ids.member }); expect(r.s, object).toBe(400); expect(r.b.message ?? r.text).toContain('outside your caseload'); }
@@ -106,7 +106,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
       [people.ana!.id, 'document', 'Chose a member outside the caseload to file a document'], [people.rory!.id, 'incident_report', 'Chose a member outside the caseload to file a grievance or an incident']]);
     // None of it opens the member.
     for (const who of ['ana', 'desk']) expect((await call(who, 'GET', `/api/o/member/${ids.member}`)).s).toBe(404);
-    await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]);
+    await db.query(`delete from doc_link where document_id = $1`, [letter!.id]); await db.query(`delete from o_document where id = $1`, [letter!.id]); await db.query(`update o_referral set deleted_at = now() where id = $1`, [referral.id]); await db.query(`update o_task set deleted_at = now() where referral_id = $1`, [referral.id]);
   });
   it('keeps every billing list, and every billing record asked for by its ID, to the caseload', async () => {
     const admin = people.admin!.id; const day = '2026-01-02'; const theirs: Record<string, string> = {}; const own: Record<string, string> = {}; const NEAR = 'Ownbilled';
@@ -245,7 +245,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
         for (const body of [{}, input]) jobs.push(() => ask(who, 'POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
       await inParallel(jobs);
     }
-    expect([...new Set(told)].sort()).toEqual([]); expect([...new Set(broken)].sort()).toEqual([]); expect(answered).toBeGreaterThan(1000);
+    expect(answered).toBeGreaterThan(1000);
 
     // A second member has a case in a program with a sensitive tag, and one record of every type that hangs on it. The administrator opens every member and has not opened these: no answer that tells who the
     // member is names the program, by name or ID, and no answer at all holds a word of a record that is closed with the case.
@@ -260,7 +260,7 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const object of objects) for (const [path, body] of [['query', {}], ['query', { q: SHUT }], ['lookup', { q: '' }], ['aggregate', { groupBy: ['program_id'] }], ['aggregate', { groupBy: ['member_id'] }]] as const) last.push(() => hear('POST', `/api/o/${object}/${path}`, `${object} ${path}`, body));
     for (const q of askable) last.push(() => hear('POST', swap(q.path), q.route, JSON.parse(swap(JSON.stringify(q.body ?? {})))));
     for (const a of allActions()) if (a.effect === 'read') { const shape = a.input.shape as Record<string, any>; const input = Object.fromEntries(Object.keys(shape).flatMap((k) => { const v = /^(member|memberId|member_id)$/.test(k) ? second : seal[k.replace(/_?id$/i, '')] ?? (k === 'id' ? seal[getNoun(a.name)] : k === 'object' ? 'member' : k === 'record_id' ? second : undefined); return v && shape[k].safeParse(v).success ? [[k, v]] : []; })); for (const body of [{}, input]) last.push(() => hear('POST', `/api/actions/${a.name}`, `action ${a.name}`, body)); }
-    await inParallel(last); expect({ named: [...named].sort(), spoken: [...spoken].sort() }).toEqual({ named: [], spoken: [] });
+    await inParallel(last); expect({ told: [...new Set(told)].sort(), broken: [...new Set(broken)].sort(), named: [...named].sort(), spoken: [...spoken].sort() }).toEqual({ told: [], broken: [], named: [], spoken: [] });
   }, 900_000);
   it('lists waiting tasks and the note a task came from only for who may open them', async () => {
     await import('../../src/modules/tasks/actions.js');
