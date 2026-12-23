@@ -410,7 +410,7 @@ defineObject({
     date('decision_due', 'Decision due'), datetime('decided_at', 'Decision date', { readOnly: true }), text('decline_reason', 'Decline reason', { visibleWhen: { field: 'status', in: ['declined'] } }),
     ref('episode_id', 'Episode', 'episode', { readOnly: true }), ref('duplicate_of_id', 'Duplicate of', 'referral', { visibleWhen: { field: 'status', in: ['duplicate'] } }),
     pick('loop_status', 'Referral status', 'referral_loop_status', { readOnly: true }), date('loop_status_date', 'Referral status date', { readOnly: true }), pick('loop_closure_reason', 'Closure reason', 'referral_loop_closure', { readOnly: true }), text('plan_reference', 'Plan reference'),
-    pick('referral_type', 'Referral type', 'referral_type'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
+    pick('referral_type', 'Referral type', 'referral_type'), pick('arrived_by', 'How it arrived', 'referral_arrival'), pick('referrer_kind', 'Referring individual relationship', 'referrer_kind'), bool('needs_authorization', 'Plan must authorize', { default: true }), ref('re_referral_of_id', 'New referral after', 'referral'),
     area('notes', 'Notes'),
   ],
   sections: [

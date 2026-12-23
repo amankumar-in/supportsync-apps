@@ -7,7 +7,7 @@ import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
 import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Descriptions, Form, Input, Modal, Segmented, Skeleton, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -28,6 +28,7 @@ import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
 interface Detail {
+  planVerified: boolean | null;
   referral: RecordRow; missing: Array<{ key: string; label: string; section: string }>;
   duplicates: Array<{ object: 'referral' | 'member'; id: string; number: string | null; name: string; why: string }>; matches: Match[];
   member: { id: string; number: string; name: string; status: string } | null;
@@ -41,19 +42,19 @@ interface Detail {
 // The research's sections for the referral form (CM-S04).
 const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
   { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'guardian_consent'] },
-  { key: 'source', label: 'Referral source', fields: ['origin', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'] },
+  { key: 'source', label: 'Referral source', fields: ['origin', 'arrived_by', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'] },
   { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
   { key: 'comments', label: 'Comments', fields: ['notes'] },
 ];
-const OPEN = ['new', 'in_review', 'waiting'];
+const CLOSED = ['converted', 'declined', 'duplicate'];
 // Who referred the member can still be completed after acceptance: the plan's referral form prints it.
 const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'];
 
 export function ReferralPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
-  const { object, field, option, personName, can } = useMeta();
+  const { object, field, option, personName, can, picklist } = useMeta();
   const navigate = useNavigate();
   const client = useQueryClient();
   const def = object('referral');
@@ -61,7 +62,7 @@ export function ReferralPage() {
   const [form] = Form.useForm();
   const [dirty, setDirty] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept'>(null);
+  const [dialog, setDialog] = useState<null | 'info' | 'duplicate' | 'decline' | 'member' | 'assign' | 'accept' | 'status'>(null);
   const [text, setText] = useState('');
   const [due, setDue] = useState<string | undefined>();
   const [dupeOf, setDupeOf] = useState<string | undefined>();
@@ -73,7 +74,7 @@ export function ReferralPage() {
 
   const r = q.data?.referral;
   useEffect(() => { if (r) { form.setFieldsValue(r); setDirty(false); } }, [r, form]);
-  const editable = Boolean(r && OPEN.includes(String(r.status)) && can('referral.edit'));
+  const editable = Boolean(r && !CLOSED.includes(String(r.status)) && can('referral.edit'));
   const accepted = Boolean(r && r.status === 'converted' && can('referral.edit'));
   const missing = useMemo(() => new Set((q.data?.missing ?? []).map((m) => m.key)), [q.data]);
   const refresh = () => client.invalidateQueries({ queryKey: ['intake'] });
@@ -110,6 +111,7 @@ export function ReferralPage() {
   const items = editable ? [
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
+    { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     { key: 'duplicate', label: 'Mark duplicate', onClick: () => { setDupeOf(d.duplicates.find((x) => x.object === 'referral')?.id); setDialog('duplicate'); } },
     { key: 'decline', label: 'Decline', danger: true, onClick: () => setDialog('decline') },
   ].filter(Boolean) as NonNullable<MenuProps['items']> : [];
@@ -187,7 +189,7 @@ export function ReferralPage() {
                     if (!f) return null;
                     const planned = d.planValues[key];
                     return (
-                      <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
+                      <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
                         extra={f.help}>
                         <FieldInput field={f} disabled={!editable && !(accepted && AFTER.includes(key))} />
                       </Form.Item>
@@ -223,6 +225,10 @@ export function ReferralPage() {
         </div>
       </Columns>
 
+      <Modal title="Change status" open={dialog === 'status'} onCancel={() => setDialog(null)} footer={null} destroyOnHidden>
+        <Segmented block vertical value={String(r.status)} options={(picklist('referral_status')?.options ?? []).filter((o) => !CLOSED.includes(o.value)).map((o) => ({ value: o.value, label: o.label }))}
+          onChange={(v) => void act('Status changed', () => api(`/api/o/referral/${id}`, { method: 'PATCH', json: { status: v } }))} />
+      </Modal>
       <Modal title="Request information" open={dialog === 'info'} onCancel={() => setDialog(null)} okText="Request information" confirmLoading={busy} onOk={() => void act('Information requested.', () => api(`/api/intake/referrals/${id}/request-information`, { json: { what: text, dueDate: due ?? null } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
           <Typography.Text>Information requested from {r.referrer_name ? String(r.referrer_name) : 'the referrer'}</Typography.Text>

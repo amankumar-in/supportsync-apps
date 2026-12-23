@@ -17,6 +17,7 @@ describe.skipIf(!url)('referral inbox', () => {
   let intakeUser: Ctx;
   let other: Ctx;
   let supervisorId = '';
+  let hospital: { id: string };
   let act: (name: string, input: Record<string, unknown>) => Promise<any>;
   let program: { id: string };
   let payer: { id: string };
@@ -50,13 +51,14 @@ describe.skipIf(!url)('referral inbox', () => {
     supervisorId = (await person('Sam Supervisor', 'supervisor')).user.id;
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     program = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true });
+    hospital = await engine.createRecord(intakeUser, 'organization', { name: 'ZZTEST General Hospital' }, { system: true });
     payer = await engine.createRecord(intakeUser, 'payer', { name: 'ZZTEST Plan', payer_id: 'ZZ9', type: 'medi_cal_mcp' }, { system: true });
   });
   afterAll(async () => { clock.setClockOffset(0); await db?.pool.end(); });
 
   const hospitalReferral = (extra: Record<string, unknown> = {}) => engine.createRecord(intakeUser, 'referral', {
     direction: 'in', status: 'new', program_id: program.id, payer_id: payer.id, origin: 'hospital', received_at: '2027-03-01T15:00:00Z',
-    person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', owner_id: null, ...extra,
+    person_first_name: 'Nora', person_last_name: 'Zztestvega', person_dob: '1975-04-04', person_phone: '8055550170', referrer_name: 'ZZTEST General Hospital', arrived_by: 'Fax', referral_type: 'community', referrer_relationship: 'Discharge planner', source_organization_id: hospital.id, owner_id: null, ...extra,
   }, { system: true });
 
   it('gives a new referral an owner and a backup on arrival, and shows its age, missing elements and counts beside each view', async () => {
