@@ -72,7 +72,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       fontFamily: FONT, fontSize: 14, fontSizeSM: 13, fontSizeLG: 16, fontSizeHeading1: 28, fontSizeHeading2: 28, fontSizeHeading3: 28, fontSizeHeading4: 16, fontSizeHeading5: 14, lineHeightHeading3: 36 / 28, fontWeightStrong: 600,
       controlHeight: height, controlHeightSM: height - 6, controlHeightLG: height + 6, lineWidthFocus: 2,
       boxShadow: shadow, boxShadowSecondary: shadow, boxShadowTertiary: dark ? 'none' : '0 1px 2px rgba(16,32,56,.05)',
-      motionDurationMid: '0.15s', motionDurationSlow: '0.2s',
+      motion: !window.matchMedia('(prefers-reduced-motion: reduce)').matches, motionDurationMid: '0.15s', motionDurationSlow: '0.2s',
     },
     components: {
       Layout: { headerBg: t.surface, headerHeight: 56, headerPadding: 0, siderBg: 'transparent', bodyBg: t.surface },
