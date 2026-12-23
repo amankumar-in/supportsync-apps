@@ -12,30 +12,42 @@ import { changeLines, lineWords, type ChangeLine } from '../../platform/readable
 import { getObject } from '../../platform/registry.js';
 
 const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreach_attempt', 'calendar_event', 'note', 'form_response', 'care_plan', 'task', 'authorization', 'document', 'consent', 'disclosure',
-  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item'];
+  'referral_out', 'transition_event', 'service_line', 'claim', 'signature_request', 'diagnosis', 'medication', 'allergy', 'waitlist_entry', 'member_contact', 'review_item', 'work_item', 'plan_form'];
+
+export interface TimelineFilters { before?: string | null; limit?: number; objects?: string[]; episodeId?: string | null; from?: string | null; to?: string | null; staff?: string | null; q?: string | null }
 
 export interface TimelineEntry { id: string; at: string; object: string; objectLabel: string; recordId: string; recordLabel: string | null; action: string; summary: string | null; reason: string | null; userName: string | null }
 
-export async function memberTimeline(ctx: Ctx, memberId: string, options: { before?: string | null; limit?: number; objects?: string[] } = {}): Promise<{ entries: TimelineEntry[]; more: boolean }> {
+export async function memberTimeline(ctx: Ctx, memberId: string, options: TimelineFilters = {}): Promise<{ entries: TimelineEntry[]; more: boolean }> {
   if (!ctx.can('member.view')) throw forbidden();
   const limit = Math.min(Math.max(options.limit ?? 100, 1), 300);
   const wanted = (options.objects?.length ? options.objects : ['member', ...LINKED]).filter((o) => o === 'member' || LINKED.includes(o));
   const allowed = wanted.filter((o) => getObject(o) && ctx.can(`${o}.view`));
   const parts: string[] = [];
   const params: unknown[] = [ctx.agency.id, memberId]; if (allowed.includes('note') && !ctx.can('phi.sensitive')) params.push(ctx.user.id);
+  // One case only: the records that belong to it.
+  const inCase = options.episodeId ? (params.push(options.episodeId), params.length) : null;
   for (const object of allowed) {
-    if (object === 'member') { parts.push(`select a.*, 'member' as obj from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text`); continue; }
+    if (inCase && object !== 'episode' && !getObject(object)!.fields.some((f) => f.key === 'episode_id')) continue;
+    if (object === 'member') { if (inCase) continue; parts.push(`select a.*, 'member' as obj from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text`); continue; }
     const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and (coalesce(r.sensitive, false) = false or r.created_by = $3)` : '';
-    parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} r on r.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and r.member_id = $2::uuid and r.agency_id = $1${restricted}`);
+    parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} r on r.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and r.member_id = $2::uuid and r.agency_id = $1${restricted}${inCase ? ` and r.${object === 'episode' ? 'id' : 'episode_id'} = $${inCase}::uuid` : ''}`);
   }
   if (!parts.length) return { entries: [], more: false };
   let where = `action <> 'view'`;
   if (options.before) { params.push(options.before); where += ` and at < $${params.length}::timestamptz`; }
+  // Days are the agency's days.
+  if (options.from) { params.push(options.from); where += ` and agency_day($1, at) >= $${params.length}::date`; }
+  if (options.to) { params.push(options.to); where += ` and agency_day($1, at) <= $${params.length}::date`; }
+  if (options.staff) { params.push(options.staff); where += ` and user_name = $${params.length}`; }
+  if (options.q?.trim()) { params.push(`%${options.q.trim().replace(/[\\%_]/g, '\\$&')}%`); where += ` and concat_ws(' ', record_label, summary, reason, user_name) ilike $${params.length}`; }
   params.push(limit + 1);
   const rows = await query<{ id: string; at: Date; obj: string; record_id: string; record_label: string | null; action: string; summary: string | null; reason: string | null; user_name: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }>(
     `select id, at, obj, record_id, record_label, action, summary, reason, user_name, changes from (${parts.join(' union all ')}) t where ${where} order by at desc, id desc limit $${params.length}`, params);
   // Messages sent to the member (texts and emails), without their content.
-  const messages = ctx.can('conversation.view') ? await query<{ id: string; at: Date; channel: string; kind: string | null; status: string }>(
+  // Messages have no case, staff name or words to search here, so those filters leave them out.
+  const narrowed = Boolean(inCase || options.staff || options.q?.trim() || options.from || options.to);
+  const messages = ctx.can('conversation.view') && !narrowed ? await query<{ id: string; at: Date; channel: string; kind: string | null; status: string }>(
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
