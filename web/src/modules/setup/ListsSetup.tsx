@@ -19,7 +19,7 @@ import { SortRows } from '../crm/SortRows';
 interface ListRow { key: string; label: string; locked: boolean; own: boolean; changed: boolean; values: number; stages: string | null; used_in: string[] }
 const plural = (n: number, one: string) => `${n.toLocaleString('en-US')} ${n === 1 ? one : `${one}s`}`;
 type Value = PicklistOption & { own: boolean; records: number };
-interface ListData { key: string; label: string; locked: string | null; own: boolean; changed: boolean; version: number; stages: string | null; counted: boolean; reverse: boolean; used_in: Array<{ name: string; to: string | null }>; options: Value[] }
+interface ListData { key: string; label: string; locked: string | null; own: boolean; changed: boolean; version: number; stages: string | null; counted: boolean; reverse: boolean; /** The standard values a new one can count as in rules and reports; null where that is not asked. */ counts_as: Array<{ value: string; label: string }> | null; used_in: Array<{ name: string; to: string | null }>; options: Value[] }
 interface Uses { records: Array<{ name: string; n: number }>; uses: Array<{ kind: string; name: string; to: string | null }> }
 
 const COLORS: Array<[string, string]> = [['default', 'No color'], ['blue', 'Blue'], ['geekblue', 'Dark blue'], ['cyan', 'Cyan'], ['green', 'Green'], ['lime', 'Lime'], ['gold', 'Gold'], ['orange', 'Orange'], ['volcano', 'Dark orange'], ['red', 'Red'], ['magenta', 'Magenta']];
@@ -89,26 +89,30 @@ function useSave<T>(form: FormInstance<T>, onSaved: PanelProps['onSaved']) {
   return { save, busy, problem, setDirty, leave };
 }
 
+const CountsAs = ({ of }: { of: Array<{ value: string; label: string }> }) => <Form.Item name="counts_as" label="Counts as" extra="What rules and reports treat it as" rules={[{ required: true, message: 'Counts as is required.' }]}><Select options={of} showSearch={of.length > 7 ? { optionFilterProp: 'label' } : false} /></Form.Item>;
+
 function NewValues({ data, onClose, onSaved }: PanelProps) {
-  const [form] = Form.useForm<{ labels: string }>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const linesOf = (t: string | undefined) => (t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const [form] = Form.useForm<{ labels: string; counts_as?: string }>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const linesOf = (t: string | undefined) => (t ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
   return <Drawer open size={640} className="ss-form-drawer" title="Add values" onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Add values</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
-    <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} onFinish={(v) => void save('add_picklist_values', { key: data.key, version: data.version, labels: linesOf(v.labels) }, linesOf(v.labels).length === 1 ? 'Value added' : 'Values added')}>
+    <Form form={form} layout="vertical" onValuesChange={() => setDirty(true)} onFinish={(v) => void save('add_picklist_values', { key: data.key, version: data.version, labels: linesOf(v.labels), ...(data.counts_as ? { counts_as: v.counts_as } : {}) }, linesOf(v.labels).length === 1 ? 'Value added' : 'Values added')}>
       <Form.Item name="labels" label="Values" extra="One value on each line" rules={[{ required: true, whitespace: true, message: 'Values is required.' }, { validator: async (_, t) => { const long = linesOf(t as string).find((x) => x.length > 120); if (long) throw new Error('A value can have 120 characters at most.'); } }]}><Input.TextArea autoFocus autoSize={{ minRows: 6, maxRows: 16 }} /></Form.Item>
+      {data.counts_as && <CountsAs of={data.counts_as} />}
     </Form>
   </Drawer>;
 }
 
-interface ValueForm { label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
+interface ValueForm { counts_as?: string | null; label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
 function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: Value }) {
   const [form] = Form.useForm<ValueForm>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const uses = useQuery({ queryKey: ['picklist-uses', data.key, o.value, data.version], queryFn: () => act<Uses>('get_picklist_value_uses', { key: data.key, value: o.value }) });
   const u = uses.data;
   return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
-    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse }} onValuesChange={() => setDirty(true)}
-      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}) }, 'Value saved')}>
+    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, counts_as: o.counts_as ?? null }} onValuesChange={() => setDirty(true)}
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}) }, 'Value saved')}>
       <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
       {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
+      {data.counts_as && o.own && <CountsAs of={data.counts_as} />}
       <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select options={COLORS.map(([value, label]) => ({ value, label: <Named color={value}>{label}</Named> }))} /></Form.Item>
       <div className="fs-two"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div>
     </Form>

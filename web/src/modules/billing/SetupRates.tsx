@@ -1,241 +1,129 @@
-// Rates of one payer contract: a grid edited in place, dated rows, copying to a new period, and CSV in and out.
-import { CheckOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Segmented, Switch, Tag, Tooltip, Typography } from 'antd';
-import { DatePicker } from '../../platform/pickers';
-import type { ColumnsType } from 'antd/es/table';
-import dayjs, { type Dayjs } from 'dayjs';
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
+// Rates of one payer contract: dated rows split by when they apply, a panel to add or change one, copying to a new period, and CSV in and out.
+// Every change waits for a second person. Precedent: contract fee tables of the leading billing products, with a rate per code, modifiers and dates.
+import { App, Button, Form, Input, InputNumber, Select } from 'antd';
+import dayjs from 'dayjs';
+import { useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { DateInput, PicklistInput } from '../../platform/FieldInput';
-import { useAll, useBillingRefresh } from './data';
-import { count, errorText, LoadError, Money, NotConfirmedTag, NothingHere, saveCsv, usePhone, usePickLabel } from './shared';
-import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, PERIOD_LABEL, type Contract, type Period, type Rate } from './setupData';
-import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
 import { DataTable } from '../../platform/DataTable';
-import { DATE_FORMATS } from '../../lib/dates-input';
+import { DateInput, PicklistInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
+import { useAll, useBillingRefresh } from './data';
+import { useDone } from './memberShared';
+import { count, errorText, FormDialog, LoadError, Money, required, saveCsv, usePickLabel } from './shared';
+import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, type Contract, type Period, type Rate } from './setupData';
+import { CODE_RULE, endAfterStart, modifierFields, mods, MODIFIERS_RULE } from './SetupFeeSchedule';
+import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
+import { None, PanelForm, useSetupSave } from './setupShared';
 
-const NEW = '__new';
-const mods = (r: Rate) => [r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4].filter(Boolean).join(' ');
-const code = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().toUpperCase() : null);
+const TABS: Array<[Period, string, string]> = [['current', 'In effect', 'No rates in effect'], ['future', 'Starting later', 'No rates that start later'], ['ended', 'Ended', 'No ended rates']];
+export const rateCode = (r: Rate) => [r.service_code ?? (r.revenue_code ? `Revenue ${r.revenue_code}` : ''), mods(r)].filter(Boolean).join(' ');
+export const dayBefore = (day: string) => dayjs(day).subtract(1, 'day').format('YYYY-MM-DD');
+const NOT_PAID = ['encounter_only']; const unpaid = (r: { payment_basis?: string | null }) => NOT_PAID.includes(String(r.payment_basis));
 
-function CopyToNewPeriod({ open, onClose, rates, contract }: { open: boolean; onClose: () => void; rates: Rate[]; contract: Contract }) {
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [start, setStart] = useState<Dayjs | null>(null);
-  const [amendment, setAmendment] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const day = start?.format('YYYY-MM-DD') ?? null;
-  // Rows in force on the day before the new period, and not already replaced by a row that starts on it.
-  const source = useMemo(() => (day ? rates.filter((r) => r.effective_from < day && (!r.effective_to || r.effective_to >= day)) : []), [rates, day]);
-  const already = day ? rates.filter((r) => r.effective_from === day).length : 0;
-  const close = () => { setStart(null); setAmendment(''); setError(null); setDone(0); onClose(); };
-  const run = async () => {
-    if (!day) return;
-    setBusy(true); setError(null); setDone(0);
-    const before = dayjs(day).subtract(1, 'day').format('YYYY-MM-DD');
-    let pending = 0;
+function CopyRates({ rates, contract, onClose }: { rates: Rate[]; contract: Contract; onClose: () => void }) {
+  const done = useDone(); const { message } = App.useApp(); const refresh = useBillingRefresh();
+  // The rows in effect on the day before the new period.
+  const from = (day?: string | null) => (day ? rates.filter((r) => r.effective_from < day && (!r.effective_to || r.effective_to >= day)) : []);
+  const copy = async (day: string, source: string) => {
+    let waits = 0; let made = 0;
     try {
-      for (const r of source) {
-        const made = await createRecord('rate', {
-          contract_id: contract.id, service_code: r.service_code, revenue_code: r.revenue_code ?? null, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, staff_classification: r.staff_classification,
-          payment_basis: r.payment_basis, amount: r.amount ?? 0, charge_amount: r.charge_amount, max_units_per_day: r.max_units_per_day, max_units_per_month: r.max_units_per_month, effective_from: day, effective_to: r.effective_to,
-          telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: amendment.trim(), _effective_date: day,
-        });
-        const ended = await patchRecord('rate', r.id, { effective_to: before, _source: amendment.trim(), _effective_date: day });
-        if (pendingOf(made) || pendingOf(ended)) pending += 1;
-        setDone((n) => n + 1);
+      for (const r of from(day)) {
+        const next = await createRecord('rate', { contract_id: contract.id, service_code: r.service_code, revenue_code: r.revenue_code ?? null, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, service_group: r.service_group ?? null, staff_classification: r.staff_classification, payment_basis: r.payment_basis,
+          amount: r.amount ?? 0, charge_amount: r.charge_amount, max_units_per_day: r.max_units_per_day, max_units_per_month: r.max_units_per_month, effective_from: day, effective_to: r.effective_to, telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: source, _effective_date: day });
+        const ended = await patchRecord('rate', r.id, { effective_to: dayBefore(day), _source: source, _effective_date: day }); if (pendingOf(next) || pendingOf(ended)) waits += 1; made += 1;
       }
-      if (pending) message.info(`${count(pending, 'rate')} pending approval in Billing setup, under Changes`, 8);
-      else message.success(`${count(source.length, 'rate')} copied · New period starts ${formatDate(day)}`);
-      refresh(); close();
-    } catch (e) { setError(`${errorText(e)} Rows copied before the error are saved.`); refresh(); }
-    finally { setBusy(false); }
+    } catch (e) { refresh(); throw new Error(`${errorText(e)} ${made ? `${count(made, 'rate')} before this one ${made === 1 ? 'is' : 'are'} copied.` : ''}`.trim()); }
+    if (waits) message.info(`${count(waits, 'rate')} sent for approval`, 8);
+    return made;
   };
   return (
-    <Modal open={open} title="Copy rates" okText={busy ? `Copying ${done} of ${source.length}` : `Copy ${count(source.length, 'rate')}`} okButtonProps={{ disabled: !source.length || !amendment.trim(), loading: busy }} onOk={() => void run()} onCancel={close} destroyOnHidden>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <label htmlFor="rates-new-start" className="bl-set-row-label">New period start date</label>
-      <DatePicker id="rates-new-start" className="ss-full" value={start} onChange={setStart} format={DATE_FORMATS} />
-      <label htmlFor="rates-new-source" className="bl-set-row-label ss-gap-top">Source document</label>
-      <Input id="rates-new-source" value={amendment} onChange={(e) => setAmendment(e.target.value)} maxLength={200} placeholder="Document and page" />
-      {day && (
-        <div className="ss-gap-top">
-          {source.length
-            ? <Alert type="info" showIcon title={`${count(source.length, 'rate')} end on ${formatDate(dayjs(day).subtract(1, 'day').format('YYYY-MM-DD'))} and copy to the new period`} description={source.map((r) => [r.service_code ?? r.revenue_code, mods(r)].filter(Boolean).join(' ')).join(', ')} />
-            : <Alert type="warning" showIcon title="No rates in force before that date" description="Select a later start date." />}
-          {already > 0 && <Alert type="warning" showIcon className="ss-gap-top" title={`${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} on that date`} description="Copying creates duplicates." />}
-        </div>
-      )}
-    </Modal>
+    <FormDialog<{ day: string; source: string }> title="Copy rates to a new period" ok="Copy rates" about="Each rate ends the day before and starts again with the same amounts. Change the amounts that are new afterwards." onClose={onClose}
+      onSave={async (v) => { if (!from(v.day).length) throw new Error('No rate is in effect before that day.'); await done(copy(v.day, v.source.trim()), (n) => `${count(n, 'rate')} copied`); }}>
+      {(form) => <>
+        <Form.Item name="day" label="First day of the new period" rules={[required('First day')]}><DateInput /></Form.Item>
+        <Form.Item name="source" label="Source document and page" rules={[required('Source')]}><Input maxLength={200} placeholder="Amendment 3, exhibit B" /></Form.Item>
+        <Form.Item noStyle dependencies={['day']}>{() => { const day = form.getFieldValue('day') as string | undefined; const already = day ? rates.filter((r) => r.effective_from === day).length : 0; return day ? <p role="status">{count(from(day).length, 'rate')} will be copied.{already ? ` ${count(already, 'rate')} already ${already === 1 ? 'starts' : 'start'} that day, so check for doubles.` : ''}</p> : null; }}</Form.Item>
+      </>}
+    </FormDialog>
   );
 }
 
-export function SetupRates({ contract, readOnly }: { contract: Contract; readOnly: boolean }) {
-  const { can } = useMeta();
-  const { message, modal } = App.useApp();
-  const phone = usePhone();
-  const pick = usePickLabel();
-  const refresh = useBillingRefresh();
-  const params = useMemo(() => ({ filters: [{ field: 'contract_id', op: 'eq' as const, value: contract.id }], sort: [{ field: 'service_code', dir: 'asc' as const }] }), [contract.id]);
-  const query = useAll<Rate>('rate', params);
-  const [form] = Form.useForm<Record<string, unknown>>();
-  const [editing, setEditing] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [show, setShow] = useState<Period | 'all'>('current');
-  const [search, setSearch] = useState('');
-  const [copyOpen, setCopyOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const canAdd = can('rate.create') && !readOnly;
-  const canEdit = can('rate.edit') && !readOnly;
-  const canDelete = can('rate.delete') && !readOnly;
+/** A yes or no kept as such, asked with two words that say what each means. */
+const YesNo = ({ name, label, no, yes }: { name: string; label: string; no: string; yes: string }) => <Form.Item name={name} label={label} getValueProps={(v: unknown) => ({ value: v ? 'yes' : 'no' })} normalize={(v: unknown) => v === 'yes'}><Choose options={[{ value: 'no', label: no }, { value: 'yes', label: yes }]} /></Form.Item>;
+type RateValues = Partial<Rate> & { modifiers?: string };
+function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contract: Contract; row: Rate | null; /** A row to start from. */ like?: Rate; groups: string[]; onRemove?: () => void; onClose: () => void }) {
+  const save = useSetupSave(); const institutional = contract.claim_form === '837i' || Boolean((row ?? like)?.revenue_code); const fresh: RateValues = { payment_basis: 'per_unit', effective_from: contract.effective_from, telehealth: false, outreach: false };
+  const start: RateValues = row ? { ...row, modifiers: mods(row), amount: hasAmount(row.amount) ? row.amount : null } : like ? { ...like, id: undefined, modifiers: mods(like), amount: null, charge_amount: null, contract_clause: null } : fresh;
+  return (
+    <PanelForm<RateValues> title={row ? 'Change rate' : 'Add rate'} ok="Send for approval" initial={start} onClose={onClose}
+      extra={(again) => (row ? onRemove && <Button type="text" danger onClick={onRemove}>Remove</Button> : <Button onClick={again}>Send and add another</Button>)}
+      onSave={async (_, form, again) => {
+        const v = form.getFieldsValue(true) as RateValues; const words = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
+        const values = { service_code: words(v.service_code)?.toUpperCase() ?? null, revenue_code: words(v.revenue_code), ...modifierFields(v.modifiers), description: words(v.description), service_group: words(v.service_group), staff_classification: v.staff_classification ?? null, telehealth: Boolean(v.telehealth), outreach: Boolean(v.outreach), payment_basis: v.payment_basis,
+          amount: unpaid(v) ? 0 : v.amount ?? 0, charge_amount: v.charge_amount ?? null, max_units_per_day: v.max_units_per_day ?? null, max_units_per_month: v.max_units_per_month ?? null, effective_from: v.effective_from, effective_to: v.effective_to ?? null, contract_clause: words(v.contract_clause) };
+        await save('rate', row?.id ?? null, row ? { ...values, _version: row.updated_at } : { ...values, contract_id: contract.id }, row ? 'Rate saved' : 'Rate added');
+        if (!again) return undefined; form.setFieldsValue({ ...fresh, service_code: undefined, modifiers: undefined, description: undefined, amount: undefined, charge_amount: undefined, revenue_code: undefined, max_units_per_day: undefined, max_units_per_month: undefined, service_group: v.service_group, payment_basis: v.payment_basis, effective_from: v.effective_from, effective_to: v.effective_to, contract_clause: v.contract_clause } as RateValues); return 'stay';
+      }}>
+      {(form) => <>
+        <div className="bl-form-row"><Form.Item name="service_code" label="Code" required dependencies={['revenue_code']} rules={[CODE_RULE, { validator: async (_: unknown, v?: string) => { if (!v?.trim() && !form.getFieldValue('revenue_code')) throw new Error('Code is required.'); } }]}><Input maxLength={7} className="bl-code" /></Form.Item><Form.Item name="modifiers" label="Modifiers" rules={[MODIFIERS_RULE]}><Input className="bl-code" placeholder="U1 GQ" /></Form.Item></div>
+        {institutional && <Form.Item name="revenue_code" label="Revenue code" rules={[{ pattern: /^\d{4}$/, message: 'Enter 4 digits.' }]}><Input maxLength={4} className="bl-code" /></Form.Item>}
+        <div className="bl-form-row"><Form.Item name="description" label="Service"><Input maxLength={200} /></Form.Item><Form.Item name="service_group" label="Service group" extra="Groups rates in the list."><Input maxLength={60} list="bl-rate-groups" /></Form.Item></div><datalist id="bl-rate-groups">{groups.map((g) => <option key={g} value={g} />)}</datalist>
+        <Form.Item name="payment_basis" label="Paid" rules={[required('Paid')]}><PicklistInput picklist="payment_basis" /></Form.Item>
+        <div className="bl-form-row">
+          <Form.Item noStyle dependencies={['payment_basis']}>{() => (unpaid(form.getFieldsValue(true) as RateValues) ? null : <Form.Item name="amount" label="Rate" extra="Left empty, charges wait for it."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>)}</Form.Item>
+          <Form.Item name="charge_amount" label="Amount charged" extra="Left empty, the rate."><InputNumber className="ss-full" min={0} precision={2} prefix="$" /></Form.Item>
+        </div>
+        <div className="bl-form-row"><Form.Item name="effective_from" label="From" rules={[required('From')]}><DateInput /></Form.Item><Form.Item name="effective_to" label="To" dependencies={['effective_from']} rules={[endAfterStart]}><DateInput /></Form.Item></div>
+        <h3>When this rate is used</h3>
+        <Form.Item name="staff_classification" label="Staff classification" extra="Left empty, for all staff."><PicklistInput picklist="staff_classification" /></Form.Item>
+        <div className="bl-form-row"><YesNo name="telehealth" label="Contact" no="In person" yes="Telehealth" /><YesNo name="outreach" label="What for" no="Service" yes="Outreach" /></div>
+        <div className="bl-form-row"><Form.Item name="max_units_per_day" label="Most units in a day"><InputNumber className="ss-full" min={1} precision={0} /></Form.Item><Form.Item name="max_units_per_month" label="Most units in a month"><InputNumber className="ss-full" min={1} precision={0} /></Form.Item></div>
+        <Form.Item name="contract_clause" label="Contract document and page" rules={[required('Contract document and page')]}><Input maxLength={200} placeholder="Exhibit B, page 12" /></Form.Item>
+      </>}
+    </PanelForm>
+  );
+}
 
-  const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => `${a.service_code ?? a.revenue_code} ${mods(a)}`.localeCompare(`${b.service_code ?? b.revenue_code} ${mods(b)}`) || b.effective_from.localeCompare(a.effective_from)), [query.data]);
-  const counts = useMemo(() => ({ current: all.filter((r) => periodOf(r) === 'current').length, future: all.filter((r) => periodOf(r) === 'future').length, ended: all.filter((r) => periodOf(r) === 'ended').length }), [all]);
-  const needle = search.trim().toUpperCase();
-  const visible = all.filter((r) => (show === 'all' || periodOf(r) === show) && (!needle || `${r.service_code ?? r.revenue_code} ${mods(r)} ${r.description ?? ''}`.toUpperCase().includes(needle)));
-  const noRate = all.filter((r) => periodOf(r) === 'current' && !hasAmount(r.amount)).length;
-  const rows: Rate[] = editing === NEW ? [{ id: NEW } as Rate, ...visible] : visible;
-
-  const start = (row: Rate | null) => {
-    form.resetFields();
-    form.setFieldsValue(row ? { ...row, amount: hasAmount(row.amount) ? row.amount : null } : { payment_basis: 'per_unit', effective_from: contract.effective_from, telehealth: false, outreach: false });
-    setEditing(row ? row.id : NEW);
-  };
-  const cancel = () => { setEditing(null); form.resetFields(); };
-  const save = async (another = false) => {
-    let v: Record<string, unknown>;
-    try { v = await form.validateFields(); }
-    catch (error) {
-      const first = (error as { errorFields?: Array<{ name: Array<string | number>; errors: string[] }> }).errorFields?.[0];
-      if (first) form.scrollToField(first.name, { behavior: 'smooth', block: 'nearest', inline: 'center' });
-      message.error('Fix the highlighted cells.');
-      return;
-    }
-    const values = {
-      service_code: code(v.service_code), revenue_code: code(v.revenue_code), modifier_1: code(v.modifier_1), modifier_2: code(v.modifier_2), modifier_3: code(v.modifier_3), modifier_4: code(v.modifier_4), description: typeof v.description === 'string' && v.description.trim() ? v.description.trim() : null,
-      staff_classification: v.staff_classification ?? null, telehealth: Boolean(v.telehealth), outreach: Boolean(v.outreach), payment_basis: v.payment_basis, amount: v.amount ?? 0, charge_amount: v.charge_amount ?? null,
-      max_units_per_day: v.max_units_per_day ?? null, max_units_per_month: v.max_units_per_month ?? null, effective_from: v.effective_from, effective_to: v.effective_to ?? null, contract_clause: typeof v.contract_clause === 'string' && v.contract_clause.trim() ? v.contract_clause.trim() : null,
-    };
-    setBusy(true);
-    try {
-      const saved = editing === NEW ? await createRecord('rate', { ...values, contract_id: contract.id }) : await patchRecord('rate', editing!, values);
-      const pending = pendingOf(saved);
-      if (pending) message.info(pending, 8); else message.success(editing === NEW ? 'Rate added' : 'Rate saved');
-      refresh();
-      if (another) start(null); else cancel();
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(false); }
-  };
-  const remove = (row: Rate) => modal.confirm({
-    title: `Remove rate ${[row.service_code ?? row.revenue_code, mods(row)].filter(Boolean).join(' ')}?`, okText: 'Remove', okButtonProps: { danger: true },
-    content: 'Remove only rates entered in error. To end a rate, enter an end date.',
-    onOk: async () => { try { const done = await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } }); const pending = pendingOf(done); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); } catch (e) { message.error(errorText(e)); } },
-  });
-  const onKey = (event: KeyboardEvent) => {
-    if (event.key === 'Escape') { event.stopPropagation(); cancel(); }
-    else if (event.key === 'Enter' && !(event.target as HTMLElement).closest('.ant-select, .ant-picker')) { event.preventDefault(); void save(editing === NEW); }
-  };
-  const exportCsv = () => saveCsv(`rates-${contract.number ?? 'contract'}.csv`, RATE_CSV_HEADER, visible.map(rateCsvRow));
-
-  const isEditing = (r: Rate) => r.id === editing;
-  const cell = (r: Rate, name: string, input: ReactNode, shown: ReactNode, rules: object[] = [], valuePropName?: string) =>
-    (isEditing(r) ? <Form.Item name={name} rules={rules} valuePropName={valuePropName} className="bl-set-cell">{input}</Form.Item> : shown);
-  const yes = (on: unknown) => (on ? 'Yes' : <span className="bl-muted">No</span>);
-  const amountShown = (r: Rate) => (hasAmount(r.amount) ? <Money value={r.amount} strong /> : <Tooltip title="Charges that need this rate are held."><Tag color="orange" variant="filled">No rate</Tag></Tooltip>);
-  const periodTag = (r: Rate) => { const p = periodOf(r); return p === 'current' ? null : <Tag variant="filled">{PERIOD_LABEL[p]}</Tag>; };
-
-  const columns: ColumnsType<Rate> = [
-    { title: 'Code', key: 'code', fixed: phone ? undefined : 'left', width: 110, render: (_, r) => cell(r, 'service_code', <Input autoFocus aria-label="Service code" maxLength={7} placeholder="G9012" />, <Typography.Text strong className="bl-mono">{r.service_code ?? '—'}</Typography.Text>, [{ validator: async (_: unknown, v?: string) => { if (!v?.trim() && !form.getFieldValue('revenue_code')) throw new Error('Required.'); } }, { pattern: /^[A-Za-z0-9]{4,7}$/, message: 'Enter letters and digits.' }]) },
-    ...(contract.claim_form === '837i' || all.some((r) => r.revenue_code) ? [{ title: 'Revenue code', key: 'rev', width: 120, render: (_: unknown, r: Rate) => cell(r, 'revenue_code', <Input aria-label="Revenue code" maxLength={4} />, <span className="bl-mono">{r.revenue_code ?? '—'}</span>, [{ pattern: /^\d{4}$/, message: 'Enter 4 digits.' }]) }] : []),
-    {
-      title: 'Modifiers', key: 'mods', width: 190,
-      render: (_, r) => (isEditing(r)
-        ? <span className="bl-set-mods">{[1, 2, 3, 4].map((n) => <Form.Item key={n} name={`modifier_${n}`} rules={[{ pattern: /^[A-Za-z0-9]{2}$/, message: 'Enter 2 characters.' }]} className="bl-set-cell"><Input aria-label={`Modifier ${n}`} maxLength={2} /></Form.Item>)}</span>
-        : <span className="bl-mono">{mods(r) || <span className="bl-muted">None</span>}</span>),
-    },
-    { title: 'Description', key: 'description', width: 260, render: (_, r) => cell(r, 'description', <Input aria-label="Description" maxLength={200} />, <span className="bl-set-wrap">{r.description || '—'}</span>) },
-    { title: 'Payment basis', key: 'basis', width: 190, render: (_, r) => cell(r, 'payment_basis', <PicklistInput picklist="payment_basis" />, pick('payment_basis', r.payment_basis), [{ required: true, message: 'Required.' }]) },
-    { title: <span className="bl-row">Rate {!contract.terms_confirmed && <NotConfirmedTag what="These rates" />}</span>, key: 'amount', width: 170, align: 'right', render: (_, r) => cell(r, 'amount', <InputNumber aria-label="Rate" className="ss-full" min={0} precision={2} prefix="$" placeholder="Contract rate" />, amountShown(r)) },
-    { title: 'Charge amount', key: 'charge', width: 140, align: 'right', render: (_, r) => cell(r, 'charge_amount', <InputNumber aria-label="Charge amount" className="ss-full" min={0} precision={2} prefix="$" />, hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <Tooltip title="Uses the rate"><span className="bl-muted">Same as rate</span></Tooltip>) },
-    {
-      title: 'Contract clause', key: 'clause', width: 240,
-      render: (_, r) => cell(r, 'contract_clause', <Input aria-label="Contract document and page" maxLength={200} placeholder="Document and page" />, r.contract_clause ? <span className="bl-set-wrap">{r.contract_clause}</span> : <Typography.Text type="warning">None</Typography.Text>,
-        [() => ({ validator: (_: unknown, value: string | null) => (!(value ?? '').trim() ? Promise.reject(new Error('Contract clause is required.')) : Promise.resolve()) })]),
-    },
-    { title: 'Staff classification', key: 'staff', width: 150, render: (_, r) => cell(r, 'staff_classification', <PicklistInput picklist="staff_classification" />, pick('staff_classification', r.staff_classification) || <span className="bl-muted">Any</span>) },
-    { title: 'Telehealth', key: 'telehealth', width: 110, render: (_, r) => cell(r, 'telehealth', <Switch aria-label="Telehealth" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.telehealth), [], 'checked') },
-    { title: 'Outreach', key: 'outreach', width: 100, render: (_, r) => cell(r, 'outreach', <Switch aria-label="Outreach" checkedChildren="Yes" unCheckedChildren="No" />, yes(r.outreach), [], 'checked') },
-    { title: 'Maximum units per day', key: 'day', width: 120, align: 'right', render: (_, r) => cell(r, 'max_units_per_day', <InputNumber aria-label="Maximum units per day" className="ss-full" min={1} precision={0} />, r.max_units_per_day ?? <span className="bl-muted">No limit</span>) },
-    { title: 'Maximum units per month', key: 'month', width: 130, align: 'right', render: (_, r) => cell(r, 'max_units_per_month', <InputNumber aria-label="Maximum units per month" className="ss-full" min={1} precision={0} />, r.max_units_per_month ?? <span className="bl-muted">No limit</span>) },
-    { title: 'Effective from', key: 'from', width: 150, render: (_, r) => cell(r, 'effective_from', <DateInput />, <span className="bl-nowrap">{formatDate(r.effective_from)}</span>, [{ required: true, message: 'Required.' }]) },
-    {
-      title: 'Effective to', key: 'to', width: 170,
-      render: (_, r) => cell(r, 'effective_to', <DateInput />, <span className="bl-row bl-nowrap">{formatDate(r.effective_to) || <span className="bl-muted">None</span>}{periodTag(r)}</span>,
-        [({ getFieldValue }: { getFieldValue: (name: string) => unknown }) => ({ validator: (_: unknown, value: string | null) => (!value || !getFieldValue('effective_from') || value >= String(getFieldValue('effective_from')) ? Promise.resolve() : Promise.reject(new Error('Must be on or after Effective from.'))) })]),
-    },
-    ...(canEdit || canAdd || canDelete ? [{
-      title: '', key: 'actions', fixed: 'right' as const, width: 130,
-      render: (_: unknown, r: Rate) => (isEditing(r) ? (
-        <span className="bl-row bl-nowrap">
-          <Tooltip title="Save (Enter)"><Button size="small" icon={<CheckOutlined />} loading={busy} aria-label="Save rate" onClick={() => void save(false)} /></Tooltip>
-          <Tooltip title="Cancel (Esc)"><Button size="small" icon={<CloseOutlined />} aria-label="Cancel" onClick={cancel} /></Tooltip>
-        </span>
-      ) : (
-        <span className="bl-row bl-nowrap">
-          {canEdit && <Tooltip title="Edit"><Button type="text" size="small" icon={<EditOutlined />} disabled={editing !== null} aria-label={`Edit rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => start(r)} /></Tooltip>}
-          {canAdd && <Tooltip title="Duplicate"><Button type="text" size="small" icon={<CopyOutlined />} disabled={editing !== null} aria-label={`Duplicate rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => { start(null); form.setFieldsValue({ ...r, id: undefined, amount: null, charge_amount: null, contract_clause: null }); }} /></Tooltip>}
-          {canDelete && <Tooltip title="Remove"><Button type="text" size="small" danger icon={<DeleteOutlined />} disabled={editing !== null} aria-label={`Remove rate ${r.service_code ?? r.revenue_code} ${mods(r)}`} onClick={() => remove(r)} /></Tooltip>}
-        </span>
-      )),
-    }] : []),
-  ];
-
+export function SetupRates({ contract }: { contract: Contract }) {
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams();
+  const query = useAll<Rate>('rate', useMemo(() => ({ filters: [{ field: 'contract_id', op: 'eq' as const, value: contract.id }], sort: [{ field: 'service_code', dir: 'asc' as const }] }), [contract.id]));
+  const [panel, setPanel] = useState<{ row: Rate | null; like?: Rate } | null>(null); const [copying, setCopying] = useState(false); const [importing, setImporting] = useState(false); const [q, setQ] = useState(''); const [group, setGroup] = useState<string>();
+  const add = can('rate.create'); const edit = can('rate.edit'); const drop = can('rate.delete'); const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period;
+  const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => rateCode(a).localeCompare(rateCode(b)) || b.effective_from.localeCompare(a.effective_from)), [query.data]); const groups = [...new Set(all.map((r) => r.service_group).filter((g): g is string => Boolean(g)))].sort(); const need = q.trim().toUpperCase();
+  const rows = all.filter((r) => periodOf(r) === show && (!group || r.service_group === group) && (!need || `${rateCode(r)} ${r.description ?? ''} ${r.service_group ?? ''}`.toUpperCase().includes(need))); const noRate = all.filter((r) => periodOf(r) === 'current' && !unpaid(r) && !hasAmount(r.amount)).length;
+  const remove = (row: Rate) => modal.confirm({ title: `Remove rate ${rateCode(row)}?`, okText: 'Remove', okButtonProps: { danger: true }, content: 'Only for a rate entered by mistake. To end a rate, give it a last day.', onOk: async () => {
+    try { const pending = pendingOf(await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } })); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); setPanel(null); } catch (e) { message.error(errorText(e)); }
+  } });
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
-    <div>
-      {noRate > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(noRate, 'rate')} in force ${noRate === 1 ? 'has' : 'have'} no amount`} description={`Charges that need ${noRate === 1 ? 'this rate' : 'these rates'} are held and excluded from totals.`} />}
-      <div className="bl-toolbar">
-        <Segmented
-          value={show} onChange={(v) => setShow(v as Period | 'all')}
-          options={[{ value: 'current', label: `Current (${counts.current})` }, { value: 'future', label: `Future (${counts.future})` }, { value: 'ended', label: `Ended (${counts.ended})` }, { value: 'all', label: `All (${all.length})` }]}
-        />
-        <Input.Search className="bl-search" allowClear placeholder="Code or description" aria-label="Search rates" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <span className="ss-toolbar-spacer" />
-        <Button icon={<DownloadOutlined />} disabled={!visible.length} onClick={exportCsv}>Export CSV</Button>
-        {canAdd && <Button icon={<UploadOutlined />} disabled={editing !== null} onClick={() => setImportOpen(true)}>Import CSV</Button>}
-        {canAdd && canEdit && <Button icon={<CopyOutlined />} disabled={editing !== null || !all.length} onClick={() => setCopyOpen(true)}>Copy rates</Button>}
-        {canAdd && <Button type="primary" icon={<PlusOutlined />} disabled={editing !== null} onClick={() => start(null)}>Add rate</Button>}
+    <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? [{ key: 'out', label: 'Export CSV', onClick: () => saveCsv(`rates-${contract.number ?? 'contract'}.csv`, RATE_CSV_HEADER, rows.map(rateCsvRow)) }] : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
+      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one wait and are left out of totals.' }]} />
+      <div className="ss-list-toolbar">
+        <Select className="bl-filter" aria-label="When the rates apply" value={show} onChange={(k: Period) => setParams((now) => { const next = new URLSearchParams(now); if (k === 'current') next.delete('show'); else next.set('show', k); return next; }, { replace: true })} options={TABS.map(([value, name]) => ({ value, label: `${name} (${all.filter((r) => periodOf(r) === value).length})` }))} />
+        {groups.length > 0 && <Select allowClear className="bl-filter" placeholder="Service group" aria-label="Service group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />}
+        {all.length > 7 && <Input allowClear className="bl-search" placeholder="Code or service" aria-label="Find a rate" value={q} onChange={(e) => setQ(e.target.value)} />}
       </div>
-      {phone ? (
-        <div className="bl-card-list">
-          {visible.map((r) => (
-            <div className="bl-card-item" key={r.id}>
-              <div className="bl-card-item-head"><Typography.Text strong className="bl-mono">{[r.service_code ?? r.revenue_code, mods(r)].filter(Boolean).join(' ')}</Typography.Text>{amountShown(r)}</div>
-              <span>{r.description}</span>
-              <span className="bl-hint">{pick('payment_basis', r.payment_basis)} · {formatDate(r.effective_from)} – {formatDate(r.effective_to) || 'No end date'} {periodTag(r)}</span>
-              {!contract.terms_confirmed && <span><NotConfirmedTag what="These rates" /></span>}
-            </div>
-          ))}
-          {!query.isLoading && !visible.length && <NothingHere text={all.length ? 'No matching rates' : 'No rates'} />}
-        </div>
-      ) : (
-        <Form form={form} component={false}>
-          <div onKeyDown={editing ? onKey : undefined}>
-            <DataTable<Rate> opens={null}
-              className="bl-table bl-set-rates" size="small" rowKey="id" loading={query.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-              pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} rowClassName={(r) => (isEditing(r) ? 'bl-set-row-editing' : periodOf(r) === 'ended' ? 'bl-set-row-ended' : '')}
-              locale={{ emptyText: <NothingHere text={all.length ? 'No matching rates' : 'No rates'}>{canAdd && !all.length && <Button type="primary" icon={<PlusOutlined />} onClick={() => start(null)}>Add rate</Button>}</NothingHere> }}
-            />
-          </div>
-        </Form>
-      )}
-      {!editing && <Typography.Text type="secondary" className="bl-hint">A second person must approve every rate change under Changes.</Typography.Text>}
-      <CopyToNewPeriod open={copyOpen} onClose={() => setCopyOpen(false)} rates={all} contract={contract} />
-      <SetupRatesImport open={importOpen} onClose={() => setImportOpen(false)} contract={contract} />
-    </div>
+      <DataTable<Rate> opens={{ run: (r) => setPanel({ row: r }), when: () => edit }} rowKey="id" loading={query.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Service', 'Rate', 'Paid', 'In effect']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rate') }}
+        locale={{ emptyText: <Nothing title={need || group ? 'No rates match' : TABS.find(([k]) => k === show)![2]} /> }}
+        columns={[
+          { title: 'Code', key: 'c', render: (_, r) => <b className="bl-code">{rateCode(r)}</b> },
+          { title: 'Service', key: 's', render: (_, r) => <span className="bl-needs">{r.description || <None>No description</None>}{r.service_group && <span className="bl-under">{r.service_group}</span>}</span> },
+          { title: 'Rate', key: 'a', align: 'right', render: (_, r) => (unpaid(r) ? <None>Not paid</None> : hasAmount(r.amount) ? <Money value={r.amount} strong /> : <Status tone="warn">No amount</Status>) },
+          { title: 'Charged', key: 'h', align: 'right', render: (_, r) => (hasAmount(r.charge_amount) ? <Money value={r.charge_amount} /> : <None>The rate</None>) },
+          { title: 'Paid', key: 'b', render: (_, r) => <span className="bl-needs">{pick('payment_basis', r.payment_basis)}</span> },
+          { title: 'Used for', key: 'w', render: (_, r) => [pick('staff_classification', r.staff_classification) || 'All staff', r.telehealth ? 'telehealth' : 'in person', r.outreach && 'outreach'].filter(Boolean).join(', ') },
+          { title: 'Most units', key: 'm', render: (_, r) => [r.max_units_per_day && `${r.max_units_per_day} a day`, r.max_units_per_month && `${r.max_units_per_month} a month`].filter(Boolean).join(', ') || <None>No limit</None> },
+          { title: 'In effect', key: 'd', render: (_, r) => <span className="bl-nowrap">{formatDate(r.effective_from)} to {r.effective_to ? formatDate(r.effective_to) : 'no end'}</span> },
+          { title: 'Contract', key: 'l', render: (_, r) => <span className="bl-needs">{r.contract_clause || <None>Not recorded</None>}</span> },
+          ...(add || drop ? [{ title: '', key: 'x', render: (_: unknown, r: Rate) => <MoreActions label={`More for ${rateCode(r)}`} items={[...(add ? [{ key: 'like', label: 'Add one like it', onClick: () => setPanel({ row: null, like: r }) }] : []), ...(drop ? [{ key: 'rm', label: 'Remove', danger: true, onClick: () => remove(r) }] : [])]} /> }] : []),
+        ]} />
+      {panel && <RatePanel key={panel.row?.id ?? panel.like?.id ?? 'new'} contract={contract} row={panel.row} like={panel.like} groups={groups} onRemove={panel.row && drop ? () => remove(panel.row!) : undefined} onClose={() => setPanel(null)} />}
+      {copying && <CopyRates rates={all} contract={contract} onClose={() => setCopying(false)} />}
+      {importing && <SetupRatesImport onClose={() => setImporting(false)} contract={contract} />}
+    </Section>
   );
 }

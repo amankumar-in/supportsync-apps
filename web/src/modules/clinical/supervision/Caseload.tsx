@@ -11,9 +11,11 @@ import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
 import { AssignDialog } from '../../members/AssignDialog';
 
+const RANK = ['', 'low', 'normal', 'high', 'urgent'];
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
-  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
+  engagement_status: string | null; acuity: string | null; outreach_attempts: number | null; safety_hold: boolean; language: string | null;
+  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; contact_overdue_days: number | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
   care_manager_id: string | null; care_manager_name: string; total: number; backup: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
@@ -48,7 +50,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
     case 'care_plans_overdue': return Boolean(row.care_plan_due && !row.care_plan_done && row.care_plan_due.slice(0, 10) < today);
     case 'no_due_date': return undated(row, 'assessment') || undated(row, 'care_plan');
     case 'no_contact_this_month': return row.no_contact_this_month;
-    case 'contact_overdue': return Boolean(row.next_contact_due && row.next_contact_due.slice(0, 10) < today);
+    case 'contact_overdue': return Boolean(row.contact_overdue_days);
     case 'consents_expiring': return row.consent_expiring;
     case 'authorizations_ending': return row.authorizations_ending > 0;
     default: return false;
@@ -56,7 +58,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
 }
 
 export function Caseload() {
-  const { option, can } = useMeta(); const [assigning, setAssigning] = useState<CaseRow | null>(null);
+  const { option, can } = useMeta(); const label = (list: string, value: string) => (value ? option(list, value)?.label ?? value : ''); const [assigning, setAssigning] = useState<CaseRow | null>(null);
   const query = useClinical<CaseloadView>(['caseload'], '/caseload?detail=1');
   const [drill, setDrill] = useState<{ managerId: string | null; metric: CaseMetric } | null>(null);
   const stageLabel = (stage: string) => option('episode_stage', stage)?.label ?? stage;
@@ -86,9 +88,13 @@ export function Caseload() {
   const drillCases = drill && drillManager ? drillManager.cases.filter((c) => matches(c, drill.metric, today)) : [];
   const drillLabel = !drill ? '' : drill.metric === 'total' ? 'All open cases' : drill.metric.startsWith('stage:') ? `Stage: ${stageLabel(drill.metric.slice(6))}` : CASE_METRICS.find((m) => m.key === drill.metric)?.label ?? '';
   const caseColumns: ColumnsType<CaseRow> = [
-    { title: 'Member', key: 'member', render: (_, c) => <MemberLink id={c.member_id} name={[c.last_name, c.first_name].filter(Boolean).join(', ')} /> },
+    { title: 'Member', key: 'member', render: (_, c) => <><MemberLink id={c.member_id} name={[c.last_name, c.first_name].filter(Boolean).join(', ')} />{c.safety_hold && <Tag color="red" variant="filled">Safety hold</Tag>}</> },
     { title: 'Episode', dataIndex: 'number', render: (v: string, c) => <Link className="ss-row-link" to={`/o/episode/${c.episode_id}`}>{v}</Link> },
     { title: 'Stage', dataIndex: 'stage', render: (v: string) => <PickTag list="episode_stage" value={v} /> },
+    { title: 'Engagement', dataIndex: 'engagement_status', render: (v: string | null) => (v ? <PickTag list="engagement_status" value={v} /> : <span className="ss-empty">—</span>) },
+    { title: 'Acuity', dataIndex: 'acuity', sorter: (a, b) => RANK.indexOf(a.acuity ?? '') - RANK.indexOf(b.acuity ?? ''), render: (v: string | null) => (v ? <PickTag list="priority" value={v} /> : <span className="ss-empty">—</span>) },
+    { title: 'Language', dataIndex: 'language', render: (v: string | null) => label('language', v ?? '') || <span className="ss-empty">—</span> },
+    { title: 'Attempts', dataIndex: 'outreach_attempts', align: 'right', render: (v: number | null) => v || '' },
     { title: 'Last contact', dataIndex: 'last_contact_on', sorter: (a, b) => String(a.last_contact_on ?? '').localeCompare(String(b.last_contact_on ?? '')), render: (v: string | null, c) => (v ? <span>{formatDate(v)} <Typography.Text type="secondary">({c.days_since_contact} day{c.days_since_contact === 1 ? '' : 's'} ago)</Typography.Text></span> : <Tag color="gold" variant="outlined">No contact</Tag>) },
     { title: 'Next contact', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },

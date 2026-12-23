@@ -28,6 +28,15 @@ export async function holdChange(view: View, patch: Record<string, string | null
 
 export const shown = (field: string, value: string | null) => (field === 'phone' && value ? value.replace(/^(\+1)?(\d{3})(\d{3})(\d{4})$/, '($2) $3-$4') : value);
 
+/** Tells the phone or email on the record, before it is replaced, that it is being changed (PORT-038). Call it while the record still has the old one. */
+export async function warnOldContact(agencyId: string, memberId: string): Promise<boolean> {
+  const sent = await sendToPerson({ agencyId, userId: null, to: { memberId }, channel: 'either', use: 'security_notice', beforeItChanges: true,
+    subject: { en: 'Your contact details were changed', es: 'Se cambiaron sus datos de contacto' },
+    words: { en: 'Your contact details were changed. If this was not you, call us.', es: 'Se cambiaron sus datos de contacto. Si no fue usted, llámenos.' } })
+    .catch(logFailure('Contact change notice'));
+  return sent?.sent === true;
+}
+
 /** For staff: each new value beside what the record says now. */
 export async function pendingChange(agencyId: string, memberId: string): Promise<PendingChange | null> {
   const change = await waiting(agencyId, memberId);
@@ -46,13 +55,10 @@ export async function decideChange(ctx: Ctx, memberId: string, changeId: string,
   const untold = contact ? (noNotice ?? '').trim().slice(0, 500) : '';
   let notTold = false;
   if (contact && !untold) {
-    const sent = await sendToPerson({ agencyId: ctx.agency.id, userId: null, to: { memberId }, channel: 'either', use: 'security_notice',
-      subject: { en: 'Your contact details were changed', es: 'Se cambiaron sus datos de contacto' },
-      words: { en: 'Your contact details were changed. If this was not you, call us.', es: 'Se cambiaron sus datos de contacto. Si no fue usted, llámenos.' } })
-      .catch(logFailure('Contact change notice'));
-    notTold = !sent?.sent;
+    notTold = !(await warnOldContact(ctx.agency.id, memberId));
   }
-  if (action === 'verify') await updateRecord(ctx, 'member', memberId, change.patch, { reason: 'Sent by the member in the member website and verified' });
+  // The member sent it while signed in, so the identity check is the sign-in (PORT-037).
+  if (action === 'verify') await updateRecord(ctx, 'member', memberId, { ...change.patch, contact_checked: 'member_sent_it' }, { reason: 'Sent by the member in the member website and verified' });
   await query(`update portal_change set status = $3, reason = $4, decided_by_name = $5, decided_at = $6, updated_at = $6 where id = $1 and agency_id = $2`, [change.id, ctx.agency.id, action === 'verify' ? 'verified' : 'declined', why || null, ctx.user.name, now()]);
   await closeTask(ctx, `portal_change:${change.id}`);
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id, ...(untold ? { old_contact_not_told: untold } : notTold ? { old_contact_not_told: 'The sending rules stopped it' } : {}) } });

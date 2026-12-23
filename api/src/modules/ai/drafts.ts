@@ -15,7 +15,7 @@ import { getRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { assistantProblem } from '../assistant/settings.js';
 import { ctxForUser } from '../reports/store.js';
-import { readerOf } from './generate.js';
+import { closedToAi, readerOf } from './generate.js';
 import { aiSettings, DRAFT_KINDS, type DraftKind } from './settings.js';
 
 registerDdl(
@@ -41,12 +41,12 @@ export async function prepareDrafts(agency: AgencyRow, only?: DraftKind[]): Prom
   const [today] = await query<{ n: number }>(`select count(*)::int as n from ai_draft where agency_id = $1 and created_at > $2::timestamptz - interval '1 day'`, [agency.id, now()]); if ((today?.n ?? 0) >= PER_DAY) return 0;
   for (const [key, kind] of kinds) {
     if (!on[key] || (only && !only.includes(key))) continue;
-    for (const f of await kind.find(agency).catch((e) => { console.error('AI drafts:', key, e); return [] as Found[]; })) {
+    for (const f of await closedToAi(() => kind.find(agency)).catch((e) => { console.error('AI drafts:', key, e); return [] as Found[]; })) {
       if (left <= 0) return made; const ctx = await ctxForUser(agency.id, f.owner_id); if (!ctx || (await assistantProblem(ctx))) continue;
       const [row] = await query<Draft & { tries: number }>(`insert into ai_draft (agency_id, kind, material, owner_id, member_id, record_type, record_id, status, tries, created_at) values ($1,$2,$3,$4,$5,$6,$7,'making',1,$8) on conflict (agency_id, kind, material) do update set status = 'making', tries = ai_draft.tries + 1 where (ai_draft.status = 'failed' or (ai_draft.status = 'making' and ai_draft.created_at < $8::timestamptz - interval '20 minutes')) and ai_draft.tries < ${TRIES} returning *`, [agency.id, key, f.material, f.owner_id, f.member_id, f.record_type, f.record_id, now()]); if (!row) continue;
       left -= 1;
       try {
-        const m = await kind.make(readerOf(ctx), f); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
+        const m = await closedToAi(() => kind.make(readerOf(ctx), f)); if (!m) { await query(`update ai_draft set status = 'nothing', made_at = $2 where id = $1`, [row.id, now()]); continue; }
         await query(`update ai_draft set status = 'replaced', decided_at = $5 where agency_id = $1 and kind = $2 and record_type = $3 and record_id = $4 and status = 'ready'`, [agency.id, key, f.record_type, f.record_id, now()]);
         await query(`update ai_draft set status = 'ready', title = $2, made_from = $3, content = $4, made_at = $5 where id = $1`, [row.id, m.title, m.made_from, JSON.stringify(m.content), now()]); made += 1;
       } catch (e) { await query(`update ai_draft set status = 'failed' where id = $1`, [row.id]); console.error('AI drafts:', key, e instanceof Error ? e.message : e); }

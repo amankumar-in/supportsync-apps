@@ -10,6 +10,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { MODIFIERS } from './modifiers.js';
 import { CARC, CLAIM_STATUS, CLAIM_STATUS_CATEGORY, PLACE_OF_SERVICE, RARC } from './reference.js';
 
 registerDdl(
@@ -30,7 +31,7 @@ export const CODE_SETS: CodeSet[] = [
   { key: 'claim_status', label: 'Claim status codes', about: 'What a payer says about a claim it has received.', builtIn: CLAIM_STATUS, pattern: /^\d{1,4}$/ },
   { key: 'claim_status_category', label: 'Claim status category codes', about: 'The broad result of an acknowledgment.', builtIn: CLAIM_STATUS_CATEGORY, pattern: /^[A-Z]\d{1,2}[A-Z]?$/ },
   { key: 'place_of_service', label: 'Place of service codes', about: 'Where the service took place.', builtIn: PLACE_OF_SERVICE, pattern: /^\d{2}$/ },
-  { key: 'modifier', label: 'Modifiers', about: 'Two-character additions to a procedure code.', builtIn: null, pattern: /^[A-Z0-9]{2}$/ },
+  { key: 'modifier', label: 'Modifiers', about: 'Two-character additions to a procedure code.', builtIn: MODIFIERS, pattern: /^[A-Z0-9]{2}$/ },
   { key: 'type_of_bill', label: 'Type of bill codes', about: 'Institutional claims: the kind of facility and bill.', builtIn: null, license: UB_LICENSE, pattern: /^0\d{2}[0-9A-Z]$/ },
   { key: 'admission_type', label: 'Admission type codes', about: 'Institutional claims: priority of the admission or visit.', builtIn: null, license: UB_LICENSE, pattern: /^\d$/ },
   { key: 'point_of_origin', label: 'Point of origin codes', about: 'Institutional claims: where the member came from.', builtIn: null, license: UB_LICENSE, pattern: /^[0-9A-Z]$/ },

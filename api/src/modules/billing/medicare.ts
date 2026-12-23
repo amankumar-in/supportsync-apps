@@ -3,6 +3,7 @@
 // the Advance Beneficiary Notice, and billing Medicare before Medi-Cal. Payer-specific values (modifiers, place of
 // service, how a supervised service is reported) are data the agency enters from the payer's own rule; none is assumed.
 import type { Ctx } from '../../lib/context.js';
+import { ruleInForce } from './payer-rules.js';
 import { create, isoDate, rows, type Row } from './store.js';
 
 /**
@@ -52,8 +53,8 @@ export async function mayBillDirectly(ctx: Ctx, type: unknown, date: string): Pr
 }
 export async function payerRule(ctx: Ctx, payerId: unknown, kind: string, date: string): Promise<Row | null> {
   if (!payerId) return null;
-  const list = await rows(ctx, 'payer_coding_rule', 't.payer_id = $2 and t.kind = $3', [payerId, kind], 'order by t.effective_from desc');
-  return list.find((r) => inForce(r, date)) ?? null;
+  const list = await rows(ctx, 'payer_coding_rule', 't.payer_id = $2 and t.kind = $3 and t.contract_id is null', [payerId, kind], 'order by t.effective_from desc');
+  return list.find((r) => ruleInForce(r, date)) ?? null;
 }
 /** A signed notice that covers this member, code and date. */
 export async function abnOnFile(ctx: Ctx, memberId: unknown, code: string | null, date: string): Promise<Row | null> {
@@ -94,7 +95,7 @@ export async function medicareFacts(ctx: Ctx, input: { line: Row; payer: Row | n
     mbi: problem ?? 'ok',
     agencyEnrolled: Boolean(await agencyEnrollment(ctx, input.contract?.billing_provider_id ?? null, date)),
     billing: { who, enrolled: Boolean(used), typeAllowed: used ? await mayBillDirectly(ctx, used.practitioner_type, date) : false, type: (used?.practitioner_type as string) ?? null, name: person },
-    incidentTo: !rendering, reportingRuleSet: Boolean(payer!.incident_to_reporting), incidentRuleModifiers: splitMods(incident?.modifiers),
+    incidentTo: !rendering, reportingRuleSet: Boolean(payer!.incident_to_reporting || incident?.report_as), incidentRuleModifiers: splitMods(incident?.modifiers),
     telehealth: line.telehealth ? { rule: Boolean(tele), pos: (tele?.place_of_service as string) ?? null, modifiers: splitMods(tele?.modifiers) } : null,
     abn: { onFile: Boolean(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, date)), modifierOnLine: modifiers.includes(abnModifier), modifier: abnModifier },
   };

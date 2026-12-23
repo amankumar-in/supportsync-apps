@@ -2,6 +2,7 @@
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
+import { ownerPool } from '../db/owner.js';
 import { LOCKS } from '../db/locks.js';
 import { protectTables } from '../db/isolation.js';
 import { asOwner } from '../db/scope.js';
@@ -16,7 +17,7 @@ const PLAIN = new Set(['form_key', 'form_name', 'language', 'signature_request_i
   'linked_object', 'linked_id', 'external_address', 'merged_into_id', 'mime', 'extension', 'sha256', 'current_version_id', 'source', 'signature_status', 'trashed_from_folder', 'consent_status', 'series_id', 'network_ref', 'source_system', 'external_id']);
 /** Which columns of a tagged record are sealed: all its texts, lists of words and JSON. Dates, numbers, links and choices are not. */
 export function sealedColumns(def: ObjectDef): SealedColumns {
-  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
+  const of = (...types: string[]) => def.fields.filter((f) => !f.custom && !f.sql && !PLAIN.has(f.key) && types.includes(f.type)).map((f) => f.key);
   return { text: of('text', 'textarea', 'richtext', 'email', 'phone', 'url'), json: [...of('json'), 'custom'], lists: of('tags') };
 }
 
@@ -60,7 +61,13 @@ const extraSteps: Array<() => Promise<void>> = [];
 export function registerTables(make: () => Promise<void>): void { inTime(make.name || 'registerTables'); extraSteps.push(make); }
 
 /** Makes what is missing with the account that owns the tables, then puts the agency rule on every new one (db/isolation.ts). */
-export const syncObjectTables = (): Promise<void> => asOwner(async () => { await makeTables(); await protectTables(); });
+export const syncObjectTables = (): Promise<void> => asOwner(async () => {
+  // One server at a time, start to end: two that start together each change the same rows in their one-time steps and lock each other out.
+  // This connection only holds the lock; the work goes through the others. It is the owner's: on a new database the limited account is made by this work.
+  const lock = await ownerPool.connect();
+  try { await lock.query(`select pg_advisory_lock($1)`, [LOCKS['tables at start-up']]); await makeTables(); await protectTables(); }
+  finally { await lock.query(`select pg_advisory_unlock_all()`).catch(() => undefined); lock.release(); }
+});
 /** The server says that all its tables are made. A module that is loaded later and names a new one is refused, instead of failing at its first use. */
 export const tablesDone = (): void => { made = true; };
 
@@ -87,6 +94,7 @@ async function makeTables(): Promise<void> {
       deleted_at timestamptz
     )`);
     for (const field of def.fields) {
+      if (field.sql) continue; // worked out when read
       await query(`alter table ${table} add column if not exists "${field.key}" ${sqlType(field)}`);
       if (field.type === 'lookup') {
         await query(`create index if not exists ${table}_${field.key}_idx on ${table} (agency_id, "${field.key}")`);

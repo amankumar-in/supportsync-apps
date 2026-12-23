@@ -27,6 +27,7 @@ describe.skipIf(!url)('referral inbox', () => {
     await import('../../src/objects/index.js');
     const { allActions } = await import('../../src/platform/actions.js');
     await import('../../src/modules/intake/criteria.js');
+    await import('../../src/modules/intake/program-criteria.js');
     act = async (name, input) => { const a = allActions().find((x) => x.name === name)!; return a.run(intakeUser, a.input.parse(input)); };
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
@@ -168,6 +169,18 @@ describe.skipIf(!url)('referral inbox', () => {
     await act('lock_referral_checklist', { referral_id: r.id });
     await expect(tick('3B.A')).rejects.toThrow(/locked/);
     expect(await act('start_referral_review', { referral_id: r.id })).toMatchObject({ locked: null, reviews: 1 });
+  });
+
+  it('marks a program’s own eligibility criteria, overrides only by a reviewer, and takes the program’s intake roles', async () => {
+    const [sup] = await db.query<{ role_id: string }>(`select role_id from membership where user_id = $1`, [supervisorId]);
+    const own = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST CHW', type: 'chw', eligibility_criteria: 'Health: Has a chronic condition\nHealth: Visited an emergency room', intake_role_ids: [sup!.role_id], reviewer_role_ids: [sup!.role_id] }, { system: true });
+    const r = await engine.createRecord(intakeUser, 'referral', { direction: 'in', status: 'new', program_id: own.id, person_first_name: 'ZZTEST', person_last_name: 'Criteria' }) as any;
+    expect(r.owner_id).toBe(supervisorId);
+    await act('mark_program_criterion', { referral_id: r.id, criterion: 'Health: Has a chronic condition', met: true });
+    const view = await act('mark_program_criterion', { referral_id: r.id, criterion: 'Health: Visited an emergency room', met: false });
+    expect(view.categories.map((c: any) => [c.name, c.result])).toEqual([['Health', 'not_met']]);
+    expect(view.may_override).toBe(false);
+    await expect(act('override_program_eligibility', { referral_id: r.id, reason: 'Seen twice' })).rejects.toThrow('reviewer');
   });
 
   it('keeps a full program’s referrals in line by priority, and records why one is not taken on', async () => {

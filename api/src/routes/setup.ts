@@ -380,7 +380,7 @@ export async function setupRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.users');
     const [member] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, request.params.id]);
     if (!member) throw notFound('User');
-    const ended = await endAllSessions(request.params.id);
+    const ended = await endAllSessions(request.params.id); await (await import('../modules/offline/pack.js')).endPacks(ctx.agency.id, request.params.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Signed ${member.name} out everywhere (${ended} ${ended === 1 ? 'session' : 'sessions'})`, ip: ctx.ip });
     return { ended };
   });

@@ -15,9 +15,9 @@ import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page } from '../../ui/Page';
 import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
-import { useAll } from './data';
 import { FILE_KIND, fileName, PayerFileDrawer, type PayerFileRow } from './PayerFile';
 import { count, MoreFilters, usePhone, LoadError, NoAccess, paths } from './shared';
+import { askedPayer, PayerFilter } from './payerFilter';
 
 const SIZE = 50; const KEYS = ['kind', 'direction', 'payer', 'from', 'to', 'attention'] as const;
 /** The page about what is in the file, when there is one. */
@@ -30,13 +30,13 @@ function Files() {
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [open, setOpen] = useState<PayerFileRow | null>(null); const [importing, setImporting] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const narrow = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
-  const input = { kind: p.kind, direction: p.direction, payer_id: p.payer, from: p.from, to: p.to, attention: p.attention ? true : null, q: q || null, page, page_size: SIZE };
-  const list = useQuery({ queryKey: ['billing', 'payer-files', input], queryFn: () => act<{ files: PayerFileRow[]; total: number }>('list_payer_files', input), placeholderData: (old) => old }); const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] });
+  const input = { kind: p.kind, direction: p.direction, ...askedPayer(p.payer), from: p.from, to: p.to, attention: p.attention ? true : null, q: q || null, page, page_size: SIZE };
+  const list = useQuery({ queryKey: ['billing', 'payer-files', input], queryFn: () => act<{ files: PayerFileRow[]; total: number }>('list_payer_files', input), placeholderData: (old) => old });
   const mayOpen = can('billing.submit') || can('billing.post'); const filtered = Boolean(q || KEYS.some((k) => p[k])); const kinds = Object.entries(FILE_KIND).filter(([k]) => can('eligibility.run') || !['270', '271'].includes(k));
   const go = (f: PayerFileRow) => { if (mayOpen) setOpen(f); else { const to = aboutPath(f); if (to) navigate(to); } };
   const main = [<Select key="kind" allowClear className="bl-filter" placeholder="File type" aria-label="File type" value={p.kind ?? undefined} onChange={(v?: string) => narrow({ kind: v })} showSearch={searchBox(kinds.length)} options={kinds.map(([value, label]) => ({ value, label }))} />,
     <Select key="direction" allowClear className="bl-filter" placeholder="Sent or received" aria-label="Sent or received" value={p.attention ? 'attention' : p.direction ?? undefined} onChange={(v?: string) => narrow({ direction: v === 'attention' ? null : v, attention: v === 'attention' ? 'yes' : null })} options={[{ value: 'out', label: 'Sent' }, { value: 'in', label: 'Received' }, { value: 'attention', label: 'Received, needs attention' }]} />];
-  const rest = [<Select key="payer" allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={p.payer ?? undefined} onChange={(v?: string) => narrow({ payer: v })} showSearch={searchBox(payers.data?.length ?? 0)} options={(payers.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) }))} />,
+  const rest = [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />,
     <DatePicker.RangePicker key="dates" aria-label="Dates" format={DATE_FORMATS} placeholder={['From', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
   return (
     <Page className="ss-list">

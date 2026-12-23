@@ -42,8 +42,10 @@ export const STATEWIDE_COMPONENTS: Record<string, string> = {
   A7_ASCMI: 'ASCMI consent and revocation',
 };
 
+const ECM_PARTS = ['A2_ECM_REFERRAL', 'A3_ECM_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'];
+
 export const PROGRAMS: ProgramEntry[] = [
-  { key: 'ECM', name: 'Enhanced Care Management', recordType: 'ecm', statewide: ['A2_ECM_REFERRAL', 'A3_ECM_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'] },
+  { key: 'ECM', name: 'Enhanced Care Management', recordType: 'ecm', statewide: ECM_PARTS },
   { key: 'CS', name: 'Community Supports', recordType: 'cs', statewide: ['A3_CS_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'] },
   { key: 'MH_SCREENING', name: 'Mental health screening and transition tools', recordType: 'bh', statewide: ['A6_MH_TOOLS'] },
   { key: 'CHW', name: 'Community health worker services', recordType: 'chw', statewide: null },
@@ -53,7 +55,7 @@ export const PROGRAMS: ProgramEntry[] = [
   { key: 'FIELD_MEDICINE', name: 'Field medicine', recordType: 'street', statewide: null },
   { key: 'ASTHMA', name: 'Asthma preventive services', recordType: 'asthma', statewide: null },
   { key: 'MATERNAL', name: 'Maternal and perinatal services', recordType: 'maternal', statewide: null },
-  { key: 'REENTRY', name: 'Justice-involved ECM after release', recordType: 'reentry', statewide: null },
+  { key: 'REENTRY', name: 'Justice-involved ECM after release', /* It is ECM for one population of focus (DHCS ECM Policy Guide). */ recordType: 'reentry', statewide: ECM_PARTS },
   { key: 'PRERELEASE', name: 'Justice-involved pre-release', recordType: 'prerelease', statewide: null },
   { key: 'COUNTY', name: 'County-contracted services', recordType: 'capts', statewide: null },
   { key: 'MEDICARE', name: 'Medicare care management', recordType: 'medicare', statewide: null },

@@ -68,6 +68,7 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
 const BILLER = ['hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule'];
 /** Actions about the assistant itself stay with the person. */
 const OWN = [...BILLER, 'get_assistant_answers', 'get_assistant_settings', 'save_assistant_settings', 'get_assistant_activity', /* The writing window's own heartbeat. */ 'hold_pen', 'release_pen', 'remember_record',
+  /* The keys and the outbox of a person's own device. */ 'register_offline_device', 'unlock_offline_device', 'make_visit_available_offline', 'end_offline_visits', 'send_offline_items', 'decide_offline_item', 'get_offline_item',
   /* Not on the screen, so not offered: lead scores and moving an old system in waves. */ 'get_lead_score', 'get_scoring_rules', 'save_scoring_rules', 'save_migration_wave',
   /* Psychotherapy notes are never the assistant's to open. */ 'list_psychotherapy_notes', 'save_psychotherapy_note', 'delete_psychotherapy_note', 'record_psychotherapy_authorization', 'release_psychotherapy_note'];
 

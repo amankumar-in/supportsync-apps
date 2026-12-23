@@ -3,9 +3,10 @@
 import { ExperimentOutlined, FileTextOutlined, MedicineBoxOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tag } from 'antd';
-import { useState } from 'react';
-import { papi, portalDownload, type Health, type HealthMed } from './api';
+import { useEffect, useState } from 'react';
+import { acting, papi, portalDownload, type Health, type HealthMed, type HealthScore, type Me, type Prefs } from './api';
 import { longDate, usePortal } from './context';
+import { canKeep, forgetPlan, isKept, keepPlan } from './offline';
 import { Card, Typed } from './parts';
 import { say } from './say';
 import { Chart } from '../ui/Chart';
@@ -34,15 +35,25 @@ function Notes() {
   );
 }
 
-/** The safety and crisis plans the member agreed to see here, with the two crisis numbers one press away (PORT-177). Not kept on the device. */
+/** The safety and crisis plans the member agreed to see here, with the two crisis numbers one press away (PORT-177). Kept on the phone only when the member chooses it. */
 function Plans() {
-  const { t, lang } = usePortal();
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [kept, setKept] = useState(isKept);
+  const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
   const q = useQuery({ queryKey: ['portal-shared'], queryFn: () => papi<{ plans: Array<{ id: string; name: string; date: string; text: string }> }>('/api/portal/shared'), gcTime: 0 });
+  const words = { title: t.safetyPlan, offline: t.offlineNow, call988: t.call988, call911: t.call911 };
+  // Own plan only: a helper's phone never holds it. The copy follows what is shared today, and goes when nothing is or the member turned discreet notices on.
+  const own = me.data?.acting?.self === true; const prefs = useQuery({ queryKey: ['portal-prefs'], queryFn: () => papi<Prefs>('/api/portal/prefs'), enabled: own });
+  const plans = q.data?.plans;
+  useEffect(() => { if (own && kept && plans) void (plans.length ? keepPlan(plans, words, lang) : forgetPlan()); }, [own, kept, plans, lang]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!q.data?.plans.length) return null;
+  const keep = async () => { if (await keepPlan(q.data!.plans, words, lang)) { setKept(true); void message.success(t.keptNow); } else void message.error(t.cannotKeep); };
+  const ask = () => (prefs.data?.discreet ? modal.confirm({ title: t.keepSure, content: t.keepWhat, okText: t.keepOffline, cancelText: t.cancel, onOk: keep }) : void keep());
   return (
     <Card title={t.safetyPlan}>
       {q.data.plans.map((p) => <div key={p.id}><strong>{p.name}</strong><span className="pt-meta"> · {longDate(p.date, lang)}</span><p className="pt-words">{p.text}</p></div>)}
       <div className="pt-actions"><Button type="primary" danger size="large" href="tel:988">{t.call988}</Button><Button danger size="large" href="tel:911">{t.call911}</Button></div>
+      {own && canKeep() && <><p className="pt-meta">{kept ? t.keptNow : t.keepWhat}</p>
+        <div className="pt-actions">{kept ? <Button size="large" onClick={() => void forgetPlan().then(() => setKept(false))}>{t.removeOffline}</Button> : <Button size="large" onClick={ask}>{t.keepOffline}</Button>}</div></>}
     </Card>
   );
 }
@@ -73,6 +84,37 @@ function Results({ results }: { results: NonNullable<Health['results']> }) {
               )}
             </span>
             <span>{r.is_new && <Tag color="blue">{t.docNew}</Tag>}{r.corrected && <Tag>{t.corrected}</Tag>}{t.flags[r.flag] && <Tag color={r.flag === 'normal' ? undefined : r.flag === 'critical' ? 'red' : 'gold'}>{t.flags[r.flag]}</Tag>}</span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Totals of the questionnaires the agency chose to show, each with its own plain explanation and a line over time. */
+function Scores({ scores }: { scores: HealthScore[] }) {
+  const { t, lang } = usePortal();
+  return (
+    <ul className="pt-list">
+      {scores.map((s) => {
+        const last = s.history.at(-1)!;
+        const points = s.history.map((x) => ({ x: longDate(x.day, lang), y: x.value, series: s.name }));
+        return (
+          <li key={s.form_id}>
+            <span className="pt-list-main">
+              <strong>{s.name}</strong>
+              <span>{last.value}</span>
+              <span className="pt-meta">{longDate(last.day, lang)}</span>
+              <span>{s.explain}</span>
+              {s.explain_in_english && <Typed />}
+              {points.length > 1 && (
+                <details className="pt-history">
+                  <summary>{t.earlier(points.length - 1)}</summary>
+                  <Chart kind="line" points={points} height={160} words={String} short={String} order={points.map((p) => p.x)} />
+                  <ul>{s.history.slice(0, -1).reverse().map((x) => <li key={x.id}>{longDate(x.day, lang)}: {x.value}</li>)}</ul>
+                </details>
+              )}
+            </span>
           </li>
         );
       })}
@@ -121,6 +163,7 @@ export function HealthPage({ refills }: { refills: boolean }) {
       <Card title={t.results} icon={<ExperimentOutlined />}>
         {h.results!.length ? <Results results={h.results!} /> : none(t.resultsNone)}
       </Card>
+      {Boolean(h.scores?.length) && <Card title={t.scores}><Scores scores={h.scores!} /></Card>}
       {h.conditions && <Card title={t.conditions}>
         {h.conditions.length ? <ul className="pt-list">{h.conditions.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul> : none(t.conditionsNone)}
       </Card>}

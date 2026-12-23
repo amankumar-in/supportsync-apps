@@ -6,6 +6,9 @@ import { crmRoutes, touchLastContact } from './crm.js';
 import { setupRoutes } from './setup.js';
 import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
+import '../modules/casework/conference.js';
+import '../modules/casework/caseload-actions.js';
+import '../modules/scheduling/safety.js';
 import '../modules/programs/index.js';
 import { installFollowUps } from '../modules/crm/follow-ups.js';
 import { installPartners } from '../modules/crm/partners.js';
@@ -54,5 +57,5 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./visits.js')).visitRoutes);
   await app.register((await import('./health-exchange.js')).healthExchangeRoutes); await app.register((await import('./fhir.js')).fhirRoutes);
   await app.register((await import('./imports.js')).importRoutes); await app.register((await import('./migration.js')).migrationRoutes);
-  await app.register((await import('./client-errors.js')).clientErrorRoutes);
+  await app.register((await import('./client-errors.js')).clientErrorRoutes); await app.register((await import('../modules/offline/index.js')).offlineRoutes);
 }

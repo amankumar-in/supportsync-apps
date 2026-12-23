@@ -16,6 +16,7 @@ describe.skipIf(!url)('discreet notifications', () => {
     return { id: m.id, phone, email };
   };
   /** Sends what waits in this agency and gives back what really went, as the carrier got it. */
+  // The queue is one for all agencies, as in the product, so another test file running at the same moment can add to it between these two statements: run this file on its own if it shows another agency's words.
   const deliver = async () => { gone.length = 0; await db.query(`update outbox_message set status = 'cancelled' where status = 'queued' and agency_id <> $1`, [agencyId]); await sender.deliverDue(200); return [...gone]; };
   /** The page a neutral link stands for. */ const opens = (body: string) => Buffer.from(/\/n\/([\w-]+)/.exec(body)?.[1] ?? '', 'base64url').toString();
   const settings = (patch: Record<string, unknown>) => db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{messaging}', coalesce(settings->'messaging', '{}') || $2) where id = $1`, [agencyId, JSON.stringify(patch)]);

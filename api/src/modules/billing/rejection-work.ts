@@ -8,7 +8,7 @@ import { assertCan } from '../../lib/context.js';
 import { correctLine, loadClaimLines, returnToDraft } from './claims.js';
 import type { FixPlace } from './claim-record.js';
 import type { RejectionPlace, RejectionReason } from './rejection-words.js';
-import { get, n, round2, type Row } from './store.js';
+import { get, n, ofCategory, round2, type Row } from './store.js';
 
 /** The fields of a charge that can hold the same value on many claims. What belongs to one member (an ID, a birth date) is never entered for several. */
 export const ALIKE = { place_of_service: 'Place of service', service_code: 'Service code', modifier_1: 'First modifier', diagnosis_1: 'First diagnosis', revenue_code: 'Revenue code' } as const;
@@ -64,10 +64,11 @@ export function groupRejections(found: Found[]): RejectionGroup[] {
 defineAction({
   name: 'list_rejections', title: 'List rejected claims by reason', effect: 'read', permission: ['claim.view'],
   description: 'Claims a payer turned back before processing, grouped by payer and reason, with when each was first and last sent, who sent it, its filing deadline and where the fault is put right.',
-  input: z.object({ payer_id: z.uuid().nullish().describe('Only this payer.'), q: z.string().trim().max(100).nullish().describe('Part of a claim number or member name.') }),
+  input: z.object({ payer_id: z.uuid().nullish().describe('Only this payer.'), payer_category: z.string().max(60).nullish().describe('Only payers of this category (payer_category).'), q: z.string().trim().max(100).nullish().describe('Part of a claim number or member name.') }),
   run: async (ctx, i) => {
     const params: unknown[] = [ctx.agency.id]; const add = (v: unknown) => `$${params.push(v)}`; const where = [mine(ctx, 'claim', 'c.id', params)];
     if (i.payer_id) where.push(`c.payer_id = ${add(i.payer_id)}::uuid`);
+    if (i.payer_category) where.push(ofCategory('c.payer_id', add(i.payer_category)));
     if (i.q) { const p = add(`%${i.q.replace(/[\\%_]/g, '\\$&')}%`); where.push(`(c.number ilike ${p} or concat_ws(' ', m.first_name, m.last_name) ilike ${p} or concat_ws(', ', m.last_name, m.first_name) ilike ${p})`); }
     const found = await query<Found>(
       `select c.id, c.number, c.member_id, concat_ws(', ', m.last_name, m.first_name) as member, c.payer_id, p.name as payer, c.billing_provider_id, c.coverage_id, c.original_claim_id, c.total_charge, to_char(c.filing_deadline, 'YYYY-MM-DD') as filing_deadline,

@@ -1,17 +1,20 @@
-// Medicare Part B setup: enrollments, who may bill directly, and each payer's coding rules.
+// Medicare: the enrollments of the agency and its practitioners, and which practitioner types may bill. How Medicare wants a service reported stands under Payer rules.
 import { useQuery } from '@tanstack/react-query';
+import { Skeleton } from 'antd';
 import { billingPost } from './data';
 import { RecordsCard } from './RecordsCard';
+import { LoadError } from './shared';
+import { SetupPage } from './setupShared';
 
-export function SetupMedicare({ readOnly }: { readOnly: boolean }) {
+export function SetupMedicare() {
   // The starting list of practitioner types is added once, before the lists load.
   const ready = useQuery({ queryKey: ['billing', 'medicare-starting-types'], queryFn: () => billingPost<{ ok: boolean }>('/medicare/starting-types'), staleTime: Infinity });
-  if (ready.isPending) return null;
   return (
-    <div className="bl-stack">
-      <RecordsCard object="medicare_enrollment" title="Medicare enrollments" addText="Add enrollment" empty="No Medicare enrollments" readOnly={readOnly} columns={['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'effective_from', 'effective_to', 'status']} />
-      <RecordsCard object="payer_coding_rule" title="Payer coding rules" addText="Add rule" empty="No payer coding rules" readOnly={readOnly} columns={['payer_id', 'kind', 'place_of_service', 'modifiers', 'effective_from', 'effective_to', 'source']} />
-      <RecordsCard object="medicare_billing_type" title="Medicare billing practitioner types" addText="Add type" empty="No practitioner types" readOnly={readOnly} columns={['practitioner_type', 'may_bill_from', 'may_bill_until', 'source', 'confirmed']} />
-    </div>
+    <SetupPage title="Medicare">
+      {ready.isPending ? <Skeleton active /> : ready.error ? <LoadError error={ready.error} onRetry={() => void ready.refetch()} title="Could not load the Medicare setup" /> : <>
+        <RecordsCard object="medicare_enrollment" title="Enrollments" addText="Add enrollment" empty="No Medicare enrollments" columns={['scope', 'user_id', 'billing_provider_id', 'practitioner_type', 'npi', 'ptan', 'mac_name', 'effective_from', 'effective_to', 'status']} />
+        <RecordsCard object="medicare_billing_type" title="Practitioner types that may bill" addText="Add type" empty="No practitioner types" columns={['practitioner_type', 'may_bill_from', 'may_bill_until', 'source', 'confirmed']} />
+      </>}
+    </SetupPage>
   );
 }

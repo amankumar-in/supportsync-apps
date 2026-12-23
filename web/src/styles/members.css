@@ -118,3 +118,5 @@
 .cs-corrected strong { text-decoration: line-through; color: var(--ant-color-text-secondary); }
 .cs-team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cs-people { display: grid; gap: 6px; }
+.mb-action-item { display: grid; grid-template-columns: 1.6fr 1.2fr 1.3fr auto; gap: var(--ss-8); align-items: start; }
+@media (max-width: 600px) { .mb-action-item { grid-template-columns: 1fr; } }

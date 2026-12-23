@@ -15,6 +15,7 @@ import { memberCandidates } from '../../routes/crm.js';
 import { closeTask, createTask, logEvent, notify, sysCreate, sysUpdate, todayOf } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { cleanName, keepBuffer, readBlob, sha256Of } from '../documents/storage.js';
+import { part2Arrived } from '../security/part2-mode.js';
 import { fileMatchedResults } from './file-results.js';
 import { DOCUMENT_NAMES, readCcda, readCcr, type Zoned } from './ccda-read.js';
 import { readFhir } from './fhir.js';
@@ -121,6 +122,7 @@ async function keepSummary(ctx: Ctx, s: Summary, format: Format, sha256: string,
   });
   const PROTECTED = ['sud_part2', 'sud_other', 'hiv', 'reproductive_health', 'gender_affirming_care', 'genetic', 'minor_consent_service'];
   for (const [i, e] of s.entries.entries()) await query(`insert into outside_item (agency_id, record_id, position, kind, entry, restricted) values ($1,$2,$3,$4,$5,$6)`, [ctx.agency.id, made.id, i, e.kind, JSON.stringify(e), PROTECTED.includes(categoryOf(e))]);
+  if (s.entries.some((e) => categoryOf(e) === 'sud_part2')) await part2Arrived(ctx);
   if (member) return confirmMember(ctx, String(made.id), member, how!, true);
   const owner = await reviewerFor(ctx, null);
   await sysUpdate(ctx, RECORD, String(made.id), { owner_user_id: owner });

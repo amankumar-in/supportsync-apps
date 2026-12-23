@@ -123,8 +123,8 @@ defineAction({
   run: async (ctx, i): Promise<Proposal> => {
     const episode = await getRecord(ctx, 'episode', i.episode_id); let p: Omit<Proposal, 'ask' | 'from'>;
     if (i.from === 'template') { if (!i.template_id) throw fieldError('template_id', 'Template is required.'); const t = await templateFor(ctx, i.template_id); p = { ...fromTemplate(t), made_from: `${t.name}, version ${t.version}` }; } else {
-      const a = await signedAssessment(ctx, episode, i.assessment_id); if (i.from === 'ai') p = await fromNotes(ctx, episode, a);
-      else { if (!a) throw badRequest('There is no signed assessment to start from.'); if (!Object.keys(AREAS).some((k) => `${k}_need` in a.answers)) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); p = { ...goalsFromAssessment(a.answers, a), made_from: a.label }; }
+      if (i.from === 'ai') { const { closedToAi } = await import('../ai/generate.js'); p = await closedToAi(async () => fromNotes(ctx, episode, await signedAssessment(ctx, episode, i.assessment_id))); }
+      else { const a = await signedAssessment(ctx, episode, i.assessment_id); if (!a) throw badRequest('There is no signed assessment to start from.'); if (!Object.keys(AREAS).some((k) => `${k}_need` in a.answers)) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); p = { ...goalsFromAssessment(a.answers, a), made_from: a.label }; }
     }
     return { ...p, from: i.from, ask: (await asksAreas(ctx, episode.id)) ? uncovered(p) : [] };
   },

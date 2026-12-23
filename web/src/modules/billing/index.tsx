@@ -2,7 +2,7 @@
 import { FileDoneOutlined } from '@ant-design/icons';
 import { Button } from 'antd';
 import { lazy } from 'react';
-import { Link } from 'react-router';
+import { Link, Navigate, useParams } from 'react-router';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/billing.css';
 import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
@@ -20,6 +20,9 @@ registerRecordExtras('remittance', (record) => ({ actions: <Link to={`/billing/r
 registerRecordExtras('work_item', (record) => ({ actions: <Link to={`/billing/follow-up/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 registerRecordExtras('overpayment_case', (record) => ({ actions: <Link to={`/billing/overpayments/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 registerRecordExtras('billing_batch', (record) => ({ actions: <Link to={`/billing/batches/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
+
+/** A record of billing setup has one page: tasks, search and links that name the record lead there. */
+const toSetup = (area: string) => function ToSetup() { return <Navigate replace to={`/billing/setup/${area}/${useParams().id ?? ''}`} />; };
 
 registerModule({
   // Leading slashes match the routes named on the billing record types, so the menu shows one entry for each.
@@ -55,7 +58,12 @@ registerModule({
     { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
     { path: '/billing/member-accounts/:id', element: page(() => import('./MemberAccountPage'), 'MemberAccountPage') },
     { path: '/billing/member-accounts', element: page(() => import('./MemberAccountsPage'), 'MemberAccountsPage') },
+    { path: '/o/payer_contract/:id', element: toSetup('contracts') },
+    { path: '/o/billing_route/:id', element: toSetup('routes') },
+    { path: '/o/billing_change/:id', element: toSetup('changes') },
     { path: '/billing/setup', element: page(() => import('./BillingSetupPage'), 'BillingSetupPage') },
+    { path: '/billing/setup/:area', element: page(() => import('./BillingSetupPage'), 'BillingSetupAreaPage') },
+    { path: '/billing/setup/:area/:id', element: page(() => import('./BillingSetupPage'), 'BillingSetupAreaPage') },
   ],
   nav: [
     { key: 'billing-home', label: 'Billing home', path: '/billing', group: 'billing', permission: 'claim.view', order: 1 },

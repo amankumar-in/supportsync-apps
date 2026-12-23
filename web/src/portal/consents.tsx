@@ -56,7 +56,11 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
     try { await papi('/api/portal/electronic-documents', { json: { on: false, language: lang, password } }); setLeaving(false); setReading(false); onDone(); } catch (x) { setProblem(say(x, t)); } finally { setBusy(false); }
   };
   const set = async (on: boolean) => { setBusy(true); try { await papi('/api/portal/electronic-documents', { json: { on, language: lang } }); setReading(false); setAgreed(false); onDone(); } catch (x) { void message.error(say(x, t)); } finally { setBusy(false); } };
-  const terms = reading && e.terms && <><FormText text={e.terms.body} className="pt-terms" /><ReadAloud text={e.terms.body} language={lang} start={t.readAloud} stop={t.stopReading} /></>;
+  const [asked, setAsked] = useState(false);
+  const callMe = async () => { setBusy(true); try { await papi('/api/portal/electronic-documents/call', { json: {} }); setAsked(true); } catch (x) { void message.error(say(x, t)); } finally { setBusy(false); } };
+  // A device with no voice for this language offers a call in that language instead.
+  const call = asked ? <p className="pt-ok">{t.callAsked}</p> : <Button size="large" loading={busy} onClick={() => void callMe()}>{t.callMyLanguage}</Button>;
+  const terms = reading && e.terms && <><FormText text={e.terms.body} className="pt-terms" /><ReadAloud text={e.terms.body} language={lang} start={t.readAloud} stop={t.stopReading} fallback={call} /></>;
   return (
     <Card title={t.electronicDocs} icon={<FileProtectOutlined />}>
       <p>{e.on ? t.electronicOn(longDate(e.since, lang)) : t.electronicOff}</p>

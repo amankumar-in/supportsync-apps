@@ -7,6 +7,7 @@ import type { FastifyRequest } from 'fastify';
 import { query } from '../db/client.js';
 import { enterTags, openedTags, openTags } from '../db/scope.js';
 import { env } from '../env.js';
+import { agencyToday } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
 import { assistantScope } from '../modules/assistant/scope.js';
@@ -31,13 +32,15 @@ registerDdl(
   `create table if not exists tag_opening (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, user_id text not null, user_name text not null, tags text[] not null,
      reason text not null, details text not null, opened_at timestamptz not null, used_at timestamptz not null, ended_at timestamptz)`,
   `alter table tag_opening add column if not exists outside_at timestamptz`,
+  `alter table tag_approval add column if not exists ends_on date`,
   `create index if not exists tag_opening_person on tag_opening (agency_id, user_id, used_at desc)`,
 );
 
-/** The tags this person may open: approved by the privacy officer for them or for their role. A refusal for the person counts before the role. */
+/** The tags this person may open: approved by the privacy officer for them or for their role. A refusal for the person counts before the role. An approval counts through its end date;
+ *  the daily check then ends it and tells the person (security/sensitive-records.ts). */
 export async function approvedTags(ctx: Ctx): Promise<SensitiveTag[]> {
   if (assistantScope()) return [];
-  const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (user_id = $2 or role_id = $3)`, [ctx.agency.id, ctx.user.id, ctx.role.id]);
+  const rows = await query<{ tag: SensitiveTag; approved: boolean; user_id: string | null }>(`select tag, approved, user_id from tag_approval where agency_id = $1 and ended_at is null and (ends_on is null or ends_on >= $4::date) and (user_id = $2 or role_id = $3)`, [ctx.agency.id, ctx.user.id, ctx.role.id, agencyToday(ctx)]);
   return TAG_KEYS.filter((t) => (rows.find((r) => r.tag === t && r.user_id) ?? rows.find((r) => r.tag === t))?.approved === true);
 }
 

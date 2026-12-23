@@ -31,9 +31,10 @@ export const DEADLINES = [
   { value: 'overdue', label: 'Overdue' }, { value: '7', label: 'Due in 7 days' }, { value: '14', label: 'Due in 14 days' }, { value: '30', label: 'Due in 30 days' }, { value: 'none', label: 'No deadline' },
 ];
 const day = (offset: number) => agencyDay().add(offset, 'day').format('YYYY-MM-DD');
+/** Every filter but the payer, which can be a whole category (`usePayers().filter`). */
 export function toFilters(f: FollowUpFilters): Filter[] {
   const out: Filter[] = []; const eq = (field: string, value?: string | null) => { if (value) out.push({ field, op: 'eq', value }); }; const has = (field: string, value?: string | null) => { if (value) out.push({ field, op: 'contains', value }); };
-  eq('payer_id', f.payer); eq('claim_id', f.claim); eq('root_cause', f.cause); has('payer_reason_codes', f.reason); has('program_ids', f.program); has('staff_ids', f.staff);
+  eq('claim_id', f.claim); eq('root_cause', f.cause); has('payer_reason_codes', f.reason); has('program_ids', f.program); has('staff_ids', f.staff);
   if (f.owner === 'none') out.push({ field: 'assignee_id', op: 'is_empty' }); else if (f.owner) out.push({ field: 'assignee_id', op: 'in', value: [f.owner] });
   if (Number(f.amount) > 0) out.push({ field: 'amount', op: 'gte', value: Number(f.amount) });
   const band = AGE_BANDS.find((b) => b.value === f.age);

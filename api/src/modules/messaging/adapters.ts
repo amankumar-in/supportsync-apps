@@ -99,7 +99,7 @@ const simulator = (channel: 'sms' | 'email'): DeliveryAdapter => ({
   key: 'simulator', label: 'Simulator', channel, live: false, from: channel === 'sms' ? '+15555550100' : 'simulator@example.test',
   async send(message) {
     // A fictional address ending in 0000 (or "fail@") lets a developer see what a failed delivery looks like.
-    if (/0000$/.test(message.to) || /^fail@/i.test(message.to)) return failure('Simulated failure: the number is no longer in service.', false);
+    if (/0000$/.test(message.to) || /^fail@/i.test(message.to)) return failure(`Simulated failure: the ${channel === 'sms' ? 'number is no longer in service' : 'email address does not accept mail'}.`, false);
     simulatorSerial += 1;
     return { ok: true, providerId: `SIM-${Date.now().toString(36)}-${simulatorSerial}`, status: 'delivered', error: null, retry: false, simulated: true };
   },

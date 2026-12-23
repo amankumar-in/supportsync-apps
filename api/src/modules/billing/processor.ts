@@ -112,13 +112,20 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
   return { transaction, url, waits: answer.waits };
 }
 
+/** A page opened for a balance that is smaller now: paid another way, written off, or a service Medi-Cal turned out to cover. It takes no money any more. */
+async function noLongerOwed(t: Row): Promise<boolean> {
+  if (n(t.amount) > n(t.amount_due) + 0.005) return false; // Money in advance, which was agreed as such.
+  const ctx = t.started_by ? await ctxForUser(String(t.agency_id), String(t.started_by)) : null; if (!ctx) return true;
+  const reader = { ...ctx, can: (p: string) => p === 'billing.post' || p === 'service_line.view' || ctx.can(p) } as Ctx; return n(t.amount) > (await memberAccount(reader, String(t.member_id))).owes + 0.005;
+}
+
 /** What the payment page may show: who is paid, the amount and whether it is still payable. Never a name or a service. A link that was sent shows only
  *  who is paid until the person has given the member's date of birth; `key` proves that they did. */
 export async function publicPayment(token: string, key?: string | null) {
   const [t] = await query<Row>(`select t.*, a.name as agency_name, a.settings #>> '{billing,memberBilling,payLinkName}' as pay_name from o_processor_transaction t join agency a on a.id = t.agency_id where t.link_token = $1 and t.deleted_at is null`, [token]);
   if (!t) throw notFound('That payment link');
   enterAgency(String(t.agency_id));
-  const expired = t.status === 'pending' && new Date(String(t.link_expires_at)) < now(); const status = expired ? 'expired' : String(t.status);
+  const expired = t.status === 'pending' && (new Date(String(t.link_expires_at)) < now() || (await noLongerOwed(t))); const status = expired ? 'expired' : String(t.status);
   const sent = isGiven(t.source); const proven = !sent || Boolean(key && t.check_key && key === t.check_key);
   // A link that was sent never says how it ended either, except to the person who proved who they are.
   return { agency: String((sent && t.pay_name) || t.agency_name), amount: proven ? n(t.amount) : null, needs_check: !proven && ['pending', 'failed', 'succeeded'].includes(status), status: proven || ['expired', 'locked', 'pending'].includes(status) ? status : 'pending', test: t.processor === 'test', row: t };

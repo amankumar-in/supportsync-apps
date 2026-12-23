@@ -11,7 +11,7 @@ import { publicAcceptOffer, publicOffer } from '../scheduling/booking.js';
 import { assertAllowed, logEvent, noPreview, portalCtx, type View } from './service.js';
 import { appointmentFor } from './wired.js';
 
-const who = (view: View) => portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.id);
+const who = (view: View) => portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.id);
 const note = (view: View, action: string, detail: Record<string, unknown>) => logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action, detail });
 
 /** Appointment types this member is waiting for an earlier time of. */

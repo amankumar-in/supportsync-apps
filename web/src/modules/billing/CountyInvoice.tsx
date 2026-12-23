@@ -1,11 +1,12 @@
 // The invoice a signed county contract asks for: its columns in order, each filled from the service record or with a fixed value. Which classes go on it and with
 // how many units is decided on the county referral, not here (BILL-137).
-import { Button, Card, Dropdown, Form, Input, Select, Skeleton } from 'antd';
+import { Button, Dropdown, Form, Input, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
 import type { Contract } from './setupData';
+import { EditableFacts } from './setupShared';
 import { count, FormDialog, LoadError, required } from './shared';
 
 interface Column { value: string; label: string; text?: string }
@@ -15,13 +16,9 @@ const START: Array<[string, string]> = [['invoice_number', 'Invoice number'], ['
 export function CountyInvoice({ contract, canEdit, onSaved }: { contract: Contract; canEdit: boolean; onSaved: () => void }) {
   const [open, setOpen] = useState(false); const format = (contract.invoice_format as CountyFormat | null | undefined) ?? null;
   return (
-    <Card size="small" title="County invoice">
-      <div className="bl-row">
-        <span className="bl-grow">{format ? `${format.name}, ${count(format.columns.length, 'column')}` : 'No format yet. Claims wait until the county’s format is entered.'}</span>
-        {canEdit && <Button onClick={() => setOpen(true)}>{format ? 'Change format' : 'Add format'}</Button>}
-      </div>
+    <EditableFacts title="County invoice" onEdit={canEdit && (() => setOpen(true))} editLabel={format ? 'Edit' : 'Add format'} items={format ? [['Format', `${format.name}, ${count(format.columns.length, 'column')}`], ['Contract and exhibit', format.reference]] : [['Format', <span key="f">None. Claims wait until the county’s format is entered.</span>]]}>
       {open && <CountyFormatDialog contract={contract} format={format} onSaved={onSaved} onClose={() => setOpen(false)} />}
-    </Card>
+    </EditableFacts>
   );
 }
 

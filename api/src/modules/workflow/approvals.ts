@@ -187,6 +187,19 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   return request;
 }
 
+/** A person has a new supervisor: a request of theirs that waits for the old one, because that was their supervisor, goes to the new one. An approver chosen by name, role or team stays, and so does a decision that was made. */
+export async function supervisorChanged(agencyId: string, person: string, before: string, next: string): Promise<number> {
+  let moved = 0;
+  for (const request of await query<RequestRow>(`select * from approval_request where agency_id = $1 and submitted_by = $2 and status = 'pending'`, [agencyId, person])) {
+    const step = request.steps[request.current_step]; if (!step || !step.approverIds.includes(before) || step.decisions.some((d) => d.by === before)) continue;
+    const process = await getProcess(agencyId, request.process_id); if (process.body.steps[step.index]?.approver.type !== 'supervisor_of_submitter') continue;
+    const was = JSON.stringify(request.steps); step.approverIds = [...new Set(step.approverIds.map((id) => (id === before ? next : id)))];
+    const [saved] = await query<RequestRow>(`update approval_request set steps = $2 where id = $1 and status = 'pending' and steps = $3::jsonb returning *`, [request.id, JSON.stringify(request.steps), was]);
+    if (saved) { moved += 1; await tellApprovers(agencyId, process, saved, { ...step, approverIds: [next] }); }
+  }
+  return moved;
+}
+
 async function tellApprovers(agencyId: string, process: ProcessRow, request: RequestRow, step: RequestStep): Promise<void> {
   // The notice names the kind of approval and the record's number only, never a member.
   const label = /^[A-Z]{1,5}-\d+/.exec(request.record_label ?? '')?.[0];

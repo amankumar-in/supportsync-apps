@@ -3,11 +3,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Switch, Typography } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { UserInput } from '../../platform/FieldInput';
+import { formatDate } from '../../lib/format';
 import '../../styles/compliance.css';
 
-interface Data { settings: Record<string, unknown> & { confirmed: string[] }; unconfirmed: string[]; confirmable: string[]; can_edit: boolean }
+interface Data { part2_clause: { reference: string | null; signed_on: string | null; needed: boolean }; settings: Record<string, unknown> & { confirmed: string[] }; unconfirmed: string[]; confirmable: string[]; can_edit: boolean }
 const NUMBERS: Array<{ title: string; rows: Array<[key: string, label: string, unit: string, source?: string]> }> = [
   { title: 'Grievances and appeals', rows: [['ack_days', 'Acknowledge within', 'days', 'From your health plan contract'], ['resolution_days', 'Resolve within', 'days', 'From your health plan contract'], ['expedited_hours', 'Resolve expedited within', 'hours', 'From your health plan contract']] },
   { title: 'Records requests', rows: [['inspect_business_days', 'Inspection within', 'working days', 'Legal limit: 5 (Health and Safety Code 123110)'], ['copies_days', 'Copies within', 'days', 'Legal limit: 15 (Health and Safety Code 123110)'], ['accounting_business_days', 'Accounting of disclosures within', 'working days', 'Legal limit: 60 days (45 CFR 164.528)'], ['amendment_days', 'Amendment decision within', 'days', 'Legal limit: 60 (45 CFR 164.526)']] },
@@ -35,6 +37,9 @@ export function SettingsPage() {
         <Typography.Title level={5}>People</Typography.Title>
         <div className="cp-two"><Form.Item name="privacy_officer_id" label="Privacy officer"><UserInput /></Form.Item><Form.Item name="backup_officer_id" label="Backup" extra="Gets items about the privacy officer."><UserInput /></Form.Item></div>
         <Form.Item name="confirmed" noStyle><Checkbox.Group className="cp-hidden" /></Form.Item>
+        <Typography.Title level={5}>Substance use treatment records</Typography.Title>
+        <Form.Item name="part2_mode" label="Part 2 mode" valuePropName="checked" extra={<>For an agency with a treatment program under 42 CFR Part 2. The tag Substance use treatment (Part 2) can be used, no notification names such treatment, and every text and email to a member says only that there is a new notification. Texts need the <Link to="/setup/messaging">name in discreet notifications</Link>.
+          <div>Service organization clause with SupportSync: {d.part2_clause.reference ? `${d.part2_clause.reference}, signed ${formatDate(d.part2_clause.signed_on)}` : `not on file${d.part2_clause.needed ? '. SupportSync records it before the mode can be turned on' : ''}`}</div></>}><Switch disabled={!d.can_edit || (d.part2_clause.needed && !d.part2_clause.reference && d.settings.part2_mode !== true)} /></Form.Item>
         {NUMBERS.map((g) => (
           <section key={g.title}>
             <Typography.Title level={5}>{g.title}</Typography.Title>

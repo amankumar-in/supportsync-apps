@@ -8,8 +8,9 @@ import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, logFailure, notFound } from '../../lib/errors.js';
 import { callInstead, tellInstead } from './call-instead.js';
 import { loadPerson, type PersonObject } from './people.js';
+import { messagingSettings } from './settings.js';
 import { memberLink } from '../portal/links.js';
-import { itemWords, langOf, STAFF_ASSISTED, type Check, type MergeData, type NoticeEvent } from './rules.js';
+import { composeOutside, itemWords, langOf, STAFF_ASSISTED, type Check, type MergeData, type NoticeEvent } from './rules.js';
 import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
 import { caseIsClosed, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 
@@ -26,7 +27,10 @@ export interface SendToPerson {
   /** Instead of words: a message template that somebody approved, with more merge fields when it needs them. */ templateId?: string; data?: MergeData;
   /** The record it is about, shown in the message log. */ about?: { object: string; id: string }; episodeId?: string | null;
   /** Not before this time, and not at all when it could only go after this one. */ notBefore?: Date | null; notAfter?: Date | null;
+  /** A warning to the phone or email that is about to be replaced: it goes there, so the check as it leaves must not stop it for having changed. */ beforeItChanges?: boolean;
   /** The same key is sent once, however often it is asked for. */ key?: string;
+  /** For the neutral words: where the link opens, so that the person lands on the item after sign-in (PORT-029). `item` is used where the text stays one short
+   *  message with it, `section` otherwise. Neither says anything about the person. */ page?: { item: string; section: string };
   attachments?: Array<{ filename: string; content_type: string; content: string }>;
   /** Only the answer: nothing is queued and nothing is logged. */ ask?: boolean;
   /** The person asked for it a moment ago (a one-time code), with the reason: quiet hours do not hold it. */ urgent?: string;
@@ -61,7 +65,11 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   async function one(channel: 'sms' | 'email', ask: boolean): Promise<SendAnswer> {
     const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = input.approved !== false; let templateId: string | null = null;
     if (!es && input.words) { body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
-    if (rule.neutral) { const w = itemWords(memberLink(agency!), lang, input.count); body = channel === 'sms' ? w.sms : w.email; subject = w.subject; }
+    if (rule.neutral) {
+      const at = (page: string) => itemWords(memberLink(agency!, page), lang, input.count); let w = at(input.page?.item ?? '');
+      if (channel === 'sms' && input.page && composeOutside('sms', 'operational', w.sms, { agencyName: messagingSettings(agency!).displayName, lang }).body.length >= 160) w = at(input.page.section);
+      body = channel === 'sms' ? w.sms : w.email; subject = w.subject;
+    }
     if (input.templateId) {
       const all = await templatesFor(agency!.id, input.userId); if (!all.some((t) => t.id === input.templateId)) return no('The message template no longer exists.'); const r = await renderFor(agency!, all, input.templateId, person, null, input.data);
       const t: TemplateRow = r.template; if (t.active === false) return no(`The template “${t.name}” is retired.`); if (r.missing.length) return no(missingText(r.missing)); body = r.body; subject = r.subject ?? subject; approved = t.approved === true; templateId = t.id;
@@ -76,7 +84,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
       [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
-        JSON.stringify({ recheck: true, use: input.use, ...(rule.secret ? { secret: true } : {}), ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
+        JSON.stringify({ recheck: !input.beforeItChanges, use: input.use, ...(rule.secret ? { secret: true } : {}), ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };
   }

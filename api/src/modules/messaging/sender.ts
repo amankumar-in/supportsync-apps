@@ -7,7 +7,7 @@ import { logFailure } from '../../lib/errors.js';
 import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
-import { inAgency } from '../../db/scope.js';
+import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
@@ -196,7 +196,8 @@ export async function deliverDue(limit = 25, fetchImpl?: typeof fetch): Promise<
 }
 
 /** What a carrier says happened after it accepted a message. */
-export async function recordDeliveryStatus(providerId: string, status: 'sent' | 'delivered' | 'failed', error: string | null): Promise<boolean> {
+export const recordDeliveryStatus = (providerId: string, status: 'sent' | 'delivered' | 'failed', error: string | null): Promise<boolean> => openTags('messages', () => deliveryStatus(providerId, status, error));
+async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' | 'failed', error: string | null): Promise<boolean> {
   const rows = await query<OutboxRow>(`select id, agency_id, channel, "to", to_address, subject, body, status, kind, attempts, meta, attachments, member_id, user_id, created_by from outbox_message where provider_id = $1 limit 1`, [providerId]);
   const row = rows[0];
   if (!row) return false;

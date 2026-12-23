@@ -53,11 +53,14 @@ import '../modules/billing/rejection-work.js';
 import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
 import '../modules/billing/month-end.js';
+import '../modules/billing/positions.js';
+import '../modules/billing/revenue.js';
+import '../modules/billing/plan-contacts.js';
 import { attachToBatch } from '../modules/billing/payment-batches.js';
 import { fieldError } from '../modules/billing/access.js';
 import { primaryRemittance } from '../modules/billing/remittance-work.js';
 import { importBankLines, matchDeposit, parseBankCsv, unmatchDeposit } from '../modules/billing/deposits.js';
-import { billingSettings, find, get, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
+import { billingSettings, find, get, ofCategory, rows, saveBillingSettings, today, twoPeopleRequired, type Row } from '../modules/billing/store.js';
 import { transportStatus } from '../modules/billing/transports.js';
 import { computeUnits, priceLine, unitRules } from '../modules/billing/units.js';
 
@@ -369,10 +372,11 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post('/api/billing/charges/recheck', async (request) => {
     const ctx = await member(request, 'service_line.edit');
-    const body = z.object({ memberId: id.optional(), payerId: id.optional(), status: z.enum(['held', 'ready', 'all']).default('held') }).parse(request.body ?? {});
+    const body = z.object({ memberId: id.optional(), payerId: id.optional(), payerCategory: z.string().max(60).optional(), status: z.enum(['held', 'ready', 'all']).default('held') }).parse(request.body ?? {});
     const where = ['true']; const values: unknown[] = [];
     if (body.memberId) { values.push(body.memberId); where.push(`t.member_id = $${values.length + 1}`); }
     if (body.payerId) { values.push(body.payerId); where.push(`t.payer_id = $${values.length + 1}`); }
+    if (body.payerCategory) { values.push(body.payerCategory); where.push(ofCategory('t.payer_id', `$${values.length + 1}`)); }
     if (body.status !== 'all') { values.push(body.status); where.push(`t.status = $${values.length + 1}`); }
     return lines.recheckWhere(ctx, where.join(' and '), values);
   });
@@ -439,7 +443,7 @@ export async function billingRoutes(app: FastifyInstance) {
   // ----- Claims -----
   app.post('/api/billing/claims/build', async (request, reply) => {
     const ctx = await member(request, 'claim.create');
-    const body = z.object({ lineIds: z.array(id).max(5000).optional(), payerId: id.optional(), programId: id.optional(), memberId: id.optional(), through: date.optional() }).parse(request.body ?? {});
+    const body = z.object({ lineIds: z.array(id).max(5000).optional(), payerId: id.optional(), payerCategory: z.string().max(60).optional(), programId: id.optional(), memberId: id.optional(), through: date.optional() }).parse(request.body ?? {});
     reply.code(201);
     return claims.buildClaims(ctx, body);
   });
@@ -930,7 +934,9 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/work-queues', async (request) => {
     const ctx = await member(request);
     anyOf(ctx, 'claim.view', 'service_line.view');
-    return reports.workQueues(ctx);
+    const found = await reports.workQueues(ctx); if (ctx.can('rate.view')) return found;
+    // Without the right to see rates: how many, never how much.
+    return { ...found, atStake: null, queues: found.queues.map((x) => ({ ...x, amount: null, children: x.children?.map((k) => ({ ...k, amount: null })) })) };
   });
   app.get('/api/billing/reports/dashboard', async (request) => reports.dashboard(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/ar-aging', async (request) => reports.arAging(await report(request), z.object({ by: z.enum(['payer', 'program']).optional(), basis: z.enum(['submission', 'service']).optional(), asOf: date.optional() }).parse(request.query)));

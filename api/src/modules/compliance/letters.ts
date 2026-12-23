@@ -126,5 +126,5 @@ export async function onWebsite(ctx: Ctx, r: RecordRow, documentId: string): Pro
 /** Every sending rule is checked there; a member who gets no messages still finds it on the website. The list of
  *  messages is read by care staff, so a grievance is not named there. */
 async function tellReady(ctx: Ctx, object: string, r: RecordRow, documentId: string): Promise<void> {
-  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, ...(object === 'records_request' ? { about: { object, id: r.id } } : {}) });
+  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, page: { item: `/documents/${documentId}`, section: '/documents' }, ...(object === 'records_request' ? { about: { object, id: r.id } } : {}) });
 }

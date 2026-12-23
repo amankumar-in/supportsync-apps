@@ -7,6 +7,7 @@ import { closeTask, createTask, notify } from '../clinical/common.js';
 import { fieldError } from '../../platform/actions.js';
 import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
+import { billingPeople, providerFor, reportedOn, rulesOf } from './payer-rules.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
 import { routeForHand, WAY_WORDS, wayOf, routeMissing } from './claim-hand.js';
@@ -21,7 +22,7 @@ import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { diffClaimDocs } from './claim-diff.js';
 import { filingStatus, filingTerms } from './deadlines.js';
 import { logged } from './denials.js';
-import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
+import { build837P, placed, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
 import { billTypeDigits, DEFAULT_KEYS, NEEDED_FOR, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
 import { countyWork } from './claim-county.js';
@@ -31,7 +32,7 @@ import { approvedRoute } from './route-register.js';
 import { cms1500, invoicePayload, portalWorksheet, type FormBox } from './forms.js';
 import { ub04 } from './ub04.js';
 import { checkTypedUnits, overrideCheck, recheckLine, recomputeAuthorization, repriceLine } from './lines.js';
-import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
+import { billingSettings, clockTime, create, find, get, isoDate, logBilling, modifiersOf, n, nextControl, ofCategory, round2, rows, sha256, staffFacts, today, update, type Row } from './store.js';
 import { noteDiagnoses } from './note-codes.js';
 import { transportFor, transportStatus } from './transports.js';
 import { countAnswers, holdForSending, notWaiting, waitingIn } from './batch-work.js';
@@ -60,11 +61,8 @@ export async function linesAsSent(ctx: Ctx, claim: Row): Promise<Row[]> {
   return ids.length ? rows(ctx, 'service_line', 't.id = any($2::uuid[])', [ids], 'order by t.service_date asc, t.number asc') : [];
 }
 
-async function defaultProvider(ctx: Ctx, contract: Row | null): Promise<Row | null> {
-  if (contract?.billing_provider_id) return raw(ctx, 'billing_provider', contract.billing_provider_id);
-  const list = await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 2');
-  return list[0] ?? null;
-}
+/** The billing provider for the claim: the one it names, else the one in effect on its first date of service. */
+const claimProvider = async (ctx: Ctx, claim: Row, contract: Row | null, lines: Row[]): Promise<Row | null> => (await raw(ctx, 'billing_provider', claim.billing_provider_id)) ?? (await providerFor(ctx, contract, String(isoDate(lines[0]?.service_date ?? claim.service_from) ?? today(ctx)))).provider;
 
 /** Where each facility value on a claim came from, so the screen can say which ones were filled in. */
 export type FacilitySource = 'claim' | 'contract' | 'site' | 'agency' | 'charges' | 'episode' | 'member';
@@ -114,20 +112,21 @@ async function facilityOf(ctx: Ctx, claim: Row, facts: { contract: Row | null; m
 export async function facilityForm(ctx: Ctx, claim: Row): Promise<{ values: FacilityInput; sources: Record<string, FacilitySource> } | null> {
   if (claim.form !== '837i') return null;
   const contract = await raw(ctx, 'payer_contract', claim.contract_id);
-  const provider = (await raw(ctx, 'billing_provider', claim.billing_provider_id)) ?? (await defaultProvider(ctx, contract));
-  const { input, sources } = await facilityOf(ctx, claim, { contract, provider, member: await raw(ctx, 'member', claim.member_id), lines: await loadClaimLines(ctx, claim) });
+  const lines = await loadClaimLines(ctx, claim); const provider = await claimProvider(ctx, claim, contract, lines);
+  const { input, sources } = await facilityOf(ctx, claim, { contract, provider, member: await raw(ctx, 'member', claim.member_id), lines });
   return { values: input, sources };
 }
 
 /** Saves the billing type or the facility details of a draft claim and checks it again. A value cleared here is empty on this claim, whatever the default. */
 /** The extra details entered on a claim, in the form's own shape. */
-export const EXTRA_FIELDS = ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'] as const;
+export const EXTRA_FIELDS = ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'admitted_at', 'discharged_on', 'discharged_at', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'outside_lab', 'outside_lab_amount', 'outside_lab_npi', 'claim_note'] as const;
 function extraOf(claim: Row): ClaimExtra | null {
   if (!EXTRA_FIELDS.some((k) => claim[k])) return null;
   const day = (k: string) => isoDate(claim[k]);
   return {
     accident: claim.accident_type ? { type: claim.accident_type, date: day('accident_date'), state: claim.accident_state ?? null } : null, onsetDate: day('onset_date'), initialTreatmentDate: day('initial_treatment_date'), unableFrom: day('unable_from'), unableTo: day('unable_to'),
     admittedOn: day('admitted_on'), dischargedOn: day('discharged_on'), referralNumber: claim.referral_number ?? null, epsdt: claim.epsdt === true, epsdtReferral: claim.epsdt_referral ?? null, specialProgram: claim.special_program ?? null,
+    outsideLab: claim.outside_lab === true ? { amount: n(claim.outside_lab_amount), npi: (claim.outside_lab_npi as string) ?? null } : null,
   };
 }
 
@@ -168,7 +167,9 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     raw(ctx, 'member', claim.member_id), raw(ctx, 'payer', claim.payer_id), raw(ctx, 'coverage', claim.coverage_id), raw(ctx, 'payer_contract', claim.contract_id),
     loadClaimLines(ctx, claim), raw(ctx, 'claim', claim.original_claim_id),
   ]);
-  const provider = (await raw(ctx, 'billing_provider', claim.billing_provider_id)) ?? (await defaultProvider(ctx, contract));
+  const provider = await claimProvider(ctx, claim, contract, lines);
+  // The payer's recorded rules on the first date: which providers are named, and where taxonomy codes stand (BILL-005, 007, 041).
+  const payerRules = await rulesOf(ctx, claim.payer_id, claim.contract_id, String(isoDate(lines[0]?.service_date ?? claim.service_from) ?? today(ctx))); const taxonomyRule = String(payerRules.find((r) => r.kind === 'taxonomy')?.report_as ?? 'both');
   const useProviderAddress = Boolean(member?.confidential_address) || (Boolean(member?.no_fixed_address) && !member?.street);
   const addressOf = useProviderAddress ? provider : member;
 
@@ -200,7 +201,13 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   const named = (name: string, npi: string): RenderingProvider => { const parts = name.trim().split(/\s+/); return { lastName: parts.length > 1 ? parts[parts.length - 1]! : parts[0] ?? 'PROVIDER', firstName: parts.length > 1 ? parts.slice(0, -1).join(' ') : null, npi }; };
   const providersOf = async (l: Row): Promise<{ rendering: RenderingProvider | null; supervising: RenderingProvider | null }> => {
     const own = await renderingOf(l);
-    if (!isMedicareB(payer) || !l.supervising_user_id) return { rendering: own, supervising: null };
+    if (!isMedicareB(payer)) {
+      const how = await reportedOn(ctx, { line: l, payer, rules: payerRules, staff: await staffFacts(ctx, l.rendering_user_id, String(l.service_date)), form: claim.form ?? null, date: String(l.service_date) });
+      if (!how || (how.rendering === 'person' && !how.supervising)) return { rendering: own, supervising: null };
+      const over = how.supervisor?.npi && validNpi(how.supervisor.npi) ? { ...named(how.supervisor.name, how.supervisor.npi), taxonomy: how.supervisor.taxonomy } : null;
+      return { rendering: how.rendering === 'none' ? null : how.rendering === 'supervisor' ? over : own, supervising: how.supervising ? over : null };
+    }
+    if (!l.supervising_user_id) return { rendering: own, supervising: null };
     const date = String(l.service_date);
     if (await practitionerEnrollment(ctx, l.rendering_user_id, date)) return { rendering: own, supervising: null };
     const enrolled = await practitionerEnrollment(ctx, l.supervising_user_id, date);
@@ -254,10 +261,10 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   const attached = (await attachmentsOf(ctx, claim.id)).map((a) => ({ kind: a.kind, way: a.way, control: a.control }));
   const payerProviderNumber = enrolled?.provider_number ?? null;
   const sex = member?.sex_at_birth === 'F' || member?.sex_at_birth === 'M' ? member.sex_at_birth : 'U';
-  return {
+  const doc: ClaimDoc = {
     claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: (original?.payer_claim_number as string) ?? null,
     billingProvider: {
-      name: String(provider?.legal_name ?? ''), npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
+      name: String(provider?.legal_name ?? ''), clia: (provider?.clia_number as string) ?? null, npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
       city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null, payerProviderNumber,
       payTo: provider?.pay_to_street ? { street: provider.pay_to_street, unit: provider.pay_to_unit ?? null, city: provider.pay_to_city ?? null, state: provider.pay_to_state ?? null, zip: provider.pay_to_zip ?? null } : null,
     },
@@ -272,6 +279,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     referring: new Set(lineDocs.map((l) => l.referring?.npi ?? '')).size === 1 && lineDocs[0]?.referring?.npi ? lineDocs[0].referring : null,
     supervising: new Set(lineDocs.map((l) => l.supervising?.npi ?? '')).size === 1 && lineDocs[0]?.supervising?.npi ? lineDocs[0].supervising : null, otherPayers, ...(facility ? { facility: facility.doc } : {}), lines: lineDocs,
   };
+  return placed(doc, taxonomyRule as InterchangeOptions['taxonomy']);
 }
 
 /** Brings a claim's totals up to date from its charges and the ledger. */
@@ -301,7 +309,7 @@ export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordR
 
 // ---------- Building ----------
 
-export interface BuildOptions { lineIds?: string[]; payerId?: string; programId?: string; memberId?: string; through?: string }
+export interface BuildOptions { lineIds?: string[]; payerId?: string; payerCategory?: string; programId?: string; memberId?: string; through?: string }
 
 /** Lines that say the same service of the same person on the same day. */
 const dayKey = (l: Row): string => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
@@ -313,6 +321,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   const p = (value: unknown) => { params.push(value); return `$${params.length + 1}`; };
   if (options.lineIds?.length) where.push(`t.id = any(${p(options.lineIds)}::uuid[])`);
   if (options.payerId) where.push(`t.payer_id = ${p(options.payerId)}`);
+  if (options.payerCategory) where.push(ofCategory('t.payer_id', p(options.payerCategory)));
   if (options.programId) where.push(`t.program_id = ${p(options.programId)}`);
   if (options.memberId) where.push(`t.member_id = ${p(options.memberId)}`);
   if (options.through) where.push(`t.service_date <= ${p(options.through)}`);
@@ -336,7 +345,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     const invoiced = !contract?.invoice_format && ((line.claim_form ?? contract?.claim_form) === 'invoice' || byInvoice.get(line.payer_id));
     const grouping = invoiced ? 'invoice' : contract?.claim_grouping ?? 'member_month';
     const period = grouping === 'invoice' ? `${date}|${line.rendering_user_id ?? ''}` : grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
-    const provider = await defaultProvider(ctx, contract);
+    const { provider, problem } = await providerFor(ctx, contract, date); if (problem) { skipped.push({ line: line.number, reason: problem }); continue; }
     const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, contract?.invoice_format ? '' : line.claim_form ?? ''].join('|');
     if (!groups.has(key)) groups.set(key, { lines: [], contract, providerId: provider?.id ?? null, period: date.slice(0, 7) });
     groups.get(key)!.lines.push(line);
@@ -392,14 +401,18 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
         and exists (select 1 from o_service_line l where l.claim_id = c.id and l.deleted_at is null and l.member_id = $3 and (l.service_date, coalesce(l.service_code, l.revenue_code)) in (select service_date, coalesce(service_code, revenue_code) from o_service_line where claim_id = $2 and deleted_at is null)
                       and coalesce(l.modifier_1, '') || coalesce(l.modifier_2, '') in (select coalesce(modifier_1, '') || coalesce(modifier_2, '') from o_service_line x where x.claim_id = $2 and x.deleted_at is null and x.service_date = l.service_date and coalesce(x.service_code, x.revenue_code) = coalesce(l.service_code, l.revenue_code))) limit 1`,
     [ctx.agency.id, claimId, claim.member_id]) : [];
+  const ownProvider = await raw(ctx, 'billing_provider', claim.billing_provider_id); const lastDay = doc.serviceTo || doc.serviceFrom;
+  const providerDates = ownProvider && claim.status === 'draft' && doc.serviceFrom && ((ownProvider.effective_from && String(isoDate(ownProvider.effective_from)) > doc.serviceFrom) || (ownProvider.effective_to && String(isoDate(ownProvider.effective_to)) < lastDay));
+  const noRendering = (await rulesOf(ctx, claim.payer_id, claim.contract_id, doc.serviceFrom || today(ctx))).some((r) => ['rendering_provider', 'no_npi'].includes(String(r.kind)) && r.report_as === 'billing_only');
   await primeCodeSets(ctx.agency.id);
   const attachments = await attachmentsOf(ctx, claimId);
   const result = scrubClaim(doc, {
     knownPlace: (code) => codeInForce(ctx.agency.id, 'place_of_service', code, doc.serviceFrom ?? null),
     listed: (set, code) => codeListed(ctx.agency.id, set, code, doc.serviceFrom || null),
     route: (await wayOf(ctx, claim)).way, maxLines: doc.facility ? 999 : 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
-    heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive',
+    heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive', noRendering,
   });
+  if (providerDates) { result.errors.push({ code: 'billing_provider_dates', field: 'billing_provider', message: `${String(ownProvider!.legal_name)} is not in effect on every date of service of this claim. Correct the dates of the billing provider, or take the charges off and build the claim again.` }); result.passed = false; }
   // Lines already accepted as separate contacts are not a duplicate claim.
   if (result.errors.some((e) => e.code === 'duplicate_claim') && lines.every((l) => ((l.overrides ?? []) as Row[]).some((o) => o.code === 'possible_duplicate'))) {
     result.errors = result.errors.filter((e) => e.code !== 'duplicate_claim'); result.passed = result.errors.length === 0;
@@ -748,9 +761,9 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
 
 /** Nobody has to look for a file that did not go or that the payer refused: the billing owner gets a task and hears of it. */
 export async function reportFailure(ctx: Ctx, batch: Row, why: string, refused = false): Promise<void> {
-  const { billingOwner } = await import('./visit-link.js'); const owner = (await billingOwner(ctx)) ?? ctx.user.id;
+  const people = await billingPeople(ctx, { payerId: batch.payer_id }); const owner = people[0] ?? ctx.user.id;
   await createTask(ctx, { subject: `${refused ? `Send the claims of batch ${batch.number} in a new batch` : `Send batch ${batch.number} again`}: ${why}`.slice(0, 240), assignee_id: owner, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `billing_batch:${batch.id}:failed` });
-  for (const who of new Set([owner, String(batch.created_by ?? '')])) if (who) await notify(ctx, who, refused ? `The payer refused batch ${batch.number}` : `Batch ${batch.number} was not sent`, refused ? 'Open it to see why. Its claims can go in a new batch.' : 'Open it to see why and send it again.', `/billing/batches/${batch.id}`);
+  for (const who of new Set([owner, ...people, String(batch.created_by ?? '')])) if (who) await notify(ctx, who, refused ? `The payer refused batch ${batch.number}` : `Batch ${batch.number} was not sent`, refused ? 'Open it to see why. Its claims can go in a new batch.' : 'Open it to see why and send it again.', `/billing/batches/${batch.id}`);
 }
 
 /** What an invoice says of the member beside the claim: whether they have a home, and their record number. */
@@ -909,7 +922,7 @@ export async function createSecondaryClaim(ctx: Ctx, primaryClaimId: string, opt
   const existing = await rows(ctx, 'claim', `t.primary_claim_id = $2 and t.status not in ('voided', 'superseded')`, [primaryClaimId], 'limit 1');
   if (existing[0]) return get(ctx, 'claim', existing[0].id);
   // The first payer sent the claim on itself (a Medicare crossover): the next payer already has it, so it is not billed again.
-  if (primary.crossover_forwarded_on && !options.afterCrossover) throw badRequest(`The first payer forwarded this claim to the next payer on ${primary.crossover_forwarded_on}. Wait for that payer’s remittance. Bill it again only if none arrives.`);
+  if (primary.crossover_forwarded_on && !options.afterCrossover) throw badRequest(`The first payer forwarded this claim to the next payer on ${usDays(String(isoDate(primary.crossover_forwarded_on)))}. Wait for that payer’s remittance. Bill it again only if none arrives.`);
   const date = String(primary.service_from ?? '');
   const primaryCoverage = await raw(ctx, 'coverage', primary.coverage_id);
   // The payers before are not billed again. Medi-Cal comes after every other coverage, wherever it stands in the list (BILL-198).

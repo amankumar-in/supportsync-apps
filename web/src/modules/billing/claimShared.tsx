@@ -34,7 +34,7 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
 const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', claim: 'Claim' };
 export const placeName = (object: string) => PLACE[object] ?? 'Record';
 /** The page of a record that a claim takes values from. */
-export const placeOf = (object: string, id: string, field?: string | null) => (object === 'payer_contract' ? `${paths.setup}?tab=contracts&contract=${id}` : object === 'note' ? `/notes/${id}` : object === 'service_line' ? `${paths.charges}?tab=all&charge=${id}` : `${paths.record(object, id)}${field ? `?edit=1&field=${field}` : ''}`);
+export const placeOf = (object: string, id: string, field?: string | null) => (object === 'payer_contract' ? paths.setupAt('contracts', id) : object === 'note' ? `/notes/${id}` : object === 'service_line' ? `${paths.charges}?tab=all&charge=${id}` : `${paths.record(object, id)}${field ? `?edit=1&field=${field}` : ''}`);
 
 /** One finding as a line of the notice, with the button that goes to the field. `onCharge` and `onClaim` open what can be changed on the claim page itself. */
 export function claimFinding(f: ClaimFinding, tone: 'bad' | 'warn', o: { onCharge?: (id: string, field: string | null) => void; onClaim?: (field: string | null) => void; claimId: string }): Situation {

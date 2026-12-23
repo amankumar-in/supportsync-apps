@@ -5,7 +5,8 @@ import type { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { HttpError } from '../../lib/errors.js';
+import { closedTags, openedTags, scopeNow, tagsOf } from '../../db/scope.js';
+import { forbidden, HttpError } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import '../assistant/store.js';
 import { complete, processor, ProviderError, type ChatMessage } from '../assistant/provider.js';
@@ -18,6 +19,13 @@ registerDdl(`alter table assistant_run alter column conversation_id drop not nul
 
 /** The person's access without the restricted records: those never go to an AI provider. Everything the AI reads is read with this. */
 export function readerOf(ctx: Ctx): Ctx { const permissions = new Set([...ctx.permissions].filter((p) => !CLOSED_TO_ASSISTANT.includes(p))); return { ...ctx, permissions, can: (p) => permissions.has(p) }; }
+
+/** Everything an AI place does, from the first record it reads to the answer, runs in here: no record with a sensitive tag is open inside, not even one that this person opened (COMP-175).
+ *  While such records are open on the screen, the words typed or shown there may be theirs, so nothing is sent at all. `generate` refuses to work outside of this. */
+export async function closedToAi<T>(run: () => Promise<T>): Promise<T> {
+  if (openedTags()) throw forbidden('Restricted records are open on this screen, and they are never sent to the AI. Close them first, or write this yourself.');
+  return closedTags(run);
+}
 
 const RULES = `You write for staff of a California community care agency inside their health record system.
 - Use only the facts in the data. Never add a fact, name, date, number, code, diagnosis, cause or result that is not there. What is missing you leave out or name as missing.
@@ -36,6 +44,7 @@ const LIMIT = 60_000;
 
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
 export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal }): Promise<T> {
+  const scope = scopeNow(); if (scope && tagsOf(scope) !== '') throw new Error('An AI place reads its records inside closedToAi()');
   await assertAssistant(ctx); const zone = ctx.agency.timezone; const data = JSON.stringify(forModel(i.material.data, zone) ?? {}).slice(0, LIMIT);
   const messages: ChatMessage[] = [{ role: 'system', content: RULES }, { role: 'user', content: `${i.task}\n\nAnswer in this form:\n${i.form}\n\nData from the app:\n${data}` }];
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, kind, started_at) values ($1, null, $2, $3, 'running', $4, $5, $6) returning id`, [ctx.agency.id, ctx.user.id, ctx.role.key, 'ai-1', i.kind, now()]);

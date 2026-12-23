@@ -30,7 +30,7 @@ describe.skipIf(!url)('a second step after the password', () => {
     const staff = await post('/api/auth/sign-in/email', { email: `staff@${slug}.test`, password: PASS });
     const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
     memberId = (await engine.createRecord(sys, 'member', { first_name: 'ZZTEST', last_name: 'Secondstep', date_of_birth: '1980-01-31', email, phone: '805-555-0162', status: 'active' }, { system: true })).id;
-    const made = await post(`/api/members/${memberId}/portal/invites`, { kind: 'link', email, send: false }, staff.cookies.join('; '), { 'x-agency-id': agencyId }); expect(made.s, JSON.stringify(made.b)).toBe(201);
+    const made = await post(`/api/members/${memberId}/portal/invites`, { kind: 'link', identity_method: 'known_to_staff', email, send: false }, staff.cookies.join('; '), { 'x-agency-id': agencyId }); expect(made.s, JSON.stringify(made.b)).toBe(201);
     const accepted = await post(`/api/portal/invite/${made.b.path!.split('/').pop()!.split('?')[0]!}`, { password: PASS, accept_terms: true, date_of_birth: '1980-01-31', code: made.b.code }); expect(accepted.s, JSON.stringify(accepted.b)).toBe(200);
   }, 180_000);
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
