@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mayDiscussCare } from '../../src/modules/portal/access.js';
 
-const contact = { id: 'c', member_id: 'm', is_guardian: false, may_discuss: true, may_schedule: false, may_receive_messages: false, may_sign: false, valid_from: null, valid_until: null, relationship: 'parent' as const, authority_verified_on: null as string | null, revoked_on: null as string | null };
+const contact = { id: 'c', member_id: 'm', is_guardian: false, may_discuss: true, may_schedule: false, may_receive_messages: false, may_sign: false, deleted: false, valid_from: null, valid_until: null, relationship: 'parent' as const, authority_verified_on: null as string | null, revoked_on: null as string | null };
 const member = { adult: false };
 const ask = (c: Partial<typeof contact>, released = false, m: Partial<typeof member & { safety_hold: boolean; is_minor_consent: boolean }> = {}) => mayDiscussCare({ ...contact, ...c }, { ...member, ...m }, '2026-12-23', released);
 
