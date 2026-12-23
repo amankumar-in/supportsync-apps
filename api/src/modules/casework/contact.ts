@@ -110,6 +110,9 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
+  // What the Inbox sent has passed the sending rules already; a person logging by hand is held to the member's answers.
+  if (!options.system && input.method === 'text' && member.ok_text !== true) throw badRequest('The member has not agreed to texting. Record their answer on the member first.');
+  if (!options.system && input.method === 'email' && member.ok_email !== true) throw badRequest('The member has not agreed to email. Record their answer on the member first.');
   if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system) throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   const attempt = await createRecord(ctx, 'outreach_attempt', {

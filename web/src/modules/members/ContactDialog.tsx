@@ -80,7 +80,15 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
     ...d.helpers.filter((h) => h.phone).map((h) => ({ value: formatPhone(h.phone), label: `${formatPhone(h.phone)} · ${[h.first_name, h.last_name].filter(Boolean).join(' ')}${h.relationship ? `, ${label('relationship', h.relationship)}` : ''}` })),
   ] : [];
   const flag = (ok: boolean | null, yes: string, no: string, unasked: string) => <Tag key={yes} color={ok ? 'green' : 'default'} variant="filled" icon={ok ? <CheckCircleFilled /> : ok === false ? <StopOutlined /> : undefined}>{ok ? yes : ok === false ? no : unasked}</Tag>;
-  const blocked = chosenMethod === 'text' && d && !d.member.ok_text ? 'Member has not agreed to texting.' : chosenMethod === 'email' && d && !d.member.ok_email ? 'Member has not agreed to email.' : null;
+  // A way of reaching the member that their answers rule out cannot be chosen, and the reason is said once under the choices (MEMB-187).
+  const unavailable: Record<string, string> = {};
+  if (d) {
+    const phones = [[d.member.phone, d.member.phone_no_calls], [d.member.phone_alt, d.member.phone_alt_no_calls]].filter(([p]) => p);
+    if (phones.length && phones.every(([, no]) => no)) unavailable.phone = 'Phone: marked do not call.';
+    if (!d.member.ok_text) unavailable.text = d.member.ok_text === false ? 'Text: the member said no.' : 'Text: not asked yet.';
+    if (!d.member.ok_email) unavailable.email = d.member.ok_email === false ? 'Email: the member said no.' : 'Email: not asked yet.';
+  }
+  const first = method && METHODS.includes(method) && !unavailable[method] ? method : unavailable.phone ? 'in_person' : 'phone';
 
   return (
     <Modal open title={d ? `Log outreach attempt: ${d.member.name}` : 'Log outreach attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
@@ -132,12 +140,11 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             )}
           </section>
           {d.canLog && (
-            <Form form={form} layout="vertical" requiredMark={false} className="cs-contact-form" initialValues={{ method: method && METHODS.includes(method) ? method : 'phone', attemptedAt: new Date().toISOString(), contactUsed: method === 'email' ? d.member.email ?? undefined : d.member.phone ? formatPhone(d.member.phone) : undefined }}>
+            <Form form={form} layout="vertical" requiredMark={false} className="cs-contact-form" initialValues={{ method: first, attemptedAt: new Date().toISOString(), contactUsed: numbers[0]?.value }}>
               {problem && <Alert type="error" showIcon title={problem} />}
-              <Form.Item name="method" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
+              <Form.Item name="method" label="Contact method" extra={Object.values(unavailable).join(' ') || undefined} rules={[{ required: true, message: 'Contact method is required.' }]}>
+                <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
-              {blocked && <Alert type="warning" showIcon title={blocked} description="Log this only if the member contacted staff first." />}
               <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}>
                 <Radio.Group optionType="button" className="cs-choices" options={OUTCOMES.filter((value) => !(value === 'left_message' && chosenMethod === 'phone' && !d.member.ok_voicemail)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
