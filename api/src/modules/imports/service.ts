@@ -17,6 +17,7 @@ import { sha256Of } from '../documents/storage.js';
 import { parseCsv, readTable, type Table } from '../exchange/table.js';
 import { guessFields, guessValue, norm, profile, sureMatch, type Profile } from './detect.js';
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
+import { changedBy } from './touched.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
 
 registerDdl(
@@ -329,7 +330,7 @@ export async function startUndo(ctx: Ctx, id: string): Promise<Batch> {
 /** Why a record stays: a person has worked on it since, or something now depends on it. */
 async function keptBecause(b: Batch, r: Row): Promise<string | null> {
   const key = b.object; const reason = reasonOf(b, r.n);
-  const [touched] = await query<{ user_name: string | null }>(`select user_name from audit_log where agency_id = $1 and object = $2 and record_id::text = $3 and at > $4 and action not in ('view', 'export') and user_id is not null and user_id not in ('system', 'system-automation') and coalesce(reason, '') <> $5 order by at desc limit 1`, [b.agency_id, key, r.record_id, r.done_at, reason]); if (touched) return `Changed by ${touched.user_name ?? 'a person'} after the import.`;
+  const who = await changedBy(b.agency_id, key, r.record_id!, r.done_at!, reason); if (who) return `Changed by ${who} after the import.`;
   if (r.state !== 'created') return null;
   for (const o of allObjects()) for (const x of o.fields) if (x.type === 'lookup' && x.ref === key) {
     const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by a ${o.label.toLowerCase()} added after the import.`;

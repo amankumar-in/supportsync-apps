@@ -6,7 +6,7 @@ import { definePicklist, defineObject } from '../platform/registry.js';
 import type { ObjectHooks } from '../platform/types.js';
 import { area, bool, date, datetime, json, money, num, pick, ref, tags, text, user } from './helpers.js';
 
-const list = (key: string, label: string, options: Array<[string, string, string?]>) => definePicklist({ key, label, locked: true, options: options.map(([value, name, color]) => ({ value, label: name, ...(color ? { color } : {}) })) });
+const list = (key: string, label: string, options: Array<[string, string, string?]>) => definePicklist(key, label, options.map(([value, name, color]) => ({ value, label: name, ...(color ? { color } : {}) })), true);
 list('legacy_record_type', 'Prior system record type', [['progress_note', 'Progress note'], ['assessment', 'Assessment'], ['care_plan', 'Care plan'], ['consent', 'Consent'], ['form', 'Form'], ['letter', 'Letter'], ['result', 'Result'], ['document', 'Document'], ['amendment', 'Amendment']]);
 list('legacy_sensitivity', 'Sensitivity', [['none', 'Not restricted'], ['sud_part2', 'Substance use (42 CFR Part 2)', 'red'], ['minor_consent', 'Minor consent', 'red'], ['reproductive', 'Abortion or contraception', 'red'], ['gender_affirming', 'Gender-affirming care', 'red'], ['mental_health', 'Restricted mental health', 'red'], ['hiv', 'HIV', 'red'], ['other', 'Other restricted', 'red']]);
 list('legacy_claim_status', 'Status at cutover', [['open', 'Open', 'blue'], ['paid', 'Paid', 'green'], ['denied', 'Denied', 'red'], ['partly_paid', 'Partly paid', 'gold'], ['written_off', 'Written off'], ['void', 'Void']]);
