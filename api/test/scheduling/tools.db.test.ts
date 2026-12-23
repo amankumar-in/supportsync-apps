@@ -84,7 +84,7 @@ describe.skipIf(!url)('calendar tools', () => {
 
   it('draws open slots one after another inside working hours', async () => {
     await make('staff_availability', { name: 'Hours', staff_id: ben.user.id, hours: { mon: [{ start: '09:00', end: '12:00' }] }, time_zone: LA });
-    await visit(10, 10, await member('Beech'), {}, ben);
+    await visit(10, 10, await member('Beech', { care_manager_id: ben.user.id }), {}, ben);
     const open = await run(ben, 'find_open_times', { staff_ids: [ben.user.id], from: '2027-05-10', days: 1, every: true, back_to_back: true, duration_minutes: 60 });
     expect(open.staff[0].slots.map((s: any) => s.start_at)).toEqual([at(10, 9), at(10, 11)]);
   });

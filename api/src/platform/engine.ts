@@ -10,13 +10,13 @@ import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
 import { changesFor, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
 import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
-import { maySaveBeyond } from './lookup-purposes.js';
+import { logChosen, maySaveBeyond } from './lookup-purposes.js';
 import { nameSignatures } from './signatures.js';
 import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
@@ -921,17 +921,26 @@ async function sameMember(object: ResolvedObject, columns: Record<string, unknow
 const GIVES_ACCESS = new Set(['care_team_member', 'episode']);
 /** A member can be put on a record only by someone who may open that member, may choose one from outside the caseload for this kind of record, or was given work with them:
  *  an appointment they staff, or an open task somebody else gave them. Otherwise a guessed or old ID would give access. */
-async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<void> {
-  if (ctx.role.record_access === 'all' || maySaveBeyond(ctx, object.key)) return;
-  const member = getObject('member'); if (!member) return;
-  for (const field of object.fields) {
-    const value = field.type === 'lookup' && field.ref === 'member' ? (field.custom ? custom : columns)[field.key] : null; if (!value) continue;
-    const sql = new Sql(); const open = accessSql(ctx, sql, member); const id = sql.p(value);
-    const agency = sql.p(ctx.agency.id); const me = GIVES_ACCESS.has(object.key) ? null : sql.p(ctx.user.id);
-    const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
+export async function outsideMembers(ctx: Ctx, object: string, ids: string[], q: typeof query = query): Promise<string[]> {
+  const member = getObject('member'); if (ctx.role.record_access === 'all' || !member || !ids.length) return [];
+  const sql = new Sql(); const open = accessSql(ctx, sql, member); if (!open) return [];
+  const agency = sql.p(ctx.agency.id); const list = sql.p([...new Set(ids)]); const me = GIVES_ACCESS.has(object) ? null : sql.p(ctx.user.id);
+  const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
       or exists (select 1 from o_task k where k.agency_id = ${agency} and k.deleted_at is null and k.member_id = t.id and k.assignee_id = ${me} and k.created_by is distinct from ${me} and k.completed_at is null)`;
-    if (open && !(await q(`select 1 from o_member t where t.id = ${id} and t.agency_id = ${agency} and (${open} or ${given})`, sql.params)).length) issues.push({ path: field.key, message: `${field.label}: this member is outside your caseload.` });
-  }
+  const near = new Set((await q<{ id: string }>(`select t.id from o_member t where t.agency_id = ${agency} and t.id = any(${list}::uuid[]) and (${open} or ${given})`, sql.params)).map((r) => r.id));
+  return [...new Set(ids)].filter((id) => !near.has(id));
+}
+/** The same check for a step that saves by itself as the system, such as the calendar. Refuses, or answers which members were chosen from outside the caseload, for `logChosen` after the save. */
+export async function mayPutMembers(ctx: Ctx, object: string, ids: string[], field = 'member_id'): Promise<string[]> {
+  const outside = await outsideMembers(ctx, object, ids); if (outside.length && !maySaveBeyond(ctx, object)) throw fieldError(field, 'Member: this member is outside your caseload.');
+  return outside;
+}
+
+async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<string[]> {
+  const fields = object.fields.filter((f) => f.type === 'lookup' && f.ref === 'member' && (f.custom ? custom : columns)[f.key]); const valueOf = (f: FieldDef) => String((f.custom ? custom : columns)[f.key]);
+  const outside = fields.length ? await outsideMembers(ctx, object.key, fields.map(valueOf), q) : [];
+  if (!maySaveBeyond(ctx, object.key)) for (const f of fields) if (outside.includes(valueOf(f))) issues.push({ path: f.key, message: `${f.label}: this member is outside your caseload.` });
+  return outside;
 }
 
 async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
@@ -1032,7 +1041,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (wrong) issues.push({ path: f.key, message: `${f.label}: “${wrong.label}” ${wrong.start_date && day < wrong.start_date ? `can be chosen from ${usDay(wrong.start_date)}` : `could be chosen until ${usDay(wrong.end_date!)}`}. Choose another option.` });
       }
     }
-    if (!options.system && !issues.length) await ownMembers(ctx, object, columns, custom, issues, q);
+    const chosen = !options.system && !issues.length ? await ownMembers(ctx, object, columns, custom, issues, q) : [];
     if (columns.member_words !== undefined && assistantScope()) await (await import('../modules/assistant/quotes.js')).refuseSummaries(ctx.agency.id, columns.member_id ?? existing?.member_id, [{ label: object.fieldMap.get('member_words')?.label ?? 'Member’s words', text: columns.member_words }]);
 
     if (issues.length) {
@@ -1070,6 +1079,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
       q,
     );
+    for (const memberId of new Set(chosen)) await logChosen(ctx, memberId, key, saved.id, q);
     // A change of stage is also written to the record's timeline so the history reads as a story.
     if (existing && def.stageField && changes[def.stageField]) {
       const options_ = await picklistOptions(ctx.agency.id, object.fieldMap.get(def.stageField)!.picklist!);

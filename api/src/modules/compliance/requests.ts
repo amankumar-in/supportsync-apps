@@ -163,7 +163,7 @@ export const requestSteps: Step[] = [
     key: 'schedule', label: 'Schedule inspection', open: (r, ctx) => r.kind === 'inspect' && r.status === 'ready' && !r.inspection_id && works(r, ctx), asks: () => [datetime('start_at', 'Date and time', { required: true }), user('staff_id', 'Staff', { required: true })],
     run: async (ctx, r, v) => {
       const start = new Date(String(v.start_at));
-      const made = await createEvent(ctx, { kind: 'appointment', title: 'Records inspection', start_at: start.toISOString(), end_at: new Date(start.getTime() + 3600_000).toISOString(), staff_id: v.staff_id, member_id: r.requester === 'member' ? r.member_id : null, location_type: 'office' }) as unknown as { event?: { id: string }; record?: { id: string }; id?: string };
+      const made = await createEvent(ctx, { kind: 'appointment', title: 'Records inspection', start_at: start.toISOString(), end_at: new Date(start.getTime() + 3600_000).toISOString(), staff_id: v.staff_id, member_id: r.requester === 'member' ? r.member_id : null, location_type: 'office' }, {}, r.member_id ? [String(r.member_id)] : []) as unknown as { event?: { id: string }; record?: { id: string }; id?: string };
       return { patch: { inspection_id: made.record?.id ?? made.event?.id ?? made.id } };
     },
   },

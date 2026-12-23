@@ -11,7 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
-import { maySaveBeyond } from '../../platform/lookup-purposes.js';
+import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
@@ -295,6 +295,12 @@ export async function assertRecordAccess(ctx: Ctx, object: string, recordId: str
   if (!getObject(object) || !isUuid(recordId)) throw badRequest('Choose a record to attach the file to.');
   await getRecord(ctx, object, recordId);
 }
+/** Whom and what a letter, form or signature request is about: the person must be able to open the member, the case and the record. */
+export async function assertSubject(ctx: Ctx, s: { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null }): Promise<void> {
+  if (s.memberId) await assertRecordAccess(ctx, 'member', s.memberId);
+  if (s.episodeId) await assertRecordAccess(ctx, 'episode', s.episodeId);
+  if (s.object && s.recordId) await assertRecordAccess(ctx, s.object, s.recordId);
+}
 
 export async function createDocument(ctx: Ctx, input: NewDocument): Promise<DocumentRow> {
   const name = cleanName(input.name);
@@ -454,7 +460,7 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
   // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
-  if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await getRecord(ctx, 'member', recordId, { system: true });
+  if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await chosenMember(ctx, recordId, 'document', id);
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   const memberId = await memberOf(ctx, object, recordId);
   if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);

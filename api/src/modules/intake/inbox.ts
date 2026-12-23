@@ -11,7 +11,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
-import { maySaveBeyond } from '../../platform/lookup-purposes.js';
+import { chosenMember } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
 import { openCoverage } from '../billing/lines.js';
@@ -150,7 +150,7 @@ export async function markDuplicate(ctx: Ctx, id: string, input: { ofReferralId?
   if (!input.ofReferralId && !input.memberId) throw badRequest('Choose the referral or member this one repeats.');
   if (input.ofReferralId === id) throw badRequest('A referral cannot duplicate itself.');
   if (input.ofReferralId) await getRecord(ctx, 'referral', input.ofReferralId);
-  if (input.memberId) await getRecord(ctx, 'member', input.memberId, { system: maySaveBeyond(ctx, 'referral') });
+  if (input.memberId && r.member_id) await chosenMember(ctx, input.memberId, 'referral', id); // Otherwise the save below checks and logs it.
   const saved = await updateRecord(ctx, 'referral', id, {
     status: 'duplicate', duplicate_of_id: input.ofReferralId ?? null, ...(input.memberId && !r.member_id ? { member_id: input.memberId } : {}),
     notes: [r.notes, input.note ? `Duplicate: ${input.note}` : null].filter(Boolean).join('\n') || null,
@@ -273,7 +273,7 @@ export async function memberMatches(ctx: Ctx, r: RecordRow): Promise<MemberMatch
 export async function linkMember(ctx: Ctx, id: string, input: { memberId?: string | null; create?: boolean; notSamePerson?: boolean; reason?: string | null }) {
   const r = await referralFor(ctx, id);
   if (input.memberId) {
-    await getRecord(ctx, 'member', input.memberId, { system: maySaveBeyond(ctx, 'referral') });
+    await chosenMember(ctx, input.memberId, 'referral', id);
     await carryToMember(ctx, r, input.memberId);
     return updateRecord(ctx, 'referral', id, { member_id: input.memberId, identity_confirmed_at: now().toISOString(), identity_confirmed_how: `${ctx.user.name} chose the member on file` }, { system: true, reason: 'Member linked from the referral' });
   }

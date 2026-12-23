@@ -287,7 +287,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
   it('a working-hours block kept for one health plan or one appointment type warns when someone else is booked in it', async () => {
     const planA = await make('payer', { name: 'ZZTEST Plan A', short_name: 'Plan A', payer_id: 'ZZA', type: 'medi_cal_mcp' });
     const planB = await make('payer', { name: 'ZZTEST Plan B', short_name: 'Plan B', payer_id: 'ZZB', type: 'medi_cal_mcp' });
-    const other = await make('member', { first_name: 'ZZTEST Rosa', last_name: 'Planb', date_of_birth: '1979-05-05' });
+    const other = await make('member', { first_name: 'ZZTEST Rosa', last_name: 'Planb', date_of_birth: '1979-05-05', care_manager_id: cara.user.id });
     await make('coverage', { member_id: other.id, payer_id: planB.id, rank: 1, status: 'active', effective_date: '2027-01-01' });
     const otherType = await make('appointment_type', { name: 'ZZTEST Intake only', default_duration: 30 });
     // Cara works Tuesday afternoons for Plan A members, and for intake only.
@@ -303,8 +303,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
 
   it('class series: plan and approval, capacity with a review task, a reminder preview that names one person at a time, and answers', async () => {
     const classes = await import('../../src/modules/scheduling/classes.js');
-    const two = [await make('member', { first_name: 'ZZTEST Olga', last_name: 'Classone', date_of_birth: '1980-01-01', phone: '8055550301', ok_text: true }), await make('member', { first_name: 'ZZTEST Pavel', last_name: 'Classtwo', date_of_birth: '1981-01-01', email: 'pavel.zztest@example.test', ok_email: true, written_language: 'spanish' })];
-    const third = await make('member', { first_name: 'ZZTEST Quinn', last_name: 'Classthree', date_of_birth: '1982-01-01' });
+    const two = [await make('member', { first_name: 'ZZTEST Olga', last_name: 'Classone', care_manager_id: ana.user.id, date_of_birth: '1980-01-01', phone: '8055550301', ok_text: true }), await make('member', { first_name: 'ZZTEST Pavel', last_name: 'Classtwo', care_manager_id: ana.user.id, date_of_birth: '1981-01-01', email: 'pavel.zztest@example.test', ok_email: true, written_language: 'spanish' })];
+    const third = await make('member', { first_name: 'ZZTEST Quinn', last_name: 'Classthree', care_manager_id: ana.user.id, date_of_birth: '1982-01-01' });
     setNow(at(1, 8, 0, 6));
     const made = await actions.createEvent(ana, { kind: 'appointment', title: 'Diabetes self-care class', is_group: true, is_class: true, capacity: 2, start_at: at(15, 14, 0, 6), end_at: at(15, 15, 0, 6), location_type: 'site', rrule: 'FREQ=WEEKLY;COUNT=3' });
     const series = String(made.event!.id);
@@ -586,7 +586,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect((await range(ana, at(29, 0), at(31, 23), { staffIds: [ana.user.id] })).events).toHaveLength(2);
   });
   it('group session: fills to capacity, waitlists the rest, promotes when a place frees, and keeps attendance per session', async () => {
-    const others = await Promise.all(['Alder', 'Birch', 'Cedar'].map((name, i) => make('member', { first_name: 'Zztest', last_name: name, date_of_birth: `198${i}-02-02`, status: 'active' })));
+    const others = await Promise.all(['Alder', 'Birch', 'Cedar'].map((name, i) => make('member', { first_name: 'Zztest', last_name: name, date_of_birth: `198${i}-02-02`, status: 'active', care_manager_id: ana.user.id })));
     const groupType = await make('appointment_type', { name: 'Parenting group', default_duration: 90, group_allowed: true, capacity: 2 });
     const group = await actions.createEvent(ana, { kind: 'appointment', title: 'Parenting group', appointment_type_id: groupType.id, is_group: true, start_at: at(16, 13), end_at: at(16, 14, 30), rrule: 'FREQ=WEEKLY;COUNT=3' });
     const id = String(group.event!.id);
