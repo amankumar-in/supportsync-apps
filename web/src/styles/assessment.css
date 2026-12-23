@@ -78,3 +78,15 @@
   .rs-bar .ant-segmented { min-height: var(--ss-touch); }
 }
 @media print { .rs-bar { display: none; } }
+
+/* The assessments list and the form library. */
+.rs-filters { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
+.rs-filters > .ant-input-search { width: 16rem; }
+.rs-filters > .ant-select { min-width: 12rem; }
+.rs-late { color: var(--ss-bad); font-weight: 600; }
+.rs-late > .ss-icon, .rs-why > .ss-icon { margin-inline-end: var(--ss-4); vertical-align: -2px; }
+.rs-why { color: var(--ss-warn); font-size: var(--ss-text-small); }
+.rs-one { max-width: 52ch; font-size: var(--ss-text-small); }
+@media (max-width: 600px) { .rs-filters > * { width: 100%; } .rs-one { max-width: none; } }
+.rs-popover { display: grid; gap: var(--ss-8); width: 15rem; }
+.rs-alert-cell { display: inline-grid; justify-items: start; gap: var(--ss-4); max-width: 34ch; font-size: var(--ss-text-small); }

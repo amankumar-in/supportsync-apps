@@ -12,7 +12,7 @@ import { ApiError } from '../../../lib/api';
 import { listRecords } from '../../../lib/records';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, Status, type Situation, type Tone } from '../../../ui/Page';
+import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
 import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { act as runAction } from '../../cards/data';
@@ -24,10 +24,10 @@ import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../Fo
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
+import { ResponseStatus } from './status';
 import '../../../styles/assessment.css';
 
 const DELIVERY = [{ value: 'in_person', label: 'In person' }, { value: 'telephone', label: 'Telephone' }, { value: 'video', label: 'Video' }, { value: 'member_online', label: 'Member online' }, { value: 'offline_field', label: 'Offline in the field' }];
-const STATUS: Record<string, [Tone, string]> = { draft: ['info', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
 const FILLED_BY: Record<string, string> = { member: 'Member', staff_assisted: 'Staff with member' };
 const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
@@ -225,7 +225,6 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
     { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
   ];
-  const [tone, status] = pendingReview ? ['info' as Tone, 'Pending review'] : r.review_status === 'returned' ? ['warn' as Tone, 'Returned'] : STATUS[r.status] ?? ['none' as Tone, r.status];
 
   const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
   const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
@@ -294,7 +293,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-        <Head title={title} tab={title} status={<Status tone={tone}>{status}</Status>} back={{ to: '/forms/responses', label: 'Form responses' }}
+        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={{ to: '/forms/responses', label: 'Form responses' }}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' && <Button onClick={() => void decide('returned')}>Return</Button>}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={notices} />

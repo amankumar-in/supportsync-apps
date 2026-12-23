@@ -1,21 +1,25 @@
 // A completed form laid out for paper or a PDF: the questions that were shown, the answers, scores,
 // alerts, signatures, amendments and the source and licence lines.
-import { Typography } from 'antd';
+import { Button, Skeleton, Typography } from 'antd';
 import { useParams } from 'react-router';
-import { formatDateTime } from '../../../lib/format';
-import { useClinical, type ResponsePrint } from '../api';
-import { LoadError, PrintPage, SeverityTag } from '../shared';
+import { formatDate, formatDateTime } from '../../../lib/format';
+import { Nothing, Page } from '../../../ui/Page';
+import { errorText, useClinical, type ResponsePrint } from '../api';
+import { PrintPage, SeverityTag } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+
+/** The server sends a date as it is stored; on paper it reads as every other date does. */
+const words = (value: string) => (/^\d{4}-\d{2}-\d{2}$/.test(value) ? formatDate(value) : value);
 
 export function ResponsePrintPage() {
   const { id } = useParams();
   const q = useClinical<ResponsePrint>(['response-print', id], id ? `/responses/${id}/print` : null);
-  if (q.isLoading) return <div className="ss-page">Loading…</div>;
-  if (q.error || !q.data) return <div className="ss-page"><LoadError page error={q.error} onRetry={() => void q.refetch()} /></div>;
+  if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (q.error || !q.data) return <Page><Nothing title="This form could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error, 'Check your connection.')}</Nothing></Page>;
   const p = q.data;
   return (
-    <PrintPage title={p.title} sub={p.version ? `v${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
-      <dl className="cl-print-header">{p.header.map((h) => <div key={h.label}><dt>{h.label}</dt><dd>{h.value}</dd></div>)}</dl>
+    <PrintPage title={p.title} sub={p.version ? `Version ${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
+      <dl className="cl-print-header">{p.header.map((h) => <div key={h.label}><dt>{h.label}</dt><dd>{h.value ? words(h.value) : 'Not recorded'}</dd></div>)}</dl>
       {p.stop && <p className="cl-print-stop"><strong>Stopped early:</strong> {p.stop}</p>}
       {p.pages.map((page, pi) => (
         <section key={pi} className="cl-print-section">
@@ -28,7 +32,7 @@ export function ResponsePrintPage() {
                 <tbody>
                   {s.rows.map((row) => (row.kind === 'heading' || row.kind === 'instructions'
                     ? <tr key={row.key}><td colSpan={3} className="cl-print-subhead">{row.label}</td></tr>
-                    : <tr key={row.key}><td className="cl-print-num">{row.number}</td><td className="cl-print-q">{row.label}{row.note && <div className="cl-muted">{row.note}</div>}</td><td className="cl-print-a">{row.value || '—'}</td></tr>))}
+                    : <tr key={row.key}><td className="cl-print-num">{row.number}</td><td className="cl-print-q">{row.label}{row.note && <div className="cl-muted">{row.note}</div>}</td><td className="cl-print-a">{row.value ? words(row.value) : 'Not answered'}</td></tr>))}
                 </tbody>
               </table>
             </div>
@@ -38,7 +42,7 @@ export function ResponsePrintPage() {
       {p.scores.length > 0 && (
         <section className="cl-print-section">
           <Typography.Title level={4}>Scores</Typography.Title>
-          <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={p.scores} columns={[{ title: 'Score', dataIndex: 'label' }, { title: 'Result', key: 'v', render: (_, s) => `${s.value ?? '—'}${s.max !== null ? ` of ${s.max}` : ''}` }, { title: 'Band', dataIndex: 'band' }, { title: 'Guidance', dataIndex: 'guidance' }]} />
+          <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={p.scores} columns={[{ title: 'Score', dataIndex: 'label' }, { title: 'Result', key: 'v', render: (_, s) => s.value === null ? 'Not scored' : `${s.value}${s.max !== null ? ` of ${s.max}` : ''}` }, { title: 'Band', dataIndex: 'band' }, { title: 'Guidance', dataIndex: 'guidance' }]} />
         </section>
       )}
       {p.alerts.length > 0 && <section className="cl-print-section"><Typography.Title level={4}>Alerts</Typography.Title><ul>{p.alerts.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /> {a.message}</li>)}</ul></section>}
