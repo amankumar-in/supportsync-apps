@@ -18,7 +18,9 @@ import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 
 interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
-interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
+/** What keeps a license from counting although it is on file. */
+const INCOMPLETE = ['missing_expiry', 'not_verified', 'missing_type', 'missing_standing'];
+interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
 interface Screening {
   lists: string[]; everyDays: number; today: string; dueCount: number;
   people: Array<{ user_id: string; name: string; title: string | null; npi: string | null; due: boolean; lists: Record<string, { last_checked: string | null; result: string | null; due: boolean; age: number | null }> }>;
@@ -63,7 +65,7 @@ function CredentialList({ manage }: { manage: boolean }) {
   if (board.error) return <Alert type="error" showIcon title="Could not load credentials" description={(board.error as Error).message} />;
   if (!board.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = board.data;
-  const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
+  const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'incomplete' ? INCOMPLETE.includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
   const text = q.trim().toLowerCase();
   const rows = d.all.filter((c) => within(c) && (!type || (c.type ?? 'other') === type) && (!text || [c.name, c.person, c.identifier, c.issuing_body].some((v) => String(v ?? '').toLowerCase().includes(text))));
   const verify = async (verified: boolean, c: Credential, source?: string) => {
@@ -88,7 +90,7 @@ function CredentialList({ manage }: { manage: boolean }) {
         <Select aria-label="Status" value={state} onChange={(v) => setParams(v === 'attention' ? {} : { state: v }, { replace: true })} options={[
           { value: 'attention', label: `Needs action (${d.attention.length})` }, { value: 'expired', label: `Expired (${d.counts.expired})` }, { value: 'due_30', label: `Expires within 30 days (${d.counts.due_30})` },
           { value: 'due_90', label: `Expires within 90 days (${d.counts.due_30 + d.counts.due_60 + d.counts.due_90})` }, { value: 'pending_verification', label: `Pending verification (${d.counts.pending_verification})` },
-          { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
+          { value: 'incomplete', label: `Incomplete licenses (${d.counts.incomplete})` }, { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
         ]} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
         <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add credential</Button>

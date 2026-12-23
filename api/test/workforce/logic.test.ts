@@ -36,7 +36,8 @@ describe('credential expiry', () => {
   it('shows missing proof and waiting for verification before the expiry window', () => {
     expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01' }, today).state).toBe('missing_evidence');
     expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01', document_id: 'd1', verification_status: 'pending' }, today).state).toBe('pending_verification');
-    expect(credentialState({ type: 'professional_license', expiry_date: '2028-01-01', verification_status: 'verified' }, today).state).toBe('current');
+    const full = { type: 'professional_license', expiry_date: '2028-01-01', verification_status: 'verified', license_type: 'rn', license_standing: 'licensed' }; expect(credentialState(full, today).state).toBe('current');
+    expect(credentialState({ ...full, expiry_date: null }, today).state).toBe('missing_expiry'); expect(credentialState({ ...full, verification_status: 'not_verified', document_id: 'd1' }, today).state).toBe('not_verified'); expect(credentialState({ ...full, license_type: null }, today).state).toBe('missing_type'); expect(credentialState({ ...full, license_standing: null }, today).state).toBe('missing_standing'); expect(credentialState({ type: 'certification', expiry_date: null, verification_status: 'verified' }, today).state).toBe('no_expiry');
     expect(credentialState({ type: 'professional_license', expiry_date: '2026-01-01', verification_status: 'verified' }, today).state).toBe('expired');
   });
 });

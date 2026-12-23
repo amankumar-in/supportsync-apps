@@ -92,7 +92,7 @@ export async function credentialViews(agencyId: string, settings: WorkforceSetti
   );
   const today = todayIn(settings.timezone);
   return rows.map((r) => {
-    const cred = { type: r.type as string | null, expiry_date: dayOf(r.expiry_date), verification_status: r.verification_status as string | null, document_id: r.document_id as string | null, evidence_note: r.evidence_note as string | null };
+    const cred = { type: r.type as string | null, expiry_date: dayOf(r.expiry_date), verification_status: r.verification_status as string | null, document_id: r.document_id as string | null, evidence_note: r.evidence_note as string | null, license_type: r.license_type as string | null, license_standing: r.license_standing as string | null };
     const { state, expiry } = credentialState(cred, today, settings.reminderDays);
     return {
       id: String(r.id), number: r.number as string | null, subject: String(r.subject ?? 'staff'), user_id: r.user_id as string | null, person: r.person as string | null, site_id: r.site_id as string | null, type: cred.type,
@@ -103,7 +103,7 @@ export async function credentialViews(agencyId: string, settings: WorkforceSetti
   });
 }
 
-const STATE_RANK: CredentialState[] = ['expired', 'due_30', 'due_60', 'due_90', 'missing_evidence', 'pending_verification', 'current', 'no_expiry'];
+const STATE_RANK: CredentialState[] = ['expired', 'due_30', 'due_60', 'due_90', 'missing_expiry', 'missing_evidence', 'not_verified', 'pending_verification', 'missing_type', 'missing_standing', 'current', 'no_expiry'];
 export const worstState = (states: CredentialState[]): CredentialState | null => STATE_RANK.find((s) => states.includes(s)) ?? null;
 
 export async function credentialDashboard(ctx: Ctx) {
@@ -127,17 +127,18 @@ export async function credentialDashboard(ctx: Ctx) {
   const recredential = active.filter((p) => p.recredential_due).map((p) => ({ user_id: p.user_id, name: p.name, due: p.recredential_due, ...expiryStatus(p.recredential_due, today, settings.reminderDays) }));
   return {
     leadDays: [long, mid, short], leadDaysConfirmed: Boolean(settings.confirmations.reminderDays), today,
-    counts: { total: live.length, expired: count('expired'), due_30: count('due_30'), due_60: count('due_60'), due_90: count('due_90'), missing_evidence: count('missing_evidence'), pending_verification: count('pending_verification'), current: count('current') + count('no_expiry') },
+    counts: { total: live.length, expired: count('expired'), due_30: count('due_30'), due_60: count('due_60'), due_90: count('due_90'), missing_evidence: count('missing_evidence'), incomplete: count('missing_expiry') + count('not_verified') + count('missing_type') + count('missing_standing'), pending_verification: count('pending_verification'), current: count('current') + count('no_expiry') },
     attention: live.filter((c) => c.state !== 'current' && c.state !== 'no_expiry'), all: live, types, matrix, caqh, caqhDays: settings.caqhAttestationDays, recredential, rules: settings.credentialRules,
   };
 }
 
 export async function verifyCredential(ctx: Ctx, id: string, input: { source?: string | null; verified: boolean }) {
   if (!ctx.can('credentialing.manage')) throw forbidden('You need the credentialing permission to verify credentials.');
-  const [row] = await query<{ user_id: string | null }>(`select user_id from o_staff_credential where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
+  const [row] = await query<{ user_id: string | null; type: string; expiry_date: Date | null; license_type: string | null; license_standing: string | null }>(`select user_id, type, expiry_date, license_type, license_standing from o_staff_credential where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (!row) throw notFound('Credential');
   if (row.user_id === ctx.user.id) throw badRequest('You can’t verify your own credential. Another staff member must verify it.');
   if (input.verified && !input.source?.trim()) throw badRequest('Verification source is required.');
+  if (input.verified && row.type === 'professional_license') { const missing = [!row.expiry_date && 'expiration date', !row.license_type && 'license type', !row.license_standing && 'standing'].filter(Boolean); if (missing.length) throw badRequest(`Enter the ${missing.join(', ').replace(/, ([^,]*)$/, ' and $1')} first. Without ${missing.length > 1 ? 'them' : 'it'} the license does not count.`); }
   return updateRecord(ctx, 'staff_credential', id, own(input.verified
     ? { verification_status: 'verified', verified_on: todayIn(ctx.agency.timezone), verified_by: ctx.user.id, verification_source: input.source!.trim() }
     : { verification_status: 'not_verified', verified_on: null, verified_by: null }), SYS);

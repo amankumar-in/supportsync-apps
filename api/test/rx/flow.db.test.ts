@@ -150,6 +150,8 @@ describe.skipIf(!url)('prescribing', () => {
     await expect(approve(doctor, controlled.id, { code: '123456' })).rejects.toThrow(/No DEA registration/);
     await engine.createRecord(admin, 'staff_credential', { user_id: doctor.user.id, type: 'dea', name: 'DEA', identifier: 'ZZ0000001', site_id: site, expiry_date: '2027-01-01' }, { system: true });
     await engine.createRecord(admin, 'staff_credential', { user_id: doctor.user.id, type: 'professional_license', name: 'License', identifier: 'ZZLIC', state: 'CA', expiry_date: '2027-01-01' }, { system: true });
+    await expect(approve(doctor, controlled.id, { code: '123456' })).rejects.toThrow(/License has not been verified/);
+    await db.query(`update o_staff_credential set verification_status = 'verified' where agency_id = $1 and user_id = $2 and type = 'professional_license'`, [admin.agency.id, doctor.user.id]);
     await expect(approve(doctor, controlled.id, { code: '123456' }, signing(false))).rejects.toMatchObject({ code: 'identity_needed' });
     await expect(approve(doctor, controlled.id)).rejects.toThrow(/Authenticator code/);
     await expect(approve(doctor, controlled.id, { code: '000000' })).rejects.toThrow(/not right/);
@@ -168,7 +170,7 @@ describe.skipIf(!url)('prescribing', () => {
     expect(await rx.recordPdmpCheck(doctor, row!.id, 'No other prescriber')).toMatchObject({ pdmp_checked_by: doctor.user.id });
     const report = await reports.controlledReport(doctor, { from: '2026-10-05', to: '2026-10-05' });
     expect(report.prescriptions.map((p) => p.name)).toContain('Zztestadone 10 mg');
-    expect((await reports.controlledReport(doctor, { from: '2026-10-05', to: '2026-10-05', incidents_only: true })).events.map((e) => e.kind).sort()).toEqual(['second_factor_failed', 'sign_refused', 'sign_refused']);
+    expect((await reports.controlledReport(doctor, { from: '2026-10-05', to: '2026-10-05', incidents_only: true })).events.map((e) => e.kind).sort()).toEqual(['second_factor_failed', 'sign_refused', 'sign_refused', 'sign_refused']);
     await expect(reports.controlledReport(other, { from: '2026-10-05', to: '2026-10-05', prescriber_id: doctor.user.id })).rejects.toThrow(/own/);
     await expect(reports.controlledReport(nurse, { from: '2026-10-05', to: '2026-10-05' })).rejects.toThrow(/own/);
     clock.setClockOffset(new Date('2026-10-06T16:00:00Z').getTime() - Date.now());

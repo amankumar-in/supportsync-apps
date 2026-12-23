@@ -1,5 +1,6 @@
 // Shared helpers for the billing services: settings, record access on the system's behalf,
 // control numbers and small conversions.
+import { licenseProblem } from '../workforce/logic.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -189,12 +190,14 @@ export async function staffFacts(ctx: Ctx, userId: unknown, onDate?: string | nu
     creds = await query<Row>(`select name, type, issue_date::text as issue_date, expiry_date::text as expiry_date, verification_status from o_staff_credential where agency_id = $1 and deleted_at is null and user_id = $2 and type in ('professional_license', 'certification')`, [ctx.agency.id, userId]);
   } catch { creds = []; }
   if (!creds.length) return { ...base, classification: manual, source: manual ? 'manual' : null, problem: null };
+  // The name on the license says whether it is a clinical one; whether it is valid on the day is the one answer every area uses.
   const inForce = (c: Row) => (!c.issue_date || c.issue_date <= day) && (!c.expiry_date || c.expiry_date >= day);
   const licenses = creds.filter((c) => c.type === 'professional_license' && CLINICAL_LICENSE.test(String(c.name ?? '')));
-  const goodLicense = licenses.find((c) => inForce(c) && c.verification_status === 'verified');
+  const invalid = (c: Row) => licenseProblem({ name: String(c.name), issued_on: c.issue_date as string | null, expires_on: c.expiry_date as string | null, verified: c.verification_status === 'verified' }, day);
+  const goodLicense = licenses.find((c) => !invalid(c));
   if (goodLicense) return { ...base, classification: 'clinical', source: 'license', problem: null };
   const current = licenses.find(inForce);
-  if (current) return { ...base, classification: null, source: 'license', problem: `${base.name}’s ${current.name} has not been verified, so the staff type on ${day} cannot be confirmed.` };
+  if (current) return { ...base, classification: null, source: 'license', problem: current.expiry_date ? `${base.name}’s ${current.name} has not been verified, so the staff type on ${day} cannot be confirmed.` : `The expiration date of ${base.name}’s ${current.name} is not on file, so the staff type on ${day} cannot be confirmed.` };
   const expired = licenses.find((c) => c.expiry_date && c.expiry_date < day);
   const cert = creds.find((c) => c.type === 'certification' && inForce(c));
   if (expired && !cert) return { ...base, classification: null, source: 'license', problem: `${base.name}’s ${expired.name} expired on ${expired.expiry_date}, before the date of service ${day}.` };

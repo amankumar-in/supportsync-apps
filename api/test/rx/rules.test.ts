@@ -43,7 +43,7 @@ describe('chart checks', () => {
 describe('DEA registration and license by location', () => {
   const site = { id: 's1', name: 'North office', state: 'CA' };
   const row = (over: Partial<Credential>): Credential => ({ id: 'c', type: 'dea', identifier: 'ZZ0000001', state: null, site_id: 's1', expiry_date: '2027-01-01', ...over });
-  const license = row({ type: 'professional_license', identifier: 'A1', state: 'CA', site_id: null });
+  const license = row({ type: 'professional_license', verification_status: 'verified', identifier: 'A1', state: 'CA', site_id: null });
   it('picks the pair that matches the location', () => {
     const found = credentialsFor([row({ identifier: 'OTHER', site_id: 's2' }), row({}), license], site, '2026-10-05');
     expect('dea' in found && found.dea.identifier).toBe('ZZ0000001');
@@ -53,6 +53,7 @@ describe('DEA registration and license by location', () => {
     expect(credentialsFor([row({ expiry_date: '2026-10-04' }), license], site, '2026-10-05')).toEqual({ problem: 'The DEA registration for North office has expired.' });
     expect(credentialsFor([row({ expiry_date: null }), license], site, '2026-10-05')).toMatchObject({ problem: expect.stringContaining('no expiration date') });
     expect(credentialsFor([row({})], site, '2026-10-05')).toEqual({ problem: 'No state license is on file for North office.' });
+    expect(credentialsFor([row({}), { ...license, name: 'ZZTEST license', verification_status: 'pending' }], site, '2026-10-05')).toEqual({ problem: 'ZZTEST license has not been verified.' });
   });
 });
 

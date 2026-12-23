@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { getPicklist } from '../../platform/registry.js';
-import { readableDay } from './logic.js';
+import { licenseProblem } from './logic.js';
 
 export type LicenseStanding = 'licensed' | 'waivered' | 'registered' | 'clinical_trainee';
 export interface License {
@@ -38,9 +38,7 @@ export async function licenseOf(ctx: Pick<Ctx, 'agency'>, userId: string, accept
     [(l) => !accepts.types || accepts.types.includes(l.type!), (l) => `${l.type_label} is not a license type that counts here.`],
     [(l) => l.standing !== null, (l) => `The standing of ${l.name} is not on file.`],
     [(l) => standings.includes(l.standing!), (l) => (l.full ? 'A full license does not count here.' : `${l.standing_label} is not a full license.`)],
-    [(l) => l.in_force !== null, (l) => `The expiration date of ${l.name} is not on file.`],
-    [(l) => l.in_force === true, (l) => (l.expires_on && l.expires_on < on ? `${l.name} expired on ${readableDay(l.expires_on)}.` : `${l.name} starts on ${readableDay(l.issued_on!)}.`)],
-    [(l) => l.verified, (l) => `${l.name} has not been verified.`],
+    [(l) => l.in_force !== null, (l) => licenseProblem(l, on)!], [(l) => l.in_force === true, (l) => licenseProblem(l, on)!], [(l) => l.verified, (l) => licenseProblem(l, on)!],
   ];
   let best = { passed: -1, problem: '' };
   for (const l of all) { const n = checks.findIndex(([ok]) => !ok(l)); if (n < 0) return { license: l, problem: null }; if (n > best.passed) best = { passed: n, problem: checks[n]![1](l) }; }

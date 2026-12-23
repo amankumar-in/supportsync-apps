@@ -48,7 +48,7 @@ const make = (object: string, data: Record<string, unknown>) => createRecord(pre
 
 for (const [who, type, name] of [[clinician, 'professional_license', 'LMFT license'], [careManager, 'certification', 'Community health worker certificate']] as const) {
   const has = await query(`select 1 from o_staff_credential where agency_id = $1 and user_id = $2 and deleted_at is null and type = $3`, [agency.id, who.user_id, type]);
-  if (!has.length) await make('staff_credential', { subject: 'staff', user_id: who.user_id, type, name, identifier: `ZZTEST-${type === 'certification' ? 'CHW' : 'LMFT'}-1`, issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified', verified_on: '2026-01-05', verification_source: 'Fictional record for the demo' });
+  if (!has.length) await make('staff_credential', { subject: 'staff', user_id: who.user_id, type, name, ...(type === 'professional_license' ? { license_type: 'lmft', license_standing: 'licensed' } : {}), identifier: `ZZTEST-${type === 'certification' ? 'CHW' : 'LMFT'}-1`, issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified', verified_on: '2026-01-05', verification_source: 'Fictional record for the demo' });
 }
 
 const [ecm] = await query<{ id: string }>(`select id from o_program where agency_id = $1 and deleted_at is null and type = 'ecm' order by created_at limit 1`, [agency.id]);

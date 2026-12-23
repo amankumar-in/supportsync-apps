@@ -9,7 +9,7 @@ import { DataTable } from '../../../platform/DataTable';
 
 interface Home {
   today: string; canManage: boolean; staff: { active: number; onboarding: number; leaving: number; no_supervisor: number };
-  credentials: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; pending_verification: number; current: number } | null;
+  credentials: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number } | null;
   screeningDue: number | null; openMatches: number | null; training: Record<string, number>; timeOff: { toDecide: number; upcoming: Array<{ id: string; user_id: string; name?: string; person?: string; type: string; start_date: string; end_date: string }> }; notConfirmed: string[];
 }
 
@@ -38,6 +38,7 @@ export function StaffHomePage() {
               <Figure value={h.credentials.due_30} label="Expire within 30 days" to="/workforce/credentials?state=due_30" alert />
               <Figure value={h.credentials.due_60 + h.credentials.due_90} label="Expire within 90 days" to="/workforce/credentials?state=due_90" />
               <Figure value={h.credentials.pending_verification} label="Pending verification" to="/workforce/credentials?state=pending_verification" />
+              <Figure value={h.credentials.incomplete} label="Incomplete licenses" to="/workforce/credentials?state=incomplete" alert />
               <Figure value={h.credentials.missing_evidence} label="Missing proof" to="/workforce/credentials?state=missing_evidence" />
               <Figure value={h.screeningDue} label="Exclusion checks due" to="/workforce/credentials?tab=screening" alert />
               <Figure value={h.openMatches} label="Possible matches to review" to="/workforce/credentials?tab=screening" alert />
