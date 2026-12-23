@@ -7,7 +7,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { receiveEmail as intakeEmail } from '../intake/mailbox.js';

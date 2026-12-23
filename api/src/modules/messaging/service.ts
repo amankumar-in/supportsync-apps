@@ -729,7 +729,7 @@ export function missingText(missing: string[]): string {
 }
 
 export interface SendInputBody {
-  /** Email only: the words and files stay here; the email carries a link. */ secure?: SecureInput; channel: Channel; body?: string; /** The words with their formatting (email). The plain words are made from it. */ doc?: unknown; cc?: CopyInput[]; bcc?: CopyInput[]; /** Staff looked: the files hold no health or identity details. Asked for when a file goes by email about a member. */ filesChecked?: boolean;
+  /** Email only: the words and files stay here; the email carries a link. */ secure?: SecureInput; channel: Channel; body?: string; /** The words with their formatting (email). The plain words are made from it. */ doc?: unknown; cc?: CopyInput[]; bcc?: CopyInput[]; /** Email: the team inbox whose name and reply address it goes out under, when not the conversation's own. */ fromQueueId?: string | null; /** Staff looked: the files hold no health or identity details. Asked for when a file goes by email about a member. */ filesChecked?: boolean;
   /** Waits the few seconds in which the person can take the message back. */ undo?: boolean; /** Leaves the conversation as it stands (a forward answers nobody). */ keepState?: boolean; draftId?: string | null; subject?: string | null; templateId?: string | null; purpose?: Purpose; participantId?: string | null; urgentReason?: string | null;
   attachments?: MessageRow['attachments']; scheduledAt?: string | null; thenStatus?: 'open' | 'pending' | 'closed' | null; /** Tells the person that a secure message waits. 'auto' uses what they agreed to: a text, else an email. */ promptBy?: 'auto' | 'sms' | 'email' | null; dryRun?: boolean;
 }
@@ -843,7 +843,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
         `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, meta, scheduled_at, next_attempt_at, created_by, created_at, cc, bcc, html)
          values ($1,$2,$3,$3,$4,$5,'queued','conversation',$6,$7,$8,'conversation',$9,$10,$11,$8,$12,$13,$14,$15) returning id`,
         [ctx.agency.id, input.channel, built.address, built.outside!.subject, built.outside!.body, threadId, person?.memberId ?? thread.member_id, ctx.user.id,
-          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: made ? built.outside!.body : body, staff_subject: made ? built.outside!.subject : subject, from_template: fromApprovedTemplate,
+          JSON.stringify({ ...(made ? { secret: true } : {}), message_id: row!.id, thread_id: threadId, ...(input.channel === 'email' && input.fromQueueId ? { from_queue: input.fromQueueId } : {}), person_object: person?.object ?? null, person_id: person?.id ?? null, purpose, staff_body: made ? built.outside!.body : body, staff_subject: made ? built.outside!.subject : subject, from_template: fromApprovedTemplate,
             urgent_reason: built.decision.urgentOverride ? input.urgentReason : undefined, signature, recheck: true, ...(answer ? { answer: true } : {}), ...(doc ? { doc } : {}), ...(signatureDoc ? { signature_doc: signatureDoc } : {}), ...(files.length && !made ? { files: files.map((f) => f.id) } : {}) }), sendAt, sendAt ?? undoUntil, at,
           JSON.stringify(cc.copies), JSON.stringify(bcc.copies), built.outside!.html ?? null]);
       await q(`update msg_message set outbox_id = $2 where id = $1`, [row!.id, outbox!.id]);
@@ -879,6 +879,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     else prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: thread.sensitive ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
   }
   const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', to leave later' : ''}` });
   return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, undoUntil, simulated, missing, usedFallbackLanguage, prompt, noNotice };
 }
 
@@ -945,6 +946,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   const thread = await threadFor(ctx, id, 'edit');
   const at = now();
   const actor = { id: ctx.user.id, name: ctx.user.name };
+  if (patch.assigneeId !== undefined && patch.assigneeId !== thread.assignee_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'conversation', recordId: id, summary: patch.assigneeId ? 'Changed who the conversation is assigned to' : 'Unassigned the conversation' });
   if (patch.spam !== undefined || patch.trash !== undefined || patch.blockSender) await moveFolder(ctx, thread, patch);
   const sets: string[] = []; const params: unknown[] = [id];
   const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };

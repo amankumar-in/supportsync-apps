@@ -161,7 +161,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   }
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const thread = channel === 'email' && typeof row.meta.thread_id === 'string' ? (await query<{ id: string; queue_id: string | null }>(`select id, queue_id from o_conversation where id = $1`, [row.meta.thread_id]))[0] : null; const agency = thread ? await loadAgency(row.agency_id) : null;
-  const sender = thread && agency ? await senderOf(agency, thread) : null;
+  const sender = thread && agency ? await senderOf(agency, typeof row.meta.from_queue === 'string' ? { id: thread.id, queue_id: row.meta.from_queue } : thread) : null;
   // The mail program of the reader puts this answer under the email it answers.
   const [last] = thread ? await query<{ key: string }>(`select meta->>'provider_id' as key from msg_message where thread_id = $1 and channel = 'email' and direction = 'in' and meta->>'provider_id' like '<%>' order by created_at desc limit 1`, [thread.id]) : [];
   const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};

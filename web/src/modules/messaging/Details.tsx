@@ -1,18 +1,44 @@
 // Side panel of a conversation: the conversation itself, who is on it, what the person allows, and linked records.
 import { App, Button, Drawer, Space } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput, UserInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Facts, Section, Status } from '../../ui/Page';
-import { type Bootstrap, errorText, type ThreadDetail } from './data';
-import { ContactPermissions } from './Permissions';
+import { type Bootstrap, errorText, type Thread, type ThreadDetail } from './data';
+import { ContactPermissions, useCommunicationLog } from './Permissions';
+import type { RecordRow } from '../../lib/types';
 
+const clock = (t: string) => { const [h = 0, m = 0] = t.split(':').map(Number); return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const KIND: Record<string, string> = { helper: 'Helper', unknown: 'Not matched' };
+/** What to know about the member while answering them: how to reach them safely, open tasks, what is booked, other conversations (COMM-068). */
+function AboutMember({ memberId, threadId }: { memberId: string; threadId: string }) {
+  const { can } = useMeta(); const log = useCommunicationLog('member', memberId, true); const rules = log.data?.rules;
+  const rows = (object: string) => ({ queryKey: ['messaging', 'about', object, memberId], enabled: can(`${object}.view`), queryFn: () => api<{ records: RecordRow[] }>(`/api/o/${object}?${new URLSearchParams({ 'f.member_id': memberId, pageSize: '100' })}`) });
+  const tasks = useQuery(rows('task')); const events = useQuery(rows('calendar_event'));
+  const threads = useQuery({ queryKey: ['messaging', 'threads', 'record', 'member', memberId, 'about'], queryFn: () => api<{ threads: Thread[] }>('/api/messaging/threads/query', { json: { memberId, pageSize: 6 } }) });
+  const [since] = useState(() => new Date(Date.now()).toISOString());
+  const open = (tasks.data?.records ?? []).filter((r) => r.status !== 'completed' && r.status !== 'canceled').slice(0, 5);
+  const soon = (events.data?.records ?? []).filter((r) => String(r.start_at ?? '') >= since && r.status !== 'canceled').sort((a, b) => String(a.start_at).localeCompare(String(b.start_at))).slice(0, 5);
+  const others = (threads.data?.threads ?? []).filter((x) => x.id !== threadId).slice(0, 5);
+  return (
+    <>
+      {rules && <Section title="Reaching the member"><Facts items={[
+        ['Safe phone', rules.safe_phone ?? 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave one'],
+        ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
+      ]} /></Section>}
+      <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && <li className="msg-quiet">No open tasks</li>}</ul></Section>
+      <Section title="Upcoming"><ul className="msg-people">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && <li className="msg-quiet">Nothing booked</li>}</ul></Section>
+      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?thread=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && <li className="msg-quiet">None</li>}</ul></Section>
+    </>
+  );
+}
+
 export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch }: { open: boolean; onClose: () => void; detail: ThreadDetail; boot: Bootstrap; onChanged: () => void; onPatch: (patch: Record<string, unknown>, done?: string) => Promise<void> }) {
   const { message } = App.useApp(); const { can, object: objectDef } = useMeta(); const canEdit = can('conversation.edit'); const t = detail.thread; const [follower, setFollower] = useState<string | undefined>();
   const call = async (run: () => Promise<unknown>, done: string) => { try { await run(); message.success(done); onChanged(); } catch (e) { message.error(errorText(e)); } };
@@ -31,6 +57,7 @@ export function DetailsDrawer({ open, onClose, detail, boot, onChanged, onPatch 
           {outside.length === 0 && <li className="msg-quiet">Nobody outside the agency</li>}
         </ul>
       </Section>
+      {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} />}
       {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
       <Section title="Followers">
         <ul className="msg-people">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>
