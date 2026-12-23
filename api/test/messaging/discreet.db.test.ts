@@ -57,6 +57,18 @@ describe.skipIf(!url)('discreet notifications', () => {
     }
     await put('optout_confirmation', 'sms', 'ZZTEST Harbor Recovery Clinic: You will not get more texts from us.'); expect((await deliver())[0]!.body).toBe('HRC: You will not get more texts from us.');
   });
+  it('keeps every email the product words itself free of care details, also for a member who asked for nothing', async () => {
+    await settings({ displayName: 'ZZTEST Harbor Team' }); const care = /therapy|anger|diabet|substance|HIV|recovery|methadone/i;
+    const words = (o: OutboundMessage) => [o.subject, o.body, o.html?.replaceAll(slug, ''), o.fromName, ...(o.attachments ?? []).map((x) => `${x.filename} ${x.content}`)].filter(Boolean).join('\n').replaceAll(slug, '');
+    const read = async (about: string) => { const all = await deliver(); expect(all.length, about).toBeGreaterThan(0); for (const o of all) if (o.channel === 'email') expect(words(o), about).not.toMatch(care); };
+    const m = await person(); const start = new Date('2026-12-28T20:00:00Z'); const { messageMember } = await import('../../src/modules/scheduling/notify.js');
+    const event = await make('calendar_event', { calendar_id: calendar, title: 'ZZTEST methadone and HIV therapy', kind: 'appointment', member_id: m.id, start_at: start.toISOString(), end_at: new Date(start.getTime() + 3_600_000).toISOString(), time_zone: 'America/Los_Angeles', description: 'ZZTEST diabetes follow up', status: 'scheduled' });
+    const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [event.id]); const [fresh] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+    for (const purpose of ['reminder', 'confirm', 'created', 'changed', 'cancelled'] as const) { expect(await messageMember(fresh, row, m.id, purpose, { channel: 'email' }), purpose).toMatchObject({ queued: true }); await read(`appointment ${purpose}`); }
+    // The fixed notices of the product: sign-in, secure message, member website, bills, records, signatures and forms send these words with a link.
+    for (const use of Object.keys(uses.SEND_USES) as Array<keyof typeof uses.SEND_USES>) if (uses.SEND_USES[use].neutral) { const x = await person(); const a = await send.sendToPerson({ agencyId, userId: null, to: { memberId: x.id }, channel: 'email', use }); if (a.sent) await read(use); }
+    await settings({ displayName: 'ZZTEST Harbor Recovery Clinic' });
+  });
   it('does not send words that would be lost: a conversation, a broadcast, a copy; the notice of a secure message and “Please call us” still go', async () => {
     const m = await person(); const { decide } = await import('../../src/modules/messaging/service.js'); const { loadPerson } = await import('../../src/modules/messaging/people.js'); const who = await loadPerson(agencyId, 'member', m.id); const input = { person: who, body: 'Can you come at three?', fromApprovedTemplate: true };
     for (const channel of ['sms', 'email'] as const) for (const more of [{}, { topic: 'notices' as const }]) { const d = await decide(ctx.agency, { ...input, ...more, channel, purpose: 'operational' }); expect(d.decision.outcome).toBe('block'); expect(d.decision.reasons).toEqual([expect.stringMatching(/its own words does not go by text or email/)]); expect(d.outside!.body).toBe(''); }
