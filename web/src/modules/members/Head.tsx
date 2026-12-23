@@ -4,7 +4,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Button, Tooltip } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { formatDate } from '../../lib/format';
+import { agencyToday, formatDate, formatPhone } from '../../lib/format';
+import { phoneNotes } from '../../lib/phone-note';
+import { count } from '../eligibility/shared';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -15,14 +17,32 @@ import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
 import { useCase } from './case';
+import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
+
+/** Young children are read in years, months and days. */
+function ageWords(born: string, today: string, years: number | null) {
+  if (years === null) return '';
+  if (years >= 6) return count(years, 'year');
+  const a = new Date(`${born.slice(0, 10)}T00:00:00Z`); const b = new Date(`${today}T00:00:00Z`);
+  let months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + b.getUTCMonth() - a.getUTCMonth();
+  if (b.getUTCDate() < a.getUTCDate()) months -= 1;
+  const from = new Date(Date.UTC(a.getUTCFullYear(), a.getUTCMonth() + months, a.getUTCDate()));
+  const days = Math.max(0, Math.round((b.getTime() - from.getTime()) / 86_400_000));
+  return [months >= 12 && count(Math.floor(months / 12), 'year'), months % 12 > 0 && count(months % 12, 'month'), count(days, 'day')].filter(Boolean).join(', ');
+}
 
 /** A flag a form sets is a short code such as fall_risk. */
 const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 function About({ member }: { member: RecordRow }) {
-  const { option, can } = useMeta();
+  const { option, can, personName } = useMeta();
+  const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
+  const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
+  // Coverage is left to the notice over the page, which reports it with the button that fixes it.
+  const holds = (current?.holds ?? []).filter((h) => h.kind !== 'Coverage');
+  const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
@@ -31,16 +51,21 @@ function About({ member }: { member: RecordRow }) {
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
   return (
     <span className="pg-who" role="group" aria-label="Member summary">
-      {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${age} ${age === 1 ? 'year' : 'years'}`}</span> : <span>No date of birth</span>}
+      {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
+      {Boolean(member.number) && <span>{String(member.number)}</span>}
+      {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
       {allergies && (allergies.list.length > 0
         ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Boolean(member.safety_hold) && <Tooltip title={String(member.safety_notes ?? 'No messages are sent to this member.')}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Tooltip>}
+      {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
       {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
       {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
       {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
       {Boolean(member.interpreter_needed) && <span>{member.spoken_language ? `${label('language', member.spoken_language)}, interpreter` : 'Interpreter needed'}</span>}
       {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
+      {ep && <span>{[episode?._labels?.program_id, label('episode_stage', ep.stage)].filter(Boolean).join(', ')}</span>}
+      {manager && <span>Care manager {personName(manager)}</span>}
       {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
     </span>
   );
@@ -91,5 +116,5 @@ function Standing({ member }: { member: RecordRow }) {
 const Photo = ({ member }: { member: RecordRow }) => <MemberPhoto member={member} canEdit={useMeta().can('member.edit')} />;
 
 export const memberHead = (member: RecordRow): RecordHead => ({
-  photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
+  shown: ['number', 'phone', 'care_manager_id'], facts: <MemberCoverageFacts member={member} />, photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
 });

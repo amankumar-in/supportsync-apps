@@ -70,6 +70,23 @@ describe.skipIf(!url)('member record', () => {
     expect(def.fields.map((f) => f.key)).toContain('ssn');
   });
 
+  it('says why an address or number is confidential, and keeps who marked it', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Quiet', street: '1 Fictional Way' }));
+    await expect(engine.updateRecord(admin, 'member', m.id, { confidential_address: true })).rejects.toThrow('why it is confidential');
+    const marked = await engine.updateRecord(admin, 'member', m.id, { confidential_address: true, confidential_reason: 'Asked by the member' });
+    expect(marked).toMatchObject({ confidential_by: admin.user.id });
+    expect(marked.confidential_on).toBeTruthy();
+    const cleared = await engine.updateRecord(admin, 'member', m.id, { confidential_address: false });
+    expect(cleared).toMatchObject({ confidential_reason: null, confidential_by: null, confidential_on: null });
+  });
+
+  it('keeps the dates another address was used, in order', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Dates' }));
+    await expect(engine.createRecord(admin, 'member_address', { member_id: m.id, contact_name: 'ZZTEST Friend', used_from: '2027-02-01', used_until: '2027-01-01' })).rejects.toThrow('cannot be before');
+    const kept = await engine.createRecord(admin, 'member_address', { member_id: m.id, contact_name: 'ZZTEST Friend', used_from: '2027-01-01', ok_voicemail: false });
+    expect(kept).toMatchObject({ ok_voicemail: false });
+  });
+
   it('takes an address’s person from Family and helpers, and follows a corrected phone', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Sister' }));
     const sis = await engine.createRecord(admin, 'member_contact', { member_id: m.id, first_name: 'Zztest', last_name: 'Ana', relationship: 'sibling', phone: '8055550144' });

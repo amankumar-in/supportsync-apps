@@ -5,6 +5,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-full { width: 100%; }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
+.ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
 .ss-tight { margin-bottom: 8px; }
@@ -618,3 +619,16 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* A strip of choices wider than the screen scrolls by itself, not the page. */
 .ss-app .ant-segmented { max-width: 100%; overflow-x: auto; }
+
+/* Everything pressed on a phone is at least 32 pixels: the clear mark in a field and the month arrows of the calendar (design rules §10). */
+@media (max-width: 600px) {
+  .ant-picker .ant-picker-clear, .ant-select .ant-select-clear { display: inline-flex; align-items: center; justify-content: center; min-width: var(--ss-32); min-height: var(--ss-32); }
+  .ant-picker-dropdown .ant-picker-header > button { width: var(--ss-32); height: var(--ss-32); min-width: var(--ss-32); }
+  .ant-switch:not(.ant-switch-small) { height: var(--ss-32); line-height: var(--ss-32); min-width: calc(var(--ss-48) + var(--ss-16)); }
+  .ant-switch:not(.ant-switch-small) .ant-switch-handle { width: calc(var(--ss-32) - var(--ss-4)); height: calc(var(--ss-32) - var(--ss-4)); }
+  .ant-switch:not(.ant-switch-small) .ant-switch-handle::before { border-radius: 50%; }
+  .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-handle { inset-inline-start: calc(100% - var(--ss-32) + var(--ss-2, 2px)); }
+  .ant-switch:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-32) var(--ss-8); }
+  .ant-switch.ant-switch-checked:not(.ant-switch-small) .ant-switch-inner { padding-inline: var(--ss-8) var(--ss-32); }
+  .ant-switch .ant-switch-inner :is(.ant-switch-inner-checked, .ant-switch-inner-unchecked) { line-height: var(--ss-32); }
+}

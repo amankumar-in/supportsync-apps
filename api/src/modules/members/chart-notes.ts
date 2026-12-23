@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { memberReach, addressLines } from './contact-use.js';
 import { createRecord, deleteRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 
 defineAction({
@@ -50,6 +51,15 @@ defineAction({
       if (!linked) throw badRequest('File the picture on this member first.');
     }
     return { member: await updateRecord(ctx, 'member', i.member_id, { photo_id: i.document_id }) };
+  },
+});
+
+defineAction({
+  name: 'get_print_contact', title: 'Get the contact details that may be printed', effect: 'read', permission: ['member.view'], description: 'The address and phone numbers of one member that may stand on paper: a confidential address or number and a safety hold are left out, with the reason.',
+  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.') }),
+  run: async (ctx, i) => {
+    const reach = memberReach(await getRecord(ctx, 'member', i.member_id), 'print');
+    return { address: reach.address ? addressLines(reach.address).join(', ') : null, address_why: reach.addressWhy ?? null, phone: reach.phone, phone_alt: reach.phoneAlt, phone_why: reach.phoneWhy ?? null };
   },
 });
 

@@ -201,7 +201,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     head: parts.find((p) => p.head)?.head,
   };
   const own = extra.head;
-  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status'].includes(f!.key))).slice(0, 5);
+  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status', ...(own.shown ?? [])].includes(f!.key))).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
   const sub = searchParams.get('sub'); const layout = layoutFor(object);
@@ -262,7 +262,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       <Columns side={(
         <>
           {/* A fact stands once: the Details tab already lists these. */}
-          {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} /></Side>}
+          {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>

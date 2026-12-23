@@ -42,6 +42,9 @@ list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', '
 // ----- Members -----
 list('gender', 'Gender identity', ['Female', 'Male', 'Transgender female', 'Transgender male', 'Non-binary', 'Another gender', 'Declined to answer']);
 list('sex_at_birth', 'Sex assigned at birth', [c('F', 'Female'), c('M', 'Male'), c('U', 'Unknown')], true);
+list('name_prefix', 'Name prefix', ['Mr.', 'Mrs.', 'Ms.', 'Mx.', 'Dr.']);
+list('sexual_orientation', 'Sexual orientation', ['Straight or heterosexual', 'Lesbian or gay', 'Bisexual', 'Another orientation', 'Do not know', 'Declined to answer']);
+list('marital_status', 'Marital status', ['Never married', 'Married', 'Domestic partner', 'Separated', 'Divorced', 'Widowed', 'Declined to answer']);
 list('pronouns', 'Pronouns', ['She/her', 'He/him', 'They/them', 'Other', 'Declined to answer']);
 list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Pacific Islander', 'White', 'Other', 'Declined to answer']);
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);

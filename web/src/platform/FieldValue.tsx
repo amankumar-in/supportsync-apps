@@ -1,3 +1,4 @@
+import { phoneNotes } from '../lib/phone-note';
 import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
@@ -46,7 +47,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
-    case 'phone': return <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+    case 'phone': {
+      const link = <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+      const notes = phoneNotes(record, field.key);
+      return notes.length ? <span>{link} <span className="ss-phone-note">{notes.join(', ')}</span></span> : link;
+    }
     case 'url': return <a href={String(value)} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{String(value).replace(/^https?:\/\//, '')}</a>;
     case 'textarea':
     case 'richtext':
