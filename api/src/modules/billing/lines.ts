@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { priorClaims } from '../migration/project.js';
 import { agencyHas } from '../platform-console/entitlements.js';
 import { addressFor, benefitLimits } from '../benefits/service.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
@@ -354,6 +355,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const sameCode = (o: Row) => lineCode(o) === keyCode && modifiersOf(o).sort().join(',') === [...modifiers].sort().join(',');
   // The later of two identical charges is the one held; the first stays as it is.
   const duplicates = sameDay.filter(sameCode).filter((o) => o.claim_id || new Date(o.created_at) < new Date(line.created_at as string) || (String(o.created_at) === String(line.created_at) && String(o.number) < String(line.number))).map((o) => String(o.number));
+  // A claim the agency already sent from its old system counts as well.
+  duplicates.push(...(await priorClaims(ctx.agency.id, { member_id: String(line.member_id), service_date: String(isoDate(date)), service_code: String(keyCode ?? ''), modifiers, rendering_user_id: (line.rendering_user_id as string) ?? null })).map((c) => `${c.number} (prior system${c.payer_claim_number ? `, payer claim ${c.payer_claim_number}` : ''})`));
   const overlaps = sameDay.filter((o) => o.program_id && line.program_id && o.program_id !== line.program_id && timesOverlap((line.start_time as string) ?? null, (line.end_time as string) ?? null, o.start_time ?? null, o.end_time ?? null)).map((o) => String(o.number));
   const otherUnitsSameDay = sameDay.filter(sameCode).reduce((sum, o) => sum + n(o.units), 0);
   const monthRows = rate?.max_units_per_month != null ? await query<{ used: number }>(
