@@ -1,6 +1,6 @@
 // The new question types and branch rules of the form engine. No database.
 import { describe, expect, it } from 'vitest';
-import { applyMask, checkDefinition, evaluateForm, logicReport, maskFits, pipe, type FormDefinition, type FormField } from '../../src/modules/clinical/forms-eval.js';
+import { applyMask, checkDefinition, evaluateForm, logicReport, maskFits, pipe, type FormDefinition, type FormField, displayValue } from '../../src/modules/clinical/forms-eval.js';
 
 const def = (fields: FormField[], more: Partial<FormDefinition> = {}): FormDefinition => ({ schema: 1, key: 'zz', title: 'ZZTEST', languages: ['en'], pages: [{ key: 'p1', sections: [{ key: 's1', fields }] }], ...more });
 const yes = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
@@ -37,5 +37,20 @@ describe('form engine', () => {
     const r = logicReport(d);
     expect(r.unreachable.map((u) => u.key)).toContain('c'); expect(r.loops.length).toBe(1);
     expect(pipe('Hi {{member.first_name}}, {{member.ssn}} {{b}}', d, { b: 'x' }, { member: { first_name: 'ZZ', ssn: '1' } })).toBe('Hi ZZ, ___ x');
+  });
+});
+
+describe('values read the way the product writes them', () => {
+  const field = (type: string) => ({ key: 'x', type, label: 'X' }) as Parameters<typeof displayValue>[0];
+  it('writes dates, times, numbers, money and phones in words, in the form’s language', () => {
+    expect(displayValue(field('date'), '2026-12-30')).toBe('Dec 30, 2026');
+    expect(displayValue(field('date'), '2026-12-30', 'es')).toBe('30 dic 2026');
+    expect(displayValue(field('time'), '14:05')).toBe('2:05 PM');
+    expect(displayValue(field('datetime'), '2026-01-02T09:00')).toBe('Jan 2, 2026 9:00 AM');
+    expect(displayValue(field('date_range'), { from: '2026-01-02', to: '2026-02-03' })).toBe('Jan 2, 2026 – Feb 3, 2026');
+    expect(displayValue(field('number'), 12500)).toBe('12,500');
+    expect(displayValue(field('currency'), 1234.5)).toBe('$1,234.50');
+    expect(displayValue(field('phone'), '8055550101')).toBe('(805) 555-0101');
+    expect(displayValue(field('yes_no'), 'yes', 'es')).toBe('Sí');
   });
 });

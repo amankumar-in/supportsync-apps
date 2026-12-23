@@ -117,7 +117,7 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
   return (
     <div className="cl-fill">
       <Progress percent={percent} size="small" showInfo={false} aria-label={`${percent}%`} />
-      <div className="cl-fill-state" role="status" aria-live="polite">{state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US')}`}{oneByOne && !review && steps.length > 1 && ` · ${at + 1} ${t.step} ${steps.length}`}</div>
+      <div className="cl-fill-state" role="status" aria-live="polite">{state === 'saving' ? t.saving : state === 'offline' ? t.offline : t.saved}{view.expiresAt && ` · ${t.expires} ${new Date(view.expiresAt).toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`}{oneByOne && !review && steps.length > 1 && ` · ${at + 1} ${t.step} ${steps.length}`}</div>
       <Notice of={[
         problem && { tone: 'bad', title: problem },
         showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },

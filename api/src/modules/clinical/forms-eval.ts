@@ -1058,6 +1058,22 @@ export function planWriteback(def: FormDefinition, values: Answers, current: Rec
 // Print / PDF payload
 // ---------------------------------------------------------------------------------------------
 
+// How a value reads: dates, times and numbers as the rest of the product writes them, in the form's language. What is stored stays as it was.
+const localeOf = (lang: Lang) => (lang === 'es' ? 'es-US' : 'en-US');
+/** A plain date is read as written, never shifted by a time zone. Anything that is not a date is left as it is. */
+export function dayWords(value: unknown, lang: Lang = 'en'): string {
+  const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(String(value ?? ''));
+  return m ? new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).toLocaleDateString(localeOf(lang), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : String(value ?? '');
+}
+export function clockWords(value: unknown): string {
+  const m = /^(\d{1,2}):(\d\d)/.exec(String(value ?? ''));
+  return m ? `${((Number(m[1]) + 11) % 12) + 1}:${m[2]} ${Number(m[1]) < 12 ? 'AM' : 'PM'}` : String(value ?? '');
+}
+/** A moment the system stamped, on California's clock. */
+const momentWords = (value: unknown, lang: Lang) => { const at = new Date(String(value)); return Number.isNaN(at.getTime()) ? String(value) : at.toLocaleString(localeOf(lang), { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }); };
+const numberWords = (value: unknown, lang: Lang) => { const n = Number(value); return value === '' || !Number.isFinite(n) ? String(value) : n.toLocaleString(localeOf(lang), { maximumFractionDigits: 10 }); };
+const phoneWords = (value: unknown) => { const d = String(value).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(value); };
+
 export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'): string {
   if (isEmpty(value)) return '';
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
@@ -1065,9 +1081,15 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'yes_no': return normalizeYesNo(value) === 'yes' ? (lang === 'es' ? 'Sí' : 'Yes') : 'No';
     case 'ranking': return (value as unknown[]).map((v, i) => `${i + 1}. ${optionLabel(v)}`).join('; ');
     case 'person_name': { const p = value as Record<string, unknown>; return [p.prefix, p.first, p.middle, p.last, p.suffix].filter((x) => !isEmpty(x)).join(' '); }
-    case 'date_range': { const r = value as Record<string, unknown>; return `${r.from ?? ''} – ${r.to ?? ''}`; }
-    case 'datetime': return String(value).replace('T', ' ').slice(0, 16);
-    case 'currency': { const n = toNum(value); return n === null ? String(value) : `$${n.toFixed(2)}`; }
+    case 'date': return dayWords(value, lang);
+    case 'time': return clockWords(value);
+    case 'date_range': { const r = value as Record<string, unknown>; return `${dayWords(r.from, lang)} – ${dayWords(r.to, lang)}`; }
+    case 'datetime': { const [day, time] = String(value).split('T'); return time ? `${dayWords(day, lang)} ${clockWords(time)}` : dayWords(day, lang); }
+    case 'timestamp': return momentWords(value, lang);
+    case 'phone': return phoneWords(value);
+    case 'number': return numberWords(value, lang);
+    case 'calculated': return typeof value === 'number' ? numberWords(value, lang) : /^\d{4}-\d\d-\d\d$/.test(String(value)) ? dayWords(value, lang) : String(value);
+    case 'currency': { const n = toNum(value); return n === null ? String(value) : n.toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
     case 'terms': return value === 'accepted' ? (lang === 'es' ? 'Aceptado' : 'Accepted') : '';
     case 'body_map': return (value as BodyMark[]).map((m, i) => `${i + 1}. ${m.side}${m.note ? `: ${m.note}` : ''}`).join('; ');
     case 'grid': return (field.rows ?? []).map((r) => {
@@ -1081,7 +1103,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
     case 'matrix': return (field.rows ?? []).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
     case 'table': return (value as Array<Record<string, unknown>>).map((row, i) => `${i + 1}. ${(field.columns ?? []).map((c) => `${tr(c.label, lang)}: ${displayValue(c, row[c.key], lang) || '—'}`).join(', ')}`).join('\n');
     case 'address': { const a = value as Record<string, unknown>; return [a.street, a.unit, a.city, a.state, a.zip].filter((x) => !isEmpty(x)).join(', '); }
-    case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${String(s.signedAt)})` : ''}`; }
+    case 'signature': { const s = value as Record<string, unknown>; return `${s.name ?? ''}${s.signedAt ? ` (${momentWords(s.signedAt, lang)})` : ''}`; }
     case 'file': return (value as Array<Record<string, unknown>>).map((f) => String(f.name ?? f.id ?? '')).join('; ');
     case 'lookup': return typeof value === 'object' ? String((value as Record<string, unknown>).name ?? (value as Record<string, unknown>).id ?? '') : String(value);
     default: return String(value);

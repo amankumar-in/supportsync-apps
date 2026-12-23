@@ -99,7 +99,9 @@ export async function exportResults(ctx: Ctx, formId: string, q: ResultsQuery & 
   const rows = await rowsOf(ctx, formId, q);
   const answers = await answersOf(ctx, rows);
   const sensitive = ctx.can('phi.sensitive');
-  const cell = (f: FormField, v: unknown) => (isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : q.values === 'labels' ? displayValue(f, v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
+  // A file of data: choices read as their labels, while dates and numbers stay in the form a spreadsheet can sort and add up.
+  const AS_STORED = ['date', 'time', 'datetime', 'timestamp', 'number', 'currency'];
+  const cell = (f: FormField, v: unknown) => (isEmpty(v) ? '' : f.sensitive && !sensitive ? 'Restricted' : q.values === 'labels' && !AS_STORED.includes(f.type) ? displayValue(f, v) : typeof v === 'object' ? JSON.stringify(v) : String(v));
   const table = [
     ['Form number', 'Member', 'Date given', 'Status', 'Version', 'Score', ...fields.map((f) => (q.values === 'labels' ? tr(f.label, 'en') || f.key : f.key))],
     ...rows.map((r) => [String(r.number), String((r._labels as Record<string, string> | undefined)?.member_id ?? ''), String(r.administered_on ?? '').slice(0, 10), String(r.status), String(r.version), r.total_score == null ? '' : String(r.total_score), ...fields.map((f) => cell(f, answers.get(r.id)?.[f.key]))]),

@@ -5,7 +5,7 @@ import { App, Button, Input, Popover, Select, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, download } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
+import { formatDate, formatNumber } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import type { Filter } from '../../../lib/types';
@@ -135,7 +135,7 @@ function OneForm({ formId, name, choose }: { formId: string; name?: string; choo
         <Loadable query={summary}>
           {(d) => (d.total === 0 ? <Nothing title="No completed responses" /> : <>{d.questions.filter((x) => x.kind !== 'text').map((x) => (
             <Section key={x.key} title={x.label}>
-              {x.kind === 'number' ? <p>{x.average === undefined ? 'Not answered' : `Average ${x.average} · lowest ${x.min} · highest ${x.max}`} · {x.answered} answered</p>
+              {x.kind === 'number' ? <p>{x.average === undefined ? 'Not answered' : `Average ${formatNumber(x.average)} · lowest ${formatNumber(x.min)} · highest ${formatNumber(x.max)}`} · {x.answered} answered</p>
                 : <><Chart kind="bar" whole height={Math.max(120, (x.counts?.length ?? 1) * 36)} words={(n) => `${n} ${n === 1 ? 'response' : 'responses'}`} short={(n) => String(n)} points={(x.counts ?? []).map((c) => ({ x: c.label, y: c.n, series: 'Responses' }))} /><p>{x.answered} answered</p></>}
             </Section>
           ))}</>)}

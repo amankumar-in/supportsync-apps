@@ -13,8 +13,7 @@ import { createRecord, getRecord, listRecords, updateRecord } from '../../platfo
 import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
-  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
-} from './forms-eval.js';
+  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
@@ -673,8 +672,8 @@ export async function printResponse(ctx: Ctx, id: string) {
   return buildPrintPayload(def, evaluation, {
     lang, version: Number(response.version), watermark: response.practice_mode ? 'NOT FOR REFERRAL' : response.status === 'draft' ? 'DRAFT' : null, hideSensitive: !ctx.can('phi.sensitive'),
     header: [
-      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: String(member.date_of_birth ?? '') }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
-      { label: 'Date given', value: String(response.administered_on ?? '') }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
+      { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
+      { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
     ],
     signatures: response.signed_at ? [{ role: 'Signed by', name: String(response.signer_name ?? ''), credentials: (response.signer_credentials as string | null) ?? null, signedAt: new Date(response.signed_at as string).toISOString() }] : [],
     amendments: ((response.amendments ?? []) as Amendment[]).map((a) => ({ at: a.at, by: a.by_name, reason: a.reason, text: a.text })),
