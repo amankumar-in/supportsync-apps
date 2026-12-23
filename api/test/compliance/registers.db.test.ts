@@ -142,7 +142,7 @@ describe.skipIf(!url)('compliance registers', () => {
   });
 
   it('counts in a report only the rows the reader could open in a list', async () => {
-    const { runReport } = await import('../../src/modules/reports/run.js'); const { normalizeDefinition } = await import('../../src/modules/reports/library.js');
+    const { runReport } = await import('../../src/modules/reports/run.js'); const { normalizeDefinition } = await import('../../src/modules/reports/library-parts.js');
     const total = async (ctx: Ctx, object: string) => { const r = await runReport({ ...ctx, can: (p: string) => ctx.can(p) || p.endsWith('.view') } as Ctx, normalizeDefinition({ object, rows: [], measures: [{ id: 'count', fn: 'count' }] } as never), { details: false }); return r.rows.find((x) => x.total)!.cells.total!.v[0]; };
     const [all] = await db.query<{ n: number; mine: number }>(`select count(*)::int as n, count(*) filter (where subject_user_id is distinct from $2)::int as mine from o_grievance where agency_id = $1 and deleted_at is null`, [agencyId, officer.user.id]);
     expect(all!.n).toBeGreaterThan(all!.mine);

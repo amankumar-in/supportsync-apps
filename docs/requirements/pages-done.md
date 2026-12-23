@@ -5,7 +5,6 @@ A page stands here only when it and everything that opens on it follow `docs/des
 
 | Page | Finished | Opened (web, phone) | Notes |
 | --- | --- | --- | --- |
-| `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
@@ -26,3 +25,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
 
+| `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |

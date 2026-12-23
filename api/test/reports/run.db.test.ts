@@ -21,7 +21,7 @@ describe.skipIf(!url)('reports with a database', () => {
   let db: typeof import('../../src/db/client.js');
   let engine: typeof import('../../src/platform/engine.js');
   let run: typeof import('../../src/modules/reports/run.js');
-  let library: typeof import('../../src/modules/reports/library.js');
+  let library: typeof import('../../src/modules/reports/library.js') & typeof import('../../src/modules/reports/library-parts.js');
   let store: typeof import('../../src/modules/reports/store.js');
   let service: typeof import('../../src/modules/reports/service.js');
   let admin: Ctx;
@@ -59,7 +59,7 @@ describe.skipIf(!url)('reports with a database', () => {
     engine = await import('../../src/platform/engine.js');
     store = await import('../../src/modules/reports/store.js');
     run = await import('../../src/modules/reports/run.js');
-    library = await import('../../src/modules/reports/library.js');
+    library = { ...(await import('../../src/modules/reports/library.js')), ...(await import('../../src/modules/reports/library-parts.js')) };
     service = await import('../../src/modules/reports/service.js');
     const { runMigrations } = await import('../../src/db/migrate.js');
     const { syncObjectTables } = await import('../../src/platform/ddl.js');
@@ -372,11 +372,13 @@ describe.skipIf(!url)('reports with a database', () => {
   });
 
   it('runs every ready-made report without an error', async () => {
+    const wrong: string[] = [];
     for (const item of library.LIBRARY_REPORTS) {
-      const result = await run.runReport(admin, item.definition, { fiscalStart: 7 });
-      if (result.missing) expect(result.missing.message).toMatch(/needs the/);
-      else expect(result.rows.length, item.key).toBeGreaterThan(0);
+      const result = await run.runReport(admin, item.definition, { fiscalStart: 7 }).catch((error: Error) => error);
+      if (result instanceof Error) wrong.push(`${item.key}: ${result.message}`);
+      else if (result.missing ? !/needs the/.test(result.missing.message) : !result.rows.length || result.warnings.length) wrong.push(`${item.key}: ${result.missing?.message ?? (result.warnings.join(' ') || 'no rows')}`);
     }
+    expect(wrong).toEqual([]);
   });
 
   it('installs the ready-made library once, wires dashboards to its reports and gives each role a home', async () => {

@@ -3,7 +3,7 @@
 import type { Grain } from './period.js';
 
 export type ValueFormat = 'number' | 'currency' | 'percent' | 'days' | 'date' | 'text';
-export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'formula';
+export type MeasureFn = 'count' | 'count_distinct' | 'sum' | 'avg' | 'min' | 'max' | 'median' | 'p90' | 'formula';
 export type ChartType = 'table' | 'pivot' | 'bar' | 'column' | 'stacked_bar' | 'stacked_column' | 'line' | 'area' | 'pie' | 'donut' | 'funnel' | 'scatter' | 'gauge' | 'metric' | 'heatmap';
 
 /**

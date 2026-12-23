@@ -10,12 +10,12 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifRefused } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { agencyPicklists } from '../../platform/engine.js';
 import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
-import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library.js';
+import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
 import { namedRange, previousRange, todayIn } from './period.js';
+import { reportPicklists } from './sources.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
 import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
 import { ctxForUser, getDashboard, getReport, getSettings, notify, queueEmail, type DashboardRow, type ReportRow } from './store.js';
@@ -90,8 +90,8 @@ async function peopleMap(agencyId: string) {
 async function metaFor(ctx: Ctx, title: string, description: string | null, def: ReportDefinition | null, result: ReportResult | null, period: string | null, extraNotes: string[] = []): Promise<ExportMeta> {
   const filters: string[] = [];
   if (def && def.object !== 'pack') {
-    const [objects, picklists, people] = await Promise.all([loadObjects(ctx), agencyPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
-    filters.push(...describeFilters(def, objects, new Map(picklists.map((p) => [p.key, p.options])), people));
+    const [objects, picklists, people] = await Promise.all([loadObjects(ctx), reportPicklists(ctx.agency.id), peopleMap(ctx.agency.id)]);
+    filters.push(...describeFilters(def, objects, picklists, people));
   }
   if (period) filters.push(`Period: ${period}`);
   const notes = [...extraNotes];

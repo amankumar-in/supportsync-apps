@@ -13,7 +13,8 @@ import { agencyPicklists } from '../../platform/engine.js';
 import { seesAll } from './audience.js';
 import { filterWords } from './export.js';
 import { formulaRefs, parseFormula, type Node } from './formula.js';
-import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library.js';
+import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
+import { reportPicklists } from './sources.js';
 import { loadObjects, runReport } from './run.js';
 import type { CalcSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
@@ -88,7 +89,7 @@ export const metricReport = (m: Metric): ReportDefinition => normalizeDefinition
 
 export interface Counted { id: string; label: string; what: string; only: string[]; top?: { label: string; only: string[] }; out_of?: { label: string; only: string[] }; metric?: { key: string; name: string; version: number; basis: Basis; basis_label: string; source: string | null; means: string; newer: boolean } }
 export interface HowCounted { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
-const FN: Record<string, string> = { count: 'Number', count_distinct: 'Different', sum: 'Total', avg: 'Average', median: 'Median', min: 'Lowest or first', max: 'Highest or last' };
+const FN: Record<string, string> = { count: 'Number', count_distinct: 'Different', sum: 'Total', avg: 'Average', median: 'Median', p90: '90th percentile', min: 'Lowest or first', max: 'Highest or last' };
 const ratio = (node: Node): { top: string; bottom: string } | null => {
   if (node.kind !== 'binary') return null;
   if (node.op === '/' && node.right.kind === 'ref' && node.left.kind === 'ref') return { top: node.left.name, bottom: node.right.name };
@@ -98,7 +99,7 @@ const ratio = (node: Node): { top: string; bottom: string } | null => {
 /** How the numbers of a report come about, read from its definition, so that the words and the numbers can't drift apart. */
 export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: string | null, audience = 'internal'): Promise<HowCounted> {
   const objects = await loadObjects(ctx); const root = objects.get(def.object); if (!root) throw badRequest('This report reads records that are not available.');
-  const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options])); const people = new Map((await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((u) => [u.id, u.name]));
+  const lists = await reportPicklists(ctx.agency.id, objects); const people = new Map((await query<{ id: string; name: string }>(`select u.id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1`, [ctx.agency.id])).map((u) => [u.id, u.name]));
   const words = filterWords(def, objects, lists, people); const metrics = new Map((await allMetrics(ctx.agency.id)).map((m) => [m.key, m])); const byId = new Map(def.measures.map((m) => [m.id, m]));
   const fieldName = (ref: string | undefined): string => {
     if (!ref) return root.plural; if (ref.startsWith('calc:')) return def.calcs.find((c) => c.id === ref.slice(5))?.label ?? 'Calculated column'; if (ref.startsWith('rel:')) return def.related?.find((r) => r.id === ref.slice(4))?.label ?? 'Related records';

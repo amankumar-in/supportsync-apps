@@ -16,8 +16,10 @@ import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
 import { FUNCTIONS, parseFormula } from '../modules/reports/formula.js';
-import { ensureLibrary, installLibrary, libraryCatalog, normalizeDefinition } from '../modules/reports/library.js';
+import { ensureLibrary, installLibrary, libraryCatalog } from '../modules/reports/library.js';
+import { normalizeDefinition } from '../modules/reports/library-parts.js';
 import { todayIn } from '../modules/reports/period.js';
+import { mayRead, sourcesFor } from '../modules/reports/sources.js';
 import { dashboardField, loadObjects, runReport } from '../modules/reports/run.js';
 import { describeSchedule, isValidTimezone, nextRun, type ScheduleSpec } from '../modules/reports/schedule.js';
 import {
@@ -47,7 +49,7 @@ const definitionSchema = z.object({
   rows: z.array(group).max(3, 'A report can group rows by three fields at most.').default([]),
   cols: z.array(group).max(2, 'A report can group columns by two fields at most.').default([]),
   measures: z.array(z.object({
-    id, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median', 'formula']), field: ref.optional(), formula: z.string().max(2000).optional(), label: z.string().max(80).optional(),
+    id, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median', 'p90', 'formula']), field: ref.optional(), formula: z.string().max(2000).optional(), label: z.string().max(80).optional(),
     format: format.optional(), decimals: z.number().int().min(0).max(4).optional(), filters: z.array(filter).max(10).optional(), show: z.enum(['value', 'pct_row', 'pct_col', 'pct_total']).optional(), metric: z.object({ key: z.string().max(80), version: z.number().int().min(1) }).optional(),
   })).max(12).default([]),
   calcs: z.array(z.object({ id, label: z.string().min(1).max(80), formula: z.string().min(1).max(2000), format: format.optional(), decimals: z.number().int().min(0).max(4).optional() })).max(20).default([]),
@@ -140,7 +142,7 @@ async function fiscal(ctx: Ctx) { return (await getSettings(ctx.agency.id)).fisc
 /** A dashboard as this person can read it: a widget about records their role may not see is left out, not shown as an error. */
 async function forReader(ctx: Ctx, d: DashboardDefinition): Promise<DashboardDefinition> {
   const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, case when audience = 'totals' then null else definition->>'object' end as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
-  return { ...d, widgets: d.widgets.filter((w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || ctx.can(`${object}.view`); }) };
+  return { ...d, widgets: d.widgets.filter((w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || mayRead(ctx, object); }) };
 }
 
 export async function reportRoutes(app: FastifyInstance) {
@@ -172,7 +174,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
     const settings = await getSettings(ctx.agency.id);
-    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside };
+    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE, outside: settings.outside, sources: await sourcesFor(ctx) };
   });
   app.put('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);

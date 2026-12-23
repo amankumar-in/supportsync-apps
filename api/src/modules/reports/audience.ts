@@ -9,6 +9,7 @@ import { badRequest } from '../../lib/errors.js';
 import type { ResolvedObject } from '../../platform/engine.js';
 import { formulaRefs, parseFormula } from './formula.js';
 import type { ReportDefinition, ReportFilter } from './types.js';
+import { mayRead } from './sources.js';
 
 export const AUDIENCES = ['internal', 'totals', 'outside'] as const;
 export type Audience = (typeof AUDIENCES)[number];
@@ -36,7 +37,7 @@ export function objectsRead(def: ReportDefinition, objects: Map<string, Resolved
 
 /** Whether this person may open every record behind the report. */
 export function seesAll(ctx: Ctx, def: ReportDefinition, objects: Map<string, ResolvedObject>): boolean {
-  return ctx.role.record_access === 'all' && [...objectsRead(def, objects)].every((key) => ctx.can(`${key}.view`));
+  return ctx.role.record_access === 'all' && [...objectsRead(def, objects)].every((key) => mayRead(ctx, key));
 }
 
 /** What a report cannot hold when its readers may not see the records. The rest (names, days of birth) is refused where the groups are built. */

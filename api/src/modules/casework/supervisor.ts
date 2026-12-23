@@ -25,7 +25,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
     list(`select e.id from ${open} and e.care_manager_id is null`),
     // In outreach, assigned more than 7 days ago, and no attempt in the last 7 days.
     list(`select e.id from ${open} and e.stage = 'outreach' and coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)) < $2::date
-          and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and o.deleted_at is null and agency_day(o.agency_id, o.attempted_at) >= $2::date)`, [A, addDays(today, -7)]),
+          and not exists (select 1 from o_outreach_attempt o where o.episode_id = e.id and o.deleted_at is null and coalesce(o.not_billable_reason, '') <> 'no_contact_consent' and agency_day(o.agency_id, o.attempted_at) >= $2::date)`, [A, addDays(today, -7)]),
     list(`select e.id from ${open} and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date`, [A, addDays(today, 7)]),
     list(`select e.id from ${open} and e.care_plan_done is null and e.care_plan_due is not null and e.care_plan_due <= $2::date`, [A, addDays(today, 7)]),
     list(`select a.id from o_authorization a join ${open.replace('o_episode e where', 'o_episode e on e.id = a.episode_id where')} and a.deleted_at is null and a.status in ('approved','partial') and coalesce(a.type, 'initial') <> 'outreach' and a.end_date between $2::date and $3::date`, [A, today, addDays(today, 30)]),

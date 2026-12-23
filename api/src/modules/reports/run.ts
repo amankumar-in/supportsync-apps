@@ -15,9 +15,10 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
-import { GROUP_FIELD, listRecords, agencyObjects, agencyPicklists, nameExpr, objectsFor, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
+import { GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
+import { loadObjects, mayRead, reportPicklists } from './sources.js';
 import { compileSql, evaluate, formulaRefs, parseFormula, type Node, type Scalar, type ValueType } from './formula.js';
 import { bucketEnd, bucketLabel, bucketSql, fiscalStartMonth, GRAINS, namedRange, todayIn, type Grain } from './period.js';
 import { isSmall, protect, type Reason, type SumLine } from './suppress.js';
@@ -167,7 +168,7 @@ class Builder {
   private join(path: string, from: string, field: FieldDef, target: ResolvedObject): string {
     const existing = this.aliases.get(path);
     if (existing) return existing;
-    if (!this.options.system && !this.ctx.can(`${target.key}.view`)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
+    if (!this.options.system && !mayRead(this.ctx, target.key)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
     const alias = `${this.alias === 't' ? '' : this.alias}j${this.aliases.size + 1}`;
     this.aliases.set(path, alias);
     const on = [`${alias}.id = ${columnExpr(field, from)}`, `${alias}.agency_id = ${this.p(this.ctx.agency.id)}`, `${alias}.deleted_at is null`];
@@ -299,7 +300,7 @@ class Builder {
   private relatedQuery(spec: RelatedSpec, field?: FieldRef): { from: string; value: Val | null } {
     const target = this.objects.get(spec.object);
     if (!target) throw badRequest(`"${spec.label}" reads records that are not available.`);
-    if (!this.options.system && !this.ctx.can(`${target.key}.view`)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
+    if (!this.options.system && !mayRead(this.ctx, target.key)) throw forbidden(`Your role cannot see ${target.plural.toLowerCase()}, which this report reads.`);
     if (this.alias !== 't') throw badRequest('Related records cannot be nested.');
     this.relatedCount += 1;
     const child = new Builder(this.ctx, this.objects, target, { ...this.def, object: spec.object, filters: spec.filters ?? [], match: spec.match, logic: undefined, calcs: [], buckets: [], related: [] }, { ...this.options, extraFilters: undefined, dashboard: null, drill: null }, { params: this.params, alias: `r${this.relatedCount}` });
@@ -649,7 +650,7 @@ function drillCondition(builder: Builder, group: BuiltGroup, key: string | null)
 
 function measureLabel(measure: MeasureSpec, val: Val | null, root: ResolvedObject): string {
   if (measure.label?.trim()) return measure.label.trim();
-  const names: Record<string, string> = { count: 'Number of', count_distinct: 'Different', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', median: 'Median', formula: 'Formula' };
+  const names: Record<string, string> = { count: 'Number of', count_distinct: 'Different', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', median: 'Median', p90: '90th percentile of', formula: 'Formula' };
   if (measure.fn === 'count' && !val) return `Number of ${root.plural.toLowerCase()}`;
   return `${names[measure.fn]} ${val?.label.toLowerCase() ?? ''}`.trim();
 }
@@ -662,10 +663,7 @@ function pgFriendly(error: unknown): never {
   throw error;
 }
 
-/** The record types a report may read: for a person, with the fields that the role sees. The system's own work names the agency. */
-export async function loadObjects(of: Ctx | string): Promise<Map<string, ResolvedObject>> {
-  return new Map((await (typeof of === 'string' ? agencyObjects(of) : objectsFor(of))).map((o) => [o.key, o]));
-}
+export { loadObjects };
 
 function emptyResult(def: ReportDefinition, fiscalStart: number): ReportResult {
   return {
@@ -682,8 +680,8 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     const module = MODULE_OF[def.object] ?? 'matching';
     return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
   }
-  if (!options.system && !ctx.can(`${root.key}.view`)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
-  const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
+  if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
+  const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;
   const rowSpecs = (def.rows ?? []).slice(0, 3);
@@ -748,6 +746,10 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
             if (!numeric) throw badRequest(`"${val.label}" is not a number, so it has no median.`);
             sql = `(percentile_cont(0.5) within group (order by v${i})${tail})::float`;
             break;
+          case 'p90':
+            if (!numeric) throw badRequest(`"${val.label}" is not a number, so it has no 90th percentile.`);
+            sql = `(percentile_cont(0.9) within group (order by v${i})${tail})::float`;
+            break;
           case 'min': case 'max':
             sql = numeric ? `${measure.fn}(v${i})${tail}::float` : `${measure.fn}(v${i})${tail}::text`;
             if (!numeric) format = val.kind === 'date' || val.kind === 'datetime' ? 'date' : 'text';
@@ -758,7 +760,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
         }
         if (measure.fn !== 'count' && measure.fn !== 'count_distinct') {
           format = format === 'date' ? 'date' : measure.format ?? val.format ?? format;
-          decimals = measure.decimals ?? val.decimals ?? (format === 'currency' ? 2 : measure.fn === 'avg' || measure.fn === 'median' ? 1 : 0);
+          decimals = measure.decimals ?? val.decimals ?? (format === 'currency' ? 2 : ['avg', 'median', 'p90'].includes(measure.fn) ? 1 : 0);
         }
       }
       result.measures.push({ id: measure.id, label: measureLabel(measure, val, root), format, decimals });
@@ -766,7 +768,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       // A value rests on the records that have one: three of fourteen people with an enrollment date make an average of three.
       const counted = measure.fn === 'count' || measure.fn === 'count_distinct'; const has = [filterSql ? `f${i}` : null, val ? `v${i} is not null` : null].filter(Boolean).join(' and ');
       if (people && has) aggregates.push(`count(distinct _p) filter (where ${has})::int as p${i}`);
-      if (!counted && (measure.fn === 'avg' || measure.fn === 'median')) { aggregates.push(`count(${anyUnnest ? 'distinct _id' : '*'}) filter (where ${has})::int as b${i}`); result.measures[i]!.base = 'records'; }
+      if (!counted && (['avg', 'median', 'p90'].includes(measure.fn))) { aggregates.push(`count(${anyUnnest ? 'distinct _id' : '*'}) filter (where ${has})::int as b${i}`); result.measures[i]!.base = 'records'; }
     });
     measures.forEach((measure, i) => { const below = formulas.has(measure.id) ? dividedBy(formulas.get(measure.id)!) : null; const base = below ? measures.find((m) => m.id === below) : null; if (base && (base.fn === 'count' || base.fn === 'count_distinct')) result.measures[i]!.base = result.measures[measures.indexOf(base)]!.label; });
 

@@ -7,7 +7,7 @@ import type { ReportDefinition, ReportResult } from '../../src/modules/reports/t
 const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('reports for people without the records', () => {
-  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js');
+  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js') & typeof import('../../src/modules/reports/library-parts.js');
   let service: typeof import('../../src/modules/reports/service.js'); let store: typeof import('../../src/modules/reports/store.js'); let admin: Ctx; let community: Ctx; let manager: Ctx; let privacy: Ctx; let ecm: any; let org: any; let small: any; const referrals: any[] = [];
   const make = async (object: string, data: Record<string, unknown>): Promise<any> => engine.createRecord(admin, object, data, { system: true, skipHooks: true, incomplete: true } as any);
   const def = (d: Partial<ReportDefinition> & { object: string }) => library.normalizeDefinition(d);
@@ -18,7 +18,7 @@ describe.skipIf(!url)('reports for people without the records', () => {
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await (await import('../../src/app.js')).buildApp()).close();
-    engine = await import('../../src/platform/engine.js'); run = await import('../../src/modules/reports/run.js'); library = await import('../../src/modules/reports/library.js'); service = await import('../../src/modules/reports/service.js'); store = await import('../../src/modules/reports/store.js');
+    engine = await import('../../src/platform/engine.js'); run = await import('../../src/modules/reports/run.js'); library = { ...(await import('../../src/modules/reports/library.js')), ...(await import('../../src/modules/reports/library-parts.js')) }; service = await import('../../src/modules/reports/service.js'); store = await import('../../src/modules/reports/store.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-audience-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Audience', slug, timezone: 'America/Los_Angeles' });
     const user = async (role: string, name: string) => (await store.ctxForUser(agency.id, await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!;
     admin = await user('agency_admin', 'Avery Admin'); community = await user('outreach_marketing', 'Cleo Community'); manager = await user('care_manager', 'Casey Manager'); privacy = await user('privacy_officer', 'Priya Privacy');

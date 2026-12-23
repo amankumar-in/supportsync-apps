@@ -9,61 +9,15 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
+import { ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { MORE_REPORTS } from './library-more.js';
+import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 8;
+export const LIBRARY_VERSION = 9;
 
-/** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
-const SENT = ['submitted', 'accepted', 'adjudicated'];
-
-export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
-  return {
-    object: partial.object, columns: partial.columns ?? [], filters: partial.filters ?? [], match: partial.match ?? 'and', logic: partial.logic, rows: partial.rows ?? [], cols: partial.cols ?? [],
-    measures: partial.measures?.length ? partial.measures : [{ id: 'count', fn: 'count' }], calcs: partial.calcs ?? [], buckets: partial.buckets ?? [], ...(partial.related?.length ? { related: partial.related } : {}), highlights: partial.highlights ?? [],
-    sort: partial.sort, limit: partial.limit ?? null, detailSort: partial.detailSort ?? [], showDetails: partial.showDetails ?? false, showSubtotals: partial.showSubtotals ?? true, showTotals: partial.showTotals ?? true,
-    chart: partial.chart ?? { type: 'table' }, dashboardFields: partial.dashboardFields,
-  };
-}
-
-interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; audience?: Audience }
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
-
-const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
-const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
-const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });
-const rate = (id: string, label: string, top: string, bottom: string): MeasureSpec => ({ id, fn: 'formula', label, formula: `${top} / ${bottom} * 100`, format: 'percent', decimals: 1 });
-const cols = (...fields: string[]) => fields.map((field) => ({ field }));
-const chart = (type: ChartType, measure?: string) => ({ type, ...(measure ? { measure } : {}) });
-const ranges = (id: string, label: string, source: string, edges: number[], unit = ''): BucketSpec => ({
-  id, label, source, other: 'Not known',
-  ranges: [
-    ...edges.slice(0, -1).map((from, i) => ({ label: `${from}–${edges[i + 1]! - 1}${unit}`, from, to: edges[i + 1]! })),
-    { label: `${edges[edges.length - 1]}${unit ? `${unit} or more` : '+'}`, from: edges[edges.length - 1]! },
-  ],
-});
-const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
-const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });
-
-/**
- * An outreach attempt that counts, the same everywhere (outreachMade in programs/outreach.ts): a corrected attempt once, as it was corrected; no mass mailing;
- * nothing that was done without the member's consent to be contacted.
- */
-export const CORRECTED: RelatedSpec = { id: 'corrected', label: 'Corrected by a later entry', object: 'outreach_attempt', via: 'corrects_id', fn: 'count' };
-export const ATTEMPT_COUNTS: ReportFilter[] = [f('method', 'ne', 'mass'), f('not_billable_reason', 'ne', 'no_contact_consent'), f('rel:corrected', 'without')];
-/** Somebody was spoken to: the member, a helper, or a member who said no. */
-export const REACHED_OUTCOMES = ['reached', 'reached_helper', 'booked', 'declined'];
-const RECEIVED = f('direction', 'ne', 'out');
-/** A referral's way to enrollment, worked out like the referral volume on the organization's page. */
-const REFERRAL_WAY = {
-  related: [{ id: 'enrolled', label: 'Enrollment date', object: 'episode', via: 'referral_id', fn: 'min', field: 'enrolled_on' }] as RelatedSpec[],
-  calcs: [{ id: 'days_to_enrollment', label: 'Days to enrollment', formula: 'DATEDIFF([rel:enrolled], [received_at])', format: 'days' }] as CalcSpec[],
-  measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Accepted rate', 'accepted', 'total'), count('Enrolled', [f('rel:enrolled', 'is_not_empty')], 'enrolled'),
-    { id: 'enrollment_days', fn: 'avg', field: 'calc:days_to_enrollment', label: 'Average days to enrollment', format: 'days', decimals: 0 }, { id: 'last', fn: 'max', field: 'received_at', label: 'Last referral', format: 'date' }] as MeasureSpec[],
-};
-
-const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 
 export const LIBRARY_REPORTS: LibraryReport[] = [
   // ----- Care management -----
@@ -130,8 +84,8 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'referral', filters: [RECEIVED, f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')], ...REFERRAL_WAY,
     sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
-  report('time_to_first_contact', 'Time to first contact', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
-    object: 'referral', filters: [RECEIVED, f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
+  report('time_to_first_contact', 'Time to acknowledge referrals', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
+    object: 'referral', filters: [RECEIVED, f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to acknowledge', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Referrals')], chart: chart('line', 'avg_days'), dashboardFields: { date: 'received_at' },
   }),
   report('outreach_attempts_success', 'Outreach attempts and success rate', 'Referrals and outreach', 'Outreach attempts by method and how often the member or a helper was reached.', {
@@ -283,6 +237,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
     rows: [g('county')], cols: [g('bucket:age_band')], measures: [count('Members')], chart: chart('pivot'),
   }),
+  ...MORE_REPORTS,
 ];
 LIBRARY_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.audience = 'outside';
 // Community relations and leadership work with these without opening the referrals: they get the agency's totals.
