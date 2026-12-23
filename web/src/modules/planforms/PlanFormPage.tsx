@@ -83,7 +83,7 @@ export function PlanFormPage() {
     v.status === 'sent' && v.sent?.late && { tone: 'bad', title: `The plan’s receipt was due ${formatDate(v.sent.acknowledgeBy)}` }, v.answerLate && { tone: 'bad', title: `The plan’s answer was due ${formatDate(v.answerBy)}` },
     v.status === 'rejected' && { tone: 'bad', title: `${v.plan.name} rejected this form on ${formatDate(v.answer?.on)}`, why: v.answer?.note, action: newer && <Link to={`/plan-forms/${newer.id}`}><Button size="small">Open version {newer.version}</Button></Link> },
     v.status === 'superseded' && newer && { tone: 'info', title: `Replaced by version ${newer.version}`, action: <Link to={`/plan-forms/${newer.id}`}><Button size="small">Open version {newer.version}</Button></Link> },
-    v.status === 'finalized' && !onFile && !v.practice && !v.route && { tone: 'warn', title: `No way of sending forms to ${v.plan.name} is approved`, action: can('payer_contract.view') && <Link to="/billing/setup?tab=routes"><Button size="small">Open routes</Button></Link> },
+    v.status === 'finalized' && !onFile && !v.practice && !v.route && { tone: 'warn', title: `No way of sending forms to ${v.plan.name} is approved`, action: can('payer_contract.view') && <Link to="/billing/setup/routes"><Button size="small">Open routes</Button></Link> },
   ];
 
   // Why the next step cannot be taken yet, in the words of its button's hint.

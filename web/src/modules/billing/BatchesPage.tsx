@@ -1,6 +1,6 @@
 // Batches: the claim files, split by where each stands. Follows the submission queue of the leading clearinghouses: what waits to be sent
 // comes first, and for each file sent the answers are counted in its row. Older links with ?show= still open the right tab.
-import { App, Button, Input, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Input, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -12,14 +12,14 @@ import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
-import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
 import { AckImportDrawer } from './AckImport';
-import { useAll, useBillingRefresh, useSettings } from './data';
+import { useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
 import { AgeTag, count, errorText, FilterFold, label, LoadError, Money, NoAccess, PickTag, paths } from './shared';
 import type { Batch } from './types';
+import { PayerFilter, usePayers } from './payerFilter';
 
 const TABS = ['ready', 'waiting', 'answered', 'problems', 'all'] as const;
 type Tab = (typeof TABS)[number];
@@ -50,8 +50,8 @@ function BatchList() {
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [importing, setImporting] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const narrow = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('show'); next.set('tab', tab); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
-  const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...(payer ? [{ field: 'payer_id', op: 'eq' as const, value: payer }] : []), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
-  const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 }); const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] });
+  const payers = usePayers(); const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...payers.filter(payer), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
+  const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 });
   const ready = useRecords('billing_batch', { filters: filtersOf('ready'), pageSize: 1 }).data?.total; const waiting = useRecords('billing_batch', { filters: filtersOf('waiting'), pageSize: 1 }).data?.total; const problems = useRecords('billing_batch', { filters: filtersOf('problems'), pageSize: 1 }).data?.total;
   const { batchAll } = useMakeBatches(async (_, run) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); refresh(); } });
   const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from); const usage = settings.data?.settings.edi.usageIndicator;
@@ -78,7 +78,7 @@ function BatchList() {
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
-          <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payer ?? undefined} onChange={(v?: string) => narrow({ payer: v })} showSearch={searchBox(payers.data?.length ?? 0)} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
+          <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
           <DatePicker.RangePicker aria-label="Made between" format={DATE_FORMATS} placeholder={['Made from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
         </FilterFold>
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null }); }}>Clear</Button>}

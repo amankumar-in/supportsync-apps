@@ -7,11 +7,13 @@ import { Fold, Section } from '../../ui/Page';
 import { useBilling, useBillingRefresh } from './data';
 import { BUCKET_LABEL, CLASS_LABEL, type MemberBillingSettings, type SettingsView } from './memberData';
 import { FormError, Loaded, placeError, required } from './shared';
+import { SetupPage } from './setupShared';
 import { SlidingScales } from './SlidingFee';
 
-export function SetupMemberBilling({ readOnly }: { readOnly: boolean }) {
+export function SetupMemberBilling() {
+  const { can } = useMeta(); const readOnly = !can('setup.agency');
   const query = useBilling<SettingsView>(['member-billing-settings'], '/member-billing/settings');
-  return <Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={readOnly} />}</Loaded>;
+  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={readOnly} />}</Loaded></SetupPage>;
 }
 function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const { refresh: refreshMeta } = useMeta(); const [form] = Form.useForm<MemberBillingSettings>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);

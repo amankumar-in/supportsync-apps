@@ -22,6 +22,7 @@ import { RejectionList, useRejections } from './RejectionList';
 import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Claim, WorkItem } from './types';
 import { WriteOffMany } from './WriteOff';
+import { PayerFilter, usePayers } from './payerFilter';
 
 const EMPTY: Record<FollowUpTab, string> = { open: 'Nothing to follow up', rejection: 'No rejected claims', denial: 'No denials', underpayment: 'No underpayments', no_response: 'No claims without an answer', appealed: 'Nothing under appeal', closed: 'No closed items' };
 /** Older links: the queues that now have a page of their own. */
@@ -42,9 +43,9 @@ function Worklist() {
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
   const sortKey = params.get('sort') ?? (tab === 'closed' ? '-resolved_at' : 'deadline'); const down = sortKey.startsWith('-'); const sortField = sortKey.replace(/^-/, ''); const sort: Sort[] = [{ field: sortField, dir: down ? 'desc' : 'asc' }, { field: 'number', dir: 'asc' }];
-  const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...toFilters(p)]; const listParams = { q: q || undefined, filters, sort };
+  const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const listParams = { q: q || undefined, filters, sort };
   const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, can('payer.view')); const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
+  const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const views = useQuery({ queryKey: ['views', 'work_item'], queryFn: () => api<{ views: SavedView[] }>('/api/o/work_item/views') }); const saved = (views.data?.views ?? []).filter((v) => ((v.config as { followUp?: ViewState }).followUp?.tab as string | undefined) && TABS.includes((v.config as { followUp: ViewState }).followUp.tab)); const viewing = saved.find((v) => v.id === params.get('view_id'));
   const rows = (list.data?.records ?? []) as WorkItem[]; const total = list.data?.total ?? 0; const n = (t: FollowUpTab) => (totals.data?.rows ?? []).filter((r) => inTab(t, String(r.groups[0]), String(r.groups[1]))).reduce((s, r) => s + r.value, 0);
   const cleared = { ...Object.fromEntries(KEYS.map((k) => [k, null])), q: null, view_id: null };
@@ -68,7 +69,7 @@ function Worklist() {
 
   const named = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name })); const causes = (picklist('denial_root_cause')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const one = (key: FilterKey, name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => update({ [key]: v ?? null })} showSearch={searchBox(options.length)} options={options} />;
-  const main = [one('payer', 'Payer', named(payers)), ...(grouped ? [] : [one('owner', 'Assigned to', [{ value: 'me', label: 'Me' }, { value: 'none', label: 'Nobody' }, ...people.filter((x) => x.value !== meta.user.id)])])];
+  const main = [<PayerFilter key="payer" value={p.payer} onChange={(v) => update({ payer: v })} />, ...(grouped ? [] : [one('owner', 'Assigned to', [{ value: 'me', label: 'Me' }, { value: 'none', label: 'Nobody' }, ...people.filter((x) => x.value !== meta.user.id)])])];
   const rest = grouped ? [] : [one('deadline', 'Deadline', DEADLINES), one('age', 'Age', AGE_BANDS.map((b) => ({ value: b.value, label: b.label }))), one('cause', 'Root cause', causes), one('program', 'Program', named(programs)), one('staff', 'Rendering provider', people),
     <Input key="reason" allowClear placeholder="Reason code, such as 197" aria-label="Reason code" defaultValue={p.reason ?? ''} onPressEnter={(e) => update({ reason: e.currentTarget.value.trim() || null })} onBlur={(e) => { if (e.target.value.trim() !== (p.reason ?? '')) update({ reason: e.target.value.trim() || null }); }} />,
     <InputNumber key="amount" className="ss-full" min={0} precision={2} prefix="$" placeholder="Amount at least" aria-label="Amount at least" value={p.amount ? Number(p.amount) : null} onChange={(v) => update({ amount: v ? String(v) : null })} />];

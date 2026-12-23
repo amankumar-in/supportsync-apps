@@ -145,7 +145,7 @@ defineAction({
   run: async (ctx, i) => {
     const l = await charge(ctx, i.charge_id); if (n(l.balance) <= 0.004) throw badRequest('Nothing is left on this charge.');
     if (i.to === 'next_payer') { const chain = await claimsOf(ctx, l); const made = await createSecondaryClaim(ctx, String(chain.at(-1)!.id)); if (!made) throw badRequest('The member has no next payer on file for this date.'); await logBilling(ctx, `Balance of ${String(l.number)} moved to the next payer: ${i.reason}`, 'claim', made.id); return { claim_id: made.id as string | null, claim_number: String(made.number) as string | null }; }
-    const day = String(isoDate(l.service_date)); const why = await whyNotMemberBillable(ctx, { memberId: String(l.member_id), date: day, payerId: l.payer_id as string | null, programId: l.program_id as string | null }); if (why) throw badRequest(why.message);
+    const day = String(isoDate(l.service_date)); const why = await whyNotMemberBillable(ctx, { memberId: String(l.member_id), date: day, payerId: l.payer_id as string | null, programId: l.program_id as string | null, line: l }); if (why) throw badRequest(why.message);
     const open = round2(n(l.balance) - n(l.patient_responsibility)); const amount = i.amount ?? open; if (open <= 0.004) throw badRequest('The balance is already the member’s.'); if (amount > open + 0.004) throw fieldError('amount', `${money(open)} can still be moved.`); await assertPeriodOpen(ctx, today(ctx));
     await postEntry(ctx, { type: 'patient_responsibility', amount: round2(amount), posted_on: today(ctx), claim_id: l.claim_id, service_line_id: l.id, member_id: l.member_id, payer_id: l.payer_id, reason_text: i.reason.slice(0, 250) }); await settle(ctx, l); return { claim_id: null, claim_number: null };
   },

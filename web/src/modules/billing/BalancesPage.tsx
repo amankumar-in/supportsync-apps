@@ -6,14 +6,14 @@ import { Link, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { searchBox } from '../../ui/Choose';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
-import { billingPost, useAll, useBilling, useBillingRefresh } from './data';
+import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
 import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
+import { askedPayer, PayerFilter } from './payerFilter';
 
 interface Balance { id: string; number: string; member_id: string; member_name: string; payer_name: string | null; claim_id: string | null; claim_number: string | null; service_date: string; service_code: string | null; charge: number; balance: number; self_pay: boolean; age_days: number }
 type Pending = LedgerEntry & { claim_number: string | null; member_name: string | null };
@@ -35,11 +35,10 @@ export function BalancesPage() {
 
 function Open({ canAsk }: { canAsk: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const phone = usePhone(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] });
-  const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number }>('list_open_balances', { ...(payer ? { payer_id: payer } : {}), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) }) });
-  const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const names = (payers.data ?? []).map((p) => ({ value: p.id, label: String(p.name) })); const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
+  const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number }>('list_open_balances', { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) }) });
+  const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
   const filters = [
-    <Select key="p" allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payer} onChange={narrow(setPayer)} showSearch={searchBox(names.length)} options={names} />, <Select key="o" allowClear className="bl-filter" placeholder="Owed by" aria-label="Owed by" value={owed} onChange={narrow(setOwed)} options={[{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }]} />,
+    <PayerFilter key="p" value={payer} onChange={narrow(setPayer)} />, <Select key="o" allowClear className="bl-filter" placeholder="Owed by" aria-label="Owed by" value={owed} onChange={narrow(setOwed)} options={[{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }]} />,
     <InputNumber key="b" className="bl-filter" min={0.01} precision={2} prefix="$" placeholder="Balance up to" aria-label="Balance up to" value={upTo} onChange={narrow(setUpTo)} />, <Select key="a" allowClear className="bl-filter" placeholder="Age" aria-label="Age" value={age} onChange={narrow(setAge)} options={[30, 60, 90, 120, 180, 365].map((d) => ({ value: d, label: `${d} days or older` }))} />,
   ];
   return (

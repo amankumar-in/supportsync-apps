@@ -1,265 +1,105 @@
-// Claim rules: who must approve, how charges are checked, how claims are built and how payer answers are posted.
-import { App, Alert, Button, Card, InputNumber, Segmented, Select, Space, Switch, Tag } from 'antd';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useMeta } from '../../lib/meta';
-import { formatDateTime } from '../../lib/format';
-import { billingPost, saveSettings, useBillingRefresh, useReference, useSettings } from './data';
+// Claim settings of the agency: who must approve, how charges are checked, how claims are built and how payer answers are posted.
+// Read as facts, changed in one panel for each group. The single-person exception is asked for with a reason and approved by someone else (BILL-275).
+import { App, Button, Checkbox, Form, InputNumber, Select } from 'antd';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { errorText, Loaded, paths, ReasonModal, type ReasonRequest } from './shared';
+import { formatDateTime } from '../../lib/format';
+import { useMeta } from '../../lib/meta';
+import { PicklistInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Status } from '../../ui/Page';
+import { billingPost, saveSettings, useReference, useSettings } from './data';
 import { FacilityDefaults } from './facilityShared';
+import { useDone } from './memberShared';
+import { facilityFacts } from './SetupContractTerms';
+import { EditableFacts, None, PanelForm, SetupPage, yes } from './setupShared';
+import { count, errorText, Loaded, money, paths, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import type { BillingSettings, SinglePersonException } from './types';
 
-type Flat = Omit<BillingSettings, 'edi'>;
+type Flat = Omit<BillingSettings, 'edi'>; type Key = keyof Flat; type Group = 'approvals' | 'checks' | 'places' | 'claims' | 'facility' | 'posting' | 'denials';
+const KEYS: Record<Group, Key[]> = {
+  approvals: ['separationOfDuty', 'documenterCannotApprove', 'chargeApproval', 'confirmNoteUnits'], checks: ['eligibilityWindow', 'telehealthMethods', 'outreachNoteTypes', 'billUnreachedAttempts', 'filingWarnDays', 'holdEscalationDays', 'claimTargetDays'], places: ['posByContactMethod'],
+  claims: ['chargePolicy', 'maxLinesPerClaim', 'claimsPerBatch', 'noResponseDays', 'statusCheckAfterDays', 'autoSecondary'], facility: ['facility'], posting: ['underpaymentTolerance', 'overpaymentReturnDays', 'contractualCarcs', 'caseRateCarcs'], denials: ['denialCategoryMap'],
+};
+const TITLE: Record<Group, string> = { approvals: 'Approvals', checks: 'Charge checks', places: 'Place of service by contact method', claims: 'Claims', facility: 'Institutional claims', posting: 'Payment posting', denials: 'Denial causes' };
+const WINDOW = { service_date: 'The date of service', same_day: 'The same day only', same_month: 'The whole month' }; const CONTACTS = [['phone', 'Phone call'], ['video', 'Video'], ['text', 'Text message'], ['email', 'Email'], ['street', 'Street outreach'], ['home', 'At the member’s home']] as const;
 
-function Row({ label, help, children, id }: { label: string; help?: ReactNode; children: ReactNode; id: string }) {
+function useMeanings(on: boolean) { const all = useReference('carc', '', on); return useMemo(() => new Map((all.data?.codes ?? []).map((c) => [c.code, c.description])), [all.data]); }
+function useCodeSearch() { const [search, setSearch] = useState(''); const q = useReference('carc', search); return { codes: (q.data?.codes ?? []).slice(0, 50).map((c) => ({ value: c.code, label: `${c.code}  ${c.description}` })), busy: q.isFetching, onSearch: setSearch }; }
+/** Payer reason codes, each shown with its official meaning. */
+function CodeList({ id, value = [], onChange }: { id?: string; value?: string[]; onChange?: (next: string[]) => void }) {
+  const find = useCodeSearch(); const meaning = useMeanings(value.length > 0);
+  return <><Select id={id} mode="multiple" className="ss-full" value={value} placeholder="Code or words" onChange={onChange} showSearch={{ filterOption: false, onSearch: find.onSearch }} loading={find.busy} notFoundContent={find.busy ? 'Searching…' : 'No codes match'} options={find.codes} optionLabelProp="value" />
+    {value.length > 0 && <ul className="bl-code-words">{value.map((c) => <li key={c}><b className="bl-code">{c}</b> {meaning.get(c)}</li>)}</ul>}</>;
+}
+/** The agency's own denial cause for chosen reason codes, used before the standard grouping (BILL-200). */
+function CauseMap({ id, value = {}, onChange }: { id?: string; value?: Record<string, string>; onChange?: (next: Record<string, string>) => void }) {
+  const { picklist } = useMeta(); const find = useCodeSearch(); const codes = Object.keys(value).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); const meaning = useMeanings(codes.length > 0); const causes = (picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  return <div className="bl-cause">
+    {codes.map((c) => <div key={c}><span><b className="bl-code">{c}</b> {meaning.get(c)}</span><Select value={value[c]} options={causes} aria-label={`Cause for ${c}`} onChange={(v) => onChange?.({ ...value, [c]: v })} /><Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${c}`} onClick={() => { const { [c]: _gone, ...rest } = value; onChange?.(rest); }} /></div>)}
+    <Select id={id} className="ss-full" value={null} placeholder="Add a reason code" onChange={(c: string | null) => { if (c) onChange?.({ ...value, [c]: 'other' }); }} showSearch={{ filterOption: false, onSearch: find.onSearch }} loading={find.busy} notFoundContent={find.busy ? 'Searching…' : 'No codes match'} options={find.codes.filter((c) => !(c.value in value))} />
+  </div>;
+}
+
+const Tick = ({ name, children, extra }: { name: Key; children: ReactNode; extra?: string }) => <Form.Item name={name} valuePropName="checked" extra={extra}><Checkbox>{children}</Checkbox></Form.Item>;
+const Num = ({ name, label, unit, min = 0, max, extra, optional }: { name: Key; label: string; unit: string; min?: number; max: number; extra?: string; optional?: boolean }) => <Form.Item name={name} label={label} extra={extra} rules={optional ? [] : [{ required: true, message: `${label} is required.` }]}><InputNumber min={min} max={max} precision={0} suffix={unit} className="ss-full" /></Form.Item>;
+
+function GroupPanel({ group, saved, onClose }: { group: Group; saved: BillingSettings; onClose: () => void }) {
+  const done = useDone(); const { picklist } = useMeta(); const { modal } = App.useApp(); const list = (key: string) => (picklist(key)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const body: Record<Group, ReactNode> = {
+    approvals: <><Tick name="separationOfDuty" extra="Whoever prepared a claim cannot approve it.">Two people for each claim</Tick><Tick name="documenterCannotApprove">The author of a note cannot approve its claim</Tick><Tick name="chargeApproval" extra="A charge goes on a claim only after someone who may submit claims approves it.">A person approves each charge</Tick><Tick name="confirmNoteUnits" extra="A charge waits until someone confirms its units under Notes, To code.">Billing confirms the units of each note</Tick></>,
+    checks: <><Form.Item name="eligibilityWindow" label="An eligibility answer counts for"><Choose options={Object.entries(WINDOW).map(([value, label]) => ({ value, label }))} /></Form.Item><Form.Item name="telehealthMethods" label="Contact methods that are telehealth" extra="Their services get modifier GQ."><Select mode="multiple" options={list('outreach_method')} showSearch={{ optionFilterProp: 'label' }} /></Form.Item><Form.Item name="outreachNoteTypes" label="Notes that are outreach" extra="Their services get modifier U8."><Select mode="multiple" options={list('note_type')} showSearch={{ optionFilterProp: 'label' }} /></Form.Item><Tick name="billUnreachedAttempts" extra="Only when the payer confirmed it.">Bill attempts in which nobody was reached</Tick>
+      <Num name="filingWarnDays" label="Warn before the last day to file" unit="days" max={365} /><Num name="holdEscalationDays" label="Tell supervisors about a hold after" unit="days" max={90} extra="0 turns this off." /><Num name="claimTargetDays" label="A ready charge is on a claim within" unit="days" max={90} extra="Later ones are listed under Missing on the Charges page." /></>,
+    places: <>{CONTACTS.map(([key, label]) => <Form.Item key={key} name={['posByContactMethod', key]} label={label}><PicklistInput picklist="place_of_service" placeholder="None, the charge waits" /></Form.Item>)}</>,
+    claims: <><Form.Item name="chargePolicy" label="The amount charged comes from"><Choose options={[{ value: 'contract', label: 'The payer contract' }, { value: 'fee_schedule', label: 'The agency’s fee schedule' }]} /></Form.Item><Num name="maxLinesPerClaim" label="Most lines on a claim" unit="lines" min={1} max={50} extra="A professional claim holds 50. A contract can set fewer." /><Num name="claimsPerBatch" label="Most claims in a batch" unit="claims" min={1} max={500} /><Num name="noResponseDays" label="No answer from the payer after" unit="days" min={1} max={365} /><Num name="statusCheckAfterDays" label="Ask the payer for the claim status after" unit="days" min={1} max={365} optional extra="Then again every 7 days. Left empty, never." /><Tick name="autoSecondary">Make the claim for the second payer when the first has paid</Tick></>,
+    facility: <Form.Item name="facility" noStyle><FacilityDefaults /></Form.Item>,
+    posting: <><Form.Item name="underpaymentTolerance" label="A difference up to this is not an underpayment" rules={[{ required: true, message: 'An amount is required.' }]}><InputNumber min={0} max={100} precision={2} prefix="$" className="ss-full" /></Form.Item><Num name="overpaymentReturnDays" label="Overpayments are returned within" unit="days" min={1} max={365} extra="A contract can set its own rule." /><Form.Item name="contractualCarcs" label="Reason codes taken off under the contract"><CodeList /></Form.Item>{saved.caseRateCarcs.length > 0 && <Form.Item name="caseRateCarcs" label="Reason codes paid under a case rate" extra="From before posting rules. A code can be taken off here. A new one is a posting rule."><CodeList /></Form.Item>}</>,
+    denials: <Form.Item name="denialCategoryMap" label="The agency’s cause for a reason code"><CauseMap /></Form.Item>,
+  };
   return (
-    <div className="bl-set-row">
-      <div className="bl-set-row-text"><label htmlFor={id} className="bl-set-row-label">{label}</label>{help && <div className="bl-hint">{help}</div>}</div>
-      <div className="bl-set-row-input">{children}</div>
-    </div>
+    <PanelForm<Flat> title={TITLE[group]} ok="Save" initial={Object.fromEntries(KEYS[group].map((k) => [k, saved[k]])) as Partial<Flat>} onClose={onClose}
+      onSave={async (_, form) => {
+        const v = form.getFieldsValue(true) as Flat; const out = Object.fromEntries(KEYS[group].filter((k) => k in v).map((k) => [k, k === 'posByContactMethod' ? Object.fromEntries(Object.entries(v.posByContactMethod ?? {}).filter(([, x]) => x)) : v[k] ?? (k === 'facility' || k === 'denialCategoryMap' ? {} : null)])) as Partial<Flat>;
+        if (saved.separationOfDuty && out.separationOfDuty === false && !(await new Promise<boolean>((ok) => { modal.confirm({ title: 'Allow one person to prepare and approve claims?', content: 'One person could then prepare, approve and submit a claim without a second look.', okText: 'Allow', okButtonProps: { danger: true }, onOk: () => ok(true), onCancel: () => ok(false) }); }))) return 'stay';
+        return done(saveSettings(out), 'Settings saved');
+      }}>{body[group]}</PanelForm>
   );
 }
 
-/** The single-person exception: asked for with a reason, approved by someone else, turned off by anyone (BILL-275). */
-function SinglePersonControl({ exception, canEdit }: { exception: SinglePersonException; canEdit: boolean }) {
-  const { meta } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [asking, setAsking] = useState<ReasonRequest | null>(null);
-  const [busy, setBusy] = useState(false);
-  const run = async (path: string, done: string) => {
-    setBusy(true);
-    try { await billingPost(path, {}); message.success(done); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
-  };
-  const e = exception ?? { status: 'off' };
+function SinglePerson({ exception, canEdit }: { exception: SinglePersonException; canEdit: boolean }) {
+  const { meta } = useMeta(); const { message } = App.useApp(); const done = useDone(); const [asking, setAsking] = useState<ReasonRequest | null>(null); const [busy, setBusy] = useState(false); const e = exception ?? { status: 'off' };
+  const run = async (path: string, said: string) => { setBusy(true); try { await done(billingPost(path, {}), said); } catch (x) { message.error(errorText(x)); } finally { setBusy(false); } }; const by = (who?: string | null) => who ?? 'someone';
   return (
-    <div className="bl-stack-tight">
-      {e.status === 'off' && <><Tag variant="filled">Off</Tag>{canEdit && <Button size="small" onClick={() => setAsking({ title: 'Request single-approver exception', about: 'A second person with setup rights must approve this before it takes effect.', okText: 'Request approval', label: 'Reason', onSubmit: async (why) => { await billingPost('/single-person-exception/request', { reason: why }); refresh(); } })}>Request</Button>}</>}
-      {e.status === 'requested' && (
-        <>
-          <Tag color="gold" variant="filled">Pending approval</Tag>
-          <span className="bl-hint">Requested by {e.requestedByName ?? 'someone'} · {formatDateTime(e.requestedAt)} · {e.reason}</span>
-          {canEdit && (e.requestedBy === meta.user.id
-            ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request withdrawn')}>Withdraw</Button>
-            : <Space size={4}><Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" danger loading={busy} onClick={() => void run('/single-person-exception/off', 'Request denied')}>Deny</Button></Space>)}
-        </>
-      )}
-      {e.status === 'on' && (
-        <>
-          <Tag color="orange" variant="filled">On</Tag>
-          <span className="bl-hint">Requested by {e.requestedByName ?? 'someone'} · Approved by {e.approvedByName ?? 'someone'} · {formatDateTime(e.approvedAt)} · Reason: {e.reason}</span>
-          {canEdit && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Exception turned off')}>Turn off</Button>}
-        </>
-      )}
+    <span className="bl-needs">
+      <span className="bl-row">
+        {e.status === 'off' ? 'Off' : e.status === 'requested' ? <Status tone="warn">Waits for approval</Status> : <Status tone="warn">On</Status>}
+        {canEdit && e.status === 'off' && <Button size="small" onClick={() => setAsking({ title: 'Ask for the single-person exception', about: 'It is used after a second person with setup rights approves it.', okText: 'Ask for approval', onSubmit: (reason) => done(billingPost('/single-person-exception/request', { reason }), 'Sent for approval') })}>Ask for it</Button>}
+        {canEdit && e.status === 'requested' && (e.requestedBy === meta.user.id ? <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request taken back')}>Take back</Button> : <><Button size="small" loading={busy} onClick={() => void run('/single-person-exception/approve', 'Exception turned on')}>Approve</Button><Button size="small" type="text" loading={busy} onClick={() => void run('/single-person-exception/off', 'Request refused')}>Refuse</Button></>)}
+        {canEdit && e.status === 'on' && <Button size="small" loading={busy} onClick={() => void run('/single-person-exception/off', 'Exception turned off')}>Turn off</Button>}
+      </span>
+      <span className="bl-under">{e.status === 'off' ? 'Write-offs, refunds, returned overpayments, setup changes and reopening a month need two people.' : `Asked by ${by(e.requestedByName)}, ${e.status === 'on' ? `approved by ${by(e.approvedByName)}, ${formatDateTime(e.approvedAt)}` : formatDateTime(e.requestedAt)}. ${e.reason ?? ''}`}</span>
       <ReasonModal request={asking} onClose={() => setAsking(null)} />
-    </div>
+    </span>
   );
 }
 
-/** A list of payer reason codes, each shown with its official meaning. */
-function CodeList({ id, value, onChange, disabled, empty }: { id: string; value: string[]; onChange: (next: string[]) => void; disabled: boolean; empty: string }) {
-  const [search, setSearch] = useState('');
-  const found = useReference('carc', search, !disabled);
-  const all = useReference('carc', '', value.length > 0);
-  const meaning = useMemo(() => new Map((all.data?.codes ?? []).map((c) => [c.code, c.description])), [all.data]);
-  return (
-    <div className="bl-stack-tight">
-      <Select
-        id={id} mode="multiple" className="ss-full" disabled={disabled} value={value} placeholder="Reason code or description" onChange={(next) => onChange(next)}
-        showSearch={{ filterOption: false, onSearch: setSearch }} loading={found.isFetching} notFoundContent={found.isFetching ? 'Searching…' : 'No matching reason codes'}
-        options={(found.data?.codes ?? []).slice(0, 50).map((c) => ({ value: c.code, label: `${c.code}  ${c.description}` }))} optionLabelProp="value"
-      />
-      {value.length === 0 ? <span className="bl-hint">{empty}</span> : (
-        <ul className="bl-set-codes">{value.map((code) => <li key={code}><span className="bl-code">{code}</span> {meaning.get(code) ?? (all.isLoading ? 'Looking up…' : 'Not in CARC list')}</li>)}</ul>
-      )}
-    </div>
-  );
+function Settings({ s }: { s: BillingSettings }) {
+  const { can } = useMeta(); const pick = usePickLabel(); const [open, setOpen] = useState<Group | null>(null); const edit = (g: Group) => can('setup.agency') && (() => setOpen(g)); const days = (n: number | null | undefined) => count(Number(n ?? 0), 'day'); const names = (list: string, v: string[]) => v.map((x) => pick(list, x)).join(', ') || <None />;
+  const facility = facilityFacts(s.facility ?? {}).filter(Boolean); const causes = Object.entries(s.denialCategoryMap ?? {});
+  return <>
+    <EditableFacts title={TITLE.approvals} onEdit={edit('approvals')} items={[['Two people for each claim', yes(s.separationOfDuty)], ['Note author cannot approve', yes(s.documenterCannotApprove)], ['A person approves each charge', yes(s.chargeApproval)], ['Billing confirms the units of notes', yes(s.confirmNoteUnits)], ['Single-person exception', <SinglePerson key="s" exception={s.singlePersonException} canEdit={can('setup.agency')} />]]} />
+    <EditableFacts title={TITLE.checks} onEdit={edit('checks')} items={[['An eligibility answer counts for', WINDOW[s.eligibilityWindow]], ['Telehealth contacts', names('outreach_method', s.telehealthMethods)], ['Outreach notes', names('note_type', s.outreachNoteTypes)], ['Attempts without contact', s.billUnreachedAttempts ? 'Billed' : 'Not billed'], ['Warning before the last day to file', days(s.filingWarnDays)], ['Supervisors hear about a hold after', s.holdEscalationDays ? days(s.holdEscalationDays) : <None>Never</None>], ['A ready charge is on a claim within', days(s.claimTargetDays)]]} />
+    <EditableFacts title={TITLE.places} onEdit={edit('places')} items={CONTACTS.map(([key, label]) => [label, s.posByContactMethod?.[key] ? pick('place_of_service', s.posByContactMethod[key]) : <None>None, the charge waits</None>])} />
+    <EditableFacts title={TITLE.claims} onEdit={edit('claims')} items={[['The amount charged comes from', (s.chargePolicy ?? 'contract') === 'contract' ? 'The payer contract' : <Link to={paths.setupAt('fees')}>The agency’s fee schedule</Link>], ['Lines on a claim', `Up to ${s.maxLinesPerClaim}`], ['Claims in a batch', `Up to ${s.claimsPerBatch}`], ['No answer from the payer after', days(s.noResponseDays)], ['Claim status is asked after', s.statusCheckAfterDays ? days(s.statusCheckAfterDays) : <None>Never</None>], ['Claims for the second payer', s.autoSecondary ? 'Made when the first has paid' : 'Made by hand']]} />
+    <EditableFacts title={TITLE.facility} onEdit={edit('facility')} items={facility.length ? facility : [['Standing values', <None key="n" />]]} />
+    <EditableFacts title={TITLE.posting} onEdit={edit('posting')} items={[['Automatic posting and reason codes', <Link key="p" to={paths.postingRules}>Posting rules</Link>], ['Difference that is no underpayment', `Up to ${money(s.underpaymentTolerance)}`], ['Overpayments are returned within', days(s.overpaymentReturnDays)], ['Reason codes taken off under the contract', s.contractualCarcs.join(', ') || <None />], s.caseRateCarcs.length > 0 && ['Reason codes paid under a case rate', s.caseRateCarcs.join(', ')]]} />
+    <EditableFacts title={TITLE.denials} onEdit={edit('denials')} items={causes.length ? causes.map(([c, cause]) => [<span key={c}>Reason code {c}</span>, pick('denial_root_cause', cause)]) : [['The agency’s own', <None key="n">None, the standard grouping is used</None>]]} />
+    {open && <GroupPanel group={open} saved={s} onClose={() => setOpen(null)} />}
+  </>;
 }
 
-/** The agency's own denial category for chosen reason codes, used before the standard grouping (BILL-200). */
-function CategoryMap({ id, value, onChange, disabled }: { id: string; value: Record<string, string>; onChange: (next: Record<string, string>) => void; disabled: boolean }) {
-  const { picklist } = useMeta();
-  const [search, setSearch] = useState('');
-  const found = useReference('carc', search, !disabled);
-  const all = useReference('carc', '', Object.keys(value).length > 0);
-  const meaning = useMemo(() => new Map((all.data?.codes ?? []).map((c) => [c.code, c.description])), [all.data]);
-  const categories = (picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
-  const codes = Object.keys(value).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
-  return (
-    <div className="bl-stack-tight">
-      {codes.length === 0 ? <span className="bl-hint">No custom mappings</span> : (
-        <ul className="bl-set-codes">
-          {codes.map((code) => (
-            <li key={code} className="bl-row">
-              <span className="bl-code">{code}</span>
-              <span className="bl-grow bl-hint">{meaning.get(code) ?? (all.isLoading ? 'Looking up…' : 'Not in the national list')}</span>
-              <Select size="small" className="bl-filter" disabled={disabled} value={value[code]} options={categories} aria-label={`Root cause for ${code}`} onChange={(v) => onChange({ ...value, [code]: v })} />
-              {!disabled && <Button size="small" type="text" aria-label={`Remove ${code}`} onClick={() => { const { [code]: _gone, ...rest } = value; onChange(rest); }}>Remove</Button>}
-            </li>
-          ))}
-        </ul>
-      )}
-      {!disabled && (
-        <Select
-          id={id} className="ss-full" value={null} placeholder="Add reason code" onChange={(code: string) => onChange({ ...value, [code]: 'other' })}
-          showSearch={{ filterOption: false, onSearch: setSearch }} loading={found.isFetching} notFoundContent={found.isFetching ? 'Searching…' : 'No matching reason codes'}
-          options={(found.data?.codes ?? []).filter((c) => !(c.code in value)).slice(0, 50).map((c) => ({ value: c.code, label: `${c.code}  ${c.description}` }))}
-        />
-      )}
-    </div>
-  );
-}
-
-function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: boolean }) {
-  const { can, picklist } = useMeta();
-  const { message, modal } = App.useApp();
-  const refresh = useBillingRefresh();
-  const canEdit = can('setup.agency') && !readOnly;
-  const { edi: _edi, ...initial } = saved;
-  const [values, setValues] = useState<Flat>(initial);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => { const { edi: _e, ...rest } = saved; setValues(rest); }, [saved]);
-  const changed = (Object.keys(values) as Array<keyof Flat>).filter((key) => JSON.stringify(values[key]) !== JSON.stringify(saved[key]));
-  const set = <K extends keyof Flat>(key: K, value: Flat[K]) => setValues((current) => ({ ...current, [key]: value }));
-  const number = (key: keyof Flat, fallback: number) => (v: number | null) => set(key, (v ?? fallback) as never);
-
-  /** Turning off a two-person rule is a decision an auditor will ask about, so it is confirmed in words. */
-  const guard = (key: 'separationOfDuty', exposes: string) => (on: boolean) => {
-    if (on) { set(key, true); return; }
-    modal.confirm({
-      title: 'Allow one person to prepare and approve claims?',
-      content: `${exposes} The change is saved in the audit trail when you save.`,
-      okText: 'Turn off', okButtonProps: { danger: true }, cancelText: 'Cancel', onOk: () => set(key, false),
-    });
-  };
-  const save = async () => {
-    setBusy(true);
-    try {
-      await saveSettings(Object.fromEntries(changed.map((key) => [key, values[key]])));
-      message.success('Claim settings saved');
-      refresh();
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(false); }
-  };
-  const methods = (picklist('outreach_method')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
-  const noteTypes = (picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
-
-  return (
-    <div className="bl-stack">
-      {!can('setup.agency') && <Alert type="info" showIcon title="Read-only" description="Changing claim settings needs the agency setup permission." />}
-      <Card size="small" title="Approvals">
-        <Row id="s-sod" label="Separate preparer and approver" help="The person who prepared a claim can’t approve it.">
-          <Switch id="s-sod" disabled={!canEdit} checked={values.separationOfDuty} checkedChildren="On" unCheckedChildren="Off" onChange={guard('separationOfDuty', 'One person could prepare, approve, and submit a claim without a second review.')} />
-        </Row>
-        <Row id="s-doc" label="Note author can’t approve claim">
-          <Switch id="s-doc" disabled={!canEdit} checked={values.documenterCannotApprove} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('documenterCannotApprove', v)} />
-        </Row>
-        <Row id="s-single" label="Single-person exception" help="Write-offs, refunds, overpayment returns, billing setup changes, and reopening a closed month need two people unless this exception is on.">
-          <SinglePersonControl exception={saved.singlePersonException} canEdit={canEdit} />
-        </Row>
-      </Card>
-
-      <Card size="small" title="Charge scrub">
-        <Row id="s-elig" label="An eligibility answer counts for" help="Date of service: the answer was asked for that date, or the payer’s dates in it include that date.">
-          <Segmented id="s-elig" disabled={!canEdit} value={values.eligibilityWindow} onChange={(v) => set('eligibilityWindow', v as Flat['eligibilityWindow'])} options={[{ value: 'service_date', label: 'Date of service' }, { value: 'same_day', label: 'Same day only' }, { value: 'same_month', label: 'Whole month' }]} />
-        </Row>
-        <Row id="s-tele" label="Telehealth contact methods" help="Notes with these contact methods get modifier GQ.">
-          <Select id="s-tele" mode="multiple" className="ss-full" disabled={!canEdit} value={values.telehealthMethods} onChange={(v) => set('telehealthMethods', v)} options={methods} showSearch={{ optionFilterProp: 'label' }} />
-        </Row>
-        <Row id="s-out" label="Outreach note types" help="Coded as outreach attempt (U8).">
-          <Select id="s-out" mode="multiple" className="ss-full" disabled={!canEdit} value={values.outreachNoteTypes} onChange={(v) => set('outreachNoteTypes', v)} options={noteTypes} showSearch={{ optionFilterProp: 'label' }} />
-        </Row>
-        <Row id="s-unreached" label="Bill unreached attempts" help="Confirm with the payer before turning this on.">
-          <Switch id="s-unreached" disabled={!canEdit} checked={values.billUnreachedAttempts} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('billUnreachedAttempts', v)} />
-        </Row>
-        <Row id="s-pos" label="Place of service by contact method" help="A contact with no mapping is held.">
-          <div className="bl-stack-tight">
-            {([['phone', 'Phone call'], ['video', 'Video'], ['text', 'Text message'], ['email', 'Email'], ['street', 'Street outreach'], ['home', 'At the member’s home']] as const).map(([key, label]) => (
-              <span key={key} className="bl-row"><span className="bl-set-row-label">{label}</span>
-                <Select aria-label={`Place of service for ${label}`} disabled={!canEdit} className="bl-filter" allowClear value={values.posByContactMethod?.[key]} onChange={(v: string | undefined) => { const next = { ...(values.posByContactMethod ?? {}) }; if (v) next[key] = v; else delete next[key]; set('posByContactMethod', next); }}
-                  options={(picklist('place_of_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Not mapped (hold)" />
-              </span>
-            ))}
-          </div>
-        </Row>
-        <Row id="s-warn" label="Timely filing warning">
-          <InputNumber id="s-warn" disabled={!canEdit} min={0} max={365} precision={0} suffix="days" value={values.filingWarnDays} onChange={number('filingWarnDays', 30)} />
-        </Row>
-        <Row id="s-escalate" label="Tell supervisors about a hold after" help="0 turns this off.">
-          <InputNumber id="s-escalate" disabled={!canEdit} min={0} max={90} precision={0} suffix="days" value={values.holdEscalationDays} onChange={number('holdEscalationDays', 7)} />
-        </Row>
-        <Row id="s-target" label="A ready charge should be on a claim within" help="Later ones show under Missing on the Charges page.">
-          <InputNumber id="s-target" disabled={!canEdit} min={0} max={90} precision={0} suffix="days" value={values.claimTargetDays} onChange={number('claimTargetDays', 7)} />
-        </Row>
-        <Row id="s-approve" label="A person approves each charge" help="A charge goes on a claim only after someone who may submit claims approves it.">
-          <Switch id="s-approve" disabled={!canEdit} checked={values.chargeApproval} onChange={(v) => set('chargeApproval', v)} />
-        </Row>
-        <Row id="s-units" label="Billing confirms the units of each note" help="A charge waits until someone confirms its units under Notes, To code.">
-          <Switch id="s-units" disabled={!canEdit} checked={values.confirmNoteUnits} onChange={(v) => set('confirmNoteUnits', v)} />
-        </Row>
-      </Card>
-
-      <Card size="small" title="Claim submission">
-        <Row id="s-lines" label="Maximum lines per claim" help="The 837P limit is 50. A contract can set its own limit.">
-          <InputNumber id="s-lines" disabled={!canEdit} min={1} max={50} precision={0} suffix="lines" value={values.maxLinesPerClaim} onChange={number('maxLinesPerClaim', 50)} />
-        </Row>
-        <Row id="s-batch" label="Maximum claims per batch">
-          <InputNumber id="s-batch" disabled={!canEdit} min={1} max={500} precision={0} suffix="claims" value={values.claimsPerBatch} onChange={number('claimsPerBatch', 100)} />
-        </Row>
-        <Row id="s-noresp" label="No-response threshold">
-          <InputNumber id="s-noresp" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.noResponseDays} onChange={number('noResponseDays', 30)} />
-        </Row>
-        <Row id="s-status" label="Ask the payer for the claim status by itself" help="Counted from the day the claim was sent, and again every 7 days. Empty means never.">
-          <InputNumber id="s-status" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.statusCheckAfterDays} onChange={(v) => set('statusCheckAfterDays', v === null ? null : Number(v))} />
-        </Row>
-        <Row id="s-secondary" label="Create secondary claims">
-          <Switch id="s-secondary" disabled={!canEdit} checked={values.autoSecondary} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoSecondary', v)} />
-        </Row>
-      </Card>
-
-      <Card size="small" title="Institutional claim defaults">
-        <FacilityDefaults disabled={!canEdit} value={values.facility ?? {}} onChange={(v) => set('facility', v ?? {})} />
-      </Card>
-
-      <Card size="small" title="Charge amounts">
-        <Row id="s-policy" label="Claim line charge source">
-          <Segmented id="s-policy" disabled={!canEdit} value={values.chargePolicy ?? 'contract'} onChange={(v) => set('chargePolicy', v as Flat['chargePolicy'])} options={[{ value: 'contract', label: 'Payer contract' }, { value: 'fee_schedule', label: 'Agency fee schedule' }]} />
-        </Row>
-      </Card>
-
-      <Card size="small" title="Payment posting">
-        <Row id="s-autopost" label="Automatic posting and reason codes">
-          <Link id="s-autopost" to={paths.postingRules}>Posting rules</Link>
-        </Row>
-        <Row id="s-tolerance" label="Underpayment tolerance">
-          <InputNumber id="s-tolerance" disabled={!canEdit} min={0} max={100} precision={2} prefix="$" value={values.underpaymentTolerance} onChange={number('underpaymentTolerance', 0)} />
-        </Row>
-        <Row id="s-carcs" label="Contractual adjustment reason codes">
-          <CodeList id="s-carcs" disabled={!canEdit} value={values.contractualCarcs} onChange={(v) => set('contractualCarcs', v)} empty="No codes listed" />
-        </Row>
-        {saved.caseRateCarcs.length > 0 && <Row id="s-case" label="Case-rate reason codes" help="From before posting rules. A code can be taken off here. A new one is a posting rule.">
-          <CodeList id="s-case" disabled={!canEdit} value={values.caseRateCarcs} onChange={(v) => set('caseRateCarcs', v)} empty="No codes listed" />
-        </Row>}
-        <Row id="s-cats" label="Denial root cause mapping">
-          <CategoryMap id="s-cats" disabled={!canEdit} value={values.denialCategoryMap ?? {}} onChange={(v) => set('denialCategoryMap', v)} />
-        </Row>
-        <Row id="s-return" label="Overpayment return window">
-          <InputNumber id="s-return" disabled={!canEdit} min={1} max={365} precision={0} suffix="days" value={values.overpaymentReturnDays} onChange={number('overpaymentReturnDays', 60)} />
-        </Row>
-      </Card>
-
-      {canEdit && (
-        <div className="bl-set-savebar">
-          <span className="bl-grow">{changed.length ? `${changed.length} unsaved ${changed.length === 1 ? 'change' : 'changes'}` : 'No unsaved changes'}</span>
-          <Button disabled={!changed.length || busy} onClick={() => { const { edi: _e, ...rest } = saved; setValues(rest); }}>Discard changes</Button>
-          <Button type="primary" disabled={!changed.length} loading={busy} onClick={() => void save()}>Save changes</Button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function SetupClaimSettings({ readOnly }: { readOnly: boolean }) {
+export function SetupClaimSettings() {
   const query = useSettings();
-  return <Loaded query={query} rows={10} title="Could not load claim settings">{(data) => <SettingsForm saved={data.settings} readOnly={readOnly} />}</Loaded>;
+  return <SetupPage title="Claim settings"><Loaded query={query} rows={10} title="Could not load claim settings">{(d) => <Settings s={d.settings} />}</Loaded></SetupPage>;
 }

@@ -11,7 +11,7 @@ import { visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask } from '../clinical/common.js';
 import { sendGate } from '../platform-console/send-gate.js';
-import { get, logBilling, rows, update, type Row } from './store.js';
+import { get, logBilling, ofCategory, rows, update, type Row } from './store.js';
 
 /** A batch in one of these states can still send what is in it. A sent one counts too: a file of it may have failed. */
 const CAN_LEAVE = ['prepared', 'failed', 'stopped', 'transmitted', 'acknowledged'];
@@ -127,13 +127,13 @@ defineAction({
   name: 'list_payer_files', title: 'List payer files', effect: 'read', permission: ['claim.view'],
   description: 'Every electronic file sent to or received from payers and clearinghouses, newest first: claims (837), acknowledgments (TA1, 999, 277CA), remittances (835), claim status (276, 277) and eligibility (270, 271).',
   input: z.object({
-    kind: z.enum(KINDS).nullish().describe('Only this kind of file.'), direction: z.enum(['out', 'in']).nullish().describe('out: sent. in: received.'), payer_id: z.uuid().nullish().describe('Only this payer.'), batch_id: z.uuid().nullish().describe('Only files about this batch.'),
+    kind: z.enum(KINDS).nullish().describe('Only this kind of file.'), direction: z.enum(['out', 'in']).nullish().describe('out: sent. in: received.'), payer_id: z.uuid().nullish().describe('Only this payer.'), payer_category: z.string().max(60).nullish().describe('Only payers of this category (payer_category).'), batch_id: z.uuid().nullish().describe('Only files about this batch.'),
     from: z.iso.date().nullish().describe('From this day.'), to: z.iso.date().nullish().describe('Up to and including this day.'), q: z.string().trim().max(100).nullish().describe('Part of the file name or number.'),
     attention: z.boolean().nullish().describe('Only files with something to look at.'), page: z.number().int().min(1).default(1).describe('The page.'), page_size: z.number().int().min(1).max(100).default(50).describe('Files on a page.'),
   }),
   run: async (ctx, i) => {
     const params: unknown[] = [ctx.agency.id]; const where: string[] = []; const p = (v: unknown) => { params.push(v); return `$${params.length}`; };
-    if (i.kind) where.push(`f.kind = ${p(i.kind)}`); if (i.direction) where.push(`f.direction = ${p(i.direction)}`); if (i.payer_id) where.push(`f.payer_id = ${p(i.payer_id)}`); if (i.attention) where.push('f.attention > 0');
+    if (i.kind) where.push(`f.kind = ${p(i.kind)}`); if (i.direction) where.push(`f.direction = ${p(i.direction)}`); if (i.payer_id) where.push(`f.payer_id = ${p(i.payer_id)}`); if (i.payer_category) where.push(ofCategory('f.payer_id', p(i.payer_category))); if (i.attention) where.push('f.attention > 0');
     if (i.batch_id) { const b = p(i.batch_id); where.push(`((f.source = 'batch' and f.id = ${b}::uuid) or (f.source = 'answer' and exists (select 1 from o_edi_file x where x.id = f.id and x.batch_ids ? ${b}::text)))`); }
     if (i.from) where.push(`agency_day($1, f.at) >= ${p(i.from)}::date`); if (i.to) where.push(`agency_day($1, f.at) <= ${p(i.to)}::date`);
     if (i.q) { const like = p(`%${i.q.replace(/[\\%_]/g, '\\$&')}%`); where.push(`(f.name ilike ${like} or f.number ilike ${like})`); }

@@ -9,6 +9,14 @@ import { address, addressKeys, area, bool, date, datetime, json, money, multi, n
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 definePicklist('filing_rule', 'Filing rule', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service'), o('months_from_service', 'Months from date of service')], true);
+definePicklist('unit_aggregation', 'Units counted', [o('per_contact', 'Each contact by itself'), o('day_sum', 'All minutes of a day together, per member and code')], true);
+definePicklist('case_rate_trigger', 'Case rate starts with', [o('first_service', 'The first service of the period'), o('first_in_person', 'The first in-person service'), o('member_reached', 'The first contact in which the member was reached')], true);
+definePicklist('overpayment_rule', 'Overpayment return rule', [o('days_from_identified', 'Days after the overpayment was found'), o('days_from_remittance', 'Days after the remittance date'), o('months_from_remittance', 'Months after the remittance date')], true);
+definePicklist('payer_category', 'Payer category', [o('medi_cal_plans', 'Medi-Cal plans'), o('medi_cal_state', 'Medi-Cal fee-for-service'), o('medicare', 'Medicare'), o('county', 'County contracts'), o('commercial', 'Commercial plans'), o('grants', 'Grants'), o('self_pay', 'Self-pay')]);
+definePicklist('payer_rule_status', 'Rule status', [o('not_configured', 'Not configured', 'default'), o('confirmed', 'Confirmed by plan', 'green'), o('agency_policy', 'Agency policy', 'blue')], true);
+definePicklist('payer_rule_staff', 'Staff covered', [o('all', 'Everyone without a full license'), o('associate', 'Associates and trainees'), o('unlicensed', 'Staff without a license')], true);
+definePicklist('payer_rule_report', 'What is reported', [o('person', 'The person who gave the service'), o('supervisor', 'The supervising practitioner'), o('person_and_supervisor', 'Both, with the supervisor named as supervising'), o('billing_only', 'The billing provider only'), o('hold', 'Nothing: hold the charge'),
+  o('both', 'Billing and rendering provider'), o('billing', 'Billing provider only'), o('rendering', 'Rendering provider only'), o('none', 'No taxonomy code'), o('per_15', '15-minute code'), o('per_day_code', 'Per-day code')], true);
 definePicklist('same_day_lines', 'Same service twice in a day', [o('separate', 'Separate lines'), o('combined', 'One line with all units')], true);
 definePicklist('claim_grouping', 'Claim grouping', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true), o('stopped', 'Stopped, not sent', 'orange'), o('simulated', 'Simulated, not sent', 'gold', true), o('cancelled', 'Canceled, not sent', 'default', true)], true);
@@ -59,19 +67,24 @@ defineObject({
   nameField: 'legal_name',
   fields: [
     text('legal_name', 'Legal name', { required: true }), text('display_name', 'Display name'), text('npi', 'Billing NPI', { format: 'npi', required: true }),
-    text('tax_id', 'Tax ID (EIN)', { format: 'ein', sensitive: true }), text('taxonomy', 'Taxonomy code', { maxLength: 10 }), text('medi_cal_provider_id', 'Medi-Cal provider number'), text('ptan', 'Medicare PTAN'),
+    text('tax_id', 'Tax ID (EIN)', { format: 'ein', sensitive: true, seenWith: 'billing_provider.edit' }), text('taxonomy', 'Taxonomy code', { maxLength: 10 }), text('medi_cal_provider_id', 'Medi-Cal provider number'), text('ptan', 'Medicare PTAN'), text('clia_number', 'CLIA laboratory number', { maxLength: 10, placeholder: '05D1234567' }),
     ...address(), phone('phone', 'Phone'), ...address('pay_to'), text('contact_name', 'Billing contact'), text('submitter_id', 'Submitter ID (ISA06)'),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Default'),
     text('evidence_reference', 'Evidence reference', { readOnly: true }),
     text('change_source', 'Change source', { help: 'Required for new billing providers and changes to billing fields. Name the document and page.' }),
   ],
   sections: [
-    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'evidence_reference', 'change_source'] },
+    { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'clia_number', 'submitter_id', 'contact_name', 'phone', 'is_default', 'effective_from', 'effective_to', 'evidence_reference', 'change_source'] },
     { key: 'address', label: 'Service address', columns: 2, fields: addressKeys() },
     { key: 'payto', label: 'Pay-to address', columns: 2, collapsed: true, fields: addressKeys('pay_to') },
   ],
   listColumns: ['legal_name', 'npi', 'taxonomy', 'is_default', 'effective_from'],
-  hooks: { beforeSave: guardSetup('billing_provider', { allowCreate: true }) },
+  hooks: { beforeSave: (ctx, next, existing) => {
+    if (typeof next.clia_number === 'string') { next.clia_number = next.clia_number.trim().toUpperCase() || null; if (next.clia_number && !/^\d{2}D\d{7}$/.test(String(next.clia_number))) throw badRequest('A CLIA number has 10 characters: 2 digits, the letter D and 7 digits.'); }
+    const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
+    if (v('effective_from') && v('effective_to') && String(v('effective_to')).slice(0, 10) < String(v('effective_from')).slice(0, 10)) throw badRequest('The end date is before the start date.');
+    return guardSetup('billing_provider', { allowCreate: true })(ctx, next, existing);
+  } },
 });
 
 defineObject({
@@ -81,7 +94,8 @@ defineObject({
   fields: [
     text('name', 'Contract name', { required: true, searchable: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'), ref('billing_provider_id', 'Billing provider', 'billing_provider'),
     text('contract_reference', 'Contract number'), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }),
-    pick('unit_rule', 'Unit rule', 'unit_rule'),
+    pick('unit_rule', 'Unit rule', 'unit_rule'), text('unit_definition', 'What one unit is', { maxLength: 200 }), pick('unit_aggregation', 'Units counted', 'unit_aggregation', { default: 'per_contact' }), pick('case_rate_trigger', 'Case rate starts with', 'case_rate_trigger'), num('filing_target_days', 'Agency filing target (days)', { min: 1, max: 365 }),
+    pick('overpayment_rule', 'Overpayment return rule', 'overpayment_rule'), num('overpayment_days', 'Overpayment return (days)', { min: 1, max: 730 }), num('overpayment_months', 'Overpayment return (months)', { min: 1, max: 36 }),
     num('timely_filing_days', 'Timely filing limit (days)'), num('correction_days', 'Corrected claim limit (days)'), num('dispute_days', 'Dispute limit (days)'), num('expected_payment_days', 'Expected payment (days)'),
     num('correction_months', 'Corrected claim limit (months)', { min: 1, max: 36 }),
     num('dispute_months', 'Dispute limit (months)', { min: 1, max: 36 }), num('appeal_days', 'Provider appeal (days from the decision)', { min: 1, max: 730 }),
@@ -91,12 +105,12 @@ defineObject({
     json('reduction_tiers', 'Late filing reductions'),
     pick('claim_grouping', 'Claim grouping', 'claim_grouping', { default: 'member_month' }), pick('same_day_lines', 'Same service twice in a day', 'same_day_lines', { default: 'separate' }), num('max_lines_per_claim', 'Maximum lines per claim', { min: 1, max: 999 }), json('invoice_format', 'County invoice format', { readOnly: true }), json('facility_defaults', 'Institutional claim defaults'),
     bool('auth_exempt_outreach', 'Outreach exempt from authorization'), text('claim_filing_indicator', 'Claim filing indicator', { maxLength: 2 }),
-    user('billing_owner_id', 'Billing owner'), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed'), text('confirmation_reference', 'Where it was confirmed'),
+    user('billing_owner_id', 'Billing owner'), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed'), text('confirmation_reference', 'Where it was confirmed'), text('confirmed_by_name', 'Confirmed by (name at the plan)', { maxLength: 120 }), date('confirmed_on', 'Confirmed on'),
     area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Contract', columns: 2, fields: ['number', 'name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'billing_owner_id', 'billing_backup_id'] },
-    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'same_day_lines', 'max_lines_per_claim', 'facility_defaults', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
+    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'unit_definition', 'unit_aggregation', 'case_rate_trigger', 'claim_form', 'claim_grouping', 'same_day_lines', 'max_lines_per_claim', 'facility_defaults', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'overpayment_rule', 'overpayment_days', 'overpayment_months', 'expected_payment_days', 'filing_target_days', 'terms_confirmed', 'confirmed_by_name', 'confirmed_on', 'confirmation_reference', 'notes'] },
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
   related: [{ object: 'rate', field: 'contract_id', label: 'Rates' }],
@@ -125,11 +139,11 @@ defineObject({
   fields: [
     ref('contract_id', 'Contract', 'payer_contract', { required: true }), text('service_code', 'Procedure code', { format: 'hcpcs', searchable: true }), text('revenue_code', 'Revenue code', { maxLength: 4, searchable: true }),
     text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
-    text('description', 'Service'), pick('staff_classification', 'Staff classification', 'staff_classification'), pick('payment_basis', 'Payment basis', 'payment_basis', { default: 'per_unit', required: true }),
+    text('description', 'Service'), text('service_group', 'Service group', { maxLength: 60 }), pick('staff_classification', 'Staff classification', 'staff_classification'), pick('payment_basis', 'Payment basis', 'payment_basis', { default: 'per_unit', required: true }),
     money('amount', 'Rate', { required: true, min: 0 }), money('charge_amount', 'Charge amount', { min: 0 }), num('max_units_per_day', 'Maximum units per day'), num('max_units_per_month', 'Maximum units per month'),
     date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), bool('telehealth', 'Telehealth (GQ)'), bool('outreach', 'Outreach attempt (U8)'), text('contract_clause', 'Contract clause'),
   ],
-  sections: [{ key: 'main', label: 'Rate', columns: 3, fields: ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'telehealth', 'outreach', 'contract_clause'] }],
+  sections: [{ key: 'main', label: 'Rate', columns: 3, fields: ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'service_group', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'telehealth', 'outreach', 'contract_clause'] }],
   listColumns: ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'effective_from', 'effective_to'],
   hooks: { beforeSave: (ctx, next, existing) => {
     // A facility service may be priced by its revenue code alone; every other rate has a procedure code.
@@ -155,13 +169,13 @@ defineObject({
     user('supervising_user_id', 'Supervising provider'), ref('referring_provider_id', 'Referring provider', 'contact'), ref('calendar_event_id', 'Appointment', 'calendar_event', { readOnly: true }), text('charge_label', 'Description', { readOnly: true, maxLength: 120 }), text('ndc', 'Drug (NDC)', { readOnly: true, maxLength: 11 }), num('ndc_quantity', 'Drug quantity', { readOnly: true, min: 0 }), pick('ndc_unit', 'Drug unit', 'drug_unit', { readOnly: true }), json('manual_hold', 'Hold', { readOnly: true }), datetime('held_at', 'On hold since', { readOnly: true }), datetime('hold_escalated_at', 'Hold escalated', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), tags('restricted_diagnoses', 'Restricted diagnosis codes', { readOnly: true }),
     date('service_to', 'Last date of service'), text('line_note', 'Line note', { maxLength: 80 }), pick('claim_form', 'Claim type', 'claim_form'), ref('site_id', 'Site', 'site'), ref('case_rate_line_id', 'Month paid on', 'service_line', { readOnly: true }), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
     bool('self_pay', 'Self-pay', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
-    money('charge', 'Charge'), pick('charge_source', 'Charge source', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
+    money('charge', 'Charge', { seenWith: 'rate.view' }), pick('charge_source', 'Charge source', 'charge_source', { readOnly: true }), money('expected', 'Expected payment', { seenWith: 'rate.view' }), money('paid', 'Paid', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('balance', 'Balance', { seenWith: 'rate.view', readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
-    json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'Filing deadline', { readOnly: true }),
+    json('check_results', 'Checks', { readOnly: true }), ref('claim_id', 'Claim', 'claim', { readOnly: true }), date('filing_deadline', 'Filing deadline', { readOnly: true }), num('deadline_alert_stage', 'Filing alert sent', { readOnly: true }),
     pick('check_status', 'Check result', 'check_verdict', { readOnly: true }), tags('hold_reasons', 'All hold reasons', { readOnly: true }), json('overrides', 'Check overrides', { readOnly: true }),
     bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'Telehealth'), text('service_address', 'Service address', { readOnly: true }), text('contact_method', 'Contact method'), time('start_time', 'Start time'), time('end_time', 'End time'),
     bool('encounter_only', 'Encounter only'), bool('auth_counted', 'Counts against authorization', { readOnly: true }),
-    money('allowed', 'Allowed', { readOnly: true }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('written_off', 'Written off', { readOnly: true, default: 0 }),
+    money('allowed', 'Allowed', { seenWith: 'rate.view', readOnly: true }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('written_off', 'Written off', { seenWith: 'rate.view', readOnly: true, default: 0 }),
     text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Non-billable reason'), user('non_billable_by', 'Marked not billable by', { readOnly: true }), datetime('non_billable_at', 'Marked not billable on', { readOnly: true }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
@@ -199,7 +213,7 @@ defineObject({
     pick('form', 'Claim form', 'claim_form', { default: '837p' }), pick('frequency', 'Claim type', 'claim_frequency', { default: '1' }), ref('original_claim_id', 'Original claim', 'claim'), text('payer_claim_number', 'Payer claim number', { searchable: true }), pick('send_by', 'Submission method', 'claim_route'), pick('approved_way', 'Approved to go by', 'claim_route', { readOnly: true }), text('approved_checker', 'Claim checks edition', { readOnly: true, maxLength: 20 }), tags('staff_ids', 'Rendering staff', { readOnly: true }), tags('site_ids', 'Sites', { readOnly: true }), tags('hold_reasons', 'Hold reasons', { readOnly: true }), bool('rebilled', 'Rebilled', { readOnly: true }),
     pick('status', 'Status', 'claim_status', { default: 'draft', required: true }), date('service_from', 'Service from'), date('service_to', 'Service to'),
     text('diagnosis_codes', 'Diagnoses'), text('authorization_number', 'Authorization number'), pick('place_of_service', 'Place of service', 'place_of_service'),
-    money('total_charge', 'Total charge', { readOnly: true, default: 0 }), money('total_expected', 'Expected', { readOnly: true, default: 0 }), money('total_paid', 'Paid', { readOnly: true, default: 0 }), money('total_adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true, default: 0 }),
+    money('total_charge', 'Total charge', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('total_expected', 'Expected', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('total_paid', 'Paid', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('total_adjusted', 'Adjusted', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('balance', 'Balance', { seenWith: 'rate.view', readOnly: true, default: 0 }),
     num('line_count', 'Lines', { readOnly: true, default: 0 }), json('scrub_results', 'Scrub results', { readOnly: true }), bool('scrub_passed', 'Scrub passed', { readOnly: true }),
     user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), datetime('submitted_at', 'Date submitted', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }),
     date('filing_deadline', 'Filing deadline', { readOnly: true }), datetime('adjudicated_at', 'Adjudication date', { readOnly: true }), date('paid_on', 'Payment date', { readOnly: true }), text('batch_id', 'Batch', { readOnly: true }),
@@ -207,15 +221,15 @@ defineObject({
     user('prepared_by', 'Prepared by', { readOnly: true }), num('payer_rank', 'Payer order', { default: 1, readOnly: true }), ref('primary_claim_id', 'Primary claim', 'claim', { readOnly: true }),
     json('prior_payments', 'Prior payer payments', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('snapshot_sources', 'Approved sources', { readOnly: true }), text('rejected_content', 'Rejected content', { readOnly: true }), json('facility', 'Institutional details', { readOnly: true }), json('warnings_acknowledged', 'Acknowledged warnings', { readOnly: true }),
     pick('accident_type', 'Related to', 'claim_accident'), date('accident_date', 'Accident date'), text('accident_state', 'Accident state', { maxLength: 2 }), date('onset_date', 'Illness or injury date'), date('initial_treatment_date', 'First treatment date'), date('unable_from', 'Unable to work from'), date('unable_to', 'Unable to work to'),
-    date('admitted_on', 'Hospital admission'), date('discharged_on', 'Hospital discharge'), text('referral_number', 'Referral number', { maxLength: 50 }), bool('epsdt', 'EPSDT service', { default: false }), pick('epsdt_referral', 'EPSDT referral', 'claim_epsdt_referral'), pick('special_program', 'Special program', 'claim_special_program'), text('claim_note', 'Note to the payer', { maxLength: 80 }),
+    date('admitted_on', 'Hospital admission'), time('admitted_at', 'Admission time'), date('discharged_on', 'Hospital discharge'), time('discharged_at', 'Discharge time'), bool('outside_lab', 'Outside laboratory'), money('outside_lab_amount', 'Outside laboratory charge', { min: 0 }), text('outside_lab_npi', 'Outside laboratory NPI', { maxLength: 10 }), text('referral_number', 'Referral number', { maxLength: 50 }), bool('epsdt', 'EPSDT service', { default: false }), pick('epsdt_referral', 'EPSDT referral', 'claim_epsdt_referral'), pick('special_program', 'Special program', 'claim_special_program'), text('claim_note', 'Note to the payer', { maxLength: 80 }),
     text('claim_period', 'Claim period', { readOnly: true }), multi('tags', 'Tags', 'claim_tag'), bool('worked', 'Worked'), datetime('worked_at', 'Date worked', { readOnly: true }), user('worked_by', 'Worked by', { readOnly: true }), text('last_status', 'Last payer status', { readOnly: true }), datetime('last_status_at', 'Last status check', { readOnly: true }), text('delay_reason', 'Delay reason code', { maxLength: 2 }),
-    money('written_off', 'Written off', { readOnly: true, default: 0 }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
+    money('written_off', 'Written off', { seenWith: 'rate.view', readOnly: true, default: 0 }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Claim', columns: 3, fields: ['number', 'status', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form', 'frequency', 'original_claim_id', 'payer_claim_number'] },
     { key: 'service', label: 'Services', columns: 3, fields: ['service_from', 'service_to', 'diagnosis_codes', 'authorization_number', 'place_of_service', 'line_count'] },
     { key: 'money', label: 'Amounts', columns: 3, fields: ['total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'balance'] },
-    { key: 'extra', label: 'Additional information', columns: 3, collapsed: true, fields: ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'] },
+    { key: 'extra', label: 'Additional information', columns: 3, collapsed: true, fields: ['accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'admitted_at', 'discharged_on', 'discharged_at', 'outside_lab', 'outside_lab_amount', 'outside_lab_npi', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note'] },
     { key: 'trail', label: 'History', columns: 3, fields: ['scrub_passed', 'prepared_by', 'approved_by', 'approved_at', 'submitted_by', 'submitted_at', 'filing_deadline', 'adjudicated_at', 'paid_on', 'batch_id', 'payer_rank', 'primary_claim_id', 'claim_period', 'delay_reason', 'written_off', 'voided_at', 'void_reason', 'notes'] },
   ],
   listColumns: ['number', 'member_id', 'payer_id', 'status', 'service_from', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number'],
@@ -224,7 +238,7 @@ defineObject({
       if (bySystem(next)) return;
       if (!existing) throw badRequest('Claims are built from ready charges on the billing screen.');
       if (changed(next, existing, ['status', 'frequency', 'original_claim_id', 'member_id', 'payer_id', 'coverage_id', 'billing_provider_id', 'contract_id', 'form']).length) throw badRequest('Use the claim’s actions (approve, send, replace, void) to change its status or who it bills.');
-      if (existing.status !== 'draft' && changed(next, existing, ['diagnosis_codes', 'authorization_number', 'place_of_service', 'delay_reason', 'service_from', 'service_to', 'accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'discharged_on', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note']).length) throw badRequest('This claim has been approved or sent. Start a replacement to correct it.');
+      if (existing.status !== 'draft' && changed(next, existing, ['diagnosis_codes', 'authorization_number', 'place_of_service', 'delay_reason', 'service_from', 'service_to', 'accident_type', 'accident_date', 'accident_state', 'onset_date', 'initial_treatment_date', 'unable_from', 'unable_to', 'admitted_on', 'admitted_at', 'discharged_on', 'discharged_at', 'outside_lab', 'outside_lab_amount', 'outside_lab_npi', 'referral_number', 'epsdt', 'epsdt_referral', 'special_program', 'claim_note']).length) throw badRequest('This claim has been approved or sent. Start a replacement to correct it.');
     },
   },
   related: [{ object: 'service_line', field: 'claim_id', label: 'Lines' }, { object: 'claim_submission', field: 'claim_id', label: 'Submissions' }, { object: 'remittance_line', field: 'claim_id', label: 'Payments and adjustments' }, { object: 'work_item', field: 'claim_id', label: 'Follow-up' }, { object: 'claim', field: 'original_claim_id', label: 'Replacements' }, { object: 'claim', field: 'primary_claim_id', label: 'Claims to later payers' }, { object: 'billing_transaction', field: 'claim_id', label: 'Ledger' }],
@@ -255,10 +269,10 @@ defineObject({
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('source', 'Source', 'remit_source', { default: 'manual' }), pick('status', 'Status', 'remit_status', { default: 'new' }),
     date('payment_date', 'Payment date', { required: true }), date('issued_on', 'Remittance date', { readOnly: true }), date('received_on', 'Date received', { readOnly: true }), text('payment_reference', 'Check or EFT number', { searchable: true }), pick('payment_method', 'Payment method', 'payment_method'),
-    money('total_paid', 'Total paid', { required: true }), money('posted', 'Posted', { readOnly: true, default: 0 }), money('unposted', 'Unposted', { readOnly: true }),
-    date('deposit_date', 'Deposit date'), money('deposit_amount', 'Deposit amount'), text('deposit_reference', 'Bank reference'),
+    money('total_paid', 'Total paid', { seenWith: 'rate.view', required: true }), money('posted', 'Posted', { seenWith: 'rate.view', readOnly: true, default: 0 }), money('unposted', 'Unposted', { seenWith: 'rate.view', readOnly: true }),
+    date('deposit_date', 'Deposit date'), money('deposit_amount', 'Deposit amount', { seenWith: 'rate.view' }), text('deposit_reference', 'Bank reference'),
     area('raw_835', '835 file', { readOnly: true, wholeFile: true, maxLength: 5000000 }), text('file_sha256', 'File hash', { readOnly: true }), area('notes', 'Notes'),
-    money('claims_paid', 'Claims paid', { readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { readOnly: true }), money('interest', 'Interest', { readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
+    money('claims_paid', 'Claims paid', { seenWith: 'rate.view', readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { seenWith: 'rate.view', readOnly: true }), money('interest', 'Interest', { seenWith: 'rate.view', readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
     bool('balanced', 'Balanced', { readOnly: true }), json('issues', 'File issues', { readOnly: true }), text('payer_name_on_file', 'Payer name on file', { readOnly: true }), text('payee_npi', 'Payee NPI', { readOnly: true }),
     num('claims_done', 'Claims posted', { readOnly: true }), num('claims_waiting', 'Claims to post', { readOnly: true }), bool('to_post', 'Something left to post', { readOnly: true }), tags('roster_months', 'Months on the roster', { readOnly: true }),
   ],
@@ -279,11 +293,11 @@ defineObject({
   fields: [
     ref('remittance_id', 'Remittance', 'remittance', { required: true }), ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'),
     text('payer_claim_number', 'Payer claim number'), text('claim_status_code', 'Claim status code'), date('service_date', 'Date of service'), text('service_code', 'Procedure code'), text('modifiers', 'Modifiers'),
-    num('units_paid', 'Units paid'), money('billed', 'Billed'), money('allowed', 'Allowed'), money('paid', 'Paid'), money('patient_responsibility', 'Member responsibility'),
+    num('units_paid', 'Units paid'), money('billed', 'Billed', { seenWith: 'rate.view' }), money('allowed', 'Allowed', { seenWith: 'rate.view' }), money('paid', 'Paid', { seenWith: 'rate.view' }), money('patient_responsibility', 'Member responsibility', { seenWith: 'rate.view' }),
     json('adjustments', 'Adjustments'), text('adjustment_summary', 'Adjustment reasons'), text('remark_codes', 'Remark codes'), bool('posted', 'Posted', { default: false }), bool('is_denial', 'Denied'),
-    text('result', 'Result'), money('expected', 'Expected'), money('interest', 'Interest'), text('line_control', 'Line control number'), text('claim_number_on_file', 'Claim number on file'), text('patient_name', 'Member name on file'),
+    text('result', 'Result'), money('expected', 'Expected', { seenWith: 'rate.view' }), money('interest', 'Interest', { seenWith: 'rate.view' }), text('line_control', 'Line control number'), text('claim_number_on_file', 'Claim number on file'), text('patient_name', 'Member name on file'),
     bool('is_reversal', 'Reversal'), bool('reversed', 'Reversed', { default: false }), text('match_note', 'Match note'), datetime('posted_at', 'Posted at', { readOnly: true }), user('posted_by', 'Posted by', { readOnly: true }),
-    money('difference', 'Difference', { readOnly: true }), pick('difference_kind', 'What the difference is', 'remit_difference', { readOnly: true }), text('comment', 'Comment', { maxLength: 500 }),
+    money('difference', 'Difference', { seenWith: 'rate.view', readOnly: true }), pick('difference_kind', 'What the difference is', 'remit_difference', { readOnly: true }), text('comment', 'Comment', { maxLength: 500 }),
   ],
   sections: [{ key: 'main', label: 'Line', columns: 3, fields: ['remittance_id', 'claim_id', 'service_line_id', 'member_id', 'payer_claim_number', 'claim_status_code', 'service_date', 'service_code', 'modifiers', 'units_paid', 'billed', 'allowed', 'paid', 'patient_responsibility', 'adjustment_summary', 'remark_codes', 'posted', 'is_denial', 'result', 'expected', 'interest', 'line_control', 'claim_number_on_file', 'patient_name', 'is_reversal', 'reversed', 'match_note', 'difference', 'difference_kind', 'comment', 'posted_at', 'posted_by'] }],
   listColumns: ['claim_id', 'member_id', 'service_date', 'service_code', 'billed', 'allowed', 'paid', 'adjustment_summary', 'posted', 'is_denial'],
@@ -342,14 +356,14 @@ defineObject({
   nameTemplate: '{code} {modifier_1} {modifier_2}',
   fields: [
     text('code', 'Procedure code', { format: 'hcpcs', required: true, searchable: true }), text('revenue_code', 'Revenue code', { maxLength: 4 }), text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }),
-    text('name', 'Service', { required: true, searchable: true }), text('description', 'Official code description', { maxLength: 400 }), pick('program_type', 'Program type', 'program_type'),
+    text('name', 'Service', { required: true, searchable: true }), text('description', 'Official code description', { maxLength: 400 }), text('member_name', 'Name for members', { maxLength: 80 }), text('member_name_es', 'Name for members, Spanish', { maxLength: 80 }), pick('program_type', 'Program type', 'program_type'),
     text('unit_basis', 'Published unit'), pick('unit_rule', 'Unit rule', 'unit_rule'), pick('staff_classification', 'Staff classification', 'staff_classification'),
     bool('telehealth', 'Telehealth (GQ)'), bool('outreach', 'Outreach attempt'), bool('amount_required', 'Amount required'), bool('auto_select', 'Auto-select from note'),
     text('source', 'Source'), num('source_page', 'Page'), date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), pick('status', 'Status', 'active_status', { default: 'active' }), bool('standard', 'Published standard', { readOnly: true }),
     ref('variation_payer_id', 'Variation payer', 'payer'),
     text('variation_confirmation', 'Confirmation reference', { maxLength: 300 }), date('variation_confirmed_on', 'Confirmation date'), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Service code', columns: 3, fields: ['code', 'modifier_1', 'modifier_2', 'revenue_code', 'name', 'description', 'program_type', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'source_page', 'effective_from', 'effective_to', 'status', 'standard', 'notes'] },
+  sections: [{ key: 'main', label: 'Service code', columns: 3, fields: ['code', 'modifier_1', 'modifier_2', 'revenue_code', 'name', 'description', 'member_name', 'member_name_es', 'program_type', 'unit_basis', 'unit_rule', 'staff_classification', 'telehealth', 'outreach', 'amount_required', 'auto_select', 'source', 'source_page', 'effective_from', 'effective_to', 'status', 'standard', 'notes'] },
     { key: 'variation', label: 'A plan’s own variation', columns: 3, fields: ['variation_payer_id', 'variation_confirmation', 'variation_confirmed_on'] }],
   listColumns: ['code', 'modifier_1', 'modifier_2', 'name', 'program_type', 'unit_basis', 'staff_classification', 'telehealth', 'outreach', 'status'],
   defaultSort: { field: 'code', dir: 'asc' },
@@ -377,7 +391,7 @@ defineObject({
   description: 'Payments, adjustments, write-offs and reversals',
   nameTemplate: '{number} {type}',
   fields: [
-    pick('type', 'Type', 'billing_tx_type', { required: true }), pick('status', 'Status', 'billing_tx_status', { default: 'posted', required: true }), money('amount', 'Amount', { required: true }), date('posted_on', 'Posting date', { required: true }),
+    pick('type', 'Type', 'billing_tx_type', { required: true }), pick('status', 'Status', 'billing_tx_status', { default: 'posted', required: true }), money('amount', 'Amount', { seenWith: 'rate.view', required: true }), date('posted_on', 'Posting date', { required: true }),
     ref('claim_id', 'Claim', 'claim'), ref('service_line_id', 'Charge', 'service_line'), ref('member_id', 'Member', 'member'), ref('payer_id', 'Payer', 'payer'), ref('remittance_id', 'Remittance', 'remittance'), ref('remittance_line_id', 'Remittance line', 'remittance_line'),
     text('group_code', 'Group code', { maxLength: 2 }), text('reason_code', 'Reason code', { maxLength: 5 }), text('reason_text', 'Reason'), pick('write_off_reason', 'Write-off reason', 'write_off_reason'), text('reference', 'Payment reference'), text('request_group', 'Request group', { readOnly: true, maxLength: 60 }),
     user('requested_by', 'Requested by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), ref('reverses_id', 'Reverses entry', 'billing_transaction', { readOnly: true }), area('notes', 'Notes'),
@@ -423,6 +437,9 @@ defineObject({
       }
       const found = (next.identified_on ?? existing?.identified_on) as string | undefined;
       if (found && !(next.return_by ?? existing?.return_by)) {
+        const { overpaymentDue } = await import('../modules/billing/payer-rules.js');
+        const own = await overpaymentDue(ctx, { claimId: next.claim_id ?? existing?.claim_id, lineId: next.service_line_id ?? existing?.service_line_id, remittanceId: next.remittance_id ?? existing?.remittance_id, found: String(found).slice(0, 10) });
+        if (own) { next.return_by = own; return; }
         const rows = await ctx.query<{ days: string | null }>(`select settings->'billing'->>'overpaymentReturnDays' as days from agency where id = $1`, [ctx.agencyId]);
         const days = Number(rows[0]?.days) > 0 ? Number(rows[0]!.days) : 60;
         const d = new Date(`${String(found).slice(0, 10)}T00:00:00Z`);
@@ -736,7 +753,8 @@ defineObject({
 definePicklist('medicare_scope', 'Enrollment type', [o('agency', 'Group (billing provider)'), o('practitioner', 'Individual practitioner')], true);
 definePicklist('medicare_practitioner_type', 'Practitioner type', [o('physician', 'Physician'), o('nurse_practitioner', 'Nurse practitioner'), o('physician_assistant', 'Physician assistant'), o('clinical_nurse_specialist', 'Clinical nurse specialist'), o('nurse_midwife', 'Certified nurse-midwife'),
   o('clinical_psychologist', 'Clinical psychologist'), o('clinical_social_worker', 'Clinical social worker'), o('marriage_family_therapist', 'Marriage and family therapist'), o('mental_health_counselor', 'Mental health counselor'), o('other', 'Other')]);
-definePicklist('payer_rule_kind', 'Rule type', [o('telehealth_video', 'Telehealth, video'), o('telehealth_audio', 'Telehealth, audio only'), o('incident_to', 'Incident-to service'), o('abn', 'ABN on file')], true);
+definePicklist('payer_rule_kind', 'Rule type', [o('telehealth_video', 'Telehealth, video'), o('telehealth_audio', 'Telehealth, audio only'), o('incident_to', 'Service under supervision'), o('abn', 'ABN on file'),
+  o('required_modifier', 'Required modifier'), o('rendering_provider', 'Provider reported on the line'), o('no_npi', 'Staff without an NPI'), o('taxonomy', 'Taxonomy code'), o('place_of_service', 'Place of service'), o('code_choice', 'Community Supports code')], true);
 definePicklist('abn_option', 'Option selected', [o('1', 'Option 1: receive the service, bill Medicare'), o('2', 'Option 2: receive the service, do not bill Medicare'), o('3', 'Option 3: decline the service')], true);
 
 defineObject({
@@ -773,19 +791,33 @@ defineObject({
 
 defineObject({
   key: 'payer_coding_rule', label: 'Payer coding rule', plural: 'Payer coding rules', group: 'billing', icon: 'profile', hidden: true, dateField: 'effective_from',
-  description: 'Payer coding rules for telehealth, auxiliary staff and ABN',
+  description: 'How a payer wants services reported, with who confirmed it',
   nameTemplate: '{kind}',
   fields: [
     ref('payer_id', 'Payer', 'payer', { required: true }), pick('kind', 'Rule type', 'payer_rule_kind', { required: true }), pick('place_of_service', 'Place of service', 'place_of_service'), text('modifiers', 'Modifiers', { maxLength: 20 }),
-    date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('source', 'Source', { required: true, maxLength: 300 }), area('notes', 'Notes'),
+    ref('contract_id', 'Contract', 'payer_contract'), pick('report_as', 'What is reported', 'payer_rule_report'), text('service_code', 'Procedure code', { format: 'hcpcs' }), pick('contact_method', 'Contact method', 'outreach_method'), pick('applies_to', 'Applies to', 'payer_rule_staff'),
+    pick('status', 'Status', 'payer_rule_status'), text('confirmed_by_name', 'Confirmed by (name at the plan)', { maxLength: 120 }), date('confirmed_on', 'Confirmed on'),
+    date('effective_from', 'Effective date', { required: true }), date('effective_to', 'End date'), text('source', 'Source', { maxLength: 300 }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Payer coding rule', columns: 3, fields: ['payer_id', 'kind', 'place_of_service', 'modifiers', 'effective_from', 'effective_to', 'source', 'notes'] }],
-  listColumns: ['payer_id', 'kind', 'place_of_service', 'modifiers', 'effective_from', 'effective_to', 'source'],
+  sections: [{ key: 'main', label: 'Payer coding rule', columns: 3, fields: ['payer_id', 'contract_id', 'kind', 'report_as', 'service_code', 'contact_method', 'applies_to', 'place_of_service', 'modifiers', 'status', 'confirmed_by_name', 'confirmed_on', 'effective_from', 'effective_to', 'source', 'notes'] }],
+  listColumns: ['payer_id', 'kind', 'report_as', 'place_of_service', 'modifiers', 'status', 'effective_from', 'effective_to', 'source'],
   hooks: { beforeSave: (_ctx, next, existing) => {
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
     if (v('modifiers') && !/^([A-Z0-9]{2})( [A-Z0-9]{2}){0,3}$/.test(String(v('modifiers')).trim().toUpperCase())) throw badRequest('Modifiers are two characters each, separated by spaces (at most four).');
     if (typeof next.modifiers === 'string') next.modifiers = next.modifiers.trim().toUpperCase();
-    if (String(v('kind')).startsWith('telehealth') && !v('place_of_service') && !v('modifiers')) throw badRequest('A telehealth rule needs a place of service, modifiers, or both.');
+    // A rule with a source and no status is the agency's own; one without a source is only a note that the question is open.
+    if (!v('status')) next.status = String(v('source') ?? '').trim() ? 'agency_policy' : 'not_configured';
+    const status = String(v('status')); const kind = String(v('kind'));
+    if (status !== 'not_configured') {
+      if (!String(v('source') ?? '').trim()) throw badRequest('Source is required.');
+      // “Confirmed by plan” names who said it, when, and the document (BILL-020).
+      if (status === 'confirmed' && (!String(v('confirmed_by_name') ?? '').trim() || !v('confirmed_on'))) throw badRequest('A rule confirmed by the plan needs the name of the person at the plan and the date.');
+      if (kind.startsWith('telehealth') && !v('place_of_service') && !v('modifiers')) throw badRequest('A telehealth rule needs a place of service, modifiers, or both.');
+      if (kind === 'required_modifier' && !v('modifiers')) throw badRequest('Modifiers is required.');
+      if (kind === 'place_of_service' && (!v('place_of_service') || !v('contact_method'))) throw badRequest('A place of service rule needs the contact method and the place of service.');
+      const allowed: Record<string, string[]> = { rendering_provider: ['person', 'billing_only'], no_npi: ['billing_only', 'supervisor', 'hold'], taxonomy: ['both', 'billing', 'rendering', 'none'], code_choice: ['per_15', 'per_day_code'], incident_to: ['person', 'supervisor', 'person_and_supervisor'] };
+      if (allowed[kind] && (v('report_as') || kind !== 'incident_to') && !allowed[kind].includes(String(v('report_as') ?? ''))) throw badRequest('Choose what is reported for this rule.');
+    }
     if (v('effective_to') && String(v('effective_to')) < String(v('effective_from'))) throw badRequest('The last day is before the first.');
   } },
 });

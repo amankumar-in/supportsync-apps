@@ -32,7 +32,7 @@ export async function documentToPdf(given: DocumentPdf): Promise<Uint8Array> {
   const fonts: Record<Style, PDFFont> = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.HelveticaOblique), both: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
   const known = new Set(fonts.regular.getCharacterSet());
   // The standard fonts hold Western European letters. A letter they lack is shown as "?" sooner than failing the whole copy.
-  const safe = (v: string) => [...v.normalize('NFC').replace(/\u200b/g, '').replace(/[\t\u00a0\u202f]/g, ' ')].map((c) => (known.has(c.codePointAt(0)!) ? c : c === '\u2011' ? '-' : '?')).join('');
+  const safe = (v: string) => [...v.normalize('NFC').replace(/\u200b/g, '').replace(/[\t\u00a0\u202f]/g, ' ')].map((c) => (c === '\n' || known.has(c.codePointAt(0)!) ? c : c === '\u2011' ? '-' : '?')).join('');
   const pen = { regular: fonts.regular, bold: fonts.bold, safe, edge: EDGE, width: WIDTH }; const foot = footLines(d.letterhead, pen); const FOOT = 56 + foot.length * 10.5;
   let page: PDFPage = doc.addPage(PAGE); let y = PAGE[1] - EDGE;
   const turn = () => { page = doc.addPage(PAGE); y = PAGE[1] - EDGE; }; const need = (h: number) => { if (y - h < FOOT && y < PAGE[1] - EDGE) turn(); };

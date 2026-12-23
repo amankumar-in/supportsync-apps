@@ -8,6 +8,7 @@ import { assertAllowed, episodeRules, type View } from '../portal/service.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { memberAccount, memberBillingSettings, whyNotMemberBillable } from './member-billing.js';
+import { memberServiceNames } from './member-names.js';
 import { receiptPdf, superbillPdf, websiteStatementPdf, type Paper } from './member-papers.js';
 import { addMethod, createPlan, endPlan, memberPaymentSetup, planConsentText, planCourse, processorFor, startPayment, type Frequency } from './processor.js';
 import { superbill, type StatementContent } from './statements.js';
@@ -47,7 +48,7 @@ export async function portalBilling(view: View) {
   if (!memberBillingSettings(ctx).on) return { available: false as const };
   await assertAllowed(view, { scope: 'billing' }, 'bills and payments');
   const account = await memberAccount(ctx, view.member.id);
-  const names = await query<{ code: string; name: string }>(`select distinct on (code) code, name from o_service_code where agency_id = $1 and deleted_at is null order by code, standard desc nulls last`, [view.agency.id]);
+  const called = await memberServiceNames(ctx, account.lines.length ? await rows(ctx, 'service_line', 't.id = any($2::uuid[])', [account.lines.map((l) => l.id)]) : []);
   const statements = await rows(ctx, 'member_statement', `t.member_id = $2 and t.status = 'sent' and t.deliveries @> '[{"how":"portal"}]'::jsonb`, [view.member.id], 'order by t.statement_date desc limit 24');
   const receipts = await rows(ctx, 'member_receipt', `t.member_id = $2 and t.status <> 'voided'`, [view.member.id], 'order by t.received_on desc limit 24');
   // Nothing at all for a member who was never billed: the page then says so in one line.
@@ -56,7 +57,7 @@ export async function portalBilling(view: View) {
   const owes = partial ? Math.round(lines.reduce((sum, l) => sum + l.owes, 0) * 100) / 100 : account.owes;
   return {
     available: true as const, owes, credit: partial ? 0 : account.unapplied_credit, balance: partial ? owes : Math.max(0, account.balance),
-    charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: names.find((c) => c.code === l.code)?.name ?? 'Service', you_owe: l.owes })),
+    charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: called(l.id, view.lang), you_owe: l.owes })),
     statements: (partial ? [] : statements).map((s) => ({ id: s.id, number: s.number, date: isoDate(s.statement_date), amount_due: Math.max(0, n(s.balance)) })),
     receipts: (partial ? [] : receipts).map((r) => ({ id: r.id, number: r.number, date: isoDate(r.received_on), amount: n(r.amount), how: r.method })),
     can_pay: !partial && processorFor(ctx).connected && account.balance > 0.005, test: processorFor(ctx).test,
@@ -75,7 +76,7 @@ export async function portalStatement(view: View, id: string) {
   const c = s.content as StatementContent;
   return {
     number: s.number, date: c.statement_date, agency: c.agency, message: c.message, payment_options: c.payment_options, amount_due: Math.max(0, c.balance), credit: c.credit,
-    charges: c.charges.map((l) => ({ date: l.service_date, what: l.description, you_paid: l.you_paid, you_owe: l.you_owe })), payments: c.payments,
+    charges: c.charges.map((l) => ({ date: l.service_date, what: (view.lang === 'es' && l.description_es) || l.description, you_paid: l.you_paid, you_owe: l.you_owe })), payments: c.payments,
   };
 }
 

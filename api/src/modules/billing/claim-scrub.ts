@@ -1,7 +1,7 @@
 // The checks a whole claim must pass before a person can approve it. Errors block approval;
 // warnings must be read and accepted. Each message says what is wrong and where to fix it.
 import { count } from '../../lib/words.js';
-import type { ClaimDoc } from './edi837.js';
+import { isLabCode, type ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
 import { isStay, needsAdmissionDate, typeOfBill, type FacilityDoc } from './facility.js';
 
@@ -24,6 +24,8 @@ export interface ScrubFacts {
   /** Another claim that is not voided or replaced already bills one of these charges. */
   duplicateOf: string | null;
   payerActive: boolean;
+  /** The payer's rule says that no rendering provider is named. */
+  noRendering?: boolean;
   /** Facility codes: is this code in the table the agency loaded? Null when no table is loaded. */
   listed?: (set: string, code: string) => boolean | null;
 }
@@ -154,7 +156,14 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
     if (l.rendering && !validNpi(l.rendering.npi)) err('line_rendering_npi', `Line ${n}: the rendering provider’s NPI is not valid.`, 'rendering_npi', n);
     else if (l.rendering?.npi && bp.npi && l.rendering.npi === bp.npi) err('line_rendering_is_org', `Line ${n}: the rendering provider ${[l.rendering.firstName, l.rendering.lastName].filter(Boolean).join(' ')} carries the organization’s NPI (${bp.npi}). A person needs their own individual (type 1) NPI, or no rendering provider at all.`, 'rendering_npi', n);
   });
-  if (!doc.facility && !doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
+  const lab = doc.lines.filter((l) => isLabCode(l.code));
+  if (lab.length && !bp.clia && !doc.extra?.outsideLab) warn('clia_number', 'The claim has laboratory services and the billing provider has no CLIA number.', 'billing_provider');
+  if (doc.extra?.outsideLab) {
+    if (!lab.length) err('outside_lab', 'Outside laboratory is marked, and no charge on the claim is a laboratory service.', 'outside_lab');
+    else if (lab.length > 1) err('outside_lab', 'A claim holds one test bought from an outside laboratory. Move the others to a claim of their own.', 'outside_lab');
+    if (!validNpi(doc.extra.outsideLab.npi)) err('outside_lab_npi', 'The NPI of the outside laboratory is missing or not valid.', 'outside_lab_npi');
+  }
+  if (!f.noRendering && !doc.facility && !doc.rendering && doc.lines.some((l) => !l.rendering)) warn('no_rendering_provider', 'One or more staff members have no NPI, so no rendering provider is reported for their lines. Confirm how the payer wants this shown.', 'rendering_npi');
   if (Math.abs(total - doc.totalCharge) > 0.005) err('total', 'The claim total does not equal the sum of its charges.');
   const seen = new Set<string>();
   for (const [i, l] of doc.lines.entries()) {

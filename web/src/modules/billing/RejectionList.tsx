@@ -13,13 +13,14 @@ import { ApproveModal, placeName, placeOf } from './claimShared';
 import { listAll, useBillingRefresh } from './data';
 import { count, DeadlineTag, FormError, LoadError, Money, paths, placeError, ReasonField, required } from './shared';
 import type { Claim } from './types';
+import { askedPayer } from './payerFilter';
 
 interface Fix { object: string; id: string; field: string; line?: number }
 interface Rejected { id: string; number: string; member_id: string; member: string; amount: number; first_sent_at: string | null; sent_at: string | null; sent_by: string | null; batch_id: string | null; filing_deadline: string | null; item: { id: string; number: string; assignee: string | null } | null; fixes: Fix[] }
 export interface RejectionGroup { key: string; payer_id: string; payer: string; reasons: Array<{ text: string; detail: string }>; record: Fix | null; field: { key: string; label: string } | null; claims: Rejected[]; amount: number; deadline: string | null }
 interface Result { id: string; number: string; ok: boolean; errors: number; warnings: number; message: string }
 
-export const useRejections = (payer: string | null, q: string, enabled = true) => useQuery({ queryKey: ['billing', 'rejections', payer, q], enabled, placeholderData: keepPreviousData, queryFn: () => act<{ groups: RejectionGroup[]; claims: number; amount: number }>('list_rejections', { ...(payer ? { payer_id: payer } : {}), ...(q ? { q } : {}) }) });
+export const useRejections = (payer: string | null, q: string, enabled = true) => useQuery({ queryKey: ['billing', 'rejections', payer, q], enabled, placeholderData: keepPreviousData, queryFn: () => act<{ groups: RejectionGroup[]; claims: number; amount: number }>('list_rejections', { ...askedPayer(payer), ...(q ? { q } : {}) }) });
 
 const reasonText = (g: RejectionGroup) => g.reasons.map((r) => r.text).join(' ');
 /** Where the fault is, in a few words. */

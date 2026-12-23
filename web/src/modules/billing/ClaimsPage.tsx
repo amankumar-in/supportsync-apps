@@ -22,6 +22,7 @@ import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings 
 import { RebillModal, rebillable } from './Rebill';
 import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Claim } from './types';
+import { PayerFilter, usePayers } from './payerFilter';
 
 const TABS = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'balance', 'all'] as const;
 type Tab = (typeof TABS)[number];
@@ -60,7 +61,7 @@ function ClaimList() {
   const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<Claim[]>([]); const [busy, setBusy] = useState<string | null>(null);
   const [approving, setApproving] = useState<Claim[] | null>(null); const [rebilling, setRebilling] = useState<Claim[] | null>(null); const [checked, setChecked] = useState<Checked[] | null>(null); const [tagging, setTagging] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
-  const canSubmit = can('billing.submit'); const canEdit = can('claim.edit');
+  const payers = usePayers(); const canSubmit = can('billing.submit'); const canEdit = can('claim.edit');
 
   const update = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; });
   const narrow = (changes: Record<string, string | null | undefined>) => { update(old ? { tab, show: null, status: null, state: p.state, ...changes } : changes); setPage(1); setChosen([]); };
@@ -68,7 +69,7 @@ function ClaimList() {
   const filterList = (): Filter[] => {
     const eq = (field: string, value: string | null) => (value ? [{ field, op: 'eq' as const, value }] : []); const has = (field: string, value: string | null) => (value ? [{ field, op: 'contains' as const, value }] : []);
     const span = (field: string, from: string | null, to: string | null): Filter[] => (from && to ? [{ field, op: 'gte', value: dayOf(from).startOf('day').toISOString() }, { field, op: 'lte', value: dayOf(to).endOf('day').toISOString() }] : []);
-    return [...stateFilters(tab, silentDays), ...eq('member_id', p.member), ...eq('payer_id', p.payer), ...eq('prepared_by', p.prepared), ...eq('frequency', p.frequency), ...eq('form', p.form), ...eq('batch_id', p.batch), ...(tab === 'all' ? eq('status', p.state) : []),
+    return [...stateFilters(tab, silentDays), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('prepared_by', p.prepared), ...eq('frequency', p.frequency), ...eq('form', p.form), ...eq('batch_id', p.batch), ...(tab === 'all' ? eq('status', p.state) : []),
       ...has('tags', p.tag), ...has('staff_ids', p.staff), ...has('site_ids', p.site), ...has('hold_reasons', p.hold), ...(p.worked ? [{ field: 'worked', op: p.worked === 'yes' ? 'eq' as const : 'ne' as const, value: true }] : []),
       ...(p.from && p.to ? [{ field: 'service_from', op: 'between' as const, value: [p.from, p.to] }] : []), ...(p.age ? [{ field: 'submitted_at', op: 'lte' as const, value: silentSince(Number(p.age)) }, { field: 'status', op: 'in' as const, value: WITH_PAYER }] : []),
       ...span('submitted_at', p.sent_from, p.sent_to), ...span('adjudicated_at', p.decided_from, p.decided_to), ...(p.rebilled ? [{ field: 'rebilled', op: p.rebilled === 'yes' ? 'eq' as const : 'ne' as const, value: true }] : []), ...(p.owed ? [{ field: 'patient_responsibility', op: p.owed === 'member' ? 'gt' as const : 'lte' as const, value: 0 }, { field: 'balance', op: 'gt' as const, value: 0 }] : []),
@@ -78,7 +79,7 @@ function ClaimList() {
   const filters = filterList();
   const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
   const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }); const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
+  const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
   const rows = (list.data?.records ?? []) as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = list.data?.total ?? 0; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
 
   const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); refresh(); } };
@@ -120,7 +121,7 @@ function ClaimList() {
   const one = (key: Key, name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
   const amount = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} prefix="$" placeholder={name} aria-label={name} defaultValue={p[key] ? Number(p[key]) : undefined} onBlur={(e) => narrow({ [key]: e.target.value.replace(/[^\d.]/g, '') || null })} onPressEnter={(e) => narrow({ [key]: e.currentTarget.value.replace(/[^\d.]/g, '') || null })} />;
   const range = (from: Key, to: Key, name: string, first: string) => <DatePicker.RangePicker key={from} aria-label={name} format={DATE_FORMATS} placeholder={[first, 'to']} value={p[from] && p[to] ? [dayjs(p[from]), dayjs(p[to])] : null} onChange={(d) => narrow({ [from]: d?.[0]?.format('YYYY-MM-DD'), [to]: d?.[1]?.format('YYYY-MM-DD') })} />;
-  const main = [one('payer', 'Payer', nameOf(payers)), tab === 'all' ? one('state', 'Status', listed('claim_status')) : one('staff', 'Rendering provider', people)]; const mainKeys: Key[] = ['payer', tab === 'all' ? 'state' : 'staff'];
+  const main = [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />, tab === 'all' ? one('state', 'Status', listed('claim_status')) : one('staff', 'Rendering provider', people)]; const mainKeys: Key[] = ['payer', tab === 'all' ? 'state' : 'staff'];
   const rest = [...(tab === 'all' ? [one('staff', 'Rendering provider', people)] : []), one('site', 'Site', nameOf(sites)), <DatePicker.RangePicker key="dates" aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />,
     ...(tab === 'draft' || tab === 'approved' ? [] : [range('sent_from', 'sent_to', 'Date sent', 'Sent from'), range('decided_from', 'decided_to', 'Date decided', 'Decided from')]), one('rebilled', 'Rebilled', [{ value: 'yes', label: 'Rebilled' }, { value: 'no', label: 'Not rebilled' }]), ...(before ? [] : [one('owed', 'Balance owed by', [{ value: 'payer', label: 'Payer' }, { value: 'member', label: 'Member' }])]),
     amount('min', 'Charged at least'), amount('max', 'Charged at most'), ...(before ? [] : [amount('open', 'Balance at least'), one('age', 'Waiting for the payer', [15, 30, 60, 90, 120].map((d) => ({ value: String(d), label: `Over ${d} days` })))]), one('filing', 'Filing limit', [{ value: 'inside', label: 'Inside the limit' }, { value: 'near', label: `Ends within ${warnDays} days` }, { value: 'past', label: 'Past the limit' }]),

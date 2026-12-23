@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
+import { usDay } from '../../lib/words.js';
 import { PROTECTED, protectedChanges } from '../../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -60,7 +61,7 @@ export async function requestChange(ctx: Ctx, input: ChangeInput): Promise<Recor
   const effective = input.effectiveDate ?? (DATED.includes(input.object) ? String(values.effective_from ?? record?.effective_from ?? today(ctx)).slice(0, 10) : today(ctx));
   if (DATED.includes(input.object) && input.action !== 'delete') {
     const ends = values.effective_to !== undefined ? values.effective_to : record?.effective_to;
-    if (ends && effective > String(ends).slice(0, 10)) throw badRequest(`The change takes effect on ${effective}, after this rate ends on ${String(ends).slice(0, 10)}. Add a new rate for the later period instead, or move the end date.`);
+    if (ends && effective > String(ends).slice(0, 10)) throw badRequest(`The change takes effect on ${usDay(effective)}, after this rate ends on ${usDay(String(ends).slice(0, 10))}. Add a new rate for the later period instead, or move the end date.`);
   }
   const before: Row = {};
   if (record) for (const k of Object.keys(values)) before[k] = record[k] ?? null;
@@ -89,13 +90,13 @@ export async function approveChange(ctx: Ctx, changeId: string, note?: string | 
     if (!DATED.includes(object)) throw badRequest('Only rates and fee schedule rows can be ended through a change request.');
   } else {
     const record = await getRecord(ctx, object, String(change.record_id), { system: true });
-    const pricing = ['amount', 'charge_amount', 'payment_basis', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'telehealth', 'outreach'];
+    const pricing = ['amount', 'charge_amount', 'payment_basis', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'telehealth', 'outreach', 'service_group'];
     const startsLater = DATED.includes(object) && String(record.effective_from ?? '') < effective && Object.keys(change.after ?? {}).some((k) => pricing.includes(k));
     if (startsLater) {
       // By date of service: the old rate stops the day before; a new rate with the change starts on the effective date.
-      await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Replaced from ${effective} by change ${change.number}` });
+      await updateRecord(ctx, object, record.id, { effective_to: addDays(effective, -1), [SYSTEM]: true }, { system: true, reason: `Replaced from ${usDay(effective)} by change ${change.number}` });
       const copy: Row = {};
-      const keys = object === 'rate' ? ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause'] : ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_to'];
+      const keys = object === 'rate' ? ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_to', 'contract_clause', 'service_group'] : ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'amount', 'effective_to'];
       for (const k of keys) copy[k] = record[k] ?? null;
       applied = await createRecord(ctx, object, { ...copy, ...(change.after as Row), effective_from: effective, [SYSTEM]: true }, { system: true });
     } else {
@@ -103,6 +104,8 @@ export async function approveChange(ctx: Ctx, changeId: string, note?: string | 
     }
   }
   const saved = await update(ctx, 'billing_change', changeId, { status: 'applied', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: note?.slice(0, 500) ?? null, applied_record_id: applied?.id ?? null });
+  // Charges sent before the change keep their price; a person decides about them (BILL-019).
+  await (await import('./retro-changes.js')).listSentCharges(ctx, saved);
   await logBilling(ctx, `Applied billing setup change ${change.number}: ${change.summary}`, 'billing_change', changeId);
   return saved;
 }

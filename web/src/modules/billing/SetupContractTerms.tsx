@@ -1,224 +1,129 @@
-// The terms of one payer contract: how units are counted, when claims are due, how claims are built, and whether the terms were checked against the signed contract.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+// The terms of one payer contract as facts, each group with its own Edit panel: how units are counted, when claims are due, how claims are built,
+// and whether the terms were checked against the signed contract. A change to a controlled term carries its source and waits for a second person.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Form, Input, InputNumber, Tag, Tooltip, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { App, Button, Form, InputNumber } from 'antd';
+import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import type { FieldDef } from '../../lib/types';
-import { DateInput, FieldInput } from '../../platform/FieldInput';
-import { billingPost, useBillingRefresh } from './data';
-import { errorText, NotConfirmedTag } from './shared';
+import { FieldInput } from '../../platform/FieldInput';
+import { Icon } from '../../ui/Icon';
+import { Notice, Status } from '../../ui/Page';
 import { CountyInvoice } from './CountyInvoice';
-import { FacilityDefaults } from './facilityShared';
-import { filingSentence, patchRecord, pendingOf, type Contract, type Tier, type UnitPreview } from './setupData';
+import { billingPost, useBillingRefresh } from './data';
+import { FacilityDefaults, type FacilityValues } from './facilityShared';
+import { count, errorText, label, paths, usePickLabel } from './shared';
+import { filingSentence, type Contract, type Tier, type UnitPreview } from './setupData';
+import { ChangeSource, datesOf, EditableFacts, None, PanelForm, useSetupSave, yes } from './setupShared';
 
-const KEYS = ['name', 'payer_id', 'program_id', 'billing_provider_id', 'billing_owner_id', 'billing_backup_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'claim_form', 'unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers',
-  'correction_days', 'dispute_days', 'appeal_days', 'expected_payment_days', 'claim_grouping', 'max_lines_per_claim', 'facility_defaults', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis', 'terms_confirmed', 'confirmation_reference', 'notes'] as const;
-// Terms that decide what is billed or paid: a change to these goes for a second person's approval with its source (the server keeps the same list).
-const CONTROLLED: readonly string[] = ['unit_rule', 'filing_rule', 'filing_months', 'timely_filing_days', 'reduction_tiers', 'terms_confirmed', 'auth_required', 'auth_exempt_outreach', 'claim_grouping', 'max_lines_per_claim', 'claim_form', 'facility_defaults', 'default_diagnosis', 'effective_from', 'effective_to', 'billing_provider_id', 'claim_filing_indicator', 'correction_days', 'dispute_days'];
-const SAMPLES = [5, 8, 15, 16, 23, 38, 60];
+type Group = 'contract' | 'units' | 'filing' | 'answers' | 'overpayments' | 'claims' | 'facility' | 'confirmation';
+const KEYS: Record<Group, string[]> = {
+  contract: ['name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'billing_owner_id', 'billing_backup_id'],
+  units: ['unit_rule', 'unit_definition', 'unit_aggregation', 'case_rate_trigger'],
+  filing: ['filing_rule', 'filing_months', 'timely_filing_days', 'filing_target_days', 'reduction_tiers'],
+  answers: ['expected_payment_days', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days'],
+  overpayments: ['overpayment_rule', 'overpayment_days', 'overpayment_months'],
+  claims: ['claim_form', 'claim_grouping', 'same_day_lines', 'max_lines_per_claim', 'auth_required', 'auth_exempt_outreach', 'claim_filing_indicator', 'default_diagnosis'],
+  facility: ['facility_defaults'],
+  confirmation: ['terms_confirmed', 'confirmed_by_name', 'confirmed_on', 'confirmation_reference', 'notes'],
+};
+const TITLE: Record<Group, string> = { contract: 'Contract', units: 'Units', filing: 'When claims are due', answers: 'Payment, corrections and disputes', overpayments: 'Overpayments', claims: 'How claims are built', facility: 'Institutional claims', confirmation: 'Confirmation' };
+// Without these a change is saved at once. Every other term waits for a second person (the server keeps the list).
+const FREE = ['name', 'payer_id', 'program_id', 'contract_reference', 'status', 'billing_owner_id', 'billing_backup_id', 'expected_payment_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'filing_target_days', 'notes'];
+const monthly = (rule: unknown) => rule === 'months_after_service_month' || rule === 'months_from_service';
 
-/** How a few sample contacts would be counted under the chosen rule, before it is saved. */
-function UnitRulePreview({ rule }: { rule: string | null | undefined }) {
+/** How a visit of some length is counted under the chosen rule, before it is saved. */
+function UnitRulePreview({ rule }: { rule?: string | null }) {
   const [minutes, setMinutes] = useState<number | null>(20);
-  const one = useQuery({ queryKey: ['billing', 'units-preview', rule, minutes], queryFn: () => billingPost<UnitPreview>('/units/preview', { rule, minutes }), enabled: Boolean(rule) && minutes !== null, staleTime: 5 * 60_000 });
-  const table = useQuery({ queryKey: ['billing', 'units-preview-table', rule], queryFn: () => Promise.all(SAMPLES.map((m) => billingPost<UnitPreview>('/units/preview', { rule, minutes: m }))), enabled: Boolean(rule), staleTime: 5 * 60_000 });
-  if (!rule) return <Alert type="warning" showIcon title="No unit rule" description="Charges are held until a unit rule is chosen, unless the service code or rate sets one." />;
+  const q = useQuery({ queryKey: ['billing', 'units-preview', rule, minutes], queryFn: () => billingPost<UnitPreview>('/units/preview', { rule, minutes }), enabled: Boolean(rule) && minutes !== null, staleTime: 5 * 60_000 });
+  if (!rule) return <p className="ss-quiet">Without a unit rule, charges wait unless the code or the rate has one.</p>;
   return (
-    <div className="bl-set-preview" aria-live="polite">
-      <Typography.Text strong>Preview</Typography.Text>
-      <div className="bl-row">
-        <label htmlFor="unit-preview-minutes">Duration (minutes)</label>
-        <InputNumber id="unit-preview-minutes" min={0} max={1440} precision={0} value={minutes} onChange={setMinutes} />
-        {one.data && (one.data.notReportable ? <Tag color="red" variant="filled">Not billable</Tag> : <Tag color="blue" variant="filled">{one.data.units} {one.data.units === 1 ? 'unit' : 'units'}</Tag>)}
-      </div>
-      <Typography.Text type={one.error ? 'danger' : 'secondary'}>{one.error ? errorText(one.error) : one.data?.explanation ?? (minutes === null ? 'Enter minutes.' : 'Calculating…')}</Typography.Text>
-      {table.data && (
-        <div className="bl-set-samples" role="table" aria-label="Units for sample lengths">
-          {table.data.map((p, i) => (
-            <div key={SAMPLES[i]} className="bl-set-sample" role="row"><span role="cell" className="bl-hint">{SAMPLES[i]} min</span><span role="cell" className="bl-strong">{p.notReportable ? 'None' : p.units}</span></div>
-          ))}
-        </div>
-      )}
+    <div className="bl-try" aria-live="polite">
+      <label htmlFor="unit-preview-minutes">Try a visit of</label><InputNumber id="unit-preview-minutes" min={0} max={1440} precision={0} suffix="minutes" value={minutes} onChange={setMinutes} />
+      <span>{q.error ? errorText(q.error) : q.data ? <><b>{q.data.notReportable ? 'Not billable' : count(q.data.units, 'unit')}</b> {q.data.explanation}</> : null}</span>
     </div>
   );
 }
 
-export function SetupContractTerms({ contract, canEdit }: { contract: Contract; canEdit: boolean }) {
-  const { object } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [form] = Form.useForm<Record<string, unknown>>();
-  const [busy, setBusy] = useState(false);
-  const [dirty, setDirty] = useState(false);
-  const def = object('payer_contract')!;
-  const fields = useMemo(() => new Map(def.fields.map((f) => [f.key, f])), [def]);
-  const confirmedSaved = Boolean(contract.terms_confirmed);
-
-  const showSaved = useCallback(() => {
-    form.resetFields();
-    form.setFieldsValue(Object.fromEntries(KEYS.map((key) => [key, key === 'reduction_tiers' ? (Array.isArray(contract.reduction_tiers) ? contract.reduction_tiers : []) : contract[key] ?? undefined])));
-    setDirty(false);
-  }, [contract, form]);
-  useEffect(showSaved, [showSaved]);
-  const waiting = useRecords('billing_change', { filters: [{ field: 'record_id', op: 'eq', value: contract.id }, { field: 'status', op: 'eq', value: 'pending' }], pageSize: 20 });
-  const payer = useRecord('payer', contract.payer_id); const waitingCount = waiting.data?.records.length ?? 0;
-
-  const rule = Form.useWatch('unit_rule', form) as string | undefined;
-  const filingRule = Form.useWatch('filing_rule', form) as string | undefined;
-  const months = Form.useWatch('filing_months', form) as number | undefined;
-  const days = Form.useWatch('timely_filing_days', form) as number | undefined;
-  const tiers = Form.useWatch('reduction_tiers', form) as Tier[] | undefined;
-  const confirmed = Boolean(Form.useWatch('terms_confirmed', form));
-  const authRequired = Boolean(Form.useWatch('auth_required', form));
-  const claimForm = Form.useWatch('claim_form', form) as string | undefined;
-  const byMonths = filingRule === 'months_after_service_month';
-  const unit = byMonths ? 'month' : 'day';
-
-  const item = (key: string, extra?: { rules?: object[]; help?: ReactNode; label?: string }) => {
-    const field = fields.get(key) as FieldDef | undefined;
-    if (!field) return null;
-    return (
-      <Form.Item key={key} name={key} label={extra?.label ?? field.label} extra={extra?.help ?? field.help} rules={[...(field.required ? [{ required: true, message: `${field.label} is required.` }] : []), ...(extra?.rules ?? [])]}>
-        <FieldInput field={field} initialLabel={contract._labels?.[key]} />
-      </Form.Item>
-    );
-  };
-  const unsure = confirmedSaved ? null : <NotConfirmedTag />;
-
-  const save = async () => {
-    let values: Record<string, unknown>;
-    try { values = await form.validateFields(); }
-    catch (error) {
-      const first = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields?.[0];
-      if (first?.name[0] === 'reduction_tiers') message.error('Complete or remove incomplete reduction steps.');
-      else if (first) form.scrollToField(first.name, { behavior: 'smooth', block: 'center' });
-      return;
-    }
-    const patch: Record<string, unknown> = {};
-    for (const key of KEYS) {
-      let next = values[key] === undefined || values[key] === '' ? null : values[key];
-      if (key === 'reduction_tiers') next = ((next as Tier[] | null) ?? []).filter((t) => t && Number(t.through) > 0 && Number(t.reduce_percent) > 0).map((t) => ({ through: Number(t.through), reduce_percent: Number(t.reduce_percent) })).sort((a, b) => a.through - b.through);
-      const before = key === 'reduction_tiers' ? (Array.isArray(contract.reduction_tiers) ? contract.reduction_tiers : []) : contract[key] ?? null;
-      if (JSON.stringify(before) !== JSON.stringify(next)) patch[key] = next;
-    }
-    if (!Object.keys(patch).length) { message.info('No changes to save.'); setDirty(false); return; }
-    const controlled = Object.keys(patch).some((key) => CONTROLLED.includes(key));
-    const source = String(values._source ?? '').trim() || (patch.terms_confirmed === true ? String(values.confirmation_reference ?? '').trim() : '');
-    if (controlled && !source) {
-      form.setFields([{ name: '_source', errors: ['Source document is required.'] }]);
-      form.scrollToField('_source', { behavior: 'smooth', block: 'center' });
-      return;
-    }
-    setBusy(true);
-    try {
-      const saved = await patchRecord('payer_contract', contract.id, { ...patch, _version: contract.updated_at, ...(controlled ? { _source: source, _effective_date: values._effective_date ?? null } : {}) });
-      const pending = pendingOf(saved);
-      if (pending) { message.info(pending, 8); showSaved(); }
-      else { message.success(patch.terms_confirmed === true ? 'Contract terms saved and confirmed' : 'Contract terms saved'); form.setFieldsValue({ _source: undefined, _effective_date: undefined }); setDirty(false); }
-      refresh();
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(false); }
-  };
-
+function Tiers({ unit }: { unit: string }) {
   return (
-    <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} onValuesChange={() => setDirty(true)} className="bl-stack">
-      {waitingCount > 0 && <Alert type="info" showIcon title={`${waitingCount === 1 ? '1 pending change' : `${waitingCount} pending changes`} to these terms`} description={<>The values below are the current terms. <Link to="/billing/setup?tab=changes">View pending changes</Link></>} />}
-      {!confirmedSaved && (
-        <Alert type="warning" showIcon title="Terms not confirmed against the signed contract" description="Charges and claims under this contract carry a warning until you turn on Terms confirmed." />
-      )}
-      <Card size="small" title="Contract">
-        <div className="bl-set-form-grid">
-          {item('name')}{item('payer_id')}{item('program_id')}{item('billing_provider_id')}{item('billing_owner_id')}{item('billing_backup_id')}
-          {item('contract_reference')}{item('claim_form')}{item('effective_from')}{item('effective_to')}{item('status')}
-        </div>
-      </Card>
-
-      <Card size="small" title={<span className="bl-row">Unit rule {unsure}</span>}>
-        <div className="bl-set-two">
-          <div>{item('unit_rule')}</div>
-          <UnitRulePreview rule={rule} />
-        </div>
-      </Card>
-
-      <Card size="small" title={<span className="bl-row">Timely filing {unsure}</span>}>
-        <div className="bl-set-form-grid">
-          {item('filing_rule')}
-          {byMonths
-            ? item('filing_months', { rules: [{ required: true, message: 'Months is required.' }], help: 'Claims are due by the last day of this month after the month of service.' })
-            : item('timely_filing_days', { label: 'Timely filing limit (days)', help: 'Counted from the date of service.' })}
-        </div>
-        <Typography.Text strong>Late filing reduction</Typography.Text>
-        <div className="bl-hint ss-tight">Add a step only if the signed contract has one.</div>
-        <Form.List name="reduction_tiers">
-          {(rows, { add, remove }) => (
-            <div className="bl-stack-tight">
-              {rows.map((row) => (
-                <div key={row.key} className="bl-set-tier">
-                  <span>Received through {unit}</span>
-                  <Form.Item name={[row.name, 'through']} noStyle rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={byMonths ? 60 : 1825} precision={0} aria-label={`Through ${unit}`} /></Form.Item>
-                  <span>after {byMonths ? 'the month of service' : 'the date of service'}: paid</span>
-                  <Form.Item name={[row.name, 'reduce_percent']} noStyle rules={[{ required: true, message: 'Enter a percent.' }]}><InputNumber min={1} max={100} suffix="%" aria-label="Percent less" /></Form.Item>
-                  <span>less</span>
-                  {canEdit && <Tooltip title="Remove step"><Button type="text" icon={<DeleteOutlined />} aria-label="Remove step" onClick={() => remove(row.name)} /></Tooltip>}
-                </div>
-              ))}
-              {canEdit && <div><Button icon={<PlusOutlined />} onClick={() => add({ through: undefined, reduce_percent: undefined })}>Add reduction step</Button></div>}
-            </div>
-          )}
-        </Form.List>
-        <Alert type="info" className="ss-gap-top" title="Summary" description={filingSentence({ filing_rule: filingRule, filing_months: months ?? null, timely_filing_days: days ?? null, reduction_tiers: tiers ?? [] })} />
-      </Card>
-
-      <Card size="small" title={<span className="bl-row">Appeals and corrections {unsure}</span>}>
-        <div className="bl-set-form-grid">
-          {item('correction_days', { help: 'Sets the denial deadline.' })}
-          {item('dispute_days')}{item('appeal_days')}
-          {item('expected_payment_days')}
-        </div>
-      </Card>
-
-      <Card size="small" title={<span className="bl-row">Claim building {unsure}</span>}>
-        <div className="bl-set-form-grid">
-          {item('claim_grouping')}{item('max_lines_per_claim', { help: 'Empty uses the agency limit.' })}{item('auth_required')}
-          {authRequired && item('auth_exempt_outreach')}
-          {item('claim_filing_indicator')}{item('default_diagnosis')}
-        </div>
-      </Card>
-
-      {(payer.data?.type === 'county' || Boolean(contract.invoice_format)) && <CountyInvoice contract={contract} canEdit={canEdit} onSaved={refresh} />}
-
-      {claimForm === '837i' && (
-        <Card size="small" title={<span className="bl-row">Institutional claim defaults {unsure}</span>}>
-          <Form.Item name="facility_defaults" noStyle><FacilityDefaults disabled={!canEdit} /></Form.Item>
-        </Card>
-      )}
-
-      <Card size="small" title="Confirmation">
-        <div className="bl-set-form-grid">
-          {item('terms_confirmed', { help: 'Turn on only after checking every value and rate against the signed contract.' })}
-          {item('confirmation_reference', { rules: confirmed ? [{ required: true, whitespace: true, message: 'Confirmation reference is required.' }] : [], help: 'Who checked, when, and the document and page.' })}
-        </div>
-        {item('notes')}
-      </Card>
-
-      {canEdit && (
-        <Card size="small" title="Change source">
-          <Typography.Paragraph type="secondary" className="ss-tight">A second person must approve changes to controlled terms.</Typography.Paragraph>
-          <div className="bl-set-form-grid">
-            <Form.Item name="_source" label="Source document and page"><Input maxLength={300} placeholder="Amendment 3, section 4.2, page 6" /></Form.Item>
-            <Form.Item name="_effective_date" label="Effective from"><DateInput /></Form.Item>
+    <Form.List name="reduction_tiers">{(rows, { add, remove }) => (
+      <div className="bl-tiers">
+        <h3>Paid less when late</h3>
+        {rows.map((row) => (
+          <div key={row.key} className="bl-tier">
+            <Form.Item name={[row.name, 'through']} label={`Through ${unit}`} rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={1825} precision={0} className="ss-full" /></Form.Item>
+            <Form.Item name={[row.name, 'reduce_percent']} label="Paid less by" rules={[{ required: true, message: 'Enter a percent.' }]}><InputNumber min={1} max={100} suffix="%" className="ss-full" /></Form.Item>
+            <Button type="text" icon={<Icon name="close" />} aria-label="Remove step" onClick={() => remove(row.name)} />
           </div>
-        </Card>
-      )}
-      {canEdit && (
-        <div className="bl-set-savebar">
-          <span className="bl-grow">{dirty ? 'Unsaved changes' : 'No unsaved changes'}</span>
-          <Button type="primary" htmlType="button" disabled={!dirty} loading={busy} onClick={() => void save()}>Save terms</Button>
-        </div>
-      )}
-    </Form>
+        ))}
+        <Button icon={<Icon name="plus" />} onClick={() => add({})}>Add step</Button>
+      </div>
+    )}</Form.List>
   );
 }
+
+function TermsPanel({ contract, group, onClose }: { contract: Contract; group: Group; onClose: () => void }) {
+  const { object } = useMeta(); const { message } = App.useApp(); const save = useSetupSave(); const defs = new Map(object('payer_contract')!.fields.map((f) => [f.key, f])); const keys = KEYS[group];
+  const was = (key: string) => (key === 'reduction_tiers' ? (Array.isArray(contract.reduction_tiers) ? contract.reduction_tiers : []) : contract[key] ?? null);
+  const now = (key: string, v: Record<string, unknown>) => (key !== 'reduction_tiers' ? (v[key] === undefined || v[key] === '' ? null : v[key])
+    : ((v[key] as Tier[] | undefined) ?? []).filter((t) => Number(t?.through) > 0 && Number(t?.reduce_percent) > 0).map((t) => ({ through: Number(t.through), reduce_percent: Number(t.reduce_percent) })).sort((a, b) => a.through - b.through));
+  const changed = (v: Record<string, unknown>) => keys.filter((k) => JSON.stringify(was(k)) !== JSON.stringify(now(k, v)));
+  const field = (key: string, extra: { label?: string; help?: ReactNode; required?: boolean } = {}) => {
+    const def = defs.get(key) as FieldDef | undefined; if (!def) return null; const name = extra.label ?? def.label;
+    return <Form.Item key={key} name={key} label={name} extra={extra.help} rules={def.required || extra.required ? [{ required: true, message: `${name} is required.` }] : []}><FieldInput field={def} initialLabel={contract._labels?.[key]} /></Form.Item>;
+  };
+  const two = (...items: ReactNode[]) => <div className="bl-form-row">{items}</div>;
+  const body = (v: Record<string, unknown>): ReactNode => {
+    switch (group) {
+      case 'contract': return <>{field('name')}{two(field('payer_id'), field('program_id', { help: 'Left empty, for all programs.' }))}{two(field('billing_provider_id', { help: 'Left empty, the default.' }), field('contract_reference'))}{two(field('effective_from'), field('effective_to'))}{two(field('billing_owner_id'), field('billing_backup_id'))}{field('status')}</>;
+      case 'units': return <>{field('unit_rule')}<UnitRulePreview rule={v.unit_rule as string} />{field('unit_definition', { help: 'In the words of the contract.' })}{field('unit_aggregation')}{field('case_rate_trigger', { help: 'Only for rates paid by month or by authorization.' })}</>;
+      case 'filing': { const byMonth = monthly(v.filing_rule); return <>{field('filing_rule')}{two(byMonth ? field('filing_months', { label: 'Months', required: true }) : field('timely_filing_days', { label: 'Days' }), field('filing_target_days', { label: 'The agency’s own target (days)', help: 'Charges past it are marked in the queue.' }))}<Tiers unit={byMonth ? 'month' : 'day'} /><p className="bl-worked" role="status"><span>{filingSentence(v)}.</span></p></>; }
+      case 'answers': return <>{field('expected_payment_days', { label: 'Payment expected after (days)' })}{two(field('correction_months'), field('correction_days', { help: 'Used when no months are set.' }))}{two(field('dispute_months'), field('dispute_days', { help: 'Used when no months are set.' }))}{field('appeal_days')}{two(field('dispute_ack_business_days', { label: 'Plan acknowledges a dispute in (business days)' }), field('dispute_decision_business_days', { label: 'Plan decides a dispute in (business days)' }))}</>;
+      case 'overpayments': return <>{field('overpayment_rule', { label: 'Money is returned' })}{v.overpayment_rule ? (v.overpayment_rule === 'months_from_remittance' ? field('overpayment_months', { label: 'Months', required: true }) : field('overpayment_days', { label: 'Days', required: true })) : null}</>;
+      case 'claims': return <>{field('claim_form')}{field('claim_grouping')}{field('same_day_lines')}{two(field('max_lines_per_claim', { help: 'Left empty, the agency’s limit.' }), field('claim_filing_indicator'))}{field('default_diagnosis')}{field('auth_required')}{v.auth_required ? field('auth_exempt_outreach') : null}</>;
+      case 'facility': return <Form.Item name="facility_defaults" noStyle><FacilityDefaults /></Form.Item>;
+      case 'confirmation': return <>{field('terms_confirmed', { label: 'Every term and rate was checked against the signed contract' })}{v.terms_confirmed ? <>{two(field('confirmed_by_name', { required: true }), field('confirmed_on', { required: true }))}{field('confirmation_reference', { label: 'Document and page', required: true })}</> : null}{field('notes')}</>;
+    }
+  };
+  return (
+    <PanelForm<Record<string, unknown>> title={TITLE[group]} ok="Save" initial={Object.fromEntries(keys.map((k) => [k, was(k) ?? undefined]))} onClose={onClose}
+      onSave={async (_, form) => {
+        const v = form.getFieldsValue(true) as Record<string, unknown>; const patch = Object.fromEntries(changed(v).map((k) => [k, now(k, v)])); if (!Object.keys(patch).length) { message.info('Nothing was changed.'); return; }
+        const source = String(v._source ?? '').trim() || (patch.terms_confirmed || contract.terms_confirmed ? String(v.confirmation_reference ?? '').trim() : '');
+        await save('payer_contract', contract.id, { ...patch, _version: contract.updated_at, ...(source ? { _source: source, _effective_date: v._effective_date ?? null } : {}) }, patch.terms_confirmed ? 'Terms confirmed' : 'Contract saved');
+      }}>
+      {(form) => <Form.Item noStyle shouldUpdate>{() => { const v = form.getFieldsValue(true) as Record<string, unknown>; return <>{body(v)}{changed(v).some((k) => !FREE.includes(k)) && !(group === 'confirmation' && v.terms_confirmed) && <ChangeSource />}</>; }}</Form.Item>}
+    </PanelForm>
+  );
+}
+
+export function SetupContractTerms({ contract: c, canEdit }: { contract: Contract; canEdit: boolean }) {
+  const { can, personName } = useMeta(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const [editing, setEditing] = useState<Group | null>(null); const payer = useRecord('payer', c.payer_id);
+  const waiting = useRecords('billing_change', { filters: [{ field: 'record_id', op: 'eq', value: c.id }, { field: 'status', op: 'eq', value: 'pending' }], pageSize: 20 }, can('billing_change.view')).data?.records ?? [];
+  const edit = (group: Group) => canEdit && (() => setEditing(group)); const days = (n: unknown, unit = 'day') => (Number(n) > 0 ? count(Number(n), unit) : <None>Not set</None>); const either = (months: unknown, d: unknown) => (Number(months) > 0 ? count(Number(months), 'month') : days(d));
+  const text = (v: unknown) => (v ? String(v) : <None>Not set</None>); const chosen = (list: string, v: unknown) => pick(list, v) || <None>Not set</None>; const f = (c.facility_defaults ?? {}) as FacilityValues; const names = (r: string, fallback: string) => (c[r] ? label(c, r) : <None>{fallback}</None>);
+  return (
+    <>
+      <Notice of={[
+        waiting.length > 0 && { tone: 'info', title: `${count(waiting.length, 'change')} to these terms ${waiting.length === 1 ? 'waits' : 'wait'} for approval`, why: 'Until then the terms below apply.', action: <Link to={waiting.length === 1 ? paths.setupAt('changes', waiting[0]!.id) : paths.setupAt('changes')}>{waiting.length === 1 ? 'Open the change' : 'Open the changes'}</Link> },
+        !c.terms_confirmed && { tone: 'warn', title: 'The terms were not checked against the signed contract', why: 'Charges under this contract wait until someone confirms them.', action: canEdit && <Button size="small" onClick={() => setEditing('confirmation')}>Confirm terms</Button> },
+      ]} />
+      <EditableFacts title={TITLE.contract} onEdit={edit('contract')} items={[['Payer', label(c, 'payer_id', 'No payer')], ['Program', names('program_id', 'All programs')], ['Billing provider', names('billing_provider_id', 'The default')], ['Contract number', text(c.contract_reference)], ['In effect', datesOf(c)], ['Billing owner', c.billing_owner_id ? personName(c.billing_owner_id) : <None>Nobody</None>], ['Billing backup', c.billing_backup_id ? personName(c.billing_backup_id) : <None>Nobody</None>]]} />
+      <EditableFacts title={TITLE.units} onEdit={edit('units')} status={c.unit_rule ? undefined : <Status tone="warn">Not set</Status>} items={[['Unit rule', chosen('unit_rule', c.unit_rule)], ['What one unit is', text(c.unit_definition)], ['Units counted', chosen('unit_aggregation', c.unit_aggregation ?? 'per_contact')], c.case_rate_trigger && ['Case rate starts with', chosen('case_rate_trigger', c.case_rate_trigger)]]} />
+      <EditableFacts title={TITLE.filing} onEdit={edit('filing')} items={[['Last day', filingSentence(c)], ['The agency’s own target', Number(c.filing_target_days) > 0 ? `${count(Number(c.filing_target_days), 'day')} after the service` : <None>None</None>]]} />
+      <EditableFacts title={TITLE.answers} onEdit={edit('answers')} items={[['Payment expected after', days(c.expected_payment_days)], ['Corrected claim', either(c.correction_months, c.correction_days)], ['Dispute', either(c.dispute_months, c.dispute_days)], ['Appeal after the decision', days(c.appeal_days)], ['Plan acknowledges a dispute in', days(c.dispute_ack_business_days, 'business day')], ['Plan decides a dispute in', days(c.dispute_decision_business_days, 'business day')]]} />
+      <EditableFacts title={TITLE.overpayments} onEdit={edit('overpayments')} items={[['Money is returned', c.overpayment_rule ? `${c.overpayment_rule === 'months_from_remittance' ? count(Number(c.overpayment_months), 'month') : count(Number(c.overpayment_days), 'day')} after ${c.overpayment_rule === 'days_from_identified' ? 'the overpayment was found' : 'the remittance date'}` : <None>Not set</None>]]} />
+      <EditableFacts title={TITLE.claims} onEdit={edit('claims')} items={[['Claim form', chosen('claim_form', c.claim_form)], ['Claims are grouped', chosen('claim_grouping', c.claim_grouping)], ['Same service twice in a day', chosen('same_day_lines', c.same_day_lines ?? 'separate')], ['Lines on a claim', c.max_lines_per_claim ? `Up to ${c.max_lines_per_claim}` : <None>The agency’s limit</None>], ['Authorization needed', c.auth_required ? (c.auth_exempt_outreach ? 'Yes, not for outreach' : 'Yes') : yes(false)], ['Claim filing indicator', text(c.claim_filing_indicator)], ['Default diagnosis', text(c.default_diagnosis)]]} />
+      {c.claim_form === '837i' && <EditableFacts title={TITLE.facility} onEdit={edit('facility')} items={Object.keys(f).length ? facilityFacts(f) : [['Standing values', <None key="n">The agency’s, from Claim settings</None>]]} />}
+      {(payer.data?.type === 'county' || Boolean(c.invoice_format)) && <CountyInvoice contract={c} canEdit={canEdit} onSaved={refresh} />}
+      <EditableFacts title={TITLE.confirmation} onEdit={edit('confirmation')} status={c.terms_confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>} items={[c.terms_confirmed && ['Confirmed by', c.confirmed_by_name ? `${c.confirmed_by_name}${c.confirmed_on ? `, ${formatDate(c.confirmed_on)}` : ''}` : <None key="n">Not recorded</None>], ['Document and page', text(c.confirmation_reference)], ['Notes', text(c.notes)]]} />
+      {editing && <TermsPanel contract={c} group={editing} onClose={() => setEditing(null)} />}
+    </>
+  );
+}
+/** The standing values of institutional claims, only the ones that are set. */
+export const facilityFacts = (f: FacilityValues): Array<[string, ReactNode] | false | null | undefined | ''> => [f.bill_type && ['Type of bill', f.bill_type], f.revenue_code && ['Revenue code', f.revenue_code], f.admission_type && ['Admission type', f.admission_type], f.point_of_origin && ['Point of origin', f.point_of_origin], f.discharge_status && ['Discharge status', f.discharge_status],
+  f.condition_codes?.length ? ['Condition codes', f.condition_codes.join(', ')] : null, f.attending && ['Attending provider', [f.attending.first_name, f.attending.last_name].filter(Boolean).join(' ') || f.attending.npi || 'Chosen from staff'], f.report_rendering && ['Rendering provider', 'Reported on the claim']];

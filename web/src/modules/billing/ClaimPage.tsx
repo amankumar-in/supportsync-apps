@@ -8,7 +8,7 @@ import { useSeen } from '../../lib/recent';
 import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecords } from '../../lib/records';
+import { useRecord, useRecords } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DataTable } from '../../platform/DataTable';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
@@ -34,6 +34,12 @@ type Tab = (typeof TABS)[number];
 /** The tabs of the earlier page, so that older links still open the right one. */
 const OLD: Record<string, Tab> = { lines: 'claim', facility: 'claim', checks: 'claim', submissions: 'sending', status: 'sending', 'follow-up': 'payments', related: 'claim' };
 const RELATION: Record<string, string> = { original: 'Original', replacement: 'Replacement', void: 'Void', earlier_payer: 'Primary', later_payer: 'Secondary' };
+
+/** The legal name goes on the claim; the name people know stands beside it. */
+function BillingProvider({ claim }: { claim: Claim }) {
+  const { can } = useMeta(); const provider = useRecord('billing_provider', can('billing_provider.view') ? claim.billing_provider_id ?? undefined : undefined).data; const brand = provider?.display_name as string | null | undefined;
+  return <>{label(claim, 'billing_provider_id', 'None')}{brand && brand !== provider?.legal_name && <span className="bl-under">{brand}</span>}</>;
+}
 
 export function ClaimPage() {
   const { id } = useParams(); const { can } = useMeta(); useSeen('claim', id); const query = useClaim(id);
@@ -85,7 +91,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const items = ([
     draft && !blocked && !unchecked && { key: 'check', label: 'Check again', onClick: () => void check() },
     canEdit && !isVoid && { key: 'edit', label: 'Edit claim', onClick: () => setAsk('edit') },
-    canEdit && claim.form !== '837i' && { key: 'extra', label: 'Accident, hospital and referral details', onClick: () => setAsk('extra') },
+    canEdit && claim.form !== '837i' && { key: 'extra', label: 'Accident, hospital, laboratory and referral details', onClick: () => setAsk('extra') },
     canEdit && facility && !isVoid && { key: 'facility', label: 'Institutional details', onClick: () => setAsk('facility') },
     approved && electronic && !claim.batch_id && canSubmit && { key: 'manual', label: 'Record submission', onClick: () => setAsk('submission') },
     (draft || approved || rejected) && canSubmit && claim.form !== 'invoice' && !claim.batch_id && { key: 'way', label: 'Choose how it goes', onClick: () => setAsk('way') },
@@ -124,7 +130,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     late && { tone: late.state === 'late' || late.state === 'past' ? 'bad' as const : 'warn' as const, title: late.message, why: filing.data?.terms.confirmed === false ? 'The filing limit is not confirmed against the signed contract.' : undefined, action: canEdit && late.state === 'past' && !claim.delay_reason && <Button size="small" onClick={() => setAsk('edit')}>Add reason</Button> },
     ownWork && !blocked && !unchecked && canSubmit && { tone: 'info', title: 'Ready for approval by someone else', why: 'You prepared this claim, so another person approves it.' },
     changed.length > 0 && { tone: 'warn', title: `Changed after the approval: ${[...new Set(changed.map((s) => `${placeName(s.object).toLowerCase()} ${s.name}`))].join(', ')}`, why: 'The claim goes out as it was approved. Return it to draft to take the new values.', action: canSubmit && <Button size="small" onClick={toDraft}>Return to draft</Button> },
-    route_missing && { tone: 'warn', title: `${route_missing} has no approved way for ${way.way === 'edi_837p' ? 'claim files' : way.way === 'paper' ? 'paper claims' : way.way === 'invoice' ? 'invoices' : 'claims on its website'}`, why: 'This claim can go once it is approved in Billing setup.', action: can('payer_contract.view') && <Link className={small} to={`${paths.setup}?tab=routes`}>Billing setup</Link> },
+    route_missing && { tone: 'warn', title: `${route_missing} has no approved way for ${way.way === 'edi_837p' ? 'claim files' : way.way === 'paper' ? 'paper claims' : way.way === 'invoice' ? 'invoices' : 'claims on its website'}`, why: 'This claim can go once it is approved in Billing setup.', action: can('payer_contract.view') && <Link className={small} to={paths.setupAt('routes')}>Billing setup</Link> },
     approved && way.because && { tone: 'info', title: `This claim goes ${way.way === 'edi_837p' ? 'in an electronic file' : way.way === 'paper' ? 'on paper' : 'through the payer’s website'}`, why: way.because },
     ...(draft ? claimFindings(findings?.warnings ?? [], 'warn', goes) : []),
     again && { tone: 'info', title: 'Sent again after a rejection', why: `The payer had said: ${again.payer_reason_text ?? 'no reason given'}. The follow-up closes when the payer accepts the claim.`, action: <Link className={small} to={paths.followUpItem(again.id)}>Follow-up {again.number}</Link> },
@@ -151,7 +157,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
           ]} /></Side>
           <Side title="Details"><Facts items={[
             ['Goes', WAY_LABEL[way.way]], ['Billing type', pick('claim_form', claim.form)], claim.coverage_id && ['Coverage', <Link key="cov" to={paths.record('coverage', claim.coverage_id)}>{label(claim, 'coverage_id', 'Coverage')}</Link>], claim.contract_id && ['Contract', <Link key="con" to={placeOf('payer_contract', claim.contract_id)}>{label(claim, 'contract_id', 'Contract')}</Link>],
-            ['Billing provider', label(claim, 'billing_provider_id', 'None')], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
+            ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
             ['Prepared by', label(claim, 'prepared_by', '')], claim.approved_at && ['Approved by', label(claim, 'approved_by', '')], ...(claim.form === '837i' ? [] : extraFacts(claim, pick)), claim.notes && ['Notes', claim.notes], ['Tags', <ClaimTagPicker key="t" claim={claim} />],
           ]} /></Side>
           {others.length > 0 && <Side title="Related claims"><Facts items={others.map((r) => [RELATION[r.relation] ?? kindOf({ frequency: r.frequency, payer_rank: 1 }), <span key={r.id} className="bl-row"><Link to={paths.claim(r.id)}>{r.number}</Link><PickTag list="claim_status" value={r.status} /></span>])} /></Side>}
