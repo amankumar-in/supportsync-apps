@@ -66,7 +66,7 @@ describe.skipIf(!url)('discreet notifications', () => {
     const [row] = await db.query<any>(`select * from o_calendar_event where id = $1`, [event.id]); const [fresh] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
     for (const purpose of ['reminder', 'confirm', 'created', 'changed', 'cancelled'] as const) { expect(await messageMember(fresh, row, m.id, purpose, { channel: 'email' }), purpose).toMatchObject({ queued: true }); await read(`appointment ${purpose}`); }
     // The fixed notices of the product: sign-in, secure message, member website, bills, records, signatures and forms send these words with a link.
-    for (const use of Object.keys(uses.SEND_USES) as Array<keyof typeof uses.SEND_USES>) if (uses.SEND_USES[use].neutral) { const x = await person(); const a = await send.sendToPerson({ agencyId, userId: null, to: { memberId: x.id }, channel: 'email', use }); if (a.sent) await read(use); }
+    for (const use of Object.keys(uses.SEND_USES) as Array<keyof typeof uses.SEND_USES>) if ((uses.SEND_USES[use] as { neutral?: boolean }).neutral) { const x = await person(); const a = await send.sendToPerson({ agencyId, userId: null, to: { memberId: x.id }, channel: 'email', use }); if (a.sent) await read(use); }
     await settings({ displayName: 'ZZTEST Harbor Recovery Clinic' });
   });
   it('does not send words that would be lost: a conversation, a broadcast, a copy; the notice of a secure message and “Please call us” still go', async () => {
