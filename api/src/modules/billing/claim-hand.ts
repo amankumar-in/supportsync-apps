@@ -139,7 +139,7 @@ defineAction({
     await update(ctx, 'claim', claim.id, { send_by: i.way === 'usual' ? null : i.way, approved_way: null }, `${i.way === 'usual' ? 'Goes the payer’s usual way again' : `Goes ${WAY_WORDS[i.way]}`}: ${i.reason}`);
     const { scrub } = await import('./claims.js'); const result = await scrub(ctx, claim.id);
     // An electronic claim needs more than a paper one. An approval does not cover what the new way asks for.
-    if (claim.status === 'approved' && !result.passed) { await update(ctx, 'claim', claim.id, { status: 'draft', approved_by: null, approved_at: null, snapshot: null }, 'Back to draft: it does not pass the checks for the new way of sending'); return { claim: await get(ctx, 'claim', claim.id), passed: false }; }
+    if (claim.status === 'approved' && !result.passed) { await update(ctx, 'claim', claim.id, { status: 'draft', approved_by: null, approved_at: null, approved_checker: null, snapshot: null, snapshot_sources: null }, 'Back to draft: it does not pass the checks for the new way of sending'); return { claim: await get(ctx, 'claim', claim.id), passed: false }; }
     return { claim: await get(ctx, 'claim', claim.id), passed: result.passed };
   },
 });

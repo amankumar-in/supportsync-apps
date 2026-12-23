@@ -286,4 +286,4 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }

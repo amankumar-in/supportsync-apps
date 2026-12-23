@@ -23,6 +23,7 @@ import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
 import { parse277CA, parse999 } from '../modules/billing/edi-acks.js';
 import { parse835 } from '../modules/billing/edi835.js';
+import { templateFor } from '../modules/billing/claim-invoice.js';
 import { cms1500, invoicePayload, portalWorksheet } from '../modules/billing/forms.js';
 import { facilityInput, revenueCode } from '../modules/billing/facility-input.js';
 import { ub04 } from '../modules/billing/ub04.js';
@@ -467,14 +468,14 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'claim.view');
     const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request)));
     if (!doc.facility) throw badRequest('This is a professional claim. Its paper form is the CMS-1500.');
-    return ub04(doc);
+    const form = ub04(doc); return { ...form, boxes: await claims.boxesWithSource(ctx, params(request), 'ub04', form.boxes), copy: await claims.isCopy(ctx, params(request)) };
   });
 
   /** The claim's own paper form with every value placed on it, for the print page. */
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/print', async (request) => {
     const ctx = await member(request, 'claim.view');
-    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request)));
-    return doc.facility ? { kind: 'ub04', account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', data: cms1500(doc) };
+    const doc = await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))); const copy = await claims.isCopy(ctx, params(request));
+    return doc.facility ? { kind: 'ub04', copy, account: doc.claimNumber, data: { sheets: ub04(doc).sheets } } : { kind: 'cms1500', copy, data: cms1500(doc, await claims.printedSignature(ctx, await get(ctx, 'claim', params(request)))) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/billing/claims/:id/facility', async (request) => {
@@ -485,7 +486,8 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/cms1500', async (request) => {
     const ctx = await member(request, 'claim.view');
-    return cms1500(await claims.buildClaimDoc(ctx, await get(ctx, 'claim', params(request))));
+    const claim = await get(ctx, 'claim', params(request)); const form = cms1500(await claims.buildClaimDoc(ctx, claim), await claims.printedSignature(ctx, claim));
+    return { ...form, boxes: await claims.boxesWithSource(ctx, params(request), 'cms1500', form.boxes), copy: await claims.isCopy(ctx, params(request)) };
   });
 
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/worksheet', async (request) => {
@@ -498,12 +500,21 @@ export async function billingRoutes(app: FastifyInstance) {
     return claims.correctionForm(ctx, params(request));
   });
 
+  /** The invoice as an Excel file, every cell as text: the plan's confirmed template, the DHCS default layout or the county contract's format. */
+  app.get<{ Params: { id: string } }>('/api/billing/claims/:id/invoice.xlsx', async (request, reply) => {
+    const ctx = await member(request, 'claim.view'); const { invoiceWorkbook } = await import('../modules/billing/claim-invoice.js');
+    const out = await invoiceWorkbook(ctx, params(request), async (claim) => ({ doc: await claims.buildClaimDoc(ctx, claim), lines: await claims.linesAsSent(ctx, claim), member: await claims.invoiceMember(ctx, claim) }), today(ctx));
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'claim', recordId: params(request), recordLabel: out.name, ip: ctx.ip, userAgent: ctx.userAgent });
+    return reply.header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('Content-Disposition', `attachment; filename="${out.name}"`).send(out.file);
+  });
+
   app.get<{ Params: { id: string } }>('/api/billing/claims/:id/invoice', async (request) => {
     const ctx = await member(request, 'claim.view');
     const claim = await get(ctx, 'claim', params(request));
     const sent = (await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.route = 'invoice'`, [claim.id], 'order by t.created_at desc limit 1'))[0];
     if (sent?.file_content) return { ...JSON.parse(sent.file_content), sent: true };
-    return { ...invoicePayload(await claims.buildClaimDoc(ctx, claim), { number: 'Assigned when sent', date: today(ctx), ...(await claims.invoiceMember(ctx, claim)) }), sent: false };
+    const template = await templateFor(ctx, String(claim.payer_id));
+    return { ...(template ? { template: template.name } : {}), ...invoicePayload(await claims.buildClaimDoc(ctx, claim), { number: 'Assigned when sent', date: today(ctx), ...(await claims.invoiceMember(ctx, claim)) }), sent: false };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/record-submission', async (request, reply) => {

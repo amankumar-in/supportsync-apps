@@ -7,7 +7,7 @@
 //   2400 lines are SV2, led by the revenue code; the date of service is on every line
 import { count } from '../../lib/words.js';
 import { isAccommodation, typeOfBill } from './facility.js';
-import { buildInterchange, casSegments, drugSegments, checkEnvelope, headSegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
+import { attachmentSegments, buildInterchange, casSegments, drugSegments, checkEnvelope, headSegments, zip, type Built837, type ClaimDoc, type InterchangeOptions, type RenderingProvider, type Validation837 } from './edi837.js';
 import { amount, clean, comp, composite, digits, num, parseX12, seg, ymd } from './x12.js';
 
 export const VERSION_837I = '005010X223A2';
@@ -29,7 +29,7 @@ export function claimSegmentsI(doc: ClaimDoc, options: InterchangeOptions, setCo
   if (f.dischargeHour) s.push(seg('DTP', '096', 'TM', `${f.dischargeHour}00`));
   s.push(seg('DTP', '434', 'RD8', `${ymd(f.statementFrom)}-${ymd(f.statementTo)}`));
   if (f.admissionDate) s.push(f.admissionHour ? seg('DTP', '435', 'DT', `${ymd(f.admissionDate)}${f.admissionHour}00`) : seg('DTP', '435', 'D8', ymd(f.admissionDate)));
-  s.push(seg('CL1', clean(f.admissionType, 1), clean(f.pointOfOrigin, 1), clean(f.dischargeStatus, 2)));
+  s.push(seg('CL1', clean(f.admissionType, 1), clean(f.pointOfOrigin, 1), clean(f.dischargeStatus, 2)), ...attachmentSegments(doc));
   if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
   if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
   if (f.accidentState) s.push(seg('REF', 'LU', clean(f.accidentState, 2)));
