@@ -39,6 +39,7 @@ defineObject({
     user('manager_id', 'Program manager'), area('description', 'Description'),
     tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), area('eligibility_notes', 'Eligibility'),
     multi('required_documents', 'Documents each case needs', 'program_document', { help: 'Shown on every case of this program as on file, missing or expired. A missing one never holds care.' }),
+    tags('services_offered', 'Services', { help: 'What the program gives, one name each.' }), json('site_ids', 'Sites', { listOf: 'site' }),
     num('capacity_warn_percent', 'Warn when places are this full (%)', { min: 1, max: 100, help: 'Empty warns only when full.' }), num('caseload_warn_percent', 'Warn when a caseload is this full (%)', { min: 1, max: 100, help: 'The agency’s own level. Empty warns only at the limit.' }),
     area('eligibility_criteria', 'Eligibility criteria', { help: 'One per line, as Category: criterion. Shown on each referral to this program. Enhanced Care Management keeps the state’s own tables.' }),
     json('intake_role_ids', 'Roles that do intake', { listOf: 'role' }), json('reviewer_role_ids', 'Roles that review eligibility', { listOf: 'role' }), json('supervisor_role_ids', 'Roles that supervise', { listOf: 'role' }),
@@ -49,7 +50,7 @@ defineObject({
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
     { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
