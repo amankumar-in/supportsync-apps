@@ -803,7 +803,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (next[field.key] === undefined && field.default !== undefined && !(field.defaultForPeople && options.system)) next[field.key] = field.default === '$me' ? personId(ctx) : field.default === '$today' ? todayIn(ctx.agency.timezone) : field.default === '$now' ? now().toISOString() : field.default;
       }
     }
-    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, quiet: options.quiet === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 

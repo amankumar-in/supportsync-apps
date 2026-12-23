@@ -1,0 +1,31 @@
+// Who may see what a task is about (requirements 07: TASK-010, TASK-016, TASK-189). A task is given only to people
+// who can open every record it links to, and someone who cannot is told nothing about it.
+import { query } from '../../db/client.js';
+import { fieldError } from '../../platform/actions.js';
+
+const LINKS = [['member_id', 'member', 'member'], ['episode_id', 'episode', 'episode'], ['referral_id', 'referral', 'referral'], ['lead_id', 'lead', 'lead'], ['contact_id', 'contact', 'contact'], ['opportunity_id', 'opportunity', 'opportunity']] as const;
+
+/** The first linked record this person may not open, or null when they may open all of them. */
+export async function closedLink(agencyId: string, userId: string, task: Record<string, unknown>): Promise<{ field: string; noun: string } | null> {
+  const linked = LINKS.filter(([field]) => typeof task[field] === 'string' && task[field]);
+  if (!linked.length) return null;
+  const [{ ctxForUser }, { visibleIds }] = await Promise.all([import('../reports/store.js'), import('../../platform/engine.js')]);
+  const person = await ctxForUser(agencyId, userId);
+  if (!person) return { field: linked[0]![0], noun: linked[0]![2] };
+  for (const [field, object, noun] of linked) {
+    const id = String(task[field]);
+    if (!(await visibleIds(person, object, [id])).has(id)) return { field, noun };
+  }
+  return null;
+}
+
+/** May this person be told about this task? */
+export const mayHear = async (agencyId: string, userId: string, task: Record<string, unknown>): Promise<boolean> => (await closedLink(agencyId, userId, task)) === null;
+
+/** Refuses a person on a task about a record they cannot open. `field` is the person field being filled. */
+export async function refuseOutsider(agencyId: string, userId: string, task: Record<string, unknown>, field: 'assignee_id' | 'backup_assignee_id'): Promise<void> {
+  const closed = await closedLink(agencyId, userId, task);
+  if (!closed) return;
+  const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
+  throw fieldError(field, `${person?.name ?? 'This person'} cannot open this ${closed.noun}, so the task cannot be given to them.`);
+}

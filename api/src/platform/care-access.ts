@@ -33,6 +33,8 @@ export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: st
   if (def.key === 'episode') return `(${alias}.care_manager_id in (${usersSql}) or ${alias}.backup_care_manager_id in (${usersSql}) or ${alias}.supervisor_id in (${usersSql}) or ${alias}.member_id in ${members})`;
   // A task in a team queue is visible to the queue's members (Salesforce queues), whoever created it.
   const queue = def.key === 'task' ? `${alias}.queue_id in (select q.id from o_task_queue q where q.agency_id = ${agencyParam} and q.deleted_at is null and exists (select 1 from jsonb_array_elements_text(coalesce(q.member_ids, '[]'::jsonb)) m(u) where m.u in (${usersSql})))` : null;
-  const parts = [memberField ? `${alias}.member_id in ${members}` : null, queue].filter(Boolean);
+  // A task's backup opens it (refused as backup without access to what it is about). A follower opens a task about no member; one about a member follows the care team.
+  const mine = def.key === 'task' ? `${alias}.backup_assignee_id in (${usersSql}) or (${alias}.member_id is null and exists (select 1 from jsonb_array_elements_text(coalesce(${alias}.watcher_ids, '[]'::jsonb)) w(u) where w.u in (${usersSql})))` : null;
+  const parts = [memberField ? `${alias}.member_id in ${members}` : null, queue, mine].filter(Boolean);
   return parts.length ? `(${parts.join(' or ')})` : null;
 }

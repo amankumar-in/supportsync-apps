@@ -3,10 +3,10 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
-import { notFound } from '../lib/errors.js';
+import { forbidden, notFound } from '../lib/errors.js';
 import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
-import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
+import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, supervises, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';
 
 let timer: NodeJS.Timeout | null = null;
 
@@ -106,6 +106,8 @@ export async function taskRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { scope?: string; from?: string; days?: string } }>('/api/tasks/workload', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'task.view');
+    // Other people's workload is the supervisor's view.
+    if (!supervises(ctx)) throw forbidden('Only a supervisor or an administrator sees workload.');
     const today = dayIn(now(), ctx.agency.timezone);
     const everyone = ctx.role.record_access === 'all' || ctx.can('setup.customize');
     let ids: string[] | undefined;
