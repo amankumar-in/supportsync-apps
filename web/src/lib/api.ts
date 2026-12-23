@@ -1,6 +1,7 @@
 import { API_URL } from '../config';
 import { confirmIdentity } from './identity';
 import { activityHeader, signInUrl } from './activity';
+import { lost, reached } from './connection';
 import { announceChange } from './refresh';
 import { restrictedHeader } from './restricted';
 
@@ -38,15 +39,16 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
       headers: headers(json !== undefined, extra),
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
-  } catch {
-    throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  } catch (e) {
+    lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  reached();
   if (response.ok && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
     if (response.status === 401 && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
-      location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
+      window.dispatchEvent(new Event('supportsync:ended')); location.assign(signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
     if (response.status === 403 && body?.code === 'two_step_required' && location.pathname !== '/settings/security') location.assign('/settings/security?required=1');
