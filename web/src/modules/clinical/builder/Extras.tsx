@@ -22,7 +22,7 @@ type Who = { user_id?: string; role?: string; when?: Condition };
 const whoValue = (w: Who) => (w.role ? `role:${w.role}` : String(w.user_id));
 const whoOf = (v: string): Who => (v.startsWith('role:') ? { role: v.slice(5) } : { user_id: v });
 
-export interface FormRulesValue { editAfterSubmit?: boolean; onePerMember?: boolean; cap?: number | null; opensOn?: string | null; closesOn?: string | null; carryForward?: boolean; notify?: Who[]; approver?: Who | null; linkCheck?: 'none' | 'dob' | 'code'; theme?: { accent?: string; background?: string } | null; schedule?: { points: Array<{ label: string; months: number }> } | null }
+export interface FormRulesValue { editAfterSubmit?: boolean; onePerMember?: boolean; cap?: number | null; opensOn?: string | null; closesOn?: string | null; carryForward?: boolean; /** Tell the member their form arrived, by text or email, without any of it. */ receipt?: boolean; notify?: Who[]; approver?: Who | null; linkCheck?: 'none' | 'dob' | 'code'; theme?: { accent?: string; background?: string } | null; schedule?: { points: Array<{ label: string; months: number }> } | null }
 
 export const ACCENT_OPTIONS = [{ value: 'blue', label: 'Blue' }, { value: 'teal', label: 'Teal' }, { value: 'green', label: 'Green' }, { value: 'plum', label: 'Plum' }, { value: 'slate', label: 'Slate' }];
 
@@ -39,7 +39,7 @@ export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow
   const setPoints = (next: typeof points) => put({ schedule: next.length ? { points: next } : null });
   const save = async () => {
     setBusy(true);
-    try { onSaved(await act<FormDetail>('save_form_rules', { form_id: form.id, rules: { editAfterSubmit: Boolean(rules.editAfterSubmit), onePerMember: Boolean(rules.onePerMember), cap: rules.cap ?? null, opensOn: rules.opensOn ?? null, closesOn: rules.closesOn ?? null, carryForward: Boolean(rules.carryForward), notify: rules.notify ?? [], approver: rules.approver ?? null, linkCheck: rules.linkCheck ?? 'none', theme: rules.theme ?? null, schedule: rules.schedule ?? null } })); message.success('Form settings saved'); }
+    try { onSaved(await act<FormDetail>('save_form_rules', { form_id: form.id, rules: { receipt: Boolean(rules.receipt), editAfterSubmit: Boolean(rules.editAfterSubmit), onePerMember: Boolean(rules.onePerMember), cap: rules.cap ?? null, opensOn: rules.opensOn ?? null, closesOn: rules.closesOn ?? null, carryForward: Boolean(rules.carryForward), notify: rules.notify ?? [], approver: rules.approver ?? null, linkCheck: rules.linkCheck ?? 'none', theme: rules.theme ?? null, schedule: rules.schedule ?? null } })); message.success('Form settings saved'); }
     catch (e) { message.error(errorText(e)); }
     finally { setBusy(false); }
   };
@@ -50,6 +50,7 @@ export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow
           <Checkbox checked={Boolean(rules.onePerMember)} onChange={(e) => put({ onePerMember: e.target.checked })}>One response for each member</Checkbox>
           <Checkbox checked={Boolean(rules.editAfterSubmit)} onChange={(e) => put({ editAfterSubmit: e.target.checked })}>Staff can correct a completed response until it is signed</Checkbox>
           <Checkbox checked={Boolean(rules.carryForward)} onChange={(e) => put({ carryForward: e.target.checked })}>Start with the member’s last answers</Checkbox>
+          <Checkbox checked={Boolean(rules.receipt)} onChange={(e) => put({ receipt: e.target.checked })}>Tell the member their form arrived, by text or email</Checkbox>
         </div>
         <div className="clb-grid3">
           <Form.Item label="Most responses"><InputNumber className="ss-full" min={1} placeholder="No limit" value={rules.cap ?? null} onChange={(cap) => put({ cap })} /></Form.Item>

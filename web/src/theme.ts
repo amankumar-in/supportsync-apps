@@ -6,6 +6,8 @@ import { theme as antdTheme, type ThemeConfig } from 'antd';
  * crimson for errors and late work only. An agency's own color (Agency profile, Branding) replaces the blue only.
  */
 export const DEFAULT_BRAND = '#2a62d6';
+/** Colors offered to an agency: white words can be read on each. */
+export const BRAND_CHOICES = [DEFAULT_BRAND, '#0e6f78', '#187a4b', '#5b6b1f', '#9a5b00', '#b0163f', '#7a3e9d', '#33475b'];
 export const ACCENT = '#d4472f';
 
 const FONT = "'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
@@ -15,6 +17,9 @@ function mix(hex: string, base: string, weight: number): string {
   const [a, b] = [parse(hex), parse(base)];
   return `#${a.map((v, i) => Math.round(v * weight + b[i]! * (1 - weight)).toString(16).padStart(2, '0')).join('')}`;
 }
+
+const light = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => { const c = parseInt(hex.slice(i, i + 2), 16) / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
+const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)]; return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 
 /** Neutrals and status colors, the same values as styles/tokens.css. */
 const LIGHT = {
@@ -35,8 +40,9 @@ function action(chosen: string, dark: boolean, surface: string) {
       ? { solid: '#3f78e6', hover: '#5b8dee', link: '#86adf5', linkHover: '#a9c5f8', tint: '#17284a', tint2: '#1e3563', edge: '#2a4a86' }
       : { solid: '#2a62d6', hover: '#1f51bb', link: '#2258c9', linkHover: '#1a48a6', tint: '#eef3fd', tint2: '#dfe8fb', edge: '#bfd2f3' };
   }
-  // Deep colors vanish on a dark page, so dark mode lifts them until controls meet 3:1 and white button text still meets 4.5:1.
-  const solid = dark ? mix(chosen, '#ffffff', 0.86) : chosen;
+  // Deep colors vanish on a dark page, so dark mode lifts them until controls meet 3:1. White button text then still meets 4.5:1. A light color that an agency chose before the check on Agency profile is darkened for the same reason.
+  let solid = chosen; for (let step = 1; step <= 60 && contrast(solid, '#ffffff') < 4.5; step += 1) solid = mix(chosen, '#000000', 1 - step / 100);
+  if (dark) { const from = solid; for (let step = 1; step <= 60 && contrast(solid, surface) < 3; step += 1) solid = mix(from, '#ffffff', 1 - step / 100); }
   return {
     solid, hover: dark ? mix(solid, '#ffffff', 0.86) : mix(solid, '#000000', 0.84), link: dark ? mix(solid, '#ffffff', 0.55) : solid, linkHover: dark ? mix(solid, '#ffffff', 0.45) : mix(solid, '#000000', 0.82),
     tint: mix(solid, surface, dark ? 0.22 : 0.08), tint2: mix(solid, surface, dark ? 0.3 : 0.15), edge: mix(solid, surface, dark ? 0.5 : 0.32),

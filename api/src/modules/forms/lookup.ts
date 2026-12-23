@@ -2,12 +2,13 @@
 // same access rules as the record's own screen, and someone filling a form as a member, on the website or through a link, has no search at all.
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
+import { query } from '../../db/client.js';
 import { requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { getRecord, lookupSearch } from '../../platform/engine.js';
 import { allFields, type Answers, type FormDefinition, type FormField } from '../clinical/forms-eval.js';
 
-export const LOOKUPS = ['member', 'organization', 'contact', 'user', 'diagnosis', 'medication'] as const;
+export const LOOKUPS = ['member', 'organization', 'contact', 'user', 'diagnosis', 'medication', 'service_code'] as const;
 const HIDDEN = 'Restricted';
 type Chosen = { id?: unknown; name?: unknown };
 const chosen = (value: unknown): Chosen | null => (typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Chosen) : null);
@@ -15,12 +16,24 @@ const lookups = (def: FormDefinition) => allFields(def).filter((f): f is FormFie
 
 /** Staff are not records with access rules of their own; every other kind needs the role's right to view it. */
 const mayView = (ctx: Ctx, object: string) => object === 'user' || ctx.can(`${object}.view`);
-const find = (ctx: Ctx, object: string, q: string, filters: Parameters<typeof lookupSearch>[4] = []) => lookupSearch(ctx, object, q, 20, filters, false);
+const search = (ctx: Ctx, object: string, q: string, filters: Parameters<typeof lookupSearch>[4] = []) => lookupSearch(ctx, object, q, 20, filters, false);
+
+/** A service code is read with the name of its service: "H2015 U7 · Community supports". Nothing else of it, and never a price. */
+async function named(ctx: Ctx, rows: Array<{ id: string; name: string; subtitle?: string | null }>) {
+  const found = await query<{ id: string; name: string | null }>(`select id, name from o_service_code where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.id)]);
+  const of = new Map(found.map((r) => [r.id, r.name]));
+  return rows.map((r) => ({ id: r.id, name: [r.name, of.get(r.id)].filter(Boolean).join(' · '), subtitle: null }));
+}
+const find = async (ctx: Ctx, object: string, q: string, filters: Parameters<typeof lookupSearch>[4] = []) => {
+  const rows = await search(ctx, object, q, filters);
+  return object === 'service_code' ? named(ctx, rows) : rows;
+};
 
 async function seen(ctx: Ctx, object: string, id: string): Promise<{ id: string; name: string } | null> {
   if (!mayView(ctx, object)) return null;
   if (object === 'user') return (await find(ctx, object, '', [{ field: 'id', op: 'eq', value: id }]).catch(() => []))[0] ?? null;
-  return getRecord(ctx, object, id).then((r) => ({ id: r.id, name: String(r._name ?? '') })).catch(ifMissing(null));
+  const record = await getRecord(ctx, object, id).then((r) => ({ id: r.id, name: String(r._name ?? '') })).catch(ifMissing(null));
+  return record && object === 'service_code' ? (await named(ctx, [record]))[0]! : record;
 }
 
 /** What a save may hold: a record its author can see, under that record's own name. One they can't see and didn't change stays as it was. */

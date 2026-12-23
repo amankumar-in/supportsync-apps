@@ -13,6 +13,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { getRecord, listRecords } from '../platform/engine.js';
 import { lookupSteps } from '../modules/eligibility/lookup-steps.js';
+import { coverageInUseSql } from '../modules/eligibility/in-use.js';
 import { statusLabels } from '../modules/eligibility/changes.js';
 import { benefitCodes, rejectReasons, serviceTypes } from '../modules/eligibility/codes.js';
 import { parseResponse, summarize271 } from '../modules/eligibility/parse271.js';
@@ -83,8 +84,7 @@ export async function eligibilityRoutes(app: FastifyInstance) {
     const settings = eligibilitySettings(ctx);
     const [row] = await query<Record<string, number>>(
       `with cov as (
-         select c.* from o_coverage c join o_member m on m.id = c.member_id and m.deleted_at is null and m.status in ('active', 'prospect')
-          where c.agency_id = $1 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and (c.end_date is null or c.end_date >= $3::date)
+         select c.* from o_coverage c where c.agency_id = $1 and ${coverageInUseSql('c', '$3::date')}
        )
        select (select count(*)::int from cov) as coverages,
               (select count(*)::int from cov where last_verified_on >= $2::date) as verified,

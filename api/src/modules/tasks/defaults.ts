@@ -2,6 +2,7 @@
 // not confirmed with the plan), the due date is the agency's own target for that priority, counted in its business days
 // and labeled as such, so it is never mistaken for a rule. A person's own task is left as they wrote it.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -60,11 +61,11 @@ export async function fillTaskGaps(agencyId?: string): Promise<number> {
   if (!rows.length) return 0;
   const [{ systemCtx }, { updateRecord }] = await Promise.all([import('../workflow/store.js'), import('../../platform/engine.js')]);
   let filled = 0;
-  for (const row of rows) {
+  for (const row of rows) await inAgency(row.agency_id, async () => {
     try {
       const saved = await updateRecord(await systemCtx(row.agency_id), 'task', row.id, {}, { system: true, reason: 'Due date and assignee filled' });
       if (saved.due_date && (saved.assignee_id || saved.queue_id)) filled += 1;
     } catch (error) { console.error('Task gaps could not be filled', row.id, error); }
-  }
+  });
   return filled;
 }

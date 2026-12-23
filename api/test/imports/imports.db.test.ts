@@ -60,6 +60,13 @@ describe.skipIf(!url)('imports', () => {
     await act(admin, 'decide_import_rows', { import_id: id, rows: [2], decision: 'create' }); expect((await run(admin, id)).counts).toEqual({ created: 3 });
   });
 
+  it('tells of a member outside the caseload only when the row already says who it is, and never by name', async () => {
+    await engine.createRecord(admin, 'member', { first_name: 'ZZTEST Hidden', last_name: 'Person', date_of_birth: '1977-07-27', phone: '8055550199' }); const { ctxForUser } = await import('../../src/modules/reports/store.js');
+    await db.query(`update role set record_access = 'own', permissions = permissions || array['data.import', 'member.import', 'member.create', 'member.edit'] where id = $1`, [roles.care_manager]); const own = (await ctxForUser(agencyId, cm.user.id))!;
+    const id = await ready(own, 'member', 'First name,Last name,DOB,Phone\nZZTEST Hidden,Person,01/22/1990,805-555-0198\nZZTEST Other,Someone,01/23/1991,805-555-0199\nZZTEST Hidden,Person,07/27/1977,805-555-0197'); const r = await rows(own, id);
+    expect(r.map((x) => x.state)).toEqual(['create', 'create', 'duplicate']); expect(r[2].candidates).toEqual([expect.objectContaining({ name: 'A member you cannot open', reasons: ['Same name and date of birth'] })]); expect(JSON.stringify(r.slice(0, 2))).not.toContain('cannot open');
+  });
+
   it('shows what an update would change', async () => {
     const old = await engine.createRecord(admin, 'lead', { source: 'phone_call', first_name: 'ZZTEST Dot', last_name: 'Marsh' }); const id = await ready(admin, 'lead', 'First name,Last name,Phone,DOB,Source\nZZTEST Dot,Marsh,805-555-0195,03/24/1988,Phone call'); expect((await rows(admin, id))[0].state).toBe('duplicate');
     expect((await act(admin, 'compare_import_row', { import_id: id, row: 1, record_id: old.id })).changed.sort()).toEqual(['date_of_birth', 'phone']);

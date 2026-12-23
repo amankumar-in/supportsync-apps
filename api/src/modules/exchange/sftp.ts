@@ -123,20 +123,21 @@ export const release = (agencyId: string, key: string) => query(`delete from exc
 export const pullKey = (connectionId: string, remotePath: string) => `pull:${connectionId}:${remotePath}`;
 
 /** Lists and downloads the files in the plan's folder that have not been fetched before (by name, size and date). */
-export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
+export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null; /** Leaves every other file in the folder for the part of the product that reads it. */ only?: (data: Buffer) => boolean } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
   const folder = String(connection.inbound_folder ?? '').trim();
   if (!folder) throw badRequest('This connection has no folder to collect files from. Add the folder the plan puts files in.');
   const already = new Set((await query<{ remote_path: string }>(
     `select remote_path from o_exchange_file where agency_id = $1 and payer_id = $2 and direction = 'inbound' and remote_path is not null
-     union select reference from edi_transfer where agency_id = $1 and connection_id = $3 and direction = 'in' and reference is not null`, [ctx.agency.id, connection.payer_id, connection.id])).map((r) => r.remote_path));
+     union select reference from edi_transfer where agency_id = $1 and connection_id = $3 and direction = 'in' and ok and reference is not null`, [ctx.agency.id, connection.payer_id, connection.id])).map((r) => r.remote_path));
   const files = await withTransfer(connection, async (t) => {
     const out: Array<{ name: string; remotePath: string; data: Buffer }> = [];
     for (const f of (await t.list(folder)).sort((a, b) => a.modifiedAt - b.modifiedAt)) {
       if (!/\.(csv|xlsx|txt|x12|edi|dat|835|999|277|834|278|271)$/i.test(f.name)) continue;
+      if (options.only && /\.(csv|xlsx)$/i.test(f.name)) continue;
       if (options.nameContains && !f.name.toLowerCase().includes(options.nameContains.toLowerCase())) continue;
       const remotePath = `${remoteJoin(folder, f.name)}#${f.size}-${f.modifiedAt}`;
       if (already.has(remotePath) || !(await claim(ctx.agency.id, pullKey(connection.id, remotePath)))) continue;
-      try { out.push({ name: f.name, remotePath, data: await t.get(remoteJoin(folder, f.name)) }); } catch (error) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); throw error; }
+      try { const data = await t.get(remoteJoin(folder, f.name)); if (options.only && !options.only(data)) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); continue; } out.push({ name: f.name, remotePath, data }); } catch (error) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); throw error; }
       if (out.length >= 25) break;
     }
     return out;

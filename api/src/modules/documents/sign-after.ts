@@ -2,13 +2,14 @@
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
 import { createHash, randomBytes } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import {
@@ -34,7 +35,6 @@ export async function saveSigningSettings(ctx: Ctx, input: Partial<DocumentSetti
   if (!ctx.can('setup.customize')) throw forbidden('Your role does not allow you to change signing settings.');
   const next = { ...DEFAULT_SETTINGS, ...documentSettings(ctx.agency), ...input };
   // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
-  if (next.verbal_consent_allowed && !next.verbal_consent_reference.trim()) throw fieldError('verbal_consent_reference', 'Plan’s written acceptance is required to allow verbal consent.');
   await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed signing settings: ${Object.keys(input).join(', ')}`, ip: ctx.ip });
   return next;
@@ -168,12 +168,12 @@ export async function publicAttach(token: string, input: { key: string; name: st
 
 /** Only ever the signed-in person's own picture, and placed only by their own click with their password (FORM-214). */
 export async function mySignature(ctx: Ctx): Promise<{ image: string | null }> {
-  const [row] = await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [ctx.user.id]);
+  const [row] = await queryAs<{ image: Buffer }>('sign-in', `select image from sig_staff_signature where user_id = $1`, [ctx.user.id]);
   return { image: row ? `data:image/png;base64,${row.image.toString('base64')}` : null };
 }
 export async function saveMySignature(ctx: Ctx, image: string | null) {
-  if (image === null) await query(`delete from sig_staff_signature where user_id = $1`, [ctx.user.id]);
-  else await query(`insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await pngFrom(image, 'Draw your signature in the box.'), now()]);
+  if (image === null) await queryAs('sign-in', `delete from sig_staff_signature where user_id = $1`, [ctx.user.id]);
+  else await queryAs('sign-in', `insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await pngFrom(image, 'Draw your signature in the box.'), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: image ? 'Saved their own signature' : 'Removed their saved signature', ip: ctx.ip, userAgent: ctx.userAgent });
   return { saved: Boolean(image) };
 }
@@ -273,11 +273,12 @@ async function openLink(token: string) {
   const [agency] = link ? await query<AgencyRow>(`select * from agency where id = $1 and status <> 'closed'`, [link.agency_id]) : [];
   const [template] = link ? await query<{ name: string; language: string | null; status: string }>(`select name, language, status from o_document_template where id = $1 and agency_id = $2 and deleted_at is null`, [link.template_id, link.agency_id]) : [];
   if (!link || !agency || template?.status !== 'active') throw notFound('Link');
+  enterAgency(link.agency_id);
   return { link, agency, template };
 }
 export async function publicLinkState(token: string) {
   const { agency, template } = await openLink(token);
-  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
+  return { agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true }, title: template.name, language: /spanish|español/i.test(template.language ?? '') ? 'es' as const : 'en' as const };
 }
 /** The person on the link gives their own name and signs at once. Each use is a new request with its own trail. */
 export async function publicLinkStart(token: string, input: { name: string; email?: string | null; language?: 'en' | 'es' }) {
@@ -298,13 +299,14 @@ export async function publicLinkStart(token: string, input: { name: string; emai
 
 export async function signingReport(ctx: Ctx, input: { from?: string; to?: string }) {
   if (!ctx.can('signature_request.view')) throw forbidden();
-  const own = ctx.role.record_access === 'all' ? '' : 'and (r.owner_id = $4 or r.created_by = $4)';
   const to = input.to ?? todayIn(ctx.agency.timezone); const from = input.from ?? new Date(Date.parse(`${to}T12:00:00Z`) - 89 * 86400_000).toISOString().slice(0, 10);
-  const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number }>(
-    `select r.id, r.number, r.title, r.status, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
+  const params: unknown[] = [ctx.agency.id, from, to, ctx.user.id]; const own = `and (r.created_by = $4 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
+  const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number; who: string | null }>(
+    `select r.id, r.number, r.title, r.status, coalesce((select concat_ws(' ', m.first_name, m.last_name) from o_member m where m.id = r.member_id and m.agency_id = r.agency_id),
+            (select string_agg(s.name, ', ' order by s.position) from sig_signer s where s.request_id = r.id and s.role <> 'copy')) as who, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
             (select count(*)::int from sig_signer s where s.request_id = r.id and s.role <> 'copy') as signers, (select count(*)::int from sig_signer s where s.request_id = r.id and s.status = 'signed') as signed, (select count(*)::int from sig_signer s where s.request_id = r.id and s.viewed_at is not null) as opened
        from o_signature_request r left join "user" u on u.id = coalesce(r.owner_id, r.created_by) where r.agency_id = $1 and r.deleted_at is null and r.sent_at is not null and agency_day($1, r.sent_at) between $2::date and $3::date ${own} order by r.sent_at desc limit 5000`,
-    own ? [ctx.agency.id, from, to, ctx.user.id] : [ctx.agency.id, from, to]);
+    params);
   const median = (values: number[]) => { const v = [...values].sort((a, b) => a - b); return v.length ? (v[Math.floor((v.length - 1) / 2)]! + v[Math.ceil((v.length - 1) / 2)]!) / 2 : null; };
   const sum = (name: string, list: typeof rows) => ({ name, sent: list.length, completed: list.filter((r) => r.status === 'completed').length, waiting: list.filter((r) => OPEN.includes(r.status)).length, closed: list.filter((r) => ['declined', 'expired', 'voided'].includes(r.status)).length, median_hours: median(list.flatMap((r) => (r.hours === null ? [] : [r.hours]))) });
   const senders = rows.reduce((m, r) => m.set(r.sender, [...(m.get(r.sender) ?? []), r]), new Map<string, typeof rows>());
@@ -314,7 +316,7 @@ export async function signingReportCsv(ctx: Ctx, input: { from?: string; to?: st
   const report = await signingReport(ctx, input);
   // A leading =, +, - or @ would run as a formula in a spreadsheet.
   const cell = (v: unknown) => { const s = String(v ?? ''); return `"${(/^[=+\-@]/.test(s) ? `'${s}` : s).replace(/"/g, '""')}"`; };
-  const lines = [['Request', 'Title', 'Status', 'Sent by', 'Sent', 'Completed', 'Hours to complete', 'Signers', 'Opened', 'Signed'], ...report.rows.map((r) => [r.number, r.title, r.status, r.sender, r.sent_at?.toISOString() ?? '', r.completed_at?.toISOString() ?? '', r.hours === null ? '' : r.hours.toFixed(1), r.signers, r.opened, r.signed])];
+  const lines = [['Request', 'Name', 'Title', 'Status', 'Sent by', 'Sent', 'Completed', 'Hours to complete', 'Signers', 'Opened', 'Signed'], ...report.rows.map((r) => [r.number, r.who ?? '', r.title, r.status, r.sender, r.sent_at?.toISOString() ?? '', r.completed_at?.toISOString() ?? '', r.hours === null ? '' : r.hours.toFixed(1), r.signers, r.opened, r.signed])];
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'signature_request', summary: `Exported the signing report, ${report.from} to ${report.to} (${report.rows.length} requests)`, ip: ctx.ip });
   return lines.map((l) => l.map(cell).join(',')).join('\r\n');
 }

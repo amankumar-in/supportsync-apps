@@ -16,7 +16,7 @@ import { zoned } from '../lib/format';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
-  today: string; monthStart: string; weekStart: string; caseload: number;
+  today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
   sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[] };
   week: Row[];
 }
@@ -139,7 +139,7 @@ export function MyWork() {
     <>
       <Section
         title="My work" count={all.length} className="hm-figures"
-        extra={<span className="mw-extra"><span>{w.caseload} {w.caseload === 1 ? 'member' : 'members'} on caseload</span><Switch size="small" checked={privacy} onChange={setPrivacy} id="mw-privacy" /><label htmlFor="mw-privacy">Initials only</label></span>}
+        extra={<span className="mw-extra"><span>{w.caseload} {w.caseload === 1 ? 'case' : 'cases'}{w.backup > 0 ? `, ${w.backup} as backup` : ''}</span><Switch size="small" checked={privacy} onChange={setPrivacy} id="mw-privacy" /><label htmlFor="mw-privacy">Initials only</label></span>}
       >
         {groups.filter((g) => g.items.length > 0).map((g) => (
           <section key={g.key} aria-label={g.label} className="mw-group">

@@ -9,6 +9,7 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { mine } from './access.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
+import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing } from '../../lib/errors.js';
@@ -100,6 +101,7 @@ export async function textPayLink(ctx: Ctx, memberId: string, amount?: number | 
 export async function publicPayment(token: string) {
   const [t] = await query<Row>(`select t.*, a.name as agency_name from o_processor_transaction t join agency a on a.id = t.agency_id where t.link_token = $1 and t.deleted_at is null`, [token]);
   if (!t) throw notFound('That payment link');
+  enterAgency(String(t.agency_id));
   const expired = t.status === 'pending' && new Date(String(t.link_expires_at)) < now();
   return { agency: String(t.agency_name), amount: n(t.amount), status: expired ? 'expired' : String(t.status), test: t.processor === 'test', row: t };
 }
@@ -340,10 +342,10 @@ export async function runAllDuePlans(): Promise<number> {
   const agencies = await query<{ id: string }>(`select id from agency where settings #>> '{billing,memberBilling,on}' = 'true' and ${moduleOn('id', 'billing')}`);
   const { systemCtx } = await import('../workflow/store.js');
   let taken = 0;
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const base = await systemCtx(a.id);
     const ctx = { ...base, can: () => true } as Ctx;
     try { taken += (await runDuePlans(ctx)).taken; } catch (e) { console.error(`Automatic payments for agency ${a.id} failed: ${(e as Error).message}`); }
-  }
+  });
   return taken;
 }

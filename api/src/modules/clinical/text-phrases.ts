@@ -25,6 +25,8 @@ const ageOn = (born: unknown, day: string) => { const b = String(born instanceof
 /** A field with nothing on file stays as an empty blank, so the writer sees it. */
 export function fillPhrase(body: string, facts: Record<string, string>): string { return body.replace(/\{\{\s*([a-z_.]+)\s*\}\}/g, (all, key: string) => ((PHRASE_FIELDS as readonly string[]).includes(key) ? facts[key] || '___' : all)); }
 
+/** Fills in what is known without a member. */
+const always = (ctx: Ctx) => ({ today: usDay(agencyToday(ctx)), me: ctx.user.name });
 defineAction({
   name: 'list_text_phrases', title: 'List text phrases', effect: 'read', permission: ['note.view'], description: 'The text phrases this person can use in notes and forms: their own and the agency’s. With a member, the fields in the text are filled in from that member’s record.',
   input: z.object({ member_id: z.uuid().nullable().optional().describe('The member the note is about. Left out: the text keeps its fields.') }),
@@ -34,7 +36,7 @@ defineAction({
     const facts: Record<string, string> = m ? { 'member.first_name': String(m.preferred_name || m.first_name || ''), 'member.name': `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim(), 'member.age': ageOn(m.date_of_birth, day), 'member.date_of_birth': usDay(m.date_of_birth), today: usDay(day), me: ctx.user.name } : {};
     // A person's own phrase wins over the agency's of the same name.
     const own = new Set(all.filter((p) => p.user_id).map((p) => p.shortcut)); const phrases = m ? all.filter((p) => p.user_id || !own.has(p.shortcut)) : all;
-    return { can_share: forAll(ctx), fields: PHRASE_FIELDS, phrases: phrases.map((p) => ({ id: p.id, shortcut: p.shortcut, body: p.body, text: m ? fillPhrase(p.body, facts) : p.body, shared: !p.user_id, updated_at: p.updated_at })) };
+    return { can_share: forAll(ctx), fields: PHRASE_FIELDS, phrases: phrases.map((p) => ({ id: p.id, shortcut: p.shortcut, body: p.body, text: m ? fillPhrase(p.body, facts) : p.body.replace(/\{\{\s*(today|me)\s*\}\}/g, (_, k: 'today' | 'me') => always(ctx)[k]), shared: !p.user_id, updated_at: p.updated_at })) };
   },
 });
 defineAction({

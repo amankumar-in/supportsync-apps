@@ -1,6 +1,6 @@
 // Each dedicated screen set registers itself here (one import per module).
 import './setup';
-import './crm';
+import './crm'; import './records';
 import './intake';
 import './planforms';
 import './eligibility'; import './cards'; import './security'; import './quality'; import './immunizations'; import './export'; import './imports'; import './migration'; import './package';
@@ -17,7 +17,7 @@ import './rx';
 import './health-exchange';
 import './clinical';
 import './calendar';
-import './visits';
+import './visits'; import './integrations';
 import './messaging';
 import './reports';
 import './exchange';

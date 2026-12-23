@@ -72,6 +72,14 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     await expect(auth.submitRequest(viewer, assigned.memberId, { route: 'portal' })).rejects.toThrow(/cannot work on authorizations/);
   });
 
+  it('treats a case after release from custody as ECM, and one before release not', async () => {
+    const { authUse } = await import('../../src/modules/casework/auth-use.js'); const kind = async (type: string) => { const p = await engine.createRecord(admin, 'program', { name: `ZZTEST ${type}`, type }, { system: true }); return newCase({ program_id: p.id }); };
+    const after = await kind('reentry'); expect(await auth.authorizationPanel(admin, after.memberId)).toMatchObject({ required: true, kind: 'initial' });
+    const sent = await auth.submitRequest(admin, after.memberId, { route: 'portal', overrideReason: 'ZZTEST asked by phone to send it today.' }); expect(await engine.getRecord(admin, 'authorization', String(sent.authorizationId), { system: true })).toMatchObject({ episode_id: after.episodeId });
+    expect((await authUse(admin, String(sent.authorizationId))).ecm).toBe(true);
+    const before = await kind('prerelease'); expect((await auth.authorizationPanel(admin, before.memberId)).required).not.toBe(true); await expect(auth.submitRequest(admin, before.memberId, { route: 'portal' })).rejects.toThrow();
+  });
+
   it('keeps the plan’s decision clock in business days, stops it while the plan waits for more, and restarts it on the reply', async () => {
     const { memberId } = await newCase();
     await expect(auth.submitRequest(admin, memberId, { route: 'portal', requestedOn: '2027-03-02' })).rejects.toThrow(/future/);
@@ -117,10 +125,29 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
   });
 
+  it('gives a task whose date has passed its true date, so that it shows as overdue', async () => {
+    const { memberId } = await newCase(); clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    const id = String((await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'P-9' })).authorizationId);
+    // The plan asked last month and the reply date is over before anybody records it.
+    await auth.recordInfoRequest(admin, id, { what: 'ZZTEST progress note', askedOn: '2027-02-15', dueOn: '2027-02-22' });
+    const due = async (step: string) => (await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [admin.agency.id, `authorization:${id}:${step}`]))[0]?.due;
+    expect(await due('reply')).toBe('2027-02-22');
+    await auth.flagLateDecisions();
+    await auth.recordInfoReply(admin, id, { reference: 'P-10' });
+    const { decision_due: decisionDue } = (await db.query<{ decision_due: string }>(`select to_char(decision_due, 'YYYY-MM-DD') as decision_due from o_authorization where id = $1`, [id]))[0]!;
+    clock.setClockOffset(new Date('2027-03-20T18:00:00Z').getTime() - Date.now()); await db.query(`update o_authorization set decision_overdue_flagged_at = null where id = $1`, [id]); await auth.flagLateDecisions();
+    expect(await due('late')).toBe(decisionDue);
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+  });
+
   it('withdraws, copies, appeals and confirms with their reasons, and shows every step', async () => {
     const act = async (name: string, input: unknown) => (await (await import('../../src/platform/actions.js')).runAction(admin, name, input)) as any; await import('../../src/modules/casework/auth-actions.js'); const { memberId } = await newCase(); const open = (key: string) => db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [admin.agency.id, key]);
     const id = String((await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'P-1' })).authorizationId); await auth.recordInfoRequest(admin, id, { what: 'ZZTEST discharge summary', dueOn: '2027-03-05' }); expect(await open(`authorization:${id}:reply`)).toMatchObject([{ subject: 'Send the plan what it asked for' }]); await auth.recordInfoReply(admin, id, { reference: 'P-2' }); expect(await open(`authorization:${id}:reply`)).toEqual([]);
     clock.setClockOffset(new Date('2027-03-12T18:00:00Z').getTime() - Date.now()); await auth.flagLateDecisions(); expect(await open(`authorization:${id}:late`)).toHaveLength(1); await auth.recordDecision(admin, id, { decision: 'denied', reason: 'ZZTEST not enough' }); expect(await open(`authorization:${id}:late`)).toEqual([]);
+    // The member's period comes from what is on file for the plan, and nothing is guessed without it.
+    expect(await act('get_authorization_appeal_period', { authorization_id: id })).toMatchObject({ days: null }); const [of] = await db.query<{ payer_id: string }>(`select payer_id from o_authorization where id = $1`, [id]);
+    await db.query(`insert into o_plan_requirement (agency_id, payer_id, appeal_days, source, source_edition) values ($1, $2, 60, 'ZZTEST manual', '2027')`, [admin.agency.id, of!.payer_id]);
+    expect(await act('get_authorization_appeal_period', { authorization_id: id })).toEqual({ notice_on: '2027-03-12', days: 60, source: 'ZZTEST manual, 2027', confirmed: false });
     await act('record_authorization_appeal', { authorization_id: id, kind: 'reconsideration', due_on: '2027-04-01' }); expect(await open(`authorization:${id}:appeal:reconsideration`)).toHaveLength(1); const seen = await act('get_authorization_steps', { authorization_id: id }); expect(seen.steps.map((x: any) => x.step)).toEqual(['Sent to the plan', 'The plan asked for more', 'Reply sent to the plan', 'Denied']); expect(seen.expected.map((x: any) => x.on)).toEqual(['2027-03-13', '2027-03-16']);
     const other = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Other', type: 'medi_cal_mcp' }, { system: true }); const cover = await engine.createRecord(admin, 'coverage', { member_id: memberId, payer_id: other.id, member_number_text: '91234567A', effective_date: '2027-01-01' }, { system: true }); const copy = await engine.getRecord(admin, 'authorization', (await act('copy_authorization', { authorization_id: id, coverage_id: cover.id })).authorization_id, { system: true }); expect(copy).toMatchObject({ status: 'draft', payer_id: other.id, plan_reference: null, start_date: null, units_authorized: null, evidence_source: null });
     await expect(engine.updateRecord(admin, 'authorization', copy.id, { status: 'approved', decision_on: '2027-03-12', plan_reference: 'W1' })).rejects.toThrow('evidence source'); await act('withdraw_authorization', { authorization_id: copy.id, reason: 'ZZTEST not needed' }); await expect(act('withdraw_authorization', { authorization_id: copy.id, reason: 'again' })).rejects.toThrow('already closed'); await expect(engine.deleteRecord(admin, 'authorization', id)).rejects.toThrow('cannot be deleted');

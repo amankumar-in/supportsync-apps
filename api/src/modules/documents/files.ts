@@ -6,12 +6,13 @@ import { dayIn } from '../../lib/agency-date.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord, getRecord, nameExpr, refuseHeld, resolveObject, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames } from '../../platform/engine.js';
 import { maySaveBeyond } from '../../platform/lookup-purposes.js';
+import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
 import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
@@ -71,8 +72,24 @@ export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
   return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
 }
 
+/** Work that waits in a queue: it names its member to people who may not open that member. */
+const NAMES_ONLY = ['task', 'lead'];
+interface Via { object: string; recordId: string }
+
+/**
+ * A file about a member does not open to someone only because it hangs on something else they can open: a task in their queue, an organization,
+ * a program. They may open the member, the record is itself part of that member's chart (their referral, their claim), or the file is theirs or shared with them.
+ */
+function memberFileSql(ctx: Ctx, params: Params, via: Via): string {
+  const p = (v: unknown) => params.p(v); const me = p(ctx.user.id); const def = getObject(via.object)!;
+  const about = `(select d.member_id as id where d.member_id is not null union all select ml.record_id from doc_link ml where ml.document_id = d.id and ml.object = 'member')`;
+  const ways = [`not exists ${about}`, `d.created_by = ${me}`, `d.owner_id = ${me}`, fileGrantSql(ctx, 'd', p), `exists (select 1 from ${about} am where ${openSql(ctx, 'member', 'am.id', p)})`];
+  if (!NAMES_ONLY.includes(via.object) && def.fields.some((f) => f.key === 'member_id' && f.ref === 'member')) ways.push(`exists (select 1 from ${about} am join ${tableOf(def)} vr on vr.member_id = am.id where vr.id = ${p(via.recordId)})`);
+  return `(${ways.join(' or ')})`;
+}
+
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
-function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean } = {}): string[] {
+function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean; via?: Via } = {}): string[] {
   const blocked = blockedFolderIds(ctx, folders);
   // Built only where it is used: a value bound but not read is refused by the database.
   const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
@@ -85,6 +102,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   if (!(ctx.can('document.create') && ctx.can('member.view'))) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_intake i where i.document_id = d.id and i.filed_at is null))`);
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
   if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or coalesce(d.owner_id, d.created_by) = ${params.p(ctx.user.id)} or ${sharedFile()})`);
+  if (options.via && options.via.object !== 'member' && ctx.role.record_access !== 'all') where.push(memberFileSql(ctx, params, options.via));
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
@@ -119,7 +137,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
-  const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord });
+  const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord, via: input.object && input.recordId ? { object: input.object, recordId: input.recordId } : undefined });
   where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
   if (!input.trash && !input.ids) where.push(CURRENT_COPY);
   if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
@@ -187,12 +205,12 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
 }
 
 /** One document the person may see. Anything they may not see looks the same as "not found". */
-export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boolean; viaRecord?: boolean } = {}): Promise<DocumentRow> {
+export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boolean; viaRecord?: boolean; via?: Via } = {}): Promise<DocumentRow> {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   if (!isUuid(id)) throw notFound('Document');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
-  const where = visibility(ctx, params, folders, { viaRecord: options.viaRecord });
+  const where = visibility(ctx, params, folders, options);
   where.push(`d.id = ${params.p(id)}`);
   if (!options.deleted) where.push('d.deleted_at is null');
   let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);
@@ -203,7 +221,8 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
     for (const link of linked) {
       if (!getObject(link.object) || !ctx.can(`${link.object}.view`)) continue;
       const allowed = await getRecord(ctx, link.object, link.record_id).then(() => true, () => false);
-      if (allowed) return getDocument(ctx, id, { ...options, viaRecord: true });
+      const found = allowed && await getDocument(ctx, id, { ...options, viaRecord: true, via: { object: link.object, recordId: link.record_id } }).catch(ifMissing(null));
+      if (found) return found;
     }
   }
   if (!row) throw notFound('Document');
@@ -424,9 +443,9 @@ export async function documentLinks(ctx: Ctx, id: string) {
   for (const row of rows) {
     const def = getObject(row.object);
     if (!def) continue;
-    const [named] = await query<{ name: string | null }>(`select ${nameExpr(def)} as name from ${tableOf(def)} t where t.id = $1 and t.agency_id = $2`, [row.record_id, ctx.agency.id]);
-    // The name of a record is shown only to people whose role may see that kind of record.
-    out.push({ object: row.object, record_id: row.record_id, label: def.label, name: ctx.can(`${row.object}.view`) ? named?.name ?? 'Untitled' : `A ${def.label.toLowerCase()} you cannot open` });
+    // The name of a record is shown only to people who may open that record.
+    const name = (await visibleNames(ctx, row.object, [row.record_id])).get(row.record_id);
+    out.push({ object: row.object, record_id: row.record_id, label: def.label, name: name !== undefined ? name || 'Untitled' : `A ${def.label.toLowerCase()} you cannot open` });
   }
   return out;
 }
@@ -444,7 +463,9 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
 
 export async function unlinkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   if (!ctx.can('document.edit')) throw forbidden();
-  const doc = await getDocument(ctx, id, { viaRecord: true });
+  const doc = await getDocument(ctx, id);
+  // Taking the member or the Episode off a file would take it out of the hold.
+  if (object === 'member' || object === 'episode') await refuseHeld(ctx, 'document', { id });
   await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
   if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await logAccess(ctx, doc, 'unlink', `Removed from a ${getObject(object)?.label.toLowerCase() ?? 'record'}`);
@@ -463,7 +484,7 @@ export async function trashDocument(ctx: Ctx, id: string, reason?: string): Prom
   await assertFileLevel(ctx, doc, 'editor');
   const open = await query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]);
   if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
-  await refuseHeld(ctx, 'document', { ...doc, id });
+  await refuseHeld(ctx, 'document', { id });
   const at = now();
   await query(`update o_document set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, at, ctx.user.id]);
   await logAccess(ctx, doc, 'trash', 'Moved to the trash', reason);

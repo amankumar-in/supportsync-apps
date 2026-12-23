@@ -4,6 +4,7 @@
 // with an outcome the records support, and a person names the root cause. Nothing here signs or sends to a payer.
 import { count, usDay, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
@@ -414,7 +415,7 @@ export async function runAlerts(ctx: Ctx): Promise<{ deadlines: number; payerLat
 /** Runs the alerts for every agency. Called on a timer; one server at a time. */
 export async function runAlertsEverywhere(): Promise<void> {
   const agencies = await query<{ id: string }>(`select id from agency`);
-  for (const a of agencies) { try { await runAlerts(await systemCtx(a.id)); } catch (error) { console.error('Follow-up alerts failed', a.id, error); } }
+  for (const a of agencies) await inAgency(a.id, async () => { try { await runAlerts(await systemCtx(a.id)); } catch (error) { console.error('Follow-up alerts failed', a.id, error); } });
 }
 
 // ----- Reports -----

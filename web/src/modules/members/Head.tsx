@@ -16,7 +16,7 @@ import { Status } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
-import { useCase } from './case';
+import { useCase, useHolds } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
@@ -40,8 +40,7 @@ function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
-  // Coverage is left to the notice over the page, which reports it with the button that fixes it.
-  const holds = (current?.holds ?? []).filter((h) => h.kind !== 'Coverage');
+  const holds = useHolds(member);
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
@@ -53,7 +52,7 @@ function About({ member }: { member: RecordRow }) {
     <span className="pg-who" role="group" aria-label="Member summary">
       {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
       {Boolean(member.number) && <span>{String(member.number)}</span>}
-      {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
+      {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
       {allergies && (allergies.list.length > 0
         ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}

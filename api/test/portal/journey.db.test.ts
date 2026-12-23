@@ -129,6 +129,13 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/records-requests', member)).json()).toMatchObject({ inspect_days: 5, copies_days: 15, requests: [{ stage: 'done', some_withheld: true, second_review: 'can_ask' }] });
     expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(200);
     expect((await call('POST', `/api/portal/records-requests/${asked!.id}/second-review`, member)).statusCode).toBe(400);
+    // A denied correction: the statement is kept on the chart, once.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST the date is wrong' })).statusCode).toBe(200); const [fix] = await db.query<{ id: string }>(`select id from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]);
+    expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'ZZTEST I was there' })).statusCode).toBe(404);
+    await db.query(`update o_records_request set status = 'denied', amendment_decision = 'denied', amendment_ground = 'accurate', completed_on = received_on where id = $1`, [fix!.id]);
+    expect((await call('GET', '/api/portal/records-requests', member)).json().requests.find((r: { id: string }) => r.id === fix!.id)).toMatchObject({ stage: 'denied', correction: 'can_disagree' });
+    expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'ZZTEST I was there' })).statusCode).toBe(200); expect((await call('POST', `/api/portal/records-requests/${fix!.id}/disagree`, member, { words: 'again' })).statusCode).toBe(400);
+    expect((await db.query(`select disagreement, amend_document_id is not null as filed from o_records_request where id = $1`, [fix!.id]))[0]).toEqual({ disagreement: 'ZZTEST I was there', filed: true });
     // What staff would see as the member, without changing anything.
     const preview = (await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json();
     expect(preview).toMatchObject({ self: true, as: 'Mila Zztestportal' });
@@ -353,7 +360,10 @@ describe.skipIf(!url)('member app journey', () => {
     const token = await openMine(/DHCS 0310/);
     const done = await (await signWith(token, [])).sign(); expect(done.statusCode, done.body).toBe(200);
     expect((await mine()).consents.find((c) => c.id === ascmi.id)!.status).toBe('revoked');
-    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json()).toEqual({ on: false });
+    // Switching to paper asks for the password again (PORT-119).
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json().message).toMatch(/Enter your password/);
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'not-the-password' })).json().message).toMatch(/does not match/);
+    expect((await call('POST', '/api/portal/electronic-documents', member, { on: false, password: 'amber-Window-tree-1!' })).json()).toEqual({ on: false });
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
     expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
     // On the member website too: a paper request can be seen there, and nothing on it can be signed on the screen.
@@ -417,9 +427,22 @@ describe.skipIf(!url)('member app journey', () => {
     const [row] = await db.query<{ status: string; checked_in_at: Date | null }>(`select status, checked_in_at from o_calendar_event where id = $1`, [soon]);
     expect(row!.status).toBe('checked_in'); expect(row!.checked_in_at).toBeTruthy();
     // Staff are told someone arrived, with no name in the notification.
-    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'A member has arrived for an appointment' order by created_at desc limit 1`);
+    const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
+    const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
+    expect(await ready()).toBe(false);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
+    expect(await ready()).toBe(true);
+    // Soonest first, and staff are named by what they are to the member, never by a job title or role.
+    const listed = (await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ start: string; with_role: string | null }>;
+    expect(listed.length).toBeGreaterThan(1);
+    expect(listed.map((a) => a.start)).toEqual(listed.map((a) => a.start).sort());
+    for (const a of listed) expect([null, 'care manager', 'backup care manager', 'care team']).toContain(a.with_role);
+    // A ride or an interpreter for one visit is one task for staff, however often it is asked.
+    for (const ask of ['ride', 'interpreter', 'ride']) expect((await call('POST', `/api/portal/appointments/${later}/ask`, member, { ask, note: 'ZZTEST front door' })).statusCode).toBe(200);
+    expect((await db.query<{ subject: string }>(`select subject from o_task where source_key like $1 order by subject`, [`visit_help:${later}:%`])).map((t) => t.subject)).toEqual(['Arrange an interpreter for an appointment', 'Arrange transportation for an appointment']);
     // Asking for an appointment makes one task for staff and puts nothing on the calendar.
     const before = Number((await db.query<{ n: string }>(`select count(*) as n from o_calendar_event where member_id = $1`, [memberId]))[0]!.n);
     expect((await call('POST', '/api/portal/appointment-requests', member, { reason: 'I need help with my housing papers', when: 'Mornings' })).json().message).toBe('Your care team will contact you to set a time.');
@@ -449,7 +472,7 @@ describe.skipIf(!url)('member app journey', () => {
     const send = async (over: Record<string, unknown> = {}) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: english.subject, question: english.body, template_id: id, ...over })).json().id as string;
     const shown = async (todo: string, lang = 'es') => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': lang })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === todo);
     expect(await shown(await send())).toMatchObject({ title: 'Your phone number', not_translated: true });
-    expect((await call('POST', `/api/messaging/templates/${es}/approve`, staff, { approved: true })).statusCode).toBe(200);
+    expect((await call('POST', '/api/actions/decide_message_template', staff, { template_id: es, decision: 'approve', translator_name: 'ZZTEST Translator', translator_qualification: 'ATA certified' })).statusCode).toBe(200);
     const sent = await send();
     expect(await shown(sent)).toMatchObject({ title: 'Su teléfono', question: '¿Cuál es el mejor teléfono para llamarle?', not_translated: false });
     expect(await shown(sent, 'en')).toMatchObject({ title: 'Your phone number', not_translated: false });
@@ -617,6 +640,22 @@ describe.skipIf(!url)('member app journey', () => {
     expect(overview.todo_notice).toMatchObject({ sent: false });
   });
 
+  it('shows a group visit to each person on its list, who can join but cannot change it for the others', async () => {
+    const made = await call('POST', '/api/o/member', staff, { first_name: 'Otto', last_name: 'Zzothermember', date_of_birth: '1980-01-02' }); expect(made.statusCode, made.body).toBeLessThan(300); const other = made.json().id as string;
+    const at = Date.now(); const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
+    const make = async (location_type: string, from: number) => { const r = await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'ZZTEST group with Otto', is_group: true, capacity: 8, roster: [{ member_id: other, status: 'enrolled' }, { member_id: memberId, status: 'enrolled' }], start_at: iso(from), end_at: iso(from + 30), location_type }, override_reason: 'Test' }); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().event.id as string; };
+    const inPerson = await make('site', 40); const video = await make('telehealth', 8);
+    const body = (await call('GET', '/api/portal/appointments', member)).body; expect(body).not.toMatch(/Otto|Zzothermember/); expect(body).not.toContain(other);
+    const list = JSON.parse(body).upcoming as Array<{ id: string; can_confirm: boolean; can_check_in: boolean; video_here: boolean; arrived: boolean }>;
+    expect(list.find((a) => a.id === inPerson)).toMatchObject({ can_confirm: false, can_check_in: false, arrived: false });
+    expect(list.find((a) => a.id === video)!.video_here).toBe(true);
+    for (const step of ['arrive', 'confirm']) expect((await call('POST', `/api/portal/appointments/${inPerson}/${step}`, member, {})).statusCode).toBe(409);
+    expect((await call('POST', `/api/portal/appointments/${inPerson}/ask`, member, { ask: 'cancel' })).json()).toMatchObject({ done: false });
+    expect((await db.query<{ status: string }>(`select status from o_calendar_event where id = $1`, [inPerson]))[0]!.status).toBe('scheduled');
+    expect((await call('POST', `/api/portal/appointments/${video}/visit`, member, { ask_staff: true })).json()).toMatchObject({ role: 'member' });
+    await db.query(`update o_calendar_event set deleted_at = now() where id = any($1::uuid[])`, [[inPerson, video]]);
+  });
+
   it('sends a standard to-do in Spanish, files an Episode to-do, and shows staff the file before they accept it', async () => {
     const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
@@ -750,6 +789,15 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
     expect((await make(true)).notice.helpers).toBeUndefined();
 
+    // A helper files a grievance and follows only that one; what the member filed, perhaps about this helper, does not show. Privacy opens an incident too.
+    expect((await call('GET', '/api/portal/grievances', nora)).json()).toMatchObject({ available: true, grievances: [] });
+    expect((await call('POST', '/api/portal/grievances', nora, { topic: 'privacy', words: 'ZZTEST a letter was open.' })).statusCode).toBe(200);
+    const mine = (await call('GET', '/api/portal/grievances', nora)).json().grievances as Array<{ id: string; words: string }>; expect(mine.map((g) => g.words)).toEqual(['ZZTEST a letter was open.']);
+    expect((await db.query(`select filed_by_name, filed_by_relationship, method, privacy_incident_id is not null as incident from o_grievance where id = $1`, [mine[0]!.id]))[0]).toEqual({ filed_by_name: 'Nora Zzhelper', filed_by_relationship: 'Sibling', method: 'through_a_helper', incident: true });
+    expect((await call('GET', '/api/portal/grievances', member)).json().grievances.length).toBeGreaterThan(1);
+    await db.query(`update o_member set safety_hold = true where id = $1`, [memberId]); expect((await call('GET', '/api/portal/grievances', nora)).statusCode === 200 ? (await call('GET', '/api/portal/grievances', nora)).json().grievances ?? [] : []).toEqual([]);
+    expect((await call('POST', '/api/portal/grievances', nora, { topic: 'other', words: 'ZZTEST again' })).statusCode).toBeGreaterThanOrEqual(400); await db.query(`update o_member set safety_hold = false where id = $1`, [memberId]);
+
     // By Episode: an ordinary one is included, a sensitive one never unless it is named and permitted.
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
@@ -763,6 +811,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(listed).toContain('Read the open one'); expect(listed).not.toContain('Read the private one');
     expect(JSON.stringify((await call('GET', '/api/portal/home', member)).json())).toContain('Read the private one');
     // Limited to another Episode: the open one goes too.
+    // A form marked restricted is named to the member only.
+    for (const [name, sensitive] of [['ZZTEST open form', false], ['ZZTEST restricted form', true]] as const) await db.query(`insert into o_form_response (agency_id, member_id, form_id, form_name, version, status, fill_source, sensitive) values ($1, $2, gen_random_uuid(), $3, 1, 'draft', 'member', $4)`, [a!.agency_id, memberId, name, sensitive]);
+    const forms = async (who: Record<string, string>) => JSON.stringify((await call('GET', '/api/portal/home', who)).json());
+    expect(await forms(nora)).toContain('ZZTEST open form'); expect(await forms(nora)).not.toContain('ZZTEST restricted form');
+    expect(await forms(member)).toContain('ZZTEST restricted form');
     await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
     expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
   });
@@ -799,7 +852,150 @@ describe.skipIf(!url)('member app journey', () => {
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where member_id = $1 and source_key = $2`, [memberId, `med_refill:${med.id}:answer`]);
     expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
     expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
+    // Conditions show only where the agency releases them, and never a social need code.
+    expect(seen.conditions).toEqual([]);
+    await make('diagnosis', { kind: 'problem', description: 'ZZTEST asthma', status: 'active' }); await make('diagnosis', { kind: 'social_need', description: 'ZZTEST housing need', status: 'active' });
+    expect((await call('GET', '/api/portal/health', member)).json().conditions.map((c: { name: string }) => c.name)).toEqual(['ZZTEST asthma']);
+    // A correction to the record needs what is wrong, and goes on the same register as other records requests.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST: my address in the note is wrong.' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment' and request_note like '%my address%'`, [memberId]))[0]!.n).toBe(1);
+    // A step the member says is done is told to staff once; the plan itself is not changed.
+    const [episode] = await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null limit 1`, [memberId]);
+    const plan = await make('care_plan', { status: 'draft', episode_id: episode?.id ?? (await make('episode', { program_id: (await db.query<{ id: string }>(`select id from o_program where agency_id = $1 limit 1`, [a!.agency_id]))[0]!.id })).id });
+    const goal = await make('care_plan_goal', { care_plan_id: plan.id, goal: 'ZZTEST sleep better', domain: 'mental_health' });
+    const step = await make('care_plan_intervention', { care_plan_id: plan.id, goal_id: goal.id, description: 'ZZTEST walk after dinner', responsible_type: 'member' });
+    await db.query(`update o_care_plan set status = 'active', summary_shared_at = now() where id = $1`, [plan.id]);
+    for (let n = 0; n < 2; n += 1) expect((await call('POST', `/api/portal/care-plan/steps/${step.id}/done`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
+    expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
+    // A referral shows once it was sent, with where it stands in plain words.
+    const referral = await make('referral_out', { member_id: memberId, service: 'food_assistance', organization_name: 'ZZTEST Food Bank' });
+    expect((await call('GET', '/api/portal/care-plan', member)).json().referrals).toEqual([expect.objectContaining({ id: referral.id, service: 'food_assistance', organization: 'ZZTEST Food Bank', status: 'sent' })]);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
+  });
+
+  it('shows signed notes, and holds one back only on a clinician’s ground', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const note = await engine.createRecord(await systemCtx(a!.agency_id), 'note', { episode_id: (await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null order by created_at limit 1`, [memberId]))[0]?.id, member_id: memberId, type: 'care_coordination', service_date: '2026-12-01', narrative: 'ZZTEST we talked about sleep.' }, { system: true });
+    const list = async () => (await call('GET', '/api/portal/notes', member)).json() as { notes: Array<{ id: string }>; held: Array<{ id: string }> };
+    // A draft is not a record yet.
+    expect((await list()).notes).toEqual([]);
+    await db.query(`update o_note set status = 'signed', signed_at = now() where id = $1`, [note.id]);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
+    const file = await call('GET', `/api/portal/notes/${note.id}/file`, member);
+    expect(file.statusCode).toBe(200); expect(file.headers['content-type']).toBe('application/pdf');
+    const hold = (reason: string, more: Record<string, unknown> = {}) => call('POST', '/api/actions/hold_note_from_member', staff, { note_id: note.id, reason, treats: true, detail: 'ZZTEST: what the decision rests on.', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...more });
+    const [avery] = await db.query<{ id: string }>(`select user_id as id from staff_account s join "user" u on u.id = s.user_id where s.agency_id = $1 and u.email like 'avery@%'`, [a!.agency_id]); const license = await engine.createRecord(await systemCtx(a!.agency_id), 'staff_credential', { subject: 'staff', user_id: avery!.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'licensed', expiry_date: '2099-01-31' }, { system: true }); await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
+    expect((await hold('because')).statusCode).toBe(400);
+    expect((await hold('danger', { review_on: '2020-01-01' })).statusCode).toBe(400);
+    const { run } = { run: await hold('danger') };
+    // A final step asks the person to confirm it where the route says so.
+    expect([200, 202]).toContain(run.statusCode);
+    expect(await list()).toMatchObject({ notes: [], held: [{ id: note.id }] });
+    expect((await call('GET', `/api/portal/notes/${note.id}/file`, member)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', `/api/portal/notes/${note.id}/review`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `note_hold_review:${note.id}`])).toHaveLength(1);
+    expect((await call('POST', '/api/actions/end_note_hold', staff, { note_id: note.id })).statusCode).toBe(200);
+    expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
+    });
+  it('never shows a confidential home address back to the member website', async () => {
+    await db.query(`update o_member set confidential_address = true, street = '12 ZZTEST Home Rd', mailing_street = 'PO Box 7' where id = $1`, [memberId]);
+    const shown = (await call('GET', '/api/portal/profile', member)).json();
+    expect(shown).toMatchObject({ address_private: true, street: null, mailing_street: 'PO Box 7' });
+    expect(JSON.stringify(shown)).not.toContain('ZZTEST Home Rd');
+    await db.query(`update o_member set confidential_address = false where id = $1`, [memberId]);
+  });
+
+  it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
+    const list = (await call('GET', '/api/portal/security', member)).json();
+    expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
+    expect((await call('POST', '/api/portal/service/stop', member, {})).statusCode).toBe(200);
+    const [task] = await db.query<{ n: number }>(`select count(*)::int as n from o_task where source_key = $1 and deleted_at is null`, [`stop_service:${memberId}`]);
+    expect(task!.n).toBe(1);
+  });
+
+  it('offers passkeys to members and helpers only, never to staff', async () => {
+    // Even just after signing in, adding a way in asks for the password first.
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again_strong');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    const options = (await call('GET', '/api/auth/passkey/generate-register-options', member)).json();
+    expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
+    expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
+    expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
+    // A new one is recorded and the member is told, by the messaging rules.
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    await (await import('../../src/modules/portal/security.js')).passkeyChanged(account!.user_id, 'added');
+    const [event] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where account_id = $1 and action = 'passkey_added'`, [account!.id]);
+    expect(event!.n).toBe(1);
+  });
+
+  it('lets staff give a one-time code only after checking who the person is', async () => {
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);
+    const given = (await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: 'photo_id' })).json();
+    expect(given.code).toMatch(/^\d{6}$/);
+    expect((await (await import('../../src/modules/portal/recovery.js')).checkCode(account!.user_id, given.code))?.channel).toBe('staff');
+  });
+
+  it('asks again before signing or sending once the proof is old, and takes the password', async () => {
+      // As if the sign-in and the last proof were more than half an hour ago.
+      const [account] = await db.query<{ user_id: string }>(`select user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+      await db.query(`delete from portal_step_up where session_id in (select id from session where user_id = $1)`, [account!.user_id]);
+      await db.query(`update session set created_at = created_at - interval '31 minutes' where user_id = $1`, [account!.user_id]);
+      // Reading is never asked for; a new phone number is.
+      expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      expect((await call('POST', `/api/portal/helpers/${memberId}/stop`, member, {})).json().code).toBe('prove_again');
+      // Sending records out asks too; reading what was asked for does not.
+      expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).toBe('prove_again');
+      const release = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical'], until_on: '2030-01-01' };
+      expect((await call('POST', '/api/portal/releases', member, release)).json().code).toBe('prove_again');
+      expect((await call('GET', '/api/portal/releases', member)).statusCode).toBe(200);
+      // Refusing an app is never asked for; allowing it is.
+      const connect = async (allow: boolean) => (await call('POST', '/api/connect/00000000-0000-4000-8000-000000000000/member', member, { allow, resources: [] })).json().code;
+      expect(await connect(true)).toBe('prove_again'); expect(await connect(false)).not.toBe('prove_again');
+      // A texted code does for signing or sending, not for a way in or a way to reach them.
+      const { env } = await import('../../src/env.js'); expect(env.STEP_UP_MINUTES).toBe(30);
+      await db.query(`insert into portal_step_up (session_id, proven_at, method) select id, $2, 'text' from session where user_id = $1`, [account!.user_id, (await import('../../src/lib/clock.js')).now()]);
+      expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).not.toBe('prove_again');
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again_strong');
+      expect((await call('POST', '/api/portal/prove', member, { password: 'not-the-password-1' })).statusCode).toBe(400);
+      expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).statusCode).toBe(200);
+  });
+
+  it('keeps a waiting sign-in code out of staff sight, and gives it ten minutes', async () => {
+    const [a] = await db.query<{ agency_id: string; user_id: string }>(`select agency_id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    // A code asked for when proving who one is works as long as its text says, not as long as one staff give by hand.
+    const { newCode } = await import('../../src/modules/portal/recovery.js');
+    for (const [channel, minutes] of [['step', 10], ['text', 10], ['staff', 60]] as const) {
+      await newCode(a!.user_id, a!.agency_id, channel, null, null);
+      const [code] = await db.query<{ minutes: number }>(`select round(extract(epoch from (expires_at - created_at)) / 60)::int as minutes from portal_recovery where user_id = $1 and channel = $2 order by created_at desc limit 1`, [a!.user_id, channel]);
+      expect([channel, code!.minutes]).toEqual([channel, minutes]);
+    }
+    await db.query(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, member_id, kind, meta, created_at) values ($1,'sms','+18055550123','+18055550123','Your code is 918273.','queued',$2,'sign_in_code','{"secret": true}', now())`, [a!.agency_id, memberId]);
+    const log = (await call('GET', `/api/messaging/log/member/${memberId}`, staff)).body;
+    expect(log).toContain('Sign-in code (not shown)'); expect(log).not.toContain('918273');
+  });
+
+  it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
+    const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;
+    const [before] = await db.query<{ settings: unknown }>(`select settings from agency where id = $1`, [a!.agency_id]);
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{billing}', coalesce(settings->'billing', '{}') || '{"memberBilling": {"on": true}}') where id = $1`, [a!.agency_id]);
+    const [covered] = await db.query<{ n: number }>(`select count(*)::int as n from o_coverage c join o_payer p on p.id = c.payer_id where c.member_id = $1 and c.deleted_at is null and p.type in ('medi_cal_mcp', 'medi_cal_ffs')`, [memberId]);
+    if (!covered!.n) {
+      expect(await bills()).toBe(true);
+      const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(a!.agency_id);
+      const payer = await engine.createRecord(ctx, 'payer', { name: 'ZZTEST Medi-Cal plan', type: 'medi_cal_mcp' }, { system: true });
+      await engine.createRecord(ctx, 'coverage', { member_id: memberId, payer_id: payer.id, status: 'active' }, { system: true });
+    }
+    expect(await bills()).toBe(false);
+    await db.query(`update agency set settings = $2 where id = $1`, [a!.agency_id, JSON.stringify(before!.settings ?? {})]);
   });
 
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {

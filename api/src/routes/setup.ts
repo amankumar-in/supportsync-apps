@@ -1,5 +1,6 @@
 // Setup: the agency's own details, people, roles, teams and everything an agency can customise
 // (fields, dropdown lists, page layouts), plus the audit trail and notifications.
+import '../modules/home/waiting.js';
 import '../modules/casework/auth-actions.js';
 import { acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
@@ -16,51 +17,57 @@ import { EXPIRY_WARNING_DAYS, forgetPasswordExpiry, lockedUntil, passwordExpires
 import { dayIn } from '../lib/agency-date.js';
 import '../modules/security/emergency-access.js';
 import { hoursFor } from '../modules/security/sign-in.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
-import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
+import { badRequest, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { NEVER_TRAINEE } from '../platform/default-roles.js';
 import { tableOf } from '../platform/ddl.js';
-import { agencyObjects, getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
+import { agencyObjects, getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { changeLines } from '../platform/readable.js';
-import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
+import { getObject, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
-import { refreshResults, stageListProblem } from '../platform/stages.js';
+import { applyAgency, checkRole, roleChanged, roleNow, teamChanged, teamNow } from '../modules/setup/organization.js';
+import { applyPicklist } from '../modules/setup/picklists.js';
 import '../modules/setup/fields.js';
 import '../modules/setup/record-types.js';
+import '../modules/setup/picklist-actions.js';
+import '../modules/setup/agency-actions.js';
+import '../modules/setup/names.js';
+import { keepLogo, logoFile } from '../modules/setup/brand.js';
+import { limitTries } from '../lib/tries.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
 
 export async function setupRoutes(app: FastifyInstance) {
   // ----- Agency -----
+  // The facts, the logo and the letterhead are changed with the action save_agency_profile. This route changes settings only.
   app.patch('/api/setup/agency', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.agency');
-    const body = z.object({
-      name: z.string().min(2).max(120).optional(), legalName: z.string().max(200).nullable().optional(), npi: z.string().regex(/^\d{10}$/, 'Enter a 10-digit NPI.').nullable().optional(),
-      taxId: z.string().regex(/^\d{9}$/, 'Enter a 9-digit tax ID.').nullable().optional(), timezone: z.string().max(60).optional(), phone: z.string().max(30).nullable().optional(),
-      address: z.record(z.string(), z.string()).nullable().optional(),
-      branding: z.object({ primaryColor: z.string().regex(/^#[0-9a-fA-F]{6}$/).optional(), logoUrl: z.string().max(500).optional(), appName: z.string().max(40).optional(), printLogo: z.boolean().optional(), printHeader: z.string().max(200, 'Use 200 characters or fewer.').optional(), printFooter: z.string().max(300, 'Use 300 characters or fewer.').optional() }).optional(),
-      settings: z.record(z.string(), z.unknown()).optional(),
-    }).parse(request.body);
-    if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }
+    const { settings } = z.object({ settings: z.record(z.string(), z.unknown()) }).parse(request.body);
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant']) if (body.settings) delete body.settings[key];
-    const current = ctx.agency;
-    await query(
-      `update agency set name = $2, legal_name = $3, npi = $4, tax_id = $5, timezone = $6, phone = $7, address = $8, branding = $9, settings = settings || $10::jsonb, updated_at = $11 where id = $1`,
-      [current.id, body.name ?? current.name, body.legalName === undefined ? current.legal_name : body.legalName, body.npi === undefined ? current.npi : body.npi, body.taxId === undefined ? current.tax_id : body.taxId,
-        body.timezone ?? current.timezone, body.phone === undefined ? current.phone : body.phone, JSON.stringify(body.address === undefined ? current.address : body.address),
-        JSON.stringify({ ...current.branding, ...(body.branding ?? {}) }), JSON.stringify(body.settings ?? {}), now()],
-    );
-    await audit({ agencyId: current.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed agency details', ip: ctx.ip });
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant', 'contact']) delete settings[key];
+    if (Object.keys(settings).length) await applyAgency(ctx, 'profile', { settings }, { source: 'change' });
     return { ok: true };
+  });
+  app.post('/api/setup/agency/logo', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'setup.agency'); const file = await request.file({ limits: { fileSize: 5 * 1024 * 1024 } }); if (!file) throw badRequest('Choose a picture.');
+    const data = await file.toBuffer().catch(() => null); if (!data || file.file.truncated) throw badRequest('The picture can be up to 5 MB.'); return keepLogo(ctx.agency.id, data);
+  });
+  // A logo stands on sign-in pages and in emails, so anybody may load it. Its address is made from the picture itself and never changes.
+  app.get<{ Params: { file: string } }>('/api/public/brand/:file', async (request, reply) => {
+    limitTries(request, 'brand', 300); const sha = /^([0-9a-f]{64})\.png$/.exec(request.params.file)?.[1]; const data = sha ? await logoFile(sha) : null; if (!data) throw notFound('Picture');
+    return reply.header('content-type', 'image/png').header('cache-control', 'public, max-age=31536000, immutable').header('x-content-type-options', 'nosniff').header('cross-origin-resource-policy', 'cross-origin').send(data);
+  });
+  // Whose sign-in page this is. The name alone, and the same answer for a name nobody has.
+  app.get<{ Querystring: { agency?: string } }>('/api/public/sign-in-face', async (request) => {
+    limitTries(request, 'sign-in-face', 30); const slug = String(request.query.agency ?? '').toLowerCase(); const [a] = /^[a-z0-9-]{1,80}$/.test(slug) ? await queryAs<{ name: string; branding: { logoUrl?: string; logoNamed?: boolean; primaryColor?: string } }>('public', `select name, branding from agency where slug = $1 and status <> 'closed'`, [slug]) : [];
+    return { agency: a ? { name: a.name, logo: a.branding?.logoUrl || null, logo_named: a.branding?.logoNamed === true, color: a.branding?.primaryColor || null } : null };
   });
 
   // The signed-in person's session: also used by the web app to record activity after "Stay signed in".
@@ -73,7 +80,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/setup/users', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    const users = await query(
+    const users = await queryAs('sign-in', 
       `select m.id, m.user_id, u.name, u.email, m.status, m.title, m.credentials, m.npi, m.phone, m.languages, m.role_id, r.name as role_name, m.team_id, t.name as team_name, m.supervisor_user_id, s.name as supervisor_name, m.created_at,
               m.staff_classification, m.is_external,
               (select max(se.updated_at) from session se where se.user_id = m.user_id) as last_active
@@ -116,7 +123,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const [target] = await query<{ user_id: string; email: string; name: string }>(`select m.user_id, u.email, u.name from membership m join "user" u on u.id = m.user_id where m.id = $1 and m.agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!target) throw notFound('Person');
     await auth.api.requestPasswordReset({ body: { email: target.email, redirectTo: `${publicBaseUrl()}/reset-password` } });
-    if (body.signOutEverywhere) await query(`delete from session where user_id = $1`, [target.user_id]);
+    if (body.signOutEverywhere) await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Sent a password reset link to ${target.name}${body.signOutEverywhere ? ' and signed them out everywhere' : ''}`, ip: ctx.ip });
     return { ok: true, email: target.email };
   });
@@ -153,7 +160,7 @@ export async function setupRoutes(app: FastifyInstance) {
     await saveStaffFacts(ctx, target.user_id, { supervisor_id: body.supervisorUserId, job_title: body.title, credential_suffix: body.credentials, npi: body.npi, work_phone: body.phone, languages: body.languages, staff_classification: body.staffClassification });
     if (body.status === 'deactivated') {
       await (await import('../modules/workforce/handover.js')).afterLeaving(ctx.agency.id, String(target.user_id), ctx.user.id);
-      await query(`delete from session where user_id = $1`, [target.user_id]);
+      await queryAs('sign-in', `delete from session where user_id = $1`, [target.user_id]);
       await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [ctx.agency.id, target.email, now()]);
       await (await import('../modules/scheduling/interop.js')).revokeCalendarAccessOf(ctx.agency.id, String(target.user_id), { id: ctx.user.id, name: ctx.user.name, ip: ctx.ip });
     }
@@ -179,7 +186,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const valid = new Set(allPermissionKeys());
     const key = `custom_${slug(body.name)}_${randomBytes(3).toString('hex')}`;
     const [row] = await query(`insert into role (agency_id, key, name, description, permissions, record_access, system, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,false,$7,$7) returning id`, [ctx.agency.id, key, body.name, body.description ?? null, body.permissions.filter((p) => valid.has(p)), body.recordAccess, now()]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Created role ${body.name}`, ip: ctx.ip });
+    await roleChanged(ctx, String(row!.id), null); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Created role ${body.name}`, ip: ctx.ip });
     reply.code(201);
     return row;
   });
@@ -192,12 +199,9 @@ export async function setupRoutes(app: FastifyInstance) {
     if (!role) throw notFound('Role');
     const valid = new Set(allPermissionKeys());
     const permissions = body.permissions?.filter((p) => valid.has(p));
-    if (role.key === 'trainee' && permissions?.some((p) => NEVER_TRAINEE.includes(p))) throw badRequest('A trainee can never download, share or export recordings and transcripts.');
-    if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
+    checkRole(ctx, role, permissions); const before = await roleNow(ctx, role.id);
     await query(`update role set name = coalesce($2, name), description = coalesce($3, description), permissions = coalesce($4, permissions), record_access = coalesce($5, record_access), updated_at = $6 where id = $1`, [role.id, body.name ?? null, body.description ?? null, permissions ?? null, body.recordAccess ?? null, now()]);
-    const added = permissions?.filter((p) => !role.permissions.includes(p)) ?? [];
-    const removed = permissions ? role.permissions.filter((p) => !permissions.includes(p)) : [];
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'role', recordId: role.id, recordLabel: role.name, summary: `Changed role ${role.name}`, changes: { permissions: { from: removed, to: added } }, ip: ctx.ip });
+    await roleChanged(ctx, role.id, before); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', recordId: role.id, recordLabel: role.name, summary: `Changed role ${role.name}`, ip: ctx.ip });
     return { ok: true };
   });
 
@@ -210,8 +214,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const used = await query(`select 1 from membership where role_id = $1 limit 1`, [request.params.id]);
     if (used.length) throw badRequest('People still have this role. Move them to another role first.');
     await query(`delete from invitation where role_id = $1`, [request.params.id]);
-    await query(`delete from role where id = $1`, [request.params.id]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Deleted role ${role.name}`, ip: ctx.ip });
+    const before = await roleNow(ctx, request.params.id); await query(`delete from role where id = $1`, [request.params.id]); await roleChanged(ctx, request.params.id, before);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: `Deleted role ${role.name}`, ip: ctx.ip });
     return reply.code(204).send();
   });
 
@@ -221,21 +225,22 @@ export async function setupRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.users');
     const body = z.object({ name: z.string().min(1).max(80), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
     const [row] = await query(`insert into team (agency_id, name, description, lead_user_id, created_at) values ($1,$2,$3,$4,$5) returning id`, [ctx.agency.id, body.name, body.description ?? null, body.leadUserId ?? null, now()]);
-    reply.code(201);
+    await teamChanged(ctx, String(row!.id), null); reply.code(201);
     return row;
   });
   app.patch<{ Params: { id: string } }>('/api/setup/teams/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
     const body = z.object({ name: z.string().min(1).max(80).optional(), description: z.string().max(300).nullable().optional(), leadUserId: z.string().nullable().optional() }).parse(request.body);
+    const before = await teamNow(ctx, request.params.id); if (!before) throw notFound('Team');
     await query(`update team set name = coalesce($3, name), description = coalesce($4, description), lead_user_id = case when $5 then $6 else lead_user_id end where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id, body.name ?? null, body.description ?? null, body.leadUserId !== undefined, body.leadUserId ?? null]);
-    return { ok: true };
+    await teamChanged(ctx, request.params.id, before); return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/setup/teams/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.users');
-    await query(`delete from team where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    return reply.code(204).send();
+    const before = await teamNow(ctx, request.params.id); if (!before) throw notFound('Team'); await query(`delete from team where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    await teamChanged(ctx, request.params.id, before); return reply.code(204).send();
   });
 
   // ----- Customisation: fields, layouts, dropdown lists -----
@@ -243,13 +248,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const key = request.params.key;
-    const base = getPicklist(key);
-    const isCustom = key.startsWith('custom.');
-    if (!base && !isCustom) throw notFound('Dropdown list');
-    if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
-    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
+    const DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(); const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
       outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
-      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional() })).min(1).max(300) }).parse(request.body);
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional(), start_date: DAY, end_date: DAY, dated: z.boolean().optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);
@@ -257,28 +258,14 @@ export async function setupRoutes(app: FastifyInstance) {
       seen.add(value);
       return { ...o, value, ...(o.outcome ? { closed: true } : {}) };
     });
-    // A stage can only ask for fields the record has. One the server never lets a person fill would stop everybody.
-    const staged = options.some((o) => o.required?.length) ? (await Promise.all(allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key)).map((o) => resolveObject(ctx.agency.id, o.key)))) : [];
-    for (const o of options) for (const need of o.required ?? []) if (!staged.some((s) => s.fields.some((f) => f.key === need && !f.readOnly))) throw badRequest(`${o.label}: a required field is no longer on the record. Remove it from the stage.`);
-    // Values already used on records can be retired (hidden from new entries) but not removed.
-    for (const original of base?.options ?? []) if (!seen.has(original.value)) options.push({ ...original, active: false });
-    const wrong = stageListProblem(key, options); if (wrong) throw badRequest(wrong);
-    await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [ctx.agency.id, key, JSON.stringify(options), now()]);
-    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, options);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed dropdown list ${base?.label ?? key}`, ip: ctx.ip });
+    await applyPicklist(ctx, key, { options }, { source: 'change' });
     return { ok: true };
   });
 
   app.delete<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const key = request.params.key; const base = getPicklist(key); if (!base) throw badRequest('Only standard lists can be reset.');
-    // Options the agency added stay on the records that have them, so they are kept and no longer offered.
-    const added = (await picklistOptions(ctx.agency.id, key)).filter((o) => !base.options.some((b) => b.value === o.value)).map((o) => ({ ...o, active: false }));
-    if (added.length) await query(`update picklist_override set options = $3, updated_at = $4 where agency_id = $1 and key = $2`, [ctx.agency.id, key, JSON.stringify([...base.options, ...added]), now()]);
-    else await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, key]);
-    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, [...base.options, ...added]);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset dropdown list ${base.label}`, ip: ctx.ip });
+    await applyPicklist(ctx, request.params.key, null, { source: 'change' });
     return reply.code(204).send();
   });
 
@@ -337,12 +324,12 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { policyOf, DEFAULT_POLICY } = await import('../auth/policy.js');
-    const people = await query<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>(
+    const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
       `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
          from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active'`, [ctx.agency.id]);
     // Only people with failures today can be locked, so nobody else is looked up.
-    const failing = new Set((await query<{ email: string }>(`select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
+    const failing = new Set((await queryAs<{ email: string }>('sign-in', `select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
     for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
     return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
@@ -370,7 +357,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (request.query.outcome) { params.push(request.query.outcome); where += ` and e.outcome = $${params.length}`; }
     if (request.query.userId) { params.push(request.query.userId); where += ` and e.user_id = $${params.length}`; }
     if (request.query.before) { params.push(request.query.before); where += ` and e.at < $${params.length}::timestamptz`; }
-    const rows = await query(
+    const rows = await queryAs('sign-in', 
       `select e.id, e.at, e.email, e.user_id, u.name as user_name, e.outcome, e.method, e.ip, e.user_agent
          from auth_event e join membership m on m.user_id = e.user_id and m.agency_id = $1 left join "user" u on u.id = e.user_id
         where true ${where} order by e.at desc limit 200`, params);
@@ -415,9 +402,9 @@ export async function setupRoutes(app: FastifyInstance) {
   app.post('/api/me/sessions/:id/revoke', async (request) => {
     const ctx = await requireUser(request);
     const id = (request.params as { id: string }).id;
-    const rows = await query<{ id: string }>(`delete from session where id = $1 and user_id = $2 returning id`, [id, ctx.id]);
+    const rows = await queryAs<{ id: string }>('sign-in', `delete from session where id = $1 and user_id = $2 returning id`, [id, ctx.id]);
     if (!rows.length) throw notFound('Session');
-    await query(`delete from session_activity where session_id = $1`, [id]);
+    await queryAs('sign-in', `delete from session_activity where session_id = $1`, [id]);
     return { ok: true };
   });
 
@@ -449,10 +436,10 @@ export async function setupRoutes(app: FastifyInstance) {
 
   // ----- A member's whole story (Overview tab) -----
   /** Supervisor dashboard: counts only (CM-S19). */
-  app.get<{ Querystring: { scope?: string } }>('/api/home/supervisor', async (request) => {
+  app.get<{ Querystring: { scope?: string; program?: string } }>('/api/home/supervisor', async (request) => {
     const ctx = await requireMember(request);
     if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
-    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team');
+    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null);
   });
 
   /** Case overview for one member (CM-S06). */
@@ -472,9 +459,9 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const { logContact } = await import('../modules/casework/contact.js');
     const body = z.object({
-      method: z.enum(['in_person', 'phone', 'text', 'email', 'mail', 'video', 'street', 'collateral']), outcome: z.enum(['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'booked', 'deceased']),
+      method: z.enum(['in_person', 'phone', 'text', 'email', 'mail', 'video', 'street', 'collateral']), outcome: z.string().min(1).max(60).describe('An outcome from the agency’s list “Outreach outcome”.'),
       attemptedAt: z.string().datetime({ offset: true }).nullable().optional(), minutes: z.number().int().min(0).max(600).nullable().optional(), contactUsed: z.string().max(200).nullable().optional(),
-      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentException: z.string().max(2000).nullable().optional(),
+      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentException: z.string().max(2000).nullable().optional(), declinedBy: z.enum(['member', 'representative']).nullable().optional(), declinedContactId: z.uuid().nullable().optional(), wantsOtherPrograms: z.boolean().nullable().optional(), correctsId: z.uuid().nullable().optional(),
     }).parse(request.body);
     reply.code(201);
     return logContact(ctx, z.string().uuid().parse(request.params.id), body);
@@ -484,7 +471,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const { proposeUnableToReach } = await import('../modules/casework/contact.js');
     reply.code(201);
-    return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), z.object({ note: z.string().max(2000) }).parse(request.body).note);
+    const body = z.object({ note: z.string().max(2000), early: z.string().max(2000).nullable().optional() }).parse(request.body);
+    return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), body.note, body.early);
   });
 
   /** Authorization for ECM services on a member's case (flow phase 5). */
@@ -502,7 +490,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/episodes/:id/closing', async (request) => (await closing()).closingView(await requireMember(request), uid.parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/episodes/:id/closing', async (request, reply) => { reply.code(201); return (await closing()).startReview(await requireMember(request), uid.parse(request.params.id)); });
   app.post<{ Params: { id: string } }>('/api/closings/:id/decide', async (request) => (await closing()).decide(await requireMember(request), uid.parse(request.params.id), z.object({ decision: z.enum(['continue', 'discontinue']), reason: z.string().trim().min(10, 'Say why, in a sentence.').max(2000) }).parse(request.body)));
-  app.post<{ Params: { id: string } }>('/api/closings/:id/reasons', async (request) => (await closing()).saveReasons(await requireMember(request), uid.parse(request.params.id), z.object({ dhcsReason: z.string().max(4), detail: z.string().max(1000).nullable().optional(), loopReason: z.string().max(4).nullable().optional() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/closings/:id/reasons', async (request) => (await closing()).saveReasons(await requireMember(request), uid.parse(request.params.id), z.object({ dhcsReason: z.string().max(40), detail: z.string().max(1000).nullable().optional(), loopReason: z.string().max(4).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/closings/:id/discussion', async (request) => (await closing()).saveDiscussion(await requireMember(request), uid.parse(request.params.id), z.object({ discussed: z.boolean(), on: dayString.nullable().optional(), note: z.string().max(2000).nullable().optional(), whyNot: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/closings/:id/handoff', async (request) => (await closing()).saveHandoff(await requireMember(request), uid.parse(request.params.id), z.object({ receivingService: z.string().max(300).nullable().optional(), levelOfCare: z.string().max(300).nullable().optional(), note: z.string().max(2000).nullable().optional(), endDate: dayString.nullable().optional(), shortNoticeReason: z.string().max(1000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string; taskId: string } }>('/api/closings/:id/tasks/:taskId', async (request) => (await closing()).resolveTask(await requireMember(request), uid.parse(request.params.id), uid.parse(request.params.taskId), z.object({ action: z.enum(['done', 'reassign', 'cancel']), to: z.string().max(100).nullable().optional(), reason: z.string().max(500).nullable().optional() }).parse(request.body)));

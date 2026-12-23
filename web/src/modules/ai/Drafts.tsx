@@ -9,6 +9,7 @@ import { DataTable } from '../../platform/DataTable';
 import { FieldInput } from '../../platform/FieldInput';
 import type { FieldDef } from '../../lib/types';
 import { useMeta } from '../../lib/meta';
+import { Section } from '../../ui/Page';
 import { act } from '../cards/data';
 import { Spark, useAssistant } from '../assistant/Panel';
 import '../../styles/ai.css';
@@ -27,13 +28,13 @@ export function DraftsCard() {
   const q = useDrafts(); const navigate = useNavigate(); const [visit, setVisit] = useState<Draft<Visit> | null>(null); const rows = q.data?.drafts ?? []; if (!rows.length) return null;
   const open = (d: Draft) => { if (d.kind === 'visit') setVisit(d as unknown as Draft<Visit>); else navigate(PLACE[d.kind]!(d)); };
   return (
-    <Card size="small" className="ss-home-card ss-gap-bottom ai-drafts" title={<span className="ai-title"><span className="ai-spark"><Spark /></span>Drafts to review</span>} extra={<span className="ai-note">Written with AI. Nothing is saved to the record until you accept it.</span>}>
-      <DataTable<Draft> opens={{ run: open }} size="middle" rowKey="id" dataSource={rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} columns={[
+    <Section className="ai-drafts" title={<span className="ai-title"><span className="ai-spark"><Spark /></span>Drafts to review</span>} extra={<span className="ai-note">Written with AI. Nothing is saved to the record until you accept it.</span>}>
+      <DataTable<Draft> opens={{ run: open }} rowKey="id" dataSource={rows} pagination={{ pageSize: 8, hideOnSinglePage: true, showSizeChanger: false }} columns={[
         { title: 'Draft', dataIndex: 'title', render: (v: string) => <strong>{v}</strong> }, { title: 'Member', key: 'm', render: (_, d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member}</Link> : '—') }, { title: 'Prepared from', dataIndex: 'made_from', responsive: ['md'] },
         { title: '', key: 'a', align: 'right', render: (_, d) => <Button size="small" onClick={() => open(d)}>{d.kind === 'visit' ? 'Open' : 'Review'}</Button> },
       ]} />
       {visit && <VisitSummary draft={visit} onClose={() => { setVisit(null); void q.refetch(); }} />}
-    </Card>
+    </Section>
   );
 }
 

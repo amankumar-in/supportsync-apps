@@ -42,16 +42,19 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'heading', label: 'Heading', hint: 'Section title', group: 'Layout and results' },
   { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
   { type: 'image', label: 'Picture', hint: 'Shown, not answered', group: 'Layout and results' },
+  { type: 'pdf', label: 'PDF', hint: 'A file from Documents', group: 'Layout and results' },
   { type: 'divider', label: 'Divider', hint: 'A line', group: 'Layout and results' },
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
 ];
+/** Types that forms made earlier may still have, but that nobody adds any more. */
+export const NOT_OFFERED: ReadonlySet<string> = new Set(['body_map']);
 export const typeLabel = (type: string) => FIELD_TYPES.find((t) => t.type === type)?.label ?? type;
 export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Files and signatures', 'Special', 'Layout and results'] as const;
 
 export const CATEGORY_LABELS: Record<string, string> = { note_template: 'Note templates', instrument: 'Screening tools', assessment: 'Assessments', consent: 'Consents', intake: 'Intake', other: 'Other' };
 
-export const LOOKUP_OBJECTS = [['member', 'Members'], ['organization', 'Organizations'], ['contact', 'Contacts'], ['user', 'Staff'], ['diagnosis', 'Problems and diagnoses'], ['medication', 'Medications']] as const;
+export const LOOKUP_OBJECTS = [['member', 'Members'], ['organization', 'Organizations'], ['contact', 'Contacts'], ['user', 'Staff'], ['diagnosis', 'Problems and diagnoses'], ['medication', 'Medications'], ['service_code', 'Service codes']] as const;
 
 export const PREFILL_SOURCES: Array<{ value: string; label: string }> = [
   ['member.first_name', 'Member: first name'], ['member.last_name', 'Member: last name'], ['member.full_name', 'Member: full name'], ['member.preferred_name', 'Member: preferred name'],
@@ -127,6 +130,7 @@ export function newField(type: FormFieldType, def: FormDefinition): FormField {
   if (type === 'divider') field.label = 'Divider';
   if (type === 'image') { field.label = 'Picture'; field.image = BLANK_PICTURE; }
   if (type === 'body_map') field.label = 'Mark where it hurts';
+  if (type === 'pdf') field.label = 'Please read';
   return field;
 }
 

@@ -45,7 +45,7 @@ export interface FormRow extends RecordRow {
   license_status: string | null; license_note: string | null; license_confirm_needed: boolean | null; license_confirmed_at: string | null; license_reference: string | null;
   source_name: string | null; source_edition: string | null; min_age: number | null; max_age: number | null; draft?: FormDefinition | null;
 }
-export interface FormVersionRow { id: string; version: number; published_at: string; published_by: string | null; change_note: string | null; retired_on: string | null; checksum: string }
+export interface FormVersionRow { id: string; version: number; published_at: string; published_by: string | null; change_note: string | null; retired_on: string | null; checksum: string; effective_on?: string | null }
 export interface FormDetail { form: FormRow; versions: FormVersionRow[]; /** The draft differs from the last published version. */ changed: boolean; /** The draft as it stands is waiting for approval. */ requested: boolean; problems: string[]; wordingPending: string[]; missingTranslations: string[] | number | Record<string, unknown> }
 export interface FormCompare { from: number | string; to: number | string; diff: DefinitionDiff }
 
@@ -67,12 +67,15 @@ export type ResponsePrint = PrintPayload;
 // ----- Chart -----
 export interface ChartScreening { form_key: string; form_name: string; id: string; administered_on: string | null; total_score: number | null; score_band: string | null; outcome: string | null; status: string; flags?: string[] | null; [key: string]: unknown }
 export interface ChartFlag { flag?: string; key?: string; label?: string; message?: string; severity?: string; response_id?: string; form_name?: string; on?: string; [key: string]: unknown }
+/** Normal between two values, for an age in months. */
+export interface VitalRange { vital: string; from: number; to: number | null; low: number | null; high: number | null; source: string }
 export interface ChartView {
   member: { id: string; name: string; date_of_birth: string | null; age: number | null };
   problems: { active: RecordRow[]; resolved: RecordRow[]; primary: RecordRow | null };
-  medications: { active: RecordRow[]; stopped: RecordRow[] };
-  allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean };
-  vitals: { latest: RecordRow | null; recent: RecordRow[] };
+  medications: { active: RecordRow[]; stopped: RecordRow[]; /** Someone recorded that the member takes nothing. */ none: { by: string; on: string } | null };
+  allergies: { list: RecordRow[]; noKnownAllergies: boolean; recorded: boolean; reviewed: { by: string | null; on: string } | null };
+  vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_loaded: boolean; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
+  /** The parts of the record the member's programs use; null: all. */ sections: string[] | null;
   immunizations: RecordRow[]; histories: RecordRow[]; transitions: RecordRow[]; labs: RecordRow[]; consents: RecordRow[]; screenings: ChartScreening[]; flags: ChartFlag[];
   icd10: { release: string; codes: number };
 }
@@ -81,7 +84,7 @@ export const useChart = (memberId: string | undefined) => useClinical<ChartView>
 // ----- Settings and reference -----
 export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
-  carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; verbalConsentAccepted: boolean; housingConsentRequired: boolean;
+  carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; housingConsentRequired: boolean;
   transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
   crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
 }

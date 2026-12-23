@@ -1,8 +1,10 @@
 // The member app's Consents page: what the member agreed to, until when, the signed copy, and taking it back. The state's
 // form is taken back with the state's own form (DHCS 0310); any other consent ends the moment the member says so.
+import { OWN_SUD_CONSENT } from '../documents/minor-rules.js';
+import { verifyPassword } from 'better-auth/crypto';
 import { randomUUID } from 'node:crypto';
-import { query } from '../../db/client.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { query, queryAs } from '../../db/client.js';
+import { badRequest, conflict, fieldError, notFound } from '../../lib/errors.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { sys } from '../clinical/common.js';
 import { consentInForce } from '../clinical/consents.js';
@@ -54,6 +56,8 @@ export async function myConsents(view: View, language: FormLanguage) {
     const status = consentStatus(r as never, view.today); const live = ['active', 'expiring'].includes(status);
     const choices = (r.choices ?? {}) as Record<string, string>; const type = String(r.type);
     const form = forms.find((f) => (isAscmi(type) ? f.key === type : f.template_id !== null && f.template_id === r.template_id));
+    if (type === OWN_SUD_CONSENT) return { id: String(r.id), type, name: language === 'spanish' ? 'Su propio permiso sobre información de uso de sustancias' : 'Your own permission about substance use information', status: live ? 'active' : status, signed_on: toDay(r.signed_on), ends_on: toDay(r.expires_on), ended_on: toDay(r.revocation_effective_on ?? r.superseded_on ?? r.ended_on), signed_by: (r.signer_name as string | null) ?? null,
+      answers: [{ question: ascmiPermissionText.SUD_PART2!, answer: choices.SUD_PART2 ?? '' }], translated: language === 'english', recipient: null, copy_id: (r.copy_id as string | null) ?? null, can_stop: live ? 'now' as const : null, revocation_waiting: false };
     const words = form && !wordingProblem(form, language, draftOk) ? formTexts(form, language) : null; const several = form?.questions.some((q) => q.consent_type);
     const spanishName = (!several && words?.texts.title) || CONSENT_NAMES_ES[type];
     return {
@@ -133,8 +137,14 @@ export async function stopConsent(view: View, id: string, language: FormLanguage
 }
 
 /** Turns electronic documents on or off for the member. Turning them off never cancels what was already signed. */
-export async function setElectronic(view: View, on: boolean, language: FormLanguage): Promise<{ on: boolean }> {
+export async function setElectronic(view: View, on: boolean, language: FormLanguage, password?: string): Promise<{ on: boolean }> {
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
+  // Taking the agreement back asks for the password again, so that a phone left signed in cannot do it (PORT-119).
+  if (!on) {
+    const [account] = view.account ? await queryAs<{ password: string | null }>('member-website', `select password from account where user_id = $1 and password is not null limit 1`, [view.account.user_id]) : [];
+    if (!password) throw fieldError('password', 'Enter your password to switch to paper.');
+    if (!account?.password || !await verifyPassword({ hash: account.password, password })) throw fieldError('password', 'That password does not match.');
+  }
   const ctx = ctxOf(view);
   if (on) await recordAgreement(ctx, { memberId: view.member.id, name: view.actorName, language, template: await agreementText(view.agency, view.member as never, language) });
   else if (await withdrawAgreement(ctx, view.member.id, 'Taken back by the member in the member website.')) await followUp(view, 'Send this member paper documents', 'The member turned off electronic documents. Print anything that still needs a signature.', 'follow_up', `consent_change:electronic:${view.member.id}`);

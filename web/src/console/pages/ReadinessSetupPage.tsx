@@ -59,7 +59,7 @@ function ResearchDrawer({ value, title, onClose }: { value: Research; title: str
     <Drawer open size={680} title={title} onClose={onClose} extra={<Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>}>
       <Problem error={problem} />
       <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ status: value.status, note: value.note ?? '', forms: value.forms.map((f) => ({ ...f, confirmed: Boolean(f.confirmedBy) })) }}>
-        <Form.Item name="status" label="Form research"><Select options={Object.entries(RESEARCH).map(([v, label]) => ({ value: v, label }))} /></Form.Item>
+        <Form.Item name="status" label="Form research" required><Select options={Object.entries(RESEARCH).map(([v, label]) => ({ value: v, label }))} /></Form.Item>
         <Form.List name="forms">
           {(fields, { add, remove }) => (
             <>
@@ -115,7 +115,7 @@ function Checklist({ initial }: { initial: Item[] }) {
           {!value && <Form.Item name="id" label="ID" rules={[{ required: true, message: 'ID is required.' }, { validator: (_, v) => (items.some((i) => i.id === v) ? Promise.reject(new Error('This ID is already used.')) : Promise.resolve()) }]}><Input maxLength={20} /></Form.Item>}
           <Form.Item name="area" label="Area" rules={[{ required: true, message: 'Area is required.' }]}><Input maxLength={60} /></Form.Item>
           <Form.Item name="item" label="Item" rules={[{ required: true, message: 'Item is required.' }]}><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
-          <Form.Item name="owner" label="Owner"><Select options={OWNERS} /></Form.Item>
+          <Form.Item name="owner" label="Owner" required><Select options={OWNERS} /></Form.Item>
           <Form.Item name="evidence" label="Evidence" rules={[{ required: true, message: 'Evidence is required.' }]}><Input maxLength={200} /></Form.Item>
         </Form>
       </Modal>
@@ -152,9 +152,9 @@ function QuestionDrawer({ value, d, onClose }: { value: Question | null; d: Setu
         <Form.Item name="text" label="Question" rules={[{ required: true, whitespace: true, message: 'Question is required.' }]}><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
         <Form.Item name="why" label="Why it is asked"><Input.TextArea maxLength={400} autoSize={{ minRows: 2 }} /></Form.Item>
         {!standard && <>
-          <Form.Item name="section" label="Section"><Select options={d.sections.map((s) => ({ value: s, label: s }))} /></Form.Item>
-          <Form.Item name="type" label="Answer"><Select options={d.types.filter((t) => t !== 'table').map((t) => ({ value: t, label: TYPES[t] }))} /></Form.Item>
-          {type === 'list' && <Form.Item name="options" label="Choices"><Select mode="tags" /></Form.Item>}
+          <Form.Item name="section" label="Section" required><Select options={d.sections.map((s) => ({ value: s, label: s }))} /></Form.Item>
+          <Form.Item name="type" label="Answer" required><Select options={d.types.filter((t) => t !== 'table').map((t) => ({ value: t, label: TYPES[t] }))} /></Form.Item>
+          {type === 'list' && <Form.Item name="options" label="Choices" rules={[{ required: true, message: 'Choices are required.' }]}><Select mode="tags" /></Form.Item>}
           <Space><Form.Item name="required" valuePropName="checked" noStyle><Checkbox>Required</Checkbox></Form.Item><Form.Item name="blocksGoLive" valuePropName="checked" noStyle><Checkbox>Needed before go-live</Checkbox></Form.Item></Space>
         </>}
         {standard && <Typography.Text type="secondary">{value!.section} · {TYPES[value!.type]}</Typography.Text>}

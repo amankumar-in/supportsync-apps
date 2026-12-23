@@ -325,7 +325,7 @@ export async function deleteDashboard(ctx: Ctx, id: string): Promise<void> {
   await query(`update report_schedule set deleted_at = $3 where agency_id = $2 and target_id = $1 and deleted_at is null`, [id, ctx.agency.id, now()]);
 }
 
-/** The dashboard a person lands on: the one they pinned, else their role's, else the first shared one. */
+/** The dashboard a person lands on: the one they pinned, else their role's. */
 export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params, 'd');
@@ -335,7 +335,9 @@ export async function homeDashboard(ctx: Ctx): Promise<DashboardRow | null> {
       where d.agency_id = $1 and d.deleted_at is null and d.archived_at is null and ${visible} order by rank, d.created_at limit 1`,
     params,
   );
-  return rows[0] && rows[0].rank < 3 ? rows[0] : null;
+  // The general overview is nobody's home: roles without a dashboard of their own work from what waits for them (home/waiting.ts), and so does the privacy officer.
+  const board = rows[0]; if (!board || board.rank > 1 || (board.rank === 1 && board.library_key === 'home_executive' && ctx.role.key === 'privacy_officer')) return null;
+  return board;
 }
 
 export async function pinHome(ctx: Ctx, dashboardId: string | null): Promise<void> {

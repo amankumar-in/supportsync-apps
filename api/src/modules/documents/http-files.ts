@@ -6,6 +6,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { listViews } from '../../platform/saved-views.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
@@ -352,13 +353,12 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({
-      verbal_consent_allowed: z.boolean().optional(), verbal_consent_reference: z.string().max(300).optional(), signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
+      signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
       expiry_notice_days: z.array(z.number().int().min(1).max(365)).max(5).optional(), storage_limit_gb: z.number().min(0).max(100000).optional(),
     }).parse(request.body);
     const current = documentSettings(ctx.agency);
     const next = { ...DEFAULT_SETTINGS, ...current, ...body };
     // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
-    if (next.verbal_consent_allowed && !next.verbal_consent_reference.trim()) throw badRequest('Before switching on verbal consent, record where it is confirmed in writing that your plans accept it (for example the email or letter and its date).');
     await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return next;
@@ -385,7 +385,7 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
   // Saved list views for documents. Declared here because "/api/o/document/:id" below would otherwise read "views" as a record.
   app.get('/api/o/document/views', async (request) => {
     const ctx = await requireMember(request);
-    return { views: await query(`select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = 'document' and (user_id is null or user_id = $2) order by position, created_at`, [ctx.agency.id, ctx.user.id]) };
+    return { views: await listViews(ctx, 'document') };
   });
   app.get<{ Params: { id: string } }>('/api/o/document/:id', async (request) => {
     const ctx = await requireMember(request);

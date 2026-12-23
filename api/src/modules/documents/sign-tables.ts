@@ -5,6 +5,10 @@ import './tables.js';
 registerDdl(
   `alter table sig_signer add column if not exists role text not null default 'signer', add column if not exists message text, add column if not exists sees jsonb, add column if not exists wants jsonb,
      add column if not exists attached jsonb, add column if not exists identity_want text, add column if not exists host_id text, add column if not exists stepup_user text, add column if not exists meaning text, add column if not exists sample_at timestamptz, add column if not exists not_sent text`,
+  // The consent basis as it was when this person signed (documents/basis.ts). Written once, with the signature.
+  `alter table sig_signer add column if not exists basis jsonb`,
+  // Set on a link given during a video visit: it ends with that visit.
+  `alter table sig_signer add column if not exists visit_id uuid`,
   `alter table sig_field add column if not exists name text, add column if not exists props jsonb`,
   // A question a signer asked inside the request, with the answer staff gave.
   `create table if not exists sig_question (

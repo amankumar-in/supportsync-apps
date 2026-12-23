@@ -1,5 +1,8 @@
-// Small helpers for the task list: dates in the agency's zone, due-date groups, ordering, where a task came from,
+// Small helpers for the task list: due-date groups, ordering, where a task came from,
 // and the repeat rules (the same format the server reads, see api/src/modules/tasks/recurrence.ts).
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+import { agencyToday } from '../../lib/format';
 import type { RecordRow } from '../../lib/types';
 
 export interface TaskRow extends RecordRow {
@@ -10,10 +13,6 @@ export interface TaskRow extends RecordRow {
   referral_id: string | null; lead_id: string | null; organization_id: string | null; contact_id: string | null; opportunity_id: string | null;
 }
 
-export function todayIso(tz: string): string {
-  try { return new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
-  catch { return new Date().toISOString().slice(0, 10); }
-}
 export function addDaysIso(day: string, n: number): string {
   const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
 }
@@ -55,7 +54,7 @@ export function sourceLabel(source: string | null | undefined): string | null {
 }
 
 /** Where a compliance or foster care task is worked. The task names the item by its number. */
-const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
+const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', disclosure: '/o/disclosure', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', policy: '/o/policy',
   foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_plan: '/o/foster_plan', foster_absence: '/o/foster_absence', foster_requirement: '/foster-care/requirement',
   med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', county: '/county-referrals' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
@@ -65,7 +64,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if ((kind === 'todo' || kind === 'todo_overdue') && memberId) return `/o/member/${memberId}?tab=member-app`;
-  if (kind === 'group_evidence') return `/calendar?event=${id}`;
+  if (kind === 'group_evidence' || kind === 'visit_help') return `/calendar?event=${id}`;
   if (kind === 'med_order' && step === 'unrecorded' && day) return `/medications?day=${day}`;
   if (kind === 'med_dose' || kind === 'med_movement') return step === 'witness' ? '/medications?tab=confirm' : kind === 'med_dose' ? '/medications' : '/medications?tab=stored';
   if (kind === 'med_monitoring' && id && step) return `/o/member/${step}?tab=orders&order=${id}`;
@@ -112,3 +111,12 @@ export function describeRepeat(text: string | null | undefined): string {
 }
 export const WEEKDAY_SHORT = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 export const WEEKDAY_NAMES = NAMES;
+
+/** Names a person in an assignee picker with "Off" when they are away that day, so that work is not given to them. */
+export function useOff(on?: string | null) {
+  const today = agencyToday();
+  const day = on ?? today;
+  const { data } = useQuery({ queryKey: ['tasks', 'away', day], queryFn: () => api<{ off: string[] }>(`/api/tasks/away?on=${day}`), staleTime: 60_000 });
+  const away = new Set(data?.off);
+  return (id: string, label: string) => (away.has(id) ? `${label} · Off ${day === today ? 'today' : 'that day'}` : label);
+}

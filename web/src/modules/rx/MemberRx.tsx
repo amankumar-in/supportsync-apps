@@ -38,13 +38,13 @@ export function MemberRx({ member, medications }: { member: RecordRow; medicatio
   return (
     <>
       <Section title="Prescriptions" extra={<Space><MoreActions items={items} />{starts && <Button onClick={() => setOpen('new')}>New prescription</Button>}</Space>}>
-        <RxTable rows={d.rows} member />
+        {d.rows.length ? <RxTable rows={d.rows} member /> : <p className="hr-none">No prescriptions</p>}
       </Section>
       <Section title="Preferred pharmacies">
-        <DataTable rowKey="pharmacy_id" dataSource={d.pharmacies} opens={null} pagination={false} locale={{ emptyText: 'No preferred pharmacies' }} columns={[
+        {!d.pharmacies.length ? <p className="hr-none">No preferred pharmacies</p> : <DataTable rowKey="pharmacy_id" dataSource={d.pharmacies} opens={null} pagination={false} columns={[
           { title: 'Pharmacy', render: (_, p) => <strong>{p.name}</strong> }, { title: 'City', dataIndex: 'city' }, { title: 'Phone', render: (_, p) => formatPhone(p.phone) }, { title: 'First choice', render: (_, p) => (p.is_primary ? 'Yes' : '') },
           { title: 'Actions', align: 'right' as const, render: (_, p) => <MoreActions items={[...(p.is_primary ? [] : [{ key: 'first', label: 'Make first choice', onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, first: true }) }]), { key: 'remove', label: 'Remove pharmacy', danger: true, onClick: () => void pharmacy({ pharmacy_id: p.pharmacy_id, remove: true }) }]} /> },
-        ]} />
+        ]} />}
         <Typography.Text type="secondary">{d.network_connected ? (d.history_consent ? 'Medication history from pharmacies: consent on file' : 'Medication history from pharmacies: record the member’s consent first') : 'Medication history from pharmacies: Not connected'}</Typography.Text>
       </Section>
       {open === 'new' && <RxDrawer member={{ id: memberId, name }} onClose={() => setOpen(null)} onSaved={(id) => navigate(`/prescriptions/${id}`)} />}

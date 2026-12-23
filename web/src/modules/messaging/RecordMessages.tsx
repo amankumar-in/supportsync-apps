@@ -1,8 +1,7 @@
 // The "Messages" tab on a member, lead, contact, organization, referral or claim: conversations linked
 // to the record, what each channel allows, and every attempt that was stopped, with the reason.
-import { PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Drawer, Empty, Grid, List, Skeleton, Space, Tabs, Tag } from 'antd';
+import { Button, Drawer, Grid, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
@@ -10,17 +9,21 @@ import { useMeta } from '../../lib/meta';
 import type { ObjectDef, RecordRow } from '../../lib/types';
 import { ChannelTag, SlaTag } from './Bits';
 import { Conversation } from './Conversation';
-import { ContactPermissions, useCommunicationLog } from './Details';
+import { ContactPermissions, useCommunicationLog } from './Permissions';
+import { Notice, Nothing, Status, type Tone } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { shownAddress } from './Agreements';
 import { ComposeWindow } from './ComposeWindow';
-import { MESSAGE_STATUS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
+import { MESSAGE_STATUS, OPT_OUT_METHODS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
 import { DataTable, useRowOpens } from '../../platform/DataTable';
 import '../../styles/messaging.css';
 
+const TONE: Record<string, Tone> = { delivered: 'good', failed: 'bad', blocked: 'bad', scheduled: 'warn' };
 const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 
 export function RecordMessages({ record, def }: { record: RecordRow; def: ObjectDef }) {
   const rowOpens = useRowOpens<Thread>();
-  const { can } = useMeta();
+  const { can, picklist } = useMeta(); const outcome = (v: string) => picklist('outreach_outcome')?.options.find((o) => o.value === v)?.label ?? 'Not recorded';
   const screens = Grid.useBreakpoint();
   const isPerson = PEOPLE.includes(def.key);
   const { data: boot } = useBootstrap();
@@ -34,56 +37,68 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const name = String(record._name ?? def.label);
 
   const conversations = list.isLoading ? <Skeleton active /> : threads.length === 0
-    ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No conversations yet" />
+    ? <Nothing title="No conversations" />
     : (
-      <List dataSource={threads} className="msg-record-list" renderItem={(t) => (
-        <List.Item {...rowOpens(t, { run: (x) => setOpenId(x.id) })} className="msg-record-row ss-opens" actions={[<span key="when" className="msg-quiet">{shortWhen(t.last_message_at ?? t.created_at)}</span>]}>
-          <List.Item.Meta
-            title={<button type="button" className="msg-link-button" onClick={() => setOpenId(t.id)}>{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{t.subject}</button>}
-            description={<Space size={4} wrap><ChannelTag channel={t.channel} /><Tag variant="filled" color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'}>{STATUS_LABELS[t.status]}</Tag><SlaTag sla={t.sla} /><span className="msg-quiet">{t.assignee_name ?? t.queue_name ?? 'Unassigned'}</span><span className="msg-record-preview">{t.sensitive ? 'Sensitive' : t.last_preview}</span></Space>} />
-        </List.Item>
-      )} />
+      <ul className="msg-record-list">{threads.map((t) => (
+        <li key={t.id} {...rowOpens(t, { run: (x) => setOpenId(x.id) })} className="msg-record-row ss-opens">
+          <span className="msg-record-main"><button type="button" className="msg-link-button" onClick={() => setOpenId(t.id)}>{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{t.subject}</button>
+            <span className="msg-quiet msg-record-preview">{t.sensitive ? 'Sensitive' : t.last_preview}</span></span>
+          <span className="msg-inline"><Status tone={t.status === 'open' ? 'info' : 'none'}>{STATUS_LABELS[t.status]}</Status><SlaTag sla={t.sla} /><span className="msg-quiet">{t.assignee_name ?? t.queue_name ?? 'Unassigned'}</span><span className="msg-quiet">{shortWhen(t.last_message_at ?? t.created_at)}</span></span>
+        </li>
+      ))}</ul>
     );
 
   return (
     <div className="msg-record">
-      {log.data?.person?.safetyHold && <Alert type="error" showIcon className="ss-gap-bottom" title="Safety hold. Do not contact helpers. Texts and email may only say “Please call us”." />}
+      <Notice of={[log.data?.person?.safetyHold && { tone: 'bad', title: 'Safety hold: do not contact helpers', why: 'Texts and email may only say “Please call us”.' }]} />
       <div className="msg-record-head">
-        {isPerson && can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStarting(true)}>New conversation</Button>}
+        {isPerson && can('conversation.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New conversation</Button>}
       </div>
       <Tabs size="small" items={[
         { key: 'conversations', label: `Conversations${threads.length ? ` (${threads.length})` : ''}`, children: conversations },
         ...(isPerson ? [
-          { key: 'permissions', label: 'Permissions', children: <Card size="small"><ContactPermissions object={def.key} id={record.id} canEdit={can('conversation.edit')} onChanged={() => void refresh()} /></Card> },
+          { key: 'permissions', label: 'Permissions', children: <ContactPermissions object={def.key} id={record.id} canEdit={can('conversation.edit')} onChanged={() => void refresh()} /> },
           { key: 'stopped', label: `Blocked attempts${log.data?.blocked.length ? ` (${log.data.blocked.length})` : ''}`, children: (
             <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.blocked ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No blocked attempts" /> }}
+              locale={{ emptyText: 'No blocked attempts' }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
                 { title: 'Channel', dataIndex: 'channel', render: (v: string) => <ChannelTag channel={v} /> },
-                { title: 'Result', dataIndex: 'outcome', render: (v: string) => <Tag color={v === 'held' ? 'gold' : 'error'} variant="filled">{v === 'held' ? 'Held' : 'Not sent'}</Tag> },
+                { title: 'Result', dataIndex: 'outcome', render: (v: string) => <Status tone={v === 'held' ? 'warn' : 'bad'}>{v === 'held' ? 'Held' : 'Not sent'}</Status> },
                 { title: 'Reason', dataIndex: 'reasons', render: (v: string[]) => <ul className="msg-reasons msg-reasons-cell">{v.map((r) => <li key={r}>{r}</li>)}</ul> },
                 { title: 'Attempted by', dataIndex: 'by_name', render: (v: string | null) => v ?? 'Automatic' },
               ]} />
           ) },
           ...(def.key === 'member' ? [{ key: 'other', label: 'Notices', children: (
             <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.other ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No notices" /> }}
+              locale={{ emptyText: 'No notices' }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
                 { title: 'Channel', dataIndex: 'channel', render: (v: string) => <ChannelTag channel={v} /> },
                 { title: 'Message', dataIndex: 'body', render: (v: string, row) => <span className="msg-cell-body">{row.subject ? <strong>{row.subject}: </strong> : null}{v}</span> },
-                { title: 'Status', dataIndex: 'status', render: (v: string, row) => <Space size={4}><Tag color={MESSAGE_STATUS[v]?.color} variant="filled">{MESSAGE_STATUS[v]?.label ?? v}</Tag>{row.simulated === 'true' ? <Tag color="warning" variant="filled">Simulated</Tag> : null}{row.error ? <span className="msg-quiet">{row.error}</span> : null}</Space> },
+                { title: 'Status', dataIndex: 'status', render: (v: string, row) => <span className="msg-inline"><Status tone={TONE[v] ?? 'none'}>{MESSAGE_STATUS[v]?.label ?? 'Not known'}</Status>{row.simulated === 'true' ? <Status tone="warn">Simulated</Status> : null}{row.error ? <span className="msg-quiet">{row.error}</span> : null}</span> },
+              ]} />
+          ) }] : []),
+          ...(def.key === 'member' ? [{ key: 'calls', label: 'Calls', children: (
+            <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.calls ?? []} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+              locale={{ emptyText: 'No calls' }}
+              columns={[
+                { title: 'Date and time', dataIndex: 'attempted_at', render: (v: string) => formatDateTime(v) },
+                { title: 'Outcome', dataIndex: 'outcome', render: (v: string) => outcome(v) },
+                { title: 'Number', dataIndex: 'contact_used', render: (v: string | null) => (v ? shownAddress('sms', v) : 'Not recorded') },
+                { title: 'Minutes', dataIndex: 'duration_minutes', render: (v: number | null) => v ?? 'Not recorded' },
+                { title: 'Called by', dataIndex: 'by_name', render: (v: string | null) => v ?? 'Not recorded' },
+                { title: 'Comment', dataIndex: 'comment', render: (v: string | null) => <span className="msg-cell-body">{v}</span> },
               ]} />
           ) }] : []),
           { key: 'consent', label: 'Opt-outs', children: (
             <DataTable opens={null} size="small" rowKey="id" loading={log.isLoading} dataSource={log.data?.consent ?? []} pagination={false} scroll={{ x: 'max-content' }}
-              locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No opt-outs" /> }}
+              locale={{ emptyText: 'No opt-outs' }}
               columns={[
                 { title: 'Date and time', dataIndex: 'created_at', render: (v: string) => formatDateTime(v) },
                 { title: 'Event', dataIndex: 'action', render: (v: string, row) => (v === 'stop' ? `Opted out of ${row.channel === 'sms' ? 'texts' : 'email'}` : v === 'start' ? `Opted back in to ${row.channel === 'sms' ? 'texts' : 'email'}` : 'Asked for help') + (row.keyword ? ` (${row.keyword})` : '') },
-                { title: 'Contact used', dataIndex: 'address' },
-                { title: 'Source', dataIndex: 'source', render: (v: string | null) => (v === 'staff' ? 'Recorded by staff' : v === 'link' ? 'Unsubscribe link' : v === 'simulator' ? 'Simulated reply' : 'Recipient reply') },
+                { title: 'Contact used', dataIndex: 'address', render: (v: string, row) => shownAddress(row.channel, v) },
+                { title: 'Source', dataIndex: 'source', render: (v: string | null, row) => (v === 'staff' ? OPT_OUT_METHODS[row.method ?? ''] ?? 'Recorded by staff' : v === 'link' ? 'Unsubscribe link' : v === 'simulator' ? 'Simulated reply' : 'Recipient reply') },
                 { title: 'Applied', dataIndex: 'applied_at', render: (v: string | null) => (v ? 'Immediately' : '') },
               ]} />
           ) },

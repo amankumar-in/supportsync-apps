@@ -3,13 +3,14 @@
 // (each marks what it has done before acting), and a database lock keeps two servers from running
 // it at the same moment. Turned off with DISABLE_JOBS=true.
 import { pool } from '../../db/client.js';
+import { LOCKS } from '../../db/locks.js';
 import { env } from '../../env.js';
 import { installApprovalLocks } from './approvals.js';
 import { tickAutomation } from './automation.js';
 import { tickWorkflows } from './runtime.js';
 import { ensureWorkflowTables } from './store.js';
 
-const LOCK_KEY = 7_340_021;
+const LOCK_KEY = LOCKS.workflows;
 let running = false;
 let lastFill = 0;
 let timer: NodeJS.Timeout | null = null;

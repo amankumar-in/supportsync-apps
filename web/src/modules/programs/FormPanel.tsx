@@ -13,7 +13,7 @@ export function FormPanel({ title, ok, done, onClose, run, initial, readOnly, le
   };
   return (
     <Drawer open title={title} size={640} className="ss-form-drawer" onClose={close} footer={readOnly ? undefined : <div className="pr-foot"><span>{left}</span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{ok}</Button></div>}>
-      <Form form={form} layout="vertical" requiredMark={false} scrollToFirstError disabled={readOnly} initialValues={initial} onValuesChange={() => setDirty(true)}>{children}</Form>
+      <Form form={form} layout="vertical" scrollToFirstError disabled={readOnly} initialValues={initial} onValuesChange={() => setDirty(true)}>{children}</Form>
       {problem && <Alert type="error" showIcon title={problem} />}
       {below}
     </Drawer>

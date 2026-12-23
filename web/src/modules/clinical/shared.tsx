@@ -91,12 +91,12 @@ export function useAsk() {
 
 /** The agency's name and what it chose to print beside it (Admin > Agency profile). */
 export function Letterhead() {
-  const { meta } = useMeta(); const a = meta.agency; const b = a.branding;
-  return <div className="cl-letterhead">{b.printLogo && b.logoUrl && <img src={b.logoUrl} alt="" />}<div><Typography.Text strong>{a.name}</Typography.Text>{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
+  const { meta } = useMeta(); const a = meta.agency; const b = a.branding; const logo = b.printLogo !== false ? b.logoUrl : null;
+  return <div className="cl-letterhead">{logo && <img src={logo} alt={b.logoNamed ? a.name : ''} />}<div>{!(logo && b.logoNamed) && <Typography.Text strong>{a.name}</Typography.Text>}{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
 }
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
-export function PrintPage({ title, sub, back, watermark, children }: { title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
+export function PrintPage({ title, sub, back, watermark, noHealth, children }: { /** Nothing about anybody's health or care is on it, such as a partner's details. */ noHealth?: boolean; title: ReactNode; sub?: ReactNode; back?: string; watermark?: string | null; children: ReactNode }) {
   const { meta } = useMeta();
   return (
     <div className="ss-page cl-print-page">
@@ -112,7 +112,7 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
           {sub && <div className="cl-print-sub">{sub}</div>}
         </header>
         {children}
-        <footer className="cl-print-foot">{meta.agency.branding.printFooter && <p>{meta.agency.branding.printFooter}</p>}Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. Confidential: contains protected health information.</footer>
+        <footer className="cl-print-foot">{meta.agency.branding.printFooter && <p>{meta.agency.branding.printFooter}</p>}Printed by {meta.user.name} on {formatDateTime(new Date().toISOString())}. {noHealth ? 'Confidential.' : 'Confidential: contains protected health information.'}</footer>
       </article>
     </div>
   );

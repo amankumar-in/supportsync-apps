@@ -1,6 +1,7 @@
 // What the server does once at every start, after the tables are there: setup that came with a newer version reaches the agencies that existed before it, and old data takes its new form.
 // Each step is safe to run again. A step that fails never keeps the server from starting, and never passes unseen: the log names it, the console opens an alert (health.ts, `start:<key>`), and
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
+import { countSignedSessions } from './modules/workforce/supervision.js';
 import { query } from './db/client.js';
 import { now } from './lib/clock.js';
 import { repairClaimMoney, repairOldBillingTasks } from './modules/billing/old-tasks.js';
@@ -10,21 +11,27 @@ import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clini
 import { moveGroupsToCalendar } from './modules/clinical/group-notes.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
-import { ensureStarterConsentForms } from './modules/consents/forms.js';
+import { ensureStarterConsentForms, renameMemberWebsite } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
+import { ensureRetention } from './modules/compliance/keeping.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
-import { grantImportPermissions } from './modules/imports/permissions.js';
+import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
+import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer } from './modules/platform-console/server-operator.js';
+import { clearAutoClose } from './modules/messaging/settings.js';
+import { moveNumbers } from './modules/messaging/numbers.js';
+import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
 import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
+import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
@@ -38,14 +45,20 @@ export const START_STEPS: StartStep[] = [
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },
+  { key: 'lead_export_health', failed: 'The permission to export leads with health information could not be granted', run: grantExportOfHealthLeads },
   { key: 'catalog', failed: 'New modules could not be added to packages', run: syncCatalog },
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
+  { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
+  { key: 'discreet', failed: 'Discreet notifications could not be moved to the member', run: moveDiscreet },
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
+  { key: 'reminder_words', failed: 'Reminder wording could not be moved to message templates', run: moveReminderWords },
+  { key: 'text_numbers', failed: 'The texting numbers could not be moved out of the sending rules', run: moveNumbers },
+  { key: 'auto_close', failed: 'Closing conversations by themselves could not be turned off', run: clearAutoClose },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },
   { key: 'claim_money', failed: 'Balances of replaced claims could not be repaired', run: repairClaimMoney },
@@ -53,10 +66,13 @@ export const START_STEPS: StartStep[] = [
   { key: 'program_requirements', failed: 'Requirements of other programs could not be corrected', run: repairProgramRequirements },
   { key: 'appointment_types', failed: 'Starter appointment types could not be made', run: ensureStarterAppointmentTypes },
   { key: 'open_invitations', failed: 'Open invitations could not be given staff records', run: adoptOpenInvitations },
+  { key: 'time_off', failed: 'Out of office entries could not be made time off requests', run: adoptTimeOff },
+  { key: 'supervision_hours', failed: 'Signed supervision sessions could not be added to the hours', run: countSignedSessions },
   { key: 'first_operator', failed: 'The first Operator could not be set', run: ensureFirstOperator },
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
+  { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
   // The diagnosis codes that ship with the product, once per edition.
   { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },
 ];

@@ -4,10 +4,11 @@ import { Link } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { agencyToday } from '../lib/format';
+import { agencyToday, youngerThan, zoned } from '../lib/format';
 import { useSaveRecord } from '../lib/records';
 import { resultOf } from '../lib/pipeline';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
 
 interface Props {
@@ -27,9 +28,14 @@ interface Props {
   focus?: string | null;
 }
 
+/** Their numbers and addresses reach a person: one that already stands on another record is said while it is typed. */
+const PEOPLE = ['member', 'member_contact', 'contact', 'lead'];
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
 
-function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
+/** Whether a field has to be filled, given the others. */
+export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined): boolean => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
+
+export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
     if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || (field.ownControl && !creating)) continue;
@@ -135,13 +141,14 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   // The result follows from the stage chosen here, before the server keeps it.
   const stage = def.stageField ? fields.get(def.stageField) : undefined;
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
-  const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
+  const visible = (field: FieldDef) => (!field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field))) && (!field.underAge || youngerThan(values?.[field.underAge.field], field.underAge.years));
   // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
   const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
     const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
     const at = values?.[parent.key]; return at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   };
+  /** The day of the record: some values of a list belong to a time. */
+  const on = def.dateField ? (values?.[def.dateField] as string | undefined) : undefined; const day = on ? (on.length === 10 ? on : zoned(on).format('YYYY-MM-DD')) : undefined;
   const tidy = (changed: Record<string, unknown>) => {
     for (const field of fields.values()) {
       if (!field.dependsOn || !(field.dependsOn.field in changed)) continue;
@@ -149,6 +156,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       const left = Array.isArray(had) ? had.filter((v) => fits.includes(v)) : fits.includes(had) ? had : undefined; if (JSON.stringify(left) !== JSON.stringify(had)) form.setFieldValue(field.key, left);
     }
   };
+  const needed = (field: FieldDef) => isNeeded(field, values);
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -164,9 +172,9 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
             rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
-            extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
+            extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : PEOPLE.includes(object) && (field.type === 'phone' || field.type === 'email') && values?.[field.key] ? <AddressNote channel={field.type === 'phone' ? 'sms' : 'email'} value={values[field.key]} was={record?.[field.key]} id={record?.id} /> : undefined}
           >
-            <FieldInput field={field} {...goesWith(field)} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+            <FieldInput field={field} {...goesWith(field)} day={day} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
         </Col>
       ))}

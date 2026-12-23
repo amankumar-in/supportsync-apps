@@ -6,7 +6,7 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, HttpError } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { updateRecord } from '../../platform/engine.js';
 
@@ -22,21 +22,31 @@ const KINDS: Kind[] = [
   { key: 'visits', label: 'Appointments to come', path: '/calendar', by: 'calendar', advice: 'Reassign or cancel them, so that no member waits for someone who cannot come.', sql: `select id from o_calendar_event where agency_id = $1 and staff_id = $2 and deleted_at is null and kind = 'appointment' and status in ('requested', 'scheduled', 'confirmed') and (start_at > $3 or rrule is not null)` },
   { key: 'notes', label: 'Unsigned notes', path: '/notes', advice: 'Only the author can sign them. Ask for the signature first. Afterwards a supervisor can only close them as never signed.', sql: `select id from o_note where agency_id = $1 and author_id = $2 and deleted_at is null and status = 'draft'` },
   { key: 'cosign', label: 'Reviews and co-signatures waiting for them', path: '/supervision', by: 'review', sql: `select r.id from o_review_item r where r.agency_id = $1 and r.reviewer_id = $2 and r.deleted_at is null and r.status = 'pending'` },
-  { key: 'supervision', label: 'Staff they supervise', path: '/workforce/supervision', advice: 'Name a new supervisor for each person.', sql: `select id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)` },
+  { key: 'supervision', label: 'Staff they supervise', path: '/supervision?tab=supervisees', advice: 'Name a new supervisor for each person.', sql: `select id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and (end_date is null or end_date >= $3::date)` },
 ];
 export interface OpenWork { user_id: string; name: string; items: Array<{ key: string; label: string; path: string; n: number; can_move: boolean; advice: string | null }> }
 const idsOf = async (agencyId: string, userId: string, k: Kind, today: string) => (await query<{ id: string }>(k.sql, [agencyId, userId, ...(k.sql.includes('$3') ? [k.sql.includes('$3::date') ? today : now()] : [])])).map((r) => r.id);
+/** The kinds of open work that move by changing one field, with the ids of this person's. For screens about one record, so that open work means the same there. */
+export async function openWorkIds(ctx: Pick<Ctx, 'agency'>, userId: string): Promise<Array<{ key: string; label: string; object: string; field: string; ids: string[] }>> {
+  const today = agencyToday(ctx as Ctx); return Promise.all(KINDS.filter((k) => k.object && k.field).map(async (k) => ({ key: k.key, label: k.label, object: k.object!, field: k.field!, ids: await idsOf(ctx.agency.id, userId, k, today) })));
+}
 export async function openWorkOf(ctx: Pick<Ctx, 'agency'>, userIds: string[]): Promise<OpenWork[]> {
   const people = await query<{ user_id: string; name: string }>(`select m.user_id, u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = any($2) order by u.name`, [ctx.agency.id, userIds]); const today = agencyToday(ctx as Ctx); const out: OpenWork[] = [];
   for (const p of people) { const items = []; for (const k of KINDS) { const n = (await idsOf(ctx.agency.id, p.user_id, k, today)).length; if (n) items.push({ key: k.key, label: k.label, path: k.path, n, can_move: Boolean(k.object || k.by), advice: k.advice ?? null }); } out.push({ ...p, items }); } return out;
 }
-const may = ['setup.users']; const person = (words: string) => z.string().min(1, `${words} is required.`).max(80);
-defineAction({ name: 'list_open_work_of_staff', title: 'List a person’s open work', effect: 'read', permission: may, description: 'What each person still has open: cases, tasks, conversations, referrals, appointments, unsigned notes, co-signatures and staff they supervise. Counts only.', input: z.object({ user_ids: z.array(person('Staff member')).min(1).max(200).describe('The people.') }), run: async (ctx, i) => ({ people: await openWorkOf(ctx, i.user_ids) }) });
+/** Who manages accounts hands over anybody's work. A supervisor hands over the work of the people they supervise, and nobody else's. */
+export async function assertMayHandOver(ctx: Ctx, userIds: string[]): Promise<void> {
+  if (ctx.can('setup.users')) return;
+  const team = new Set((await query<{ user_id: string }>(`select user_id from staff_account where agency_id = $1 and supervisor_user_id = $2 union select supervisee_id from o_supervision_assignment where agency_id = $1 and supervisor_id = $2 and deleted_at is null and start_date <= $3::date and (end_date is null or end_date >= $3::date)`, [ctx.agency.id, ctx.user.id, agencyToday(ctx)])).map((r) => r.user_id));
+  if (!userIds.length || userIds.some((id) => !team.has(id))) throw forbidden('You can hand over the work of staff you supervise.');
+}
+const may: string[] = []; const person = (words: string) => z.string().min(1, `${words} is required.`).max(80);
+defineAction({ name: 'list_open_work_of_staff', title: 'List a person’s open work', effect: 'read', permission: may, description: 'What each person still has open: cases, tasks, conversations, referrals, appointments, unsigned notes, co-signatures and staff they supervise. Counts only.', input: z.object({ user_ids: z.array(person('Staff member')).min(1).max(200).describe('The people.') }), run: async (ctx, i) => { await assertMayHandOver(ctx, i.user_ids); return { people: await openWorkOf(ctx, i.user_ids) }; } });
 defineAction({
   name: 'hand_over_staff_work', title: 'Hand over a person’s work', effect: 'change', permission: may, description: 'Gives a person’s open cases, tasks, conversations, referrals, reviews and the appointments of the next 12 months to somebody else. An appointment that conflicts with the new person’s calendar, unsigned notes and supervision stay and are listed.',
   input: z.object({ from_user_id: person('Staff member').describe('Whose work it is.'), to_user_id: person('New owner').describe('Who takes it.'), kinds: z.array(z.enum(KINDS.filter((k) => k.object || k.by).map((k) => k.key) as [string, ...string[]])).optional().describe('Which kinds; empty for all that can be handed over.') }),
   run: async (ctx, i) => {
-    if (i.from_user_id === i.to_user_id) throw badRequest('Choose somebody else.'); const [to] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.to_user_id]); if (!to) throw badRequest('Choose somebody who works here now.');
+    await assertMayHandOver(ctx, [i.from_user_id]); if (i.from_user_id === i.to_user_id) throw badRequest('Choose somebody else.'); const [to] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agency.id, i.to_user_id]); if (!to) throw badRequest('Choose somebody who works here now.');
     const today = agencyToday(ctx); let moved = 0; const left: Array<{ label: string; reason: string; n: number }> = []; for (const k of KINDS.filter((x) => x.object && (!i.kinds?.length || i.kinds.includes(x.key)))) for (const id of await idsOf(ctx.agency.id, i.from_user_id, k, today)) try { await updateRecord(ctx, k.object!, id, { [k.field!]: i.to_user_id }, { reason: `Handed over to ${to.name}` }); moved++; } catch (e) { const reason = e instanceof HttpError ? e.message : 'It could not be changed.'; const same = left.find((l) => l.label === k.label && l.reason === reason); if (same) same.n++; else left.push({ label: k.label, reason, n: 1 }); }
     const wants = (key: string) => !i.kinds?.length || i.kinds.includes(key); const stays = (label: string, reason: string, n: number) => { if (n) left.push({ label, reason, n }); };
     if (wants('cosign')) { const { reassignReview } = await import('../clinical/supervision.js'); const k = KINDS.find((x) => x.key === 'cosign')!; for (const id of await idsOf(ctx.agency.id, i.from_user_id, k, today)) try { await reassignReview(ctx, id, i.to_user_id); moved++; } catch (e) { stays(k.label, e instanceof HttpError ? e.message : 'It could not be changed.', 1); } }

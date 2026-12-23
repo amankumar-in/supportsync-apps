@@ -1,8 +1,7 @@
 // Staff time for a week: a row per activity and funding source, a column per day. Follows Harvest's weekly timesheet, with one day at
 // a time on a phone. The clocked hours of each day stand under the totals, so a difference is seen before the week is saved.
-import { CopyOutlined, DeleteOutlined, FileTextOutlined, LeftOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Form, Grid, Input, Modal, Segmented, Select, Typography } from 'antd';
+import { App, Button, Dropdown, Empty, Form, Grid, Input, Modal, Segmented, Select, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { api } from '../../lib/api';
@@ -10,6 +9,8 @@ import { formatDate } from '../../lib/format';
 import { PicklistInput } from '../../platform/FieldInput';
 import { errorText, Loading, useActions, usePick } from '../workforce/people/helpers';
 import { addDay, hm, parseHours, type GridRow, type WeekView } from './types';
+import { Icon } from '../../ui/Icon';
+import { Notice } from '../../ui/Page';
 
 const keyOf = (r: GridRow) => [r.activity, r.funding_source_id, r.program_id ?? '', r.cost_code ?? ''].join('|');
 const total = (rows: GridRow[], day?: string) => rows.reduce((n, r) => n + (day ? r.minutes[day] ?? 0 : Object.values(r.minutes).reduce((a, b) => a + b, 0)), 0);
@@ -34,16 +35,16 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
     <div className="tm-stack">
       <div className="cp-bar">
         <div className="tm-period">
-          <Button icon={<LeftOutlined />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} – {formatDate(view.days[6])}</strong><Button icon={<RightOutlined />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />
+          <Button icon={<Icon name="left" />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} to {formatDate(view.days[6])}</strong><Button icon={<Icon name="right" />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />
           {!view.days.includes(view.today) && <Button type="link" size="small" onClick={() => move(view.today)}>This week</Button>}
         </div>
         <div className="tm-actions">
-          <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <CopyOutlined />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <FileTextOutlined />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Fill in</Button></Dropdown>
-          <Button icon={<PlusOutlined />} onClick={() => setEdit('new')}>Add row</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button>
+          <Dropdown trigger={['click']} menu={{ items: [{ key: 'week', icon: <Icon name="copy" />, label: 'Copy rows from last week', onClick: () => merge(view.last_week, 'No other rows last week') }, { key: 'notes', icon: <Icon name="note" />, label: 'Add hours from my notes', onClick: () => merge(view.from_notes, 'No other hours in your notes this week') }] }}><Button>Fill in</Button></Dropdown>
+          <Button icon={<Icon name="plus" />} onClick={() => setEdit('new')}>Add row</Button><Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save()}>Save</Button>
         </div>
       </div>
-      {problem && <Alert type="error" showIcon title={problem} />}
-      {view.locked.length > 0 && <Alert type="info" showIcon title="Your time card is approved for part of this week. An approver reopens it before staff time changes." />}
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      {view.locked.length > 0 && <Notice of={[{ tone: 'info', title: 'Your time card is approved for part of this week. An approver reopens it before staff time changes.' }]} />}
       {narrow && <Segmented block value={day} onChange={(v) => setDay(String(v))} options={view.days.map((d) => ({ value: d, label: <span className="tm-day-tab">{dayjs(d).format('dd')}<b>{dayjs(d).format('D')}</b></span> }))} />}
       {rows.length === 0 ? <Empty image={null} description="No staff time this week" /> : (
         <div className="tm-grid-wrap">
@@ -54,7 +55,7 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
                 <th scope="row">{label(r, i)}</th>
                 {shown.map((d) => <td key={d}><HoursCell label={`${pick('staff_activity', r.activity)}, ${formatDate(d)}`} value={r.minutes[d] ?? 0} disabled={d > view.today || view.locked.includes(d)} onChange={(m) => put(rows.map((x, j) => (j === i ? { ...x, minutes: { ...x.minutes, [d]: m } } : x)))} /></td>)}
                 {!narrow && <td className="tm-sum">{hm(total([r]))}</td>}
-                <td><Button type="text" size="small" icon={<DeleteOutlined />} aria-label="Remove row" disabled={view.locked.some((d) => r.minutes[d])} onClick={() => put(rows.filter((_, j) => j !== i))} /></td>
+                <td><Button type="text" size="small" icon={<Icon name="trash" />} aria-label="Remove row" disabled={view.locked.some((d) => r.minutes[d])} onClick={() => put(rows.filter((_, j) => j !== i))} /></td>
               </tr>
             ))}</tbody>
             <tfoot>
@@ -81,8 +82,8 @@ function RowDialog({ view, row, taken, onClose, onSave }: { view: WeekView; row:
   const done = (v: { activity: string; funding_source_id: string; program_id?: string; cost_code?: string; note?: string }) => { const next: GridRow = { activity: v.activity, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code?.trim() || null, note: v.note?.trim() || null, minutes: row?.minutes ?? {} }; if (taken.includes(keyOf(next))) setProblem('This row is already in the week.'); else onSave(next); };
   return (
     <Modal open title={row ? 'Edit row' : 'Add row'} okText={row ? 'Done' : 'Add'} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ ...start, program_id: start.program_id ?? undefined }} onFinish={(v) => done(v as never)} onValuesChange={(c: { funding_source_id?: string }) => { if (c.funding_source_id) form.setFieldValue('cost_code', sources.find((s) => s.id === c.funding_source_id)?.cost_code ?? undefined); }}>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+      <Form form={form} layout="vertical" initialValues={{ ...start, program_id: start.program_id ?? undefined }} onFinish={(v) => done(v as never)} onValuesChange={(c: { funding_source_id?: string }) => { if (c.funding_source_id) form.setFieldValue('cost_code', sources.find((s) => s.id === c.funding_source_id)?.cost_code ?? undefined); }}>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form.Item name="activity" label="Activity" rules={[{ required: true, message: 'Activity is required.' }]}><PicklistInput picklist="staff_activity" /></Form.Item>
         <Form.Item name="funding_source_id" label="Funding source" rules={[{ required: true, message: 'Funding source is required.' }]}><Select showSearch optionFilterProp="label" options={sources.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
         <div className="cp-two"><Form.Item name="program_id" label="Program"><Select allowClear showSearch optionFilterProp="label" options={view.programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item><Form.Item name="cost_code" label="Cost code"><Input maxLength={40} /></Form.Item></div>

@@ -9,13 +9,13 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import { ANSWERED, ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 11;
+export const LIBRARY_VERSION = 14;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -38,8 +38,8 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'episode', filters: [f('stage', 'in', ['outreach', 'enrolled']), f('care_plan_done', 'is_empty'), f('care_plan_due', 'is_not_empty')], calcs: [dueCalc('care_plan_due')], rows: [g('calc:due_status')],
     measures: [count('Episodes')], chart: chart('bar'), columns: cols('number', 'member_id', 'care_manager_id', 'care_plan_due', 'enrolled_on'), detailSort: [{ field: 'care_plan_due', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
   }),
-  report('authorizations_expiring', 'Authorizations expiring', 'Care management', 'Approved authorizations that end in the next 90 days.', {
-    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial']), f('end_date', 'relative', 'next_90_days')],
+  report('authorizations_expiring', 'Authorizations expiring', 'Care management', 'Approved authorizations for services that end in the next 90 days, on open cases, without a later one approved.', {
+    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial']), f('end_date', 'relative', 'next_90_days'), f('type', 'ne', 'outreach'), f('case_open', 'eq', true), f('renewed', 'eq', false)],
     calcs: [{ id: 'days_left', label: 'Days left', formula: 'DATEDIFF([end_date], TODAY())', format: 'days' }],
     buckets: [{ id: 'window', label: 'Ends in', source: 'calc:days_left', other: 'Later', ranges: [{ label: '0–30 days', from: 0, to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }] }],
     rows: [g('bucket:window')], measures: [count('Authorizations')], chart: chart('column'), columns: cols('number', 'member_id', 'payer_id', 'end_date', 'calc:days_left', 'units_authorized', 'units_used', 'renewal_due'),
@@ -71,9 +71,9 @@ const ALL_REPORTS: LibraryReport[] = [
   report('members_by_language', 'Members by language', 'Members', 'Active members by the language they speak.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('spoken_language')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar') }),
   report('members_by_county', 'Members by county', 'Members', 'Active members by county of residence.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('county')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('bar') }),
   report('members_by_housing', 'Members by housing status', 'Members', 'Active members by housing status.', { object: 'member', filters: [f('status', 'in', ['active'])], rows: [g('housing_status')], measures: [count('Members')], sort: { by: 'count', dir: 'desc' }, chart: chart('donut') }),
-  report('eligibility_verification_coverage', 'Eligibility verification coverage', 'Members', 'How recently each active coverage was verified.', {
-    object: 'coverage', filters: [f('status', 'in', ['active'])],
-    calcs: [{ id: 'verified', label: 'Last verified', formula: 'IF(ISBLANK([last_verified_on]), "Never verified", IF(DATEDIFF(TODAY(), [last_verified_on]) <= 30, "In the last 30 days", "More than 30 days ago"))' }],
+  report('eligibility_verification_coverage', 'Eligibility verification coverage', 'Members', 'Active coverage that was verified within the days set in Eligibility settings, by payer.', {
+    object: 'coverage', filters: [f('in_use', 'eq', true)],
+    calcs: [{ id: 'verified', label: 'Verification', formula: 'IF(ISBLANK([last_verified_on]), "Never verified", IF([verified_in_time], "Up to date", "Too long ago"))' }],
     rows: [g('calc:verified')], cols: [g('payer_id')], measures: [count('Coverages')], chart: chart('stacked_column'), columns: cols('member_id', 'payer_id', 'plan_name', 'last_verified_on', 'last_verified_result'), showDetails: true, dashboardFields: { date: 'none' },
   }),
   // ----- Referrals and outreach -----
@@ -90,12 +90,12 @@ const ALL_REPORTS: LibraryReport[] = [
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Referrals')], chart: chart('line', 'avg_days'), dashboardFields: { date: 'received_at' },
   }),
   report('outreach_attempts_success', 'Outreach attempts and success rate', 'Referrals and outreach', 'Outreach attempts by method and how often the member or a helper was reached.', {
-    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, related: [CORRECTED], rows: [g('method')],
+    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, rows: [g('method')],
     measures: [count('Attempts', undefined, 'attempts'), count('Reached', [f('outcome', 'in', REACHED_OUTCOMES)], 'reached'), rate('success', 'Success rate', 'reached', 'attempts')],
     sort: { by: 'attempts', dir: 'desc' }, chart: chart('bar', 'attempts'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
   }),
   report('outreach_by_outcome', 'Outreach attempts by outcome', 'Referrals and outreach', 'What happened on each outreach attempt, by method.', {
-    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, related: [CORRECTED], rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
+    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
   }),
   // ----- Billing -----
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
@@ -126,9 +126,9 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'service_line', filters: [f('status', 'in', ['ready', 'encounter_only', 'held']), f('claim_id', 'is_empty')], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
     columns: cols('number', 'member_id', 'service_date', 'service_code', 'units', 'charge', 'status', 'hold_reason', 'filing_deadline'), detailSort: [{ field: 'filing_deadline', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none', careManager: 'rendering_user_id' },
   }),
-  report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units used against units authorized on current authorizations.', {
-    object: 'authorization', filters: [f('status', 'in', ['approved', 'partial'])], rows: [g('program_id'), g('payer_id')],
-    measures: [{ id: 'authorized', fn: 'sum', field: 'units_authorized', label: 'Units authorized' }, { id: 'used', fn: 'sum', field: 'units_used', label: 'Units used' }, rate('utilization', 'Used', 'used', 'authorized')], chart: chart('gauge', 'utilization'),
+  report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units approved, used and left on the authorizations in effect today. An authorization without a number of units is not counted. Units booked for later visits still count as left.', {
+    object: 'authorization', filters: [f('in_effect', 'eq', true), f('units_authorized', 'gt', 0)], rows: [g('payer_id'), g('program_id'), g('unit_type')],
+    measures: [count('Authorizations'), { id: 'authorized', fn: 'sum', field: 'units_authorized', label: 'Units authorized' }, { id: 'used', fn: 'sum', field: 'units_used', label: 'Units used' }, { id: 'left', fn: 'sum', field: 'units_left', label: 'Units left' }, rate('utilization', 'Used', 'used', 'authorized')], chart: chart('gauge', 'utilization'), columns: cols('number', 'member_id', 'service_code', 'start_date', 'end_date', 'units_authorized', 'units_used', 'units_left'), detailSort: [{ field: 'end_date', dir: 'asc' }], showDetails: true,
     dashboardFields: { date: 'none' }, highlights: [{ target: 'utilization', op: 'gte', value: 90, color: 'red' }, { target: 'utilization', op: 'between', value: 75, value2: 90, color: 'gold' }],
   }),
   report('diagnosis_utilization', 'Diagnosis utilization', 'Billing', 'Charges, members and dollars by primary diagnosis.', {
@@ -206,11 +206,10 @@ const ALL_REPORTS: LibraryReport[] = [
   }),
   // ----- Relationships (CRM) -----
   report('lead_funnel', 'Lead funnel', 'Relationships', 'Leads by status, from new to converted.', { object: 'lead', rows: [g('status')], measures: [count('Leads')], chart: chart('funnel') }),
-  report('source_roi_by_campaign', 'Source results by campaign', 'Relationships', 'Leads each campaign brought in, how many converted, and the cost per converted lead.', {
+  report('source_roi_by_campaign', 'Leads by campaign', 'Relationships', 'Leads each campaign brought in and how many converted.', {
     object: 'lead', filters: [f('campaign_id', 'is_not_empty')], rows: [g('campaign_id')],
-    measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads'), { id: 'cost', fn: 'max', field: 'campaign_id.actual_cost', label: 'Campaign cost', format: 'currency', decimals: 0 },
-      { id: 'cost_per', fn: 'formula', formula: 'cost / converted', label: 'Cost per converted lead', format: 'currency', decimals: 0 }],
-    sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'), showTotals: false,
+    measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads')],
+    sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'),
   }),
   report('leads_by_source', 'Leads by source', 'Relationships', 'Where leads come from and how many convert.', {
     object: 'lead', rows: [g('source')], measures: [count('Leads', undefined, 'leads'), count('Converted', [f('status', 'in', ['converted'])], 'converted'), rate('conversion', 'Conversion rate', 'converted', 'leads')], sort: { by: 'leads', dir: 'desc' }, chart: chart('bar', 'leads'),
@@ -295,7 +294,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
     tasks(),
     { ...metric('My caseload by stage', 'episode', [mine, f('stage', 'in', OPEN_STAGES)], { rows: [g('stage')], chart: { type: 'donut' }, ...noDate }), kind: 'report' },
-    { ...metric('My outreach attempts', 'outreach_attempt', [f('staff_id', 'in', ['me']), ...ATTEMPT_COUNTS], { related: [CORRECTED], rows: [g('outcome')], chart: { type: 'bar' }, dashboardFields: { date: 'attempted_at' } }), kind: 'report' },
+    { ...metric('My outreach attempts', 'outreach_attempt', [f('staff_id', 'in', ['me']), ...ATTEMPT_COUNTS], { rows: [g('outcome')], chart: { type: 'bar' }, dashboardFields: { date: 'attempted_at' } }), kind: 'report' },
     lib('authorizations_expiring'),
   ], 'last_30_days'),
   dashboard('home_supervisor', 'Supervisor home', 'Team caseload, due work and documentation.', ['supervisor'], [

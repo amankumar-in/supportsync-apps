@@ -1,5 +1,6 @@
 // Creates a demonstration agency with fictional people and records. Safe to run again: it stops if the agency exists.
 // Sign-in details are read from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (env), never written in the repository.
+import '../db/as-script.js';
 import '../objects/index.js';
 import { randomBytes } from 'node:crypto';
 import { pool, query } from '../db/client.js';

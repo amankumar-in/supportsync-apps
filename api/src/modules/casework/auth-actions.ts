@@ -40,8 +40,17 @@ defineAction({
 
 defineAction({
   name: 'confirm_imported_authorizations', title: 'Confirm imported authorizations', effect: 'change', permission: ['authorization.edit'], description: 'Authorizations brought from a prior system cover no charge until somebody compared them with the plan’s record. This confirms the chosen ones, with where they were checked.',
-  input: z.object({ authorization_ids: z.array(z.uuid()).min(1, 'Choose at least one authorization.').max(500).describe('The imported authorizations.'), source: z.enum(['portal', 'letter', 'plan_file', 'electronic', 'phone'], { error: 'Evidence source is required.' }).describe('Where the plan’s record was seen.'), reference: z.string().trim().max(200).nullish().describe('Reference number, or who at the plan said so.') }),
-  run: async (ctx, i) => { edit(ctx); let confirmed = 0; for (const x of new Set(i.authorization_ids)) { const a = await getRecord(ctx, 'authorization', x); if (!a.imported_unverified) continue; if (!a.plan_reference) throw badRequest(`${String(a.number)} has no plan number. Enter it first.`); await updateRecord(ctx, 'authorization', x, { imported_unverified: false, evidence_source: i.source, evidence_reference: i.reference ?? null }, { system: true, reason: 'Compared with the plan’s record' }); confirmed += 1; } return { confirmed }; },
+  input: z.object({ authorization_ids: z.array(z.uuid()).min(1, 'Choose at least one authorization.').max(500).describe('The imported authorizations.'), source: z.enum(['portal', 'letter', 'plan_file', 'electronic', 'phone'], { error: 'Evidence source is required.' }).describe('Where the plan’s record was seen.'), plan_reference: z.string().trim().max(80).nullish().describe('The plan’s authorization number, when one authorization is confirmed and its number is not on file.'), reference: z.string().trim().max(200).nullish().describe('Reference number, or who at the plan said so.') }),
+  run: async (ctx, i) => { edit(ctx); let confirmed = 0; for (const x of new Set(i.authorization_ids)) { const a = await getRecord(ctx, 'authorization', x); if (!a.imported_unverified) continue; const number = a.plan_reference ?? (i.authorization_ids.length === 1 ? i.plan_reference : null); if (!number) throw fieldError('plan_reference', `Enter the plan’s authorization number of ${String(a.number)}.`); await updateRecord(ctx, 'authorization', x, { imported_unverified: false, plan_reference: number, evidence_source: i.source, evidence_reference: i.reference ?? null }, { system: true, reason: 'Compared with the plan’s record' }); confirmed += 1; } return { confirmed }; },
+});
+
+/** How long a member has to appeal, from what the agency set up for the plan. There is no such period for a reconsideration by the agency: that day is read from the notice. */
+defineAction({
+  name: 'get_authorization_appeal_period', title: 'Get the appeal period of an authorization', effect: 'read', permission: ['authorization.view'], description: 'The days a member has to appeal a decision of this plan, counted from the date of its notice, with the source and whether the agency confirmed it in its contract. Empty when nothing is set up for the plan.', input: z.object({ authorization_id: id }),
+  run: async (ctx, i) => {
+    const a = await getRecord(ctx, 'authorization', i.authorization_id, { audit: false }); const { planRequirements } = await import('../compliance/plans.js'); const [r] = a.payer_id ? await planRequirements(ctx, [String(a.payer_id)]) : [];
+    return { notice_on: a.decision_on ? String(a.decision_on).slice(0, 10) : null, days: r?.appeal_days == null ? null : Number(r.appeal_days), source: [r?.grievance_source ?? r?.source, r?.source_edition].filter(Boolean).join(', ') || null, confirmed: r?.confirmed ?? false };
+  },
 });
 
 /** The appeal is the member's right, and a reconsideration is the agency's. Either is one follow-up item tied to the denial (ELIG-193). */

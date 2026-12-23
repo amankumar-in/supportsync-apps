@@ -35,10 +35,10 @@ export function SessionList({ memberId, compact, finish }: { memberId?: string; 
       )}
       {query.error ? <Nothing title="The sessions could not be loaded" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{errorText(query.error)}</Nothing> : query.isPending ? <Skeleton active /> : (
         <DataTable<Session> opens={{ to: (s) => `/visits/${s.id}` }} size={compact ? 'small' : undefined} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} scroll={{ x: 'max-content' }} cards={['Status', ...(memberId ? [] : ['Date']), 'Note', 'Type', 'Staff']}
-          locale={{ emptyText: finish ? 'Nothing to finish' : count || find ? 'No sessions match' : 'No sessions' }} columns={[
+          locale={{ emptyText: finish ? 'No incomplete sessions' : count || find ? 'No sessions match' : 'No sessions' }} columns={[
             ...(memberId ? [] : [{ title: 'Member', render: (_: unknown, s: Session) => <strong>{s.member?.name ?? s.title}</strong> }]),
             { title: 'Date', render: (_, s) => (memberId ? <strong>{formatDateTime(s.started_at ?? s.scheduled)}</strong> : formatDateTime(s.started_at ?? s.scheduled)) },
-            { title: 'Type', render: (_, s) => (s.place === 'video' && s.modality === 'audio_only' ? 'Video visit, sound only' : placeWord[s.place]) },
+            { title: 'Type', render: (_, s) => (s.place === 'video' && s.modality === 'audio_only' ? 'Video visit, audio only' : placeWord[s.place]) },
             ...(finish ? [] : [{ title: 'Staff', render: (_: unknown, s: Session) => s.staff ?? '' }]),
             { title: 'Status', render: (_, s) => outcomeTag(s) },
             { title: 'Length', align: 'right', render: (_, s) => (s.minutes ? `${s.minutes} min` : '') },
@@ -46,7 +46,7 @@ export function SessionList({ memberId, compact, finish }: { memberId?: string; 
           ]} />
       )}
       {asking && (
-        <Ask title="Filter sessions" ok="Show sessions" start={chosen} onClose={() => setAsking(false)} onOk={async (v: Filters) => set(v)}>
+        <Ask title="Filter sessions" ok="Apply filters" start={chosen} onClose={() => setAsking(false)} onOk={async (v: Filters) => set(v)}>
           <Form.Item name="staff" label="Staff"><UserInput /></Form.Item>
           <Form.Item name="outcome" label="Outcome"><Choose label="Outcome" placeholder="Any" options={[...(query.data?.outcomes ?? []), { value: 'none', label: 'Not set' }]} /></Form.Item>
           <Form.Item name="note" label="Note"><Choose label="Note" options={NOTES} /></Form.Item>

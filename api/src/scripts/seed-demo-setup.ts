@@ -4,6 +4,7 @@
 // stays "terms not confirmed", and the real rates are entered from the signed contract before real use.
 // It only fills what is empty, so it is safe to run again, and it touches the demonstration agency only.
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-demo-setup.ts   (node dist/scripts/seed-demo-setup.js in production)
+import '../db/as-script.js';
 import '../objects/index.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';

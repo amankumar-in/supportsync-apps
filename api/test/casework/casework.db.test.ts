@@ -195,6 +195,28 @@ describe.skipIf(!url)('case engine', () => {
     expect(await db.query(`select 1 from o_task where source_key = $1 and status = 'open'`, [`episode:${two.e.id}:death`])).toHaveLength(1);
   });
 
+  it('keeps a logged attempt as it was, keeps the staff type of the day, and ends the calls after a decline', async () => {
+    const { logContact, proposeUnableToReach } = await import('../../src/modules/casework/contact.js');
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM log', type: 'ecm' }, { system: true });
+    const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Logged', date_of_birth: '1980-02-02' }, { system: true });
+    const e = await engine.createRecord(admin, 'episode', { member_id: m.id, program_id: program.id, stage: 'outreach' }, { system: true });
+    const [profile] = await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2`, [admin.agency.id, admin.user.id]);
+    if (profile) await db.query(`update o_staff_profile set staff_classification = 'clinical' where id = $1`, [profile.id]);
+    else await engine.createRecord(admin, 'staff_profile', { user_id: admin.user.id, staff_classification: 'clinical' }, { system: true });
+    const first = await logContact(admin, m.id, { method: 'phone', outcome: 'no_answer' });
+    await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [admin.agency.id, admin.user.id]);
+    expect(await get('outreach_attempt', String(first.attempt.id))).toMatchObject({ staff_classification: 'clinical' });
+    await expect(engine.updateRecord(admin, 'outreach_attempt', String(first.attempt.id), { outcome: 'reached' })).rejects.toThrow(/not changed/);
+    const fixed = await logContact(admin, m.id, { method: 'phone', outcome: 'left_message', correctsId: String(first.attempt.id), consentException: 'ZZTEST the member asked us to' });
+    expect(await get('outreach_attempt', String(fixed.attempt.id))).toMatchObject({ corrects_id: String(first.attempt.id) });
+    // Before the minimum, a proposal needs the reason for not waiting.
+    await expect(proposeUnableToReach(admin, m.id, 'Number is gone')).rejects.toThrow(/say why it cannot wait/);
+    const todo = await db.query<{ id: string }>(`insert into portal_todo (agency_id, member_id, episode_id, kind, title, created_by, created_by_name, created_at, updated_at) values ($1, $2, $3, 'other', 'ZZTEST to-do', 'zztest', 'ZZTEST', $4, $4) returning id`, [admin.agency.id, m.id, e.id, clock.now()]);
+    await logContact(admin, m.id, { method: 'in_person', placeOfService: '12', outcome: 'declined', comment: 'ZZTEST not now', wantsOtherPrograms: true });
+    await expect.poll(async () => (await db.query<{ status: string }>(`select status from portal_todo where id = $1`, [todo[0]!.id]))[0]!.status).toBe('cancelled');
+    await expect.poll(async () => (await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [m.id, `decline:${e.id}:other-programs`])).length).toBe(1);
+  });
+
   it('removes the goals and actions of a care plan with the plan, and brings them back with it', async () => {
     const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Goals', date_of_birth: '1980-02-02' }, { system: true });
     const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM goals', type: 'ecm' }, { system: true }); const e = await engine.createRecord(admin, 'episode', { member_id: m.id, program_id: program.id, stage: 'referral' }, { system: true });

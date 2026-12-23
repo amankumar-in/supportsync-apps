@@ -189,16 +189,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(done.tasks).toHaveLength(0); // practice mode: no referral task
       expect((await forms.printResponse(manager, started.response.id)).watermark).toBe('NOT FOR REFERRAL');
       const input = { reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
-      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/license types the state lists/);
-      // Typed credentials are not enough: the license is a verified item on the staff record.
-      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/license types the state lists/);
-      const license = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: supervisor.user.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'registered' }, { system: true });
-      await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
-      const over = await forms.overrideScreening(supervisor, started.response.id, input);
-      expect(over.effectiveOutcome).toBe('refer_mhp');
-      expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
-      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
-      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(0); // practice mode: nothing to attach
+      // A practice result is for nobody to act on: no override and no referral.
+      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/practice mode/);
       const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
       expect((await error(() => forms.attachToReferral(supervisor, started.response.id, referral.id))).message).toMatch(/practice mode. It is not for referral/);
 
@@ -210,7 +202,15 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       // A real result: the override asks to be attached, attaching it closes the task and the referral says both results.
       const used = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       await forms.saveResponse(designated, used.response.id, {}, { merge: true, answerSource: 'phone' }); await forms.completeResponse(designated, used.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
-      await forms.overrideScreening(supervisor, used.response.id, input); const overTask = `form_response:${used.response.id}:override_referral`; expect(await openTasks(overTask)).toHaveLength(1);
+      expect((await error(() => forms.overrideScreening(manager, used.response.id, input))).message).toMatch(/license types the state lists/);
+      // Typed credentials are not enough: the license is a verified item on the staff record.
+      expect((await error(() => forms.overrideScreening(supervisor, used.response.id, input))).message).toMatch(/license types the state lists/);
+      const license = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: supervisor.user.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'registered' }, { system: true });
+      await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
+      expect((await error(() => forms.overrideScreening(supervisor, used.response.id, input))).message).toMatch(/expiration date .* not on file/); await db.query(`update o_staff_credential set expiry_date = '2099-01-31' where id = $1`, [license.id]);
+      const over = await forms.overrideScreening(supervisor, used.response.id, input); expect(over.effectiveOutcome).toBe('refer_mhp'); expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
+      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
+      const overTask = `form_response:${used.response.id}:override_referral`; expect(await openTasks(overTask)).toHaveLength(1);
       expect(String((await forms.attachToReferral(supervisor, used.response.id, referral.id)).screening_summary)).toMatch(/score 2.*Overridden to refer to the county mental health plan/); expect(await openTasks(overTask)).toHaveLength(0);
       const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' });
       expect(stopped.crisisProtocol).toBe('ZZTEST call the on-call clinician');
@@ -455,7 +455,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => consents.recordConsent(manager, ascmi({ choices: { SUD_PART2: 'Yes' } })))).message).toMatch(/missing: HOUSING/);
       expect((await error(() => consents.recordConsent(manager, ascmi({ type: 'ascmi_non_ab133' })))).message).toMatch(/AB 133 form \(DHCS 0303\)/);
       expect((await error(() => consents.recordConsent(manager, ascmi({ contact_phone: null })))).message).toMatch(/needs a phone number/);
-      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'verbal' })))).message).toMatch(/plans accept it/);
+      expect((await error(() => consents.recordConsent(manager, ascmi({ method: 'verbal' })))).message).toMatch(/recording reference or name a staff witness/);
       expect((await error(() => consents.recordConsent(manager, ascmi({ criteria: undefined })))).message).toMatch(/three AB 133 questions/);
       expect((await error(() => consents.recordConsent(manager, ascmi({ signed_on: rules.addDays(today, 1) })))).message).toMatch(/cannot be in the future/);
       expect((await error(() => engine.createRecord(manager, 'consent', ascmi({ signers: [] })))).message).toMatch(/Record who signed/); // the generic route is held to the same rules
@@ -870,6 +870,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('supervision notes are signed by the supervisor, acknowledged by the staff member, and counted', async () => {
+      await engine.updateRecord(manager, 'staff_profile', (await db.query<{ id: string }>(`select id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [manager.agency.id, supervisor.user.id]))[0]!.id, { can_supervise: true }, { system: true });
+      await engine.createRecord(manager, 'supervision_assignment', { supervisee_id: trainee.user.id, supervisor_id: supervisor.user.id, supervisee_type: 'mft_trainee', start_date: today }, { system: true });
       const session = await engine.createRecord(supervisor, 'supervision_session', { supervisee_id: trainee.user.id, session_date: today, duration_minutes: 60, format: 'individual', notes: 'Reviewed three cases and note quality.', counts_toward_hours: true });
       expect((await error(() => supervision.signSupervision(admin, session.id))).statusCode).toBe(403);
       expect((await error(() => supervision.acknowledgeSupervision(trainee, session.id))).message).toMatch(/has not signed/);

@@ -11,7 +11,7 @@ import { DataTable } from '../../platform/DataTable';
 import { GROUPS } from '../../shell/nav';
 import '../../styles/crm.css';
 import '../../styles/setup.css';
-import { Head, MoreActions, Notice, Page } from '../../ui/Page';
+import { Facts, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { SortRows } from '../crm/SortRows';
 import { TYPE_LABEL, type FieldsData } from './field-model';
 import { FieldsTab } from './FieldsTab';
@@ -42,7 +42,7 @@ export function ObjectSetup() {
   if (!d || !fields.data) return <Page><Skeleton active /></Page>;
   const reload = () => Promise.all([type.refetch(), fields.refetch()]);
   return <Page>
-    <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<Link to={`/o/${object}`}><Button>Open list</Button></Link>} />
+    <Head title={d.now.plural} tab={`${d.standard.plural} setup`} back={{ to: '/setup/objects', label: 'Object manager' }} about={d.now.plural !== d.standard.plural ? `Standard label: ${d.standard.plural}` : undefined} actions={<><Link to={`/setup/history?q=${encodeURIComponent(d.standard.label)}`}><Button>History</Button></Link><Link to={`/o/${object}`}><Button>Open list</Button></Link></>} />
     <Tabs activeKey={tab} destroyOnHidden onChange={(key) => { if (!dirty) go(key); else modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: () => { setDirty(false); go(key); } }); }} items={[
       { key: 'fields', label: 'Fields', children: <FieldsTab object={object} /> },
       { key: 'layout', label: d.draft ? 'Page layout (draft)' : 'Page layout', children: <LayoutTab data={d} fields={fields.data} reload={reload} onDirty={onDirty} /> },
@@ -70,7 +70,13 @@ function ColumnsTab({ fields, ...props }: TabProps & { fields: FieldsData }) {
     <SortRows rows={rows.map((k) => ({ key: k, name: all.get(k)!.label, facts: [all.get(k)!.type], ...(rows.length > 1 ? { onRemove: () => set(columns.filter((c) => c !== k)) } : {}) }))} onOrder={set} />
   </div>;
 }
+/** The nouns of every page are changed in one place. */
+const EVERYWHERE = ['member', 'episode', 'site'];
 function NamesTab(props: TabProps) {
+  const { now, key } = props.data; if (!EVERYWHERE.includes(key)) return <OwnNames {...props} />;
+  return <div className="fs-narrow"><Facts items={[['Singular label', now.label], ['Plural label', now.plural]]} /><div className="ss-modal-actions"><Link to="/setup/names"><Button type="primary">Change names</Button></Link></div></div>;
+}
+function OwnNames(props: TabProps) {
   const { data, onDirty } = props; const [form] = Form.useForm<{ label: string; plural: string }>(); const { save, busy, notice } = useKeep(props); const changed = data.changed.some((k) => k === 'label' || k === 'plural'); const rule = (words: string) => [{ required: true, whitespace: true, message: `${words} is required.` }];
   return <div className="fs-narrow">{notice}<Form form={form} layout="vertical" initialValues={{ label: data.now.label, plural: data.now.plural }} onValuesChange={(_, v) => onDirty(v.label !== data.now.label || v.plural !== data.now.plural)} onFinish={(v) => void save(v)}>
     <Form.Item name="label" label="Singular label" extra={`Standard: ${data.standard.label}`} rules={rule('Singular label')}><Input maxLength={60} /></Form.Item><Form.Item name="plural" label="Plural label" extra={`Standard: ${data.standard.plural}`} rules={rule('Plural label')}><Input maxLength={60} /></Form.Item>

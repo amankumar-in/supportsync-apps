@@ -1,7 +1,7 @@
 // Off switches and flags. An off switch stops one kind of outside work at once, for one agency or for all, with a reason; a flag lets a
 // new feature out step by step. Neither can touch the rules that protect people: there is no switch for them.
 // Precedents: LaunchDarkly (flags with owner, targeting and a removal date), PagerDuty and Statuspage (what is off, since when, why).
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
@@ -32,7 +32,7 @@ let cache: { at: number; on: On[]; flags: Map<string, FlagState> } | null = null
 interface FlagState { on_for_all: boolean; percent: number; rules: Array<{ scope: string; value: string; is_on: boolean }> }
 export const forgetSwitches = () => { cache = null; };
 async function state() {
-  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([query<On>(`select key, agency_id, reason from pc_switch where off_at is null`), query<{ key: string; on_for_all: boolean; percent: number }>(`select key, on_for_all, percent from pc_flag where archived_at is null`), query<{ flag: string; scope: string; value: string; is_on: boolean }>(`select * from pc_flag_rule`)]);
+  if (cache && Date.now() - cache.at < FRESH_MS) return cache; const [on, flags, rules] = await Promise.all([queryAs<On>('controls', `select key, agency_id, reason from pc_switch where off_at is null`), queryAs<{ key: string; on_for_all: boolean; percent: number }>('controls', `select key, on_for_all, percent from pc_flag where archived_at is null`), queryAs<{ flag: string; scope: string; value: string; is_on: boolean }>('controls', `select * from pc_flag_rule`)]);
   cache = { at: Date.now(), on, flags: new Map(flags.map((f) => [f.key, { ...f, rules: rules.filter((r) => r.flag === f.key) }])) }; return cache;
 }
 /** The switch that is on for this agency, or for everyone. */

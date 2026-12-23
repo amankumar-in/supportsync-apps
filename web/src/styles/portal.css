@@ -48,10 +48,19 @@
 .pt-choices .ant-radio-wrapper { font-size: var(--ss-text-section); }
 .pt-ask-us.ant-btn { justify-self: start; }
 .pt-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A card's rows of buttons and its closed lists take the card's width, so that every visit lines up. */
+.pt-card > .pt-actions, .pt-card > .pt-ask, .pt-card > .ant-collapse, .pt-card > .pt-menu { justify-self: stretch; }
+/* The other things a person can do with a visit: one list of plain rows. */
+.pt-menu { display: grid; }
+.pt-menu .ant-btn { justify-content: flex-start; min-height: var(--ss-48); height: auto; white-space: normal; text-align: left; border-bottom: 1px solid var(--ss-line); border-radius: 0; }
+.pt-later .pt-card { border-bottom: 0; padding: 0; }
+.pt-later .pt-card > .pt-when, .pt-later .pt-card > .pt-when + .pt-quiet { display: none; }
 /* Spanish labels are longer: a button wraps its label sooner than widen the page. */
 .pt-main { grid-template-columns: minmax(0, 1fr); }
 .pt-main .ant-btn { height: auto; white-space: normal; }
+.pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 36px; }
 .pt-main .ant-btn-lg { min-height: 42px; }
+@media (max-width: 767px) { .pt-main .ant-btn:not(.ant-btn-link, .ant-btn-text) { min-height: 44px; } }
 .pt-ask { display: grid; gap: 8px; width: 100%; }
 .pt-list, .pt-steps, .pt-switches, .pt-thread { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 12px; }
 .pt-list li, .pt-switches li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--ss-line); }
@@ -73,7 +82,7 @@
 .pt-gate > .pt-head { justify-self: stretch; }
 .pt-gate > .pt-gate-card { align-self: start; margin: var(--ss-32) 0; }
 .pt-face { display: flex; align-items: center; gap: var(--ss-12); min-width: 0; }
-.pt-logo { flex: none; width: auto; height: 32px; object-fit: contain; }
+.pt-face .ss-own-logo img { flex: none; width: auto; height: 32px; object-fit: contain; }
 .pt-gate-card { width: calc(100% - 32px); max-width: 440px; background: var(--ss-surface); border: 1px solid var(--ss-line); border-radius: 14px; padding: 24px; }
 .pt-gate-card h2.ant-typography { margin: 4px 0 8px; }
 .pt-gate-lang { display: flex; justify-content: flex-end; }
@@ -101,6 +110,11 @@
 .pt-pre { white-space: pre-line; }
 .pt-back.ant-btn { padding: 0; justify-self: start; }
 .pt-wide { width: 100%; }
+.pt-named { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); }
+.pt-named .ant-tag { margin: 0; }
+.pt-ask { min-width: 0; margin: 0; padding: 0; border: 0; }
+.pt-ask legend { padding: 0; font-weight: 600; font-size: var(--ss-text-section); }
+.pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }
@@ -177,7 +191,14 @@
 .pt-known { font-size: var(--ss-20); font-weight: 600; overflow-wrap: anywhere; }
 .pt-app button.pt-back-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 600; color: var(--ant-color-link); cursor: pointer; }
 .pt-doc-image { display: block; max-width: 100%; }
-.pt-doc-pdf { width: 100%; height: 60vh; border: 1px solid var(--ant-color-border); }
+.pt-main .ss-pdf-pages { margin-block: var(--ss-12); }
 .pt-notice { white-space: pre-line; }
 /* Printing a document prints the document, not the website around it. */
 @media print { .pt-app header, .pt-bottom, .pt-foot, .pt-back-link, .pt-main .ant-btn, .pt-main .pt-no-print { display: none !important; } }
+/* "Forgot your password?" inside the dialog that asks who you are. */
+a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12); }
+/* One row per kind of notice, a switch for each way it can come. */
+.pt-notices { width: 100%; border-collapse: collapse; margin-bottom: var(--ss-12); }
+.pt-notices th, .pt-notices td { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); font-weight: 400; text-align: left; }
+.pt-notices thead th { font-weight: 600; }
+.pt-notices th:not(:first-child), .pt-notices td { width: 72px; text-align: center; }

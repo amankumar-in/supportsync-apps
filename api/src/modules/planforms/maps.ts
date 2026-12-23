@@ -2,12 +2,23 @@
 // fillable PDFs: every control with its place on the page, its printed label and where its value comes from.
 import cencalEcm from './maps/cencal-ecm.json' with { type: 'json' };
 import dhcsAscmi from './maps/dhcs-ascmi.json' with { type: 'json' };
+// What each box is called, in the full words of the printed form: the text layer around a box is often cut or belongs to the next column.
+import boxNames from './maps/names.json' with { type: 'json' };
 
 export type Fill = 'record' | 'attested' | 'staff' | 'never';
 
+export type DateShape = 'MM/DD/YYYY' | 'MM/DD/YY' | 'DD/MM/YY';
 export interface Control {
   page: number; name: string; type: 'text' | 'check' | 'signature'; on?: string;
   x: number; y: number; w: number; h: number; label: string; labelRight?: string;
+  /** The box in the full words of the printed form, the question it answers when it is one of several choices, and the heading it stands under. */
+  title?: string; asks?: string; section?: string;
+  /** The box takes a date and nothing else: how the form wants it written. */
+  date?: DateShape;
+  /** The day has already been: a death, a last contact, what somebody was told. */
+  past?: true;
+  /** The form says “choose one” over boxes that the file keeps apart: the question they answer together. */
+  one?: string;
   fill: Fill; source?: string; transform?: string; attests?: string;
   /** Why this control is left for a pen on the printed form. */
   byHand?: string;
@@ -37,8 +48,36 @@ export interface FormDef {
 
 export interface FormSet { key: string; plan: string; payerIds: string[]; program: string; retrieved: string; accepted: boolean; acceptanceNote: string; forms: FormDef[]; /** A state form set: for any payer of these types. */ statewide?: boolean; payerTypes?: string[]; /** The health plan in the console's list. */ planId?: string }
 
-const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
+/** Boxes under one “choose one” of the printed form, by their place in the map (names.json). */
+const ONE_OF: Record<string, Array<{ boxes: number[]; asks: string }>> = {
+  'FORM-E': [{ boxes: [20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35], asks: 'Reason for discontinuation' }],
+  'REF-ADULT': [{ boxes: [36, 42, 37], asks: 'Does the referring organization recommend that the Member be assigned to it as their ECM Provider?' }],
+  'REF-CHILD': [{ boxes: [37, 42, 38], asks: 'Does the referring organization recommend that the Member be assigned to it as their ECM Provider?' }],
+  'FORM-C-EN': [{ boxes: [372, 373, 374, 375], asks: 'Over the past month (30 days), how many days have you felt lonely?' }],
+  'FORM-C-ENES': [{ boxes: [370, 371, 372, 373], asks: 'Over the past month (30 days), how many days have you felt lonely?' }],
+};
+/** A box that asks for one date. Boxes that ask for words with a date in them, or for several dates, stay text. */
+const ASKS_DATE = /^(date\b(?!\(s\))|assessment date$|due or complete date|document last date|document (the date|when) you were informed|provide (the |last )?date|include date you attempted to discuss|fecha\b)/i;
+const PAST = /death|\blast\b|informed|incarcerated|enrolled in hospice|attempted|assessment date|updated or completed|signed|se actualizó|de la firma|último/i;
+export function dateShape(title: string | undefined): DateShape | null {
+  if (!title || !ASKS_DATE.test(title)) return null;
+  return /\(DD\/MM\/(YY|AA)\)/.test(title) ? 'DD/MM/YY' : /\(MM\/DD\/(YY|AA)\)/.test(title) ? 'MM/DD/YY' : 'MM/DD/YYYY';
+}
+const NAMES = boxNames as unknown as Record<string, { sections: string[]; questions: string[]; boxes: Array<[string, number, number?]> }>;
+/** The shipped names laid over a shipped form, box by box in the order of its map. */
+function named<T extends { forms: unknown[] }>(set: T): T {
+  return { ...set, forms: (set.forms as FormDef[]).map((f) => { const n = NAMES[f.id]; return !n || n.boxes.length !== f.controls.length ? f : { ...f, controls: f.controls.map((c, i) => { const [title, section, asks] = n.boxes[i]!; const one = c.type === 'check' ? ONE_OF[f.id]?.find((g) => g.boxes.includes(i)) : undefined; const date = c.type === 'text' ? dateShape(title) : null;
+    return { ...c, title, section: n.sections[section]!, ...(asks === undefined ? {} : { asks: n.questions[asks]! }), ...(one ? { one: one.asks, asks: one.asks } : {}), ...(date ? { date, ...(PAST.test(title) ? { past: true as const } : {}) } : {}) }; }) }; }) };
+}
+
+const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...named(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...named(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
 export const builtInSets = () => BUILT_IN;
+/** A newer edition keeps the names of the boxes that stand where they stood: the same box, on the same page, in the same place. */
+export function namesFromBefore(formId: string, controls: Control[]): Control[] {
+  const before = BUILT_IN.flatMap((s) => s.forms).find((f) => f.id === formId); if (!before) return controls;
+  const old = new Map(before.controls.map((c) => [`${c.page} ${c.name} ${c.on ?? ''}`, c]));
+  return controls.map((c) => { const o = old.get(`${c.page} ${c.name} ${c.on ?? ''}`); return o?.title && o.type === c.type && Math.abs(o.x - c.x) < 6 && Math.abs(o.y - c.y) < 6 ? { ...c, title: o.title, section: o.section, ...(o.asks ? { asks: o.asks } : {}), ...(o.one ? { one: o.one } : {}), ...(o.date ? { date: o.date, ...(o.past ? { past: true as const } : {}) } : {}) } : c; });
+}
 
 let SETS: FormSet[] = BUILT_IN;
 /** Lays the active forms of the library over the shipped ones: a newer edition takes the place of its form, a new form joins its plan, a new plan gets its own set. */

@@ -3,7 +3,9 @@ import { Link, Navigate, Route, Routes } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { AgencySetup } from './AgencySetup';
 import { AuditTrail } from './AuditTrail';
-import { ListsSetup } from './ListsSetup';
+import { HistoryPage } from './HistoryPage';
+import { ListSetup, ListsSetup } from './ListsSetup';
+import { NamesSetup } from './NamesSetup';
 import { ObjectSetup, ObjectsSetup } from './ObjectsSetup';
 import { RolesSetup } from './RolesSetup';
 import { TeamsSetup } from './TeamsSetup';
@@ -24,9 +26,12 @@ export function SetupPage() {
       <Route path="users" element={<Navigate to="/workforce/staff" replace />} />
       <Route path="teams" element={<Guard permission="setup.users"><TeamsSetup /></Guard>} />
       <Route path="roles" element={<Guard permission="setup.roles"><RolesSetup /></Guard>} />
+      <Route path="names" element={<Guard permission="setup.customize"><NamesSetup /></Guard>} />
       <Route path="objects" element={<Guard permission="setup.customize"><ObjectsSetup /></Guard>} />
       <Route path="objects/:object" element={<Guard permission="setup.customize"><ObjectSetup /></Guard>} />
       <Route path="lists" element={<Guard permission="setup.customize"><ListsSetup /></Guard>} />
+      <Route path="lists/:key" element={<Guard permission="setup.customize"><ListSetup /></Guard>} />
+      <Route path="history" element={<HistoryPage />} />
       <Route path="audit" element={<Guard permission="audit.view"><AuditTrail /></Guard>} />
       <Route path="*" element={<Navigate to="/setup" replace />} />
     </Routes>

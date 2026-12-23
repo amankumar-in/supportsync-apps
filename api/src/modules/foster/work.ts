@@ -1,6 +1,7 @@
 // What foster care does by itself (tasks and calendar entries after a save, the daily check) and the lists around it.
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -103,10 +104,10 @@ export async function runFosterDay(agencyId: string): Promise<number> {
   return made;
 }
 export async function runFosterJobs(): Promise<void> {
-  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join foster_run r on r.agency_id = a.id where a.settings->'foster'->>'on' = 'true' and ${moduleOpen('a.id', 'foster')}`)) {
-    if (a.ran_on === dayIn(a.timezone, now())) continue;
+  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join foster_run r on r.agency_id = a.id where a.settings->'foster'->>'on' = 'true' and ${moduleOpen('a.id', 'foster')}`)) await inAgency(a.id, async () => {
+    if (a.ran_on === dayIn(a.timezone, now())) return;
     await runFosterDay(a.id).catch((e: Error) => console.error('Foster care checks failed', a.id, e.message));
-  }
+  });
 }
 
 // ---------- Lists ----------

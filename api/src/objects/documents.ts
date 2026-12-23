@@ -22,6 +22,10 @@ const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'ch
 const REVIEWED = ['body', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_script'];
 
 // Agencies change this list to match how they file things.
+definePicklist('consent_basis', 'Consent basis', [
+  { value: 'own_adult', label: 'Own consent, adult' }, { value: 'own_minor', label: 'Own consent, service a minor may consent to' }, { value: 'own_emancipated', label: 'Own consent, emancipated minor' },
+  { value: 'parent_guardian', label: 'Parent or guardian' }, { value: 'conservator', label: 'Conservator' }, { value: 'court_order', label: 'Court order' }, { value: 'health_care_agent', label: 'Health care agent or representative' },
+], true);
 definePicklist('document_category', 'Document category', [
   c('consent', 'Consent', 'green'), c('release', 'Release of information', 'green'), c('id', 'Identification', 'blue'), c('insurance', 'Insurance card', 'blue'),
   c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'),
@@ -36,6 +40,10 @@ definePicklist('document_kind', 'Document type', [
 ], true);
 definePicklist('document_template_kind', 'Template type', [
   c('letter', 'Letter'), c('packet', 'Packet (several pages)'), c('signable', 'Document to sign'), c('pdf_form', 'PDF form to fill in'),
+], true);
+// Letters the product starts for the user: the text comes from the agency's active letter in the member's written language.
+definePicklist('letter_use', 'Letter', [
+  c('grievance_received', 'Grievance received'), c('grievance_result', 'Grievance result'), c('grievance_to_plan', 'Grievance sent to the health plan'), c('appeal_received', 'Appeal received'), c('appeal_result', 'Appeal result'),
 ], true);
 definePicklist('document_template_status', 'Template status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 definePicklist('signature_status', 'Signature status', [
@@ -145,7 +153,7 @@ defineObject({
   fields: [
     text('name', 'Template name', { required: true, searchable: true }), pick('kind', 'Kind', 'document_template_kind', { required: true, default: 'letter' }),
     pick('status', 'Status', 'document_template_status', { required: true, default: 'draft' }), pick('category', 'Default category', 'document_category'),
-    text('language', 'Language', { default: 'English' }), area('description', 'Description'),
+    text('language', 'Language', { default: 'English' }), pick('letter_use', 'Used for', 'letter_use', { visibleWhen: { field: 'kind', in: ['letter'] } }), area('description', 'Description'),
     { key: 'body', label: 'Text', type: 'textarea' },
     num('font_size', 'Font size (pt)', { default: 11, min: 9, max: 18 }),
     area('summary', 'Summary'), area('what_it_means', 'Signing meaning'),
@@ -159,9 +167,9 @@ defineObject({
     num('version', 'Version', { readOnly: true }), num('times_used', 'Use count', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'version', 'times_used', 'description'] },
+    { key: 'main', label: 'Template', columns: 2, fields: ['name', 'kind', 'status', 'category', 'language', 'letter_use', 'version', 'times_used', 'description'] },
     { key: 'text', label: 'Text', columns: 1, fields: ['body', 'font_size'] },
-    { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'check_question', 'check_answer', 'verbal_allowed', 'verbal_script'] },
+    { key: 'sign', label: 'Signing', columns: 2, fields: ['summary', 'what_it_means', 'verbal_allowed', 'verbal_script'] },
     { key: 'consent', label: 'Consent', columns: 2, fields: ['consent_type', 'valid_months', 'wording_source'] },
     { key: 'form', label: 'PDF form', columns: 2, fields: ['blank_document_id', 'blank_sha256', 'mapping_version', 'flatten_on_finalize'] },
   ],
@@ -171,12 +179,6 @@ defineObject({
       takeInternal(next);
       const value = (key: string) => (next[key] === undefined ? existing?.[key] : next[key]);
       if (typeof next.body === 'string' && next.body.trim()) parseTemplate(next.body);
-      const question = String(value('check_question') ?? '').trim();
-      if (question) {
-        const options = value('check_options');
-        if (!Array.isArray(options) || options.filter((o) => String(o).trim()).length < 2) throw fieldError('check_options', 'Give at least two answer choices for the question that checks understanding.');
-        if (!options.map(String).includes(String(value('check_answer') ?? ''))) throw fieldError('check_answer', 'Choose which answer is the correct one.');
-      }
       if (next.mapping !== undefined && next.mapping !== null) next.mapping = checkMapping(next.mapping);
       if (next.questions !== undefined && next.questions !== null) next.questions = checkQuestions(next.questions);
       if (next.blank_document_id !== undefined && next.blank_document_id !== (existing?.blank_document_id ?? null)) {
@@ -196,7 +198,7 @@ defineObject({
       const changed = (keys: string[]) => keys.some((key) => next[key] !== undefined && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing?.[key] ?? null));
       // A document to sign is put in use only when it is complete (FORM-188, FORM-189). Consent forms are held to this when their words are approved.
       if (kind === 'signable' && !value('consent_type') && value('status') === 'active' && existing?.status !== 'active') {
-        const facts = { title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, check_question: question, check_options: value('check_options'), check_answer: value('check_answer') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' };
+        const facts = { title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' };
         const problem = signableProblem(facts);
         if (problem) throw fieldErrors(problem, signableFields(facts));
       }
@@ -227,6 +229,8 @@ defineObject({
     text('title', 'Title', { required: true, searchable: true }), pick('status', 'Status', 'signature_status', { readOnly: true, default: 'draft' }),
     ref('document_id', 'Document', 'document', { readOnly: true }), ref('template_id', 'Template', 'document_template', { readOnly: true }), num('template_version', 'Template version', { readOnly: true }),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), text('related_object', 'Record type', { readOnly: true }), text('related_id', 'Record', { readOnly: true }),
+    pick('consent_basis', 'Consent basis', 'consent_basis', { readOnly: true }),
+    json('child_treatment', 'Child gets substance use treatment', { readOnly: true, sensitive: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message'), datetime('expires_at', 'Expiration date'), num('remind_every_days', 'Reminder interval (days)', { min: 0, max: 30 }),
     bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }),
@@ -238,8 +242,8 @@ defineObject({
     json('parts', 'Documents in the request', { readOnly: true }), num('first_reminder_days', 'First reminder (days)', { min: 0, max: 60 }), num('expiry_warning_days', 'Expiry warning (days before)', { min: 0, max: 60 }), bool('may_pass_on', 'Signer may pass it on'), datetime('expiry_warned_at', 'Expiry warning sent', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id'] },
-    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'require_explanation', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
+    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id', 'consent_basis'] },
+    { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
     { key: 'proof', label: 'Proof', columns: 2, fields: ['sent_at', 'completed_at', 'voided_at', 'void_reason', 'source_sha256', 'signed_sha256', 'signed_document_id'] },
   ],
   listColumns: ['number', 'title', 'status', 'progress', 'member_id', 'owner_id', 'sent_at', 'expires_at', 'completed_at'],

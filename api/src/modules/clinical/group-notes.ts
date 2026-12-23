@@ -2,6 +2,7 @@
 // else (scheduling/group-roll.ts). This record holds only what is written about it: the part about the group, once, and each person's own part. Notes
 // are made from the two, one for each person who came, through the same door as the note of any other visit. Nothing about another person ever goes into
 // a member's note. Precedents: group notes in the leading behavioral health records (attendance first, then one shared and one personal part).
+import { isEcmSql } from '../casework/program-rules.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -52,7 +53,7 @@ export async function groupNotesView(ctx: Ctx, id: string) {
   const started = row.start_at <= now(); const marked = roster.length > 0 && roster.every((e) => e.attendance);
   return {
     id, version: doc.updated_at, number: doc.number, event, shared: { narrative: (doc.shared_narrative as string | null) ?? null, content: (doc.shared_content ?? {}) as Answers }, template_form_id: doc.template_form_id ?? null, template: template ? { definition: template.definition, version: template.version } : null,
-    core_services: (doc.core_services ?? []) as string[], /** Someone on the roster has an open ECM case, whose notes need a core service. */ ecm: ids.length > 0 && (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = any($2::uuid[]) and e.deleted_at is null and e.closed_on is null and p.type = 'ecm' limit 1`, [ctx.agency.id, ids])).length > 0,
+    core_services: (doc.core_services ?? []) as string[], /** Someone on the roster has an open ECM case, whose notes need a core service. */ ecm: ids.length > 0 && (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = any($2::uuid[]) and e.deleted_at is null and e.closed_on is null and ${isEcmSql('p')} limit 1`, [ctx.agency.id, ids])).length > 0,
     time: { start: doc.start_time ? String(doc.start_time).slice(0, 5) : null, end: doc.end_time ? String(doc.end_time).slice(0, 5) : null },
     people, /** Written about someone who is not on the roster any more: kept, and said. */ off_roster: own.filter((o) => (o.individual_narrative || Object.keys(o.individual_content ?? {}).length) && !ids.includes(o.member_id)).length,
     over: row.end_at <= now(), roll_call: { open: started && !CLOSED.includes(row.status), done: marked, at: (row as unknown as Row).roll_call_at ?? null }, canceled: CLOSED.includes(row.status), can: { write: mayWrite(ctx, row, doc), roll: ctx.can('calendar_event.edit') && event.can_edit === true },
@@ -109,7 +110,7 @@ export async function createGroupNotes(ctx: Ctx, id: string) {
   const own = (doc.attendees ?? []) as OwnPart[]; const template = (doc.template_form_id as string | null) ?? null; const shared = (doc.shared_content ?? {}) as Answers; const made: Array<{ id: string; member_id: string }> = [];
   for (const e of came) {
     const part = own.find((o) => o.member_id === e.member_id); const { note, created } = await startNote(ctx, row.id, { member_id: e.member_id }); if (note.status !== 'draft') continue; const [linked] = await query(`select 1 from o_note where id = $1 and group_session_id = $2`, [note.id, id]); if (!created && linked) continue;
-    await sysUpdate(ctx, 'note', String(note.id), { group_session_id: id }); const [ecm] = await query(`select 1 from o_note n join o_episode x on x.id = n.episode_id join o_program p on p.id = x.program_id where n.id = $1 and p.type = 'ecm'`, [note.id]);
+    await sysUpdate(ctx, 'note', String(note.id), { group_session_id: id }); const [ecm] = await query(`select 1 from o_note n join o_episode x on x.id = n.episode_id join o_program p on p.id = x.program_id where n.id = $1 and ${isEcmSql('p')}`, [note.id]);
     await saveDraft(ctx, String(note.id), { type: 'group_session', participants: null, ...(ecm && (doc.core_services as string[] | null)?.length ? { core_services: doc.core_services } : {}), shared_section: doc.shared_narrative ?? null, ...(part?.individual_narrative ? { narrative: part.individual_narrative } : {}), ...(length ? (part?.minutes && part.minutes !== length ? { start_time: String(doc.start_time).slice(0, 5), end_time: null, duration_minutes: part.minutes } : { start_time: String(doc.start_time).slice(0, 5), end_time: String(doc.end_time).slice(0, 5), duration_minutes: length }) : part?.minutes ? { duration_minutes: part.minutes } : {}), ...(template ? { template_form_id: template, content: { ...shared, ...(part?.individual_content ?? {}) } } : {}) }, { keepVersion: true });
     made.push({ id: String(note.id), member_id: e.member_id });
   }

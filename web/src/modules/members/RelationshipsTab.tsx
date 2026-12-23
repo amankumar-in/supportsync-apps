@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Alert, Button, Checkbox, Dropdown, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,29 +16,26 @@ import { Icon } from '../../ui/Icon';
 import { Nothing, Section, Status } from '../../ui/Page';
 
 interface Person {
-  id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[];
-  told: { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' } | null; access: 'on' | 'waiting' | null;
+  id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null; household: boolean; tags: string[]; outsideHold: string | boolean;
+  told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null; access: 'on' | 'waiting' | null;
 }
 interface Around {
-  people: Person[];
+  people: Person[]; hold: boolean;
   outside: Array<{ id: string; name: string; role: string | null; organization: string | null; phone: string | null }>;
   helperFor: Array<{ id: string; memberId: string; name: string; relationship: string | null }>;
 }
 
 const useRelationships = (memberId: string) => useQuery({ queryKey: ['relationships', memberId], queryFn: () => api<Around>('/api/actions/list_member_relationships', { json: { member_id: memberId } }) });
 
-/** A tag or the approval notice already says a grant is waiting, so the line only says what that means. */
-const told = (p: Person) => (p.told!.basis === 'waiting' ? 'Do not share yet.' : p.told!.words.replace(' (grant)', ''));
-
-/** The tag says the access; the line under it says what may be told. */
+/** The tag is the website access; the line under it is whether staff may talk with them. The two are separate. */
 function PersonNode({ p }: { p: Person }) {
   return (
     <li>
       <span className="rm-head">
         <Link to={`/o/member_contact/${p.id}`}>{p.name}</Link>
         {p.relationship && <span className="rm-rel">{p.relationship}</span>}
-        {p.access === 'on' && <Status tone="good">Has access</Status>}
-        {p.access === 'waiting' && <Status tone="warn">Access waiting</Status>}
+        {p.access === 'on' && <Status tone="good">Website access</Status>}
+        {p.access === 'waiting' && <Status tone="warn">Website access waiting</Status>}
       </span>
       {(p.phone || p.tags.length > 0 || p.memberId) && (
         <span className="rm-line">
@@ -46,7 +44,7 @@ function PersonNode({ p }: { p: Person }) {
           {p.memberId && <Link to={`/o/member/${p.memberId}`}>Their member record</Link>}
         </span>
       )}
-      {p.told && <span className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</span>}
+      {p.told && <span className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</span>}
     </li>
   );
 }
@@ -146,6 +144,28 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
 export function MayTell({ helper }: { helper: RecordRow }) {
   const q = useRelationships(String(helper.member_id ?? ''));
   const p = q.data?.people.find((x) => x.id === helper.id);
-  if (!p?.told) return null;
-  return <p className={p.told.basis === 'none' || p.told.basis === 'waiting' ? 'rm-line rm-stop' : 'rm-line'}>{told(p)}</p>;
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient();
+  const [reason, setReason] = useState<string | null>(null);
+  const setHold = async (outside: boolean, why?: string) => {
+    try { await act('set_outside_safety_hold', { contact_id: helper.id, outside, reason: why }); setReason(null); await client.invalidateQueries(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'The change could not be saved.'); }
+  };
+  const unchecked = Boolean((helper.is_guardian || helper.may_sign) && !helper.authority_verified_on && !helper.revoked_on);
+  const check = () => modal.confirm({
+    title: 'Check authority', okText: 'I have seen the paper', content: `${String(helper.authority_basis ?? '') || 'No authority basis entered yet.'} Your name and today’s date are recorded. A later change of the basis, its document or its dates cancels the check.`,
+    onOk: async () => { try { await act('check_authority', { contact_id: helper.id }); void message.success('Authority checked.'); await client.invalidateQueries(); } catch (e) { void message.error(e instanceof Error ? e.message : 'The check could not be recorded.'); } },
+  });
+  return (
+    <>
+      {p?.told && <p className={p.told.basis === 'none' ? 'rm-line rm-stop' : 'rm-line'}>{p.told.words}</p>}
+      {q.data?.hold && p && can('member.edit') && (p.outsideHold
+        ? <p className="rm-line">Not covered by the safety hold{typeof p.outsideHold === 'string' ? `: ${p.outsideHold}` : ''}. <Button size="small" onClick={() => void setHold(false)}>Cover by the hold again</Button></p>
+        : <p className="rm-line"><Button size="small" onClick={() => setReason('')}>Not covered by the safety hold</Button></p>)}
+      <Modal title="Not covered by the safety hold" open={reason !== null} okText="Record" onCancel={() => setReason(null)} onOk={() => (reason?.trim() ? void setHold(true, reason.trim()) : void message.error('Reason is required.'))}>
+        <p>Staff may then talk with this person about the member if a release or checked authority allows it. The website stays closed to them.</p>
+        <Input.TextArea aria-label="Reason" placeholder="Reason" rows={3} value={reason ?? ''} onChange={(e) => setReason(e.target.value)} />
+      </Modal>
+      {unchecked && can('member_contact.edit') && <p className="rm-line"><Button size="small" onClick={check}>Check authority</Button></p>}
+    </>
+  );
 }

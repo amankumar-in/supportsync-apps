@@ -12,21 +12,21 @@ import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { codeFor } from './closing-reasons.js';
-import { asksCoverage, rulesFor } from './program-rules.js';
+import { asksCoverage, ECM_TYPES, isEcmType, rulesFor } from './program-rules.js';
 
 type Q = HookContext['query'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
-const EXCLUSIVE = ['ecm', 'ccm'];
-const NAME: Record<string, string> = { ecm: 'Enhanced Care Management', ccm: 'Complex Care Management' };
+const EXCLUSIVE = [...ECM_TYPES, 'ccm'];
 
-/** ECM and Complex Care Management are never both open for one member. */
+/** ECM and Complex Care Management are never both open for one member. Neither are ECM and ECM after release: they are one benefit, and the plan's file has one row for the member. */
 export async function refuseSecondCareManagement(q: Q, agencyId: string, episode: Record<string, unknown>, id: string | null): Promise<void> {
   if (!episode.member_id || !episode.program_id || episode.stage === 'closed') return;
   const [mine] = await q<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]); if (!mine || !EXCLUSIVE.includes(mine.type)) return;
   // Two people saving at the same moment wait for each other here, so that both can't pass the check.
   await q(`select pg_advisory_xact_lock(hashtext($1))`, [`care-management:${String(episode.member_id)}`]);
   const [other] = await q<{ number: string; type: string }>(`select e.number, p.type from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = any($3::text[]) and p.type <> $4 and ($5::uuid is null or e.id <> $5) limit 1`, [agencyId, episode.member_id, EXCLUSIVE, mine.type, id]);
-  if (other) throw badRequest(`The member has an open ${NAME[other.type]} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
+  if (!other) return; if (isEcmType(other.type) && isEcmType(mine.type)) throw badRequest(`The member already has an open Enhanced Care Management episode (${other.number}). Care after release goes on in that episode.`);
+  throw badRequest(`The member has an open ${isEcmType(other.type) ? 'Enhanced Care Management' : 'Complex Care Management'} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
 }
 
 /** What an episode still needs before it leaves Referral: who leads it, and any answer about coverage. Care itself never waits for this. */

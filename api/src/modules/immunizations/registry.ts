@@ -9,10 +9,11 @@ import { moduleOpen } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -120,15 +121,23 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
   }
   return out;
 }
+/** The registry's own connection test: it echoes a word back. The sign-in is not part of it in the CDC web service, so the answer only says that the address works. */
+export async function testRegistry(ctx: Ctx, via: Post = post): Promise<{ ok: boolean; message: string }> {
+  const s = registrySettings(ctx.agency); if (!s.endpoint) return { ok: false, message: 'The web service address is missing.' }; const word = randomBytes(6).toString('hex');
+  try {
+    await beforeLeaving(ctx.agency.id, 'registry'); const r = await via(s.endpoint, `<?xml version="1.0" encoding="UTF-8"?><soap:Envelope xmlns:soap="http://www.w3.org/2003/05/soap-envelope" xmlns:urn="urn:cdc:iisb:2011"><soap:Header/><soap:Body><urn:connectivityTest><urn:echoBack>${word}</urn:echoBack></urn:connectivityTest></soap:Body></soap:Envelope>`);
+    const a = soapAnswer(r.text); return a.message?.includes(word) ? { ok: true, message: 'The registry answered.' } : { ok: false, message: a.fault ?? 'The registry did not answer in the expected way.' };
+  } catch (e) { return { ok: false, message: e instanceof HttpError ? e.message : 'The registry could not be reached.' }; }
+}
 let timer: NodeJS.Timeout | null = null;
 export function startImmunizationJobs(log: { error: (o: object, m: string) => void }): void {
   if (timer) return;
   timer = setInterval(() => void (async () => {
-    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) {
+    for (const a of await query<{ id: string }>(`select id from agency where ${moduleOpen('id', 'clinical')} and settings -> 'immunization_registry' ->> 'on' = 'true'`)) await inAgency(a.id, async () => {
       // A send cut off by a restart goes back in line; the registry treats a repeated dose as the same dose.
       await query(`update immunization_report set state = 'ready' where agency_id = $1 and state = 'sending' and changed_at < $2`, [a.id, new Date(now().getTime() - 15 * 60_000)]);
       const ctx = await systemCtx(a.id); const s = registrySettings(ctx.agency); if (s.auto && connected(s)) await sendReady(ctx);
-    }
+    });
   })().catch((e: Error) => log.error({ error: e.message }, 'Immunization registry job failed')), 5 * 60_000); timer.unref();
 }
 

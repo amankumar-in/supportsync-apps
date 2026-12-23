@@ -18,8 +18,6 @@ export interface TimeSettings {
   week_start: number;
   overtime: 'california' | 'federal' | 'none';
   meals: 'california' | 'none';
-  /** Ask at sign-in and sign-out. */
-  prompt: boolean;
   /** A clock left running longer than this has no clock-out. */
   max_hours: number;
   /** Staff change their own times, or ask an approver to. */
@@ -37,7 +35,7 @@ export interface TimeSettings {
   confirmed: Record<string, { by: string; by_name: string; at: string; source: string }>;
 }
 export const DEFAULTS: TimeSettings = {
-  on: false, period: 'biweekly', period_start: null, week_start: 0, overtime: 'california', meals: 'california', prompt: true, max_hours: 16, staff_edit: false, day_hours: 8, holidays: false, late_minutes: null,
+  on: false, period: 'biweekly', period_start: null, week_start: 0, overtime: 'california', meals: 'california', max_hours: 16, staff_edit: false, day_hours: 8, holidays: false, late_minutes: null,
   codes: {}, export_layout: 'by_kind', expenses: true, mileage: [], confirmed: {},
 };
 export function settingsProblem(s: TimeSettings): string | null {

@@ -2,7 +2,7 @@
 // verification is required. Limits can only be made stricter than the HIPAA defaults in auth/sessions.ts.
 import { z } from 'zod';
 import { accessHoursSchema, type AccessHours } from './access-hours.js';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 
 export interface SecurityPolicy { minPasswordLength: number; idleMinutes: number; maxHours: number; requireTwoStep: 'off' | 'admins' | 'everyone';
   /** How many earlier passwords cannot be chosen again. */ passwordHistory: number; passwordExpiryDays: number | null; /** When expiry was turned on. */ passwordExpirySince: string | null;
@@ -25,7 +25,7 @@ const cache = new Map<string, { at: number; value: { idleMinutes: number; maxHou
 export async function sessionLimitsFor(userId: string): Promise<{ idleMinutes: number; maxHours: number }> {
   const hit = cache.get(userId);
   if (hit && Date.now() - hit.at < 60_000) return hit.value;
-  const rows = await query<{ settings: Record<string, unknown> | null }>(`select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
+  const rows = await queryAs<{ settings: Record<string, unknown> | null }>('sign-in', `select a.settings from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active'`, [userId]);
   const value = rows.reduce((acc, r) => { const p = policyOf({ settings: r.settings }); return { idleMinutes: Math.min(acc.idleMinutes, p.idleMinutes), maxHours: Math.min(acc.maxHours, p.maxHours) }; }, { idleMinutes: DEFAULT_POLICY.idleMinutes, maxHours: DEFAULT_POLICY.maxHours });
   cache.set(userId, { at: Date.now(), value });
   return value;

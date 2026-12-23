@@ -24,6 +24,9 @@ registerDdl(
      id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, at timestamptz not null,
      kind text not null, seat_id uuid, label text, role text, user_id text, how text, device text, detail jsonb, correction_of bigint)`,
   `create index if not exists visit_log_visit_idx on visit_log (visit_id, at)`,
+  // Each member of a group visit, confirmed for themselves, and who of them a person in the room is.
+  `create table if not exists visit_member_check (visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, seat_name text, identity jsonb, location jsonb, primary key (visit_id, member_id))`,
+  `alter table visit_seat add column if not exists member_id uuid`,
   // The care side: the note written from the visit, and what staff type during it.
   `alter table video_visit add column if not exists note_id uuid`,
   `alter table video_visit add column if not exists staff_notes text`,

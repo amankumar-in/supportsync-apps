@@ -2,21 +2,23 @@
 // helper they are themselves (MEMB-025, 050, 066). Precedent: Epic's family and support view.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { createRecord, getRecord, listRecords, picklistOptions, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, picklistOptions, updateRecord, visibleNames } from '../../platform/engine.js';
+import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
+import { badRequest, conflict } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { mayBeTold } from '../portal/service.js';
 
 export interface Person {
   id: string; name: string; relationship: string | null; phone: string | null; memberId: string | null;
-  household: boolean; tags: string[]; told: { words: string; basis: 'grant' | 'consent' | 'none' | 'waiting' } | null; access: 'on' | 'waiting' | null;
+  household: boolean; tags: string[]; outsideHold: string | boolean; told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null; access: 'on' | 'waiting' | null;
 }
 
 const rows = async (ctx: Ctx, key: string, field: string, id: string) => ctx.can(`${key}.view`) ? (await listRecords(ctx, key, { filters: [{ field, op: 'eq', value: id }], pageSize: 200 })).records : [];
 
 async function relationships(ctx: Ctx, memberId: string) {
-  await getRecord(ctx, 'member', memberId);
+  const member = await getRecord(ctx, 'member', memberId);
   const contacts = await rows(ctx, 'member_contact', 'member_id', memberId);
   const theirs = await rows(ctx, 'member_contact', 'linked_member_id', memberId);
   const team = (await rows(ctx, 'care_team_member', 'member_id', memberId)).filter((t) => t.kind === 'outside' && t.active !== false);
@@ -34,10 +36,11 @@ async function relationships(ctx: Ctx, memberId: string) {
       id: String(c.id), name: `${c.first_name} ${c.last_name}`.trim(), relationship: label(c.relationship), phone: c.phone ? String(c.phone) : null,
       memberId: c.linked_member_id && names.has(String(c.linked_member_id)) ? String(c.linked_member_id) : null, household: c.lives_with === true,
       tags: [c.is_primary_contact && 'Primary contact', c.is_emergency && 'Emergency contact', c.is_guardian && 'Legal guardian', c.authority_verified_on && !c.revoked_on && (!c.valid_until || String(c.valid_until).slice(0, 10) >= today) && 'Authority verified', c.is_next_of_kin && 'Next of kin', c.is_guarantor && 'Guarantor'].filter(Boolean) as string[],
-      told: told.get(String(c.id)) ?? null, access: grant ? (grant.approved ? 'on' as const : 'waiting' as const) : null,
+      told: told.get(String(c.id)) ?? null, outsideHold: c.outside_safety_hold ? String(c.outside_safety_hold_reason ?? '') || true : false, access: grant ? (grant.approved ? 'on' as const : 'waiting' as const) : null,
     };
   }));
   return {
+    hold: member.safety_hold === true,
     people,
     outside: team.map((t) => ({ id: String(t.id), name: String(t.name), role: word(roles, t.role), organization: t.organization_name ? String(t.organization_name) : null, phone: t.phone ? String(t.phone) : null })),
     helperFor: theirs.filter((c) => names.has(String(c.member_id))).map((c) => ({ id: String(c.id), memberId: String(c.member_id), name: names.get(String(c.member_id))!, relationship: label(c.relationship) })),
@@ -51,6 +54,42 @@ defineAction({
   description: 'The people around one member: household, family and helpers with what staff may tell each, outside supports, and members this person is a helper for.',
   input: z.object({ member_id: memberId }),
   run: (ctx, i) => relationships(ctx, i.member_id),
+});
+
+// A date that nobody stands behind was typed before checks were recorded: it counts as not checked, and no name is made up for it.
+registerDdl(`do $$ begin if exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'o_member_contact' and column_name = 'authority_verified_by') then
+  update o_member_contact set authority_verified_on = null where authority_verified_on is not null and authority_verified_by is null; end if; end $$`);
+
+defineAction({
+  name: 'check_authority', title: 'Check a helper’s authority', effect: 'change', permission: ['member_contact.edit'],
+  description: 'Records that you have seen the paper behind a helper’s authority to act for the member. The date and your name are set by the software.',
+  input: z.object({ contact_id: z.uuid('Helper is required.').describe('The family or helper record.') }),
+  run: async (ctx, i) => {
+    const c = await getRecord(ctx, 'member_contact', i.contact_id);
+    if (!c.is_guardian && !c.may_sign) throw badRequest('Record first that this person is a legal guardian or may sign.');
+    if (!String(c.authority_basis ?? '').trim()) throw badRequest('Enter the authority basis first.');
+    if (c.revoked_on || (c.valid_until && new Date(c.valid_until as string).toISOString().slice(0, 10) < agencyToday(ctx))) throw conflict('This authority has ended.');
+    await updateRecord(ctx, 'member_contact', c.id, { authority_verified_on: agencyToday(ctx), authority_verified_by: ctx.user.id }, { system: true, reason: 'Authority checked' });
+    return { checked_on: agencyToday(ctx) };
+  },
+});
+
+defineAction({
+  name: 'set_outside_safety_hold', title: 'Set a helper apart from a safety hold', effect: 'final', permission: ['member.edit'],
+  description: 'While a safety hold is on a member, records that a helper is not covered by it, with the reason, or that the hold covers them again. The date and your name are recorded.',
+  input: z.object({
+    contact_id: z.uuid('Helper is required.').describe('The family or helper record.'),
+    outside: z.boolean().describe('True: the hold does not cover them. False: it does.'),
+    reason: z.string().trim().max(500).optional().describe('Why they are not covered. Required when outside is true.'),
+  }),
+  run: async (ctx, i) => {
+    const c = await getRecord(ctx, 'member_contact', i.contact_id);
+    const member = await getRecord(ctx, 'member', String(c.member_id));
+    if (member.safety_hold !== true) throw conflict('There is no safety hold on this member.');
+    if (i.outside && !i.reason) throw fieldError('reason', 'Reason is required.');
+    await updateRecord(ctx, 'member_contact', c.id, { outside_safety_hold: i.outside, outside_safety_hold_reason: i.outside ? i.reason : null, outside_safety_hold_on: i.outside ? agencyToday(ctx) : null, outside_safety_hold_by: i.outside ? ctx.user.id : null }, { system: true, reason: i.outside ? `Not covered by the safety hold: ${i.reason}` : 'Covered by the safety hold again' });
+    return { outside: i.outside };
+  },
 });
 
 defineAction({

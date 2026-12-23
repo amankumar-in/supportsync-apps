@@ -1,0 +1,94 @@
+# The two database accounts, and how agencies are kept apart
+
+Every table with an agency's rows has a rule in the database (PostgreSQL row-level security) that shows, changes and accepts only the
+rows of the agency named for that question. The rule does not count for the account that owns the tables, so requests run on a second,
+limited account. Without that account the server does not start.
+
+| Account | Name | Used for |
+| --- | --- | --- |
+| First | the one in `DATABASE_URL` | Migrations, making tables, functions and views, and putting the rules on them, while the server starts. Its connections are closed before the first request. |
+| Second | `<database>_app` | Everything else: every request, job, script and start-up repair. |
+| Access over all agencies | `<database>_app_system`, cannot sign in | Taken on by the second account for one question at a time, by a named way (`WAYS` in `api/src/db/scope.ts`). |
+
+A database whose name has capitals or other signs, or more than 50 characters, gets a shortened name with a short code at the end.
+
+## How the second account is made
+The server makes it by itself at the first start. Nobody has to enter or keep a password: it is worked out from `BETTER_AUTH_SECRET`
+and set again at each start. After the secret changes, the next start sets the new one. Servers that share a database need the same secret.
+
+`DATABASE_URL` needs one of these:
+- a superuser, or
+- an account that owns the database and its tables and has `CREATEROLE`. Tested over repeated starts.
+
+If the host allows neither, make both accounts by hand and name the second one in `DATABASE_APP_URL`:
+
+```sql
+create role app_name login noinherit nosuperuser nobypassrls nocreatedb nocreaterole password '...';
+create role app_name_system nologin nosuperuser nobypassrls nocreatedb nocreaterole;
+grant app_name_system to app_name;
+```
+
+The second name is always the first one with `_system` at the end. The account in `DATABASE_URL` must own the tables, so that it can put the rules on them.
+
+## What is checked at every start
+The server signs in as the second account and stops with the reason when that account
+- is the first account, a superuser, or may bypass the rules on rows,
+- may make accounts, owns tables, or can take on an account that may do any of this,
+- sees a row in any agency's table while no agency is named.
+
+It never goes on with the first account. A table without an agency or without its rule is written to the log at the start and fails
+`api/test/platform/isolation.db.test.ts`.
+
+| Message | What to do |
+| --- | --- |
+| `may not make the second database account` | Give the account in `DATABASE_URL` `CREATEROLE`, or make the accounts by hand as above. |
+| `could not sign in` | The server's access list (`pg_hba.conf` or the host's network rules) must let the second account in from where the application runs. |
+| `is a superuser`, `may bypass the rules on rows`, `owns … tables` | `DATABASE_APP_URL` names the wrong account. |
+| `can take on …` | Take that membership away: `revoke <account> from <second account>`. |
+
+## Work that still runs on the first account
+Only `api/src/db/migrate.ts`, `migrate-cli.ts`, `isolation.ts` and `platform/ddl.ts`, all while the server starts. No job, repair, script or
+request uses it, and a test refuses other places. Work over all agencies (due jobs, the console, sign-in) uses the second account by a named way.
+
+## First start on an existing database
+Nothing is prepared by hand. The start makes the accounts, gives rows under a parent (a line of a claim) their parent's agency, and
+puts the rule on each table. No row is deleted. A row whose parent is gone keeps no agency and is shown to nobody.
+Tables are locked for a moment while they get their rule, so stop the earlier server first or start when few people work.
+
+A copy of a database under another name gets its own accounts at its first start. Loading a dump on another server may report that the
+old accounts are missing; the first start puts the rules there again.
+
+## Going back
+**One page is refused its data.** The log says "This work names no agency" with the place in the code. The page fails and nothing leaks.
+Correct that place with `inAgency`, `enterAgency` or a named way. Do not give the second account more rights.
+
+**The whole release has to go back.** Start the earlier version. It works on the first account, for which the rules do not count, so the
+database needs no change and nothing is lost. A start of the version before this one on such a database was tested. The next start of the
+newer version checks and completes the rules again.
+
+Do not switch the rules off in the database: the next start refuses or puts them back.
+
+## PostgreSQL version
+15 or later is needed (views that read with the reader's rights). Tested with PostgreSQL 18.0. Not tested with 17.
+
+## Speed
+Median time of a request on the server, with and without the rule, on a made-up database with 41 agencies: 20,000 members, 240,000 notes and
+160,000 tasks in the measured one (2026-12-23, `api/src` in one process, ten requests each, two rounds).
+
+| Page | Without | With |
+| --- | --- | --- |
+| Member list, admin | 36 ms | 40 ms |
+| Member search, admin | 85 ms | 97 ms |
+| Member picker, admin | 65 ms | 90 ms |
+| Task list, admin | 87 ms | 105 ms |
+| Note list, admin | 92 ms | 144 ms |
+| Claim list, admin | 85 ms | 84 ms |
+| One member, admin | 4 ms | 5 ms |
+| Member timeline, admin | 13 ms | 13 ms |
+| New task, admin | 11 ms | 12 ms |
+| Member list, care manager | 30 ms | 29 ms |
+| Task list, care manager | 76 ms | 71 ms |
+| Note list, care manager | 92 ms | 102 ms |
+| My tasks, care manager | 65 ms | 80 ms |
+
+The rule names the agency once per question and the database compares it with the indexed column, so it reads no more rows than before. Counting the 240,000 notes took 64 ms without it and 58 ms with it.

@@ -13,9 +13,10 @@ import { textToPdf } from '../documents/pdf.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
+import { letterheadOf } from '../setup/brand.js';
 
-export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
-export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
+export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action' | 'legal_hold' | 'retention_rule';
+export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The text to start from, by the answer given to another question. */ drafts?: { by: string; text: Record<string, string> }; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
   key: string; label: string; primary?: boolean | ((r: RecordRow) => boolean); danger?: boolean;
@@ -23,12 +24,12 @@ export interface Step<S = ComplianceSettings> {
   asks?: (r: RecordRow, ctx: Ctx, s: S) => Ask[] | Promise<Ask[]>;
   /** Shown under the title when the step cannot be undone or reaches someone outside. */
   warning?: string;
-  open: (r: RecordRow, ctx: Ctx, s: S) => boolean;
+  open: (r: RecordRow, ctx: Ctx, s: S) => boolean | Promise<boolean>;
   run: (ctx: Ctx, r: RecordRow, v: Record<string, unknown>, s: S) => Promise<{ patch?: Record<string, unknown>; note?: string | null; go?: string } | void>;
 }
 
 export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
-export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty' };
+export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention' };
 export const pathOf = (object: string, id: string) => `${PATHS[object] ?? '/compliance'}/${id}`;
 
 /** A task for a compliance item. It names the item by its number only and stays off the member's record. */
@@ -52,15 +53,15 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     let v = raw[f.key];
     if (typeof v === 'string') v = v.trim();
     if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) {
-      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
+      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either && !asks.some((x) => (x.key === f.either || x.key === f.key) && x.file) ? `${asks.filter((x) => x.key === f.either || x.key === f.key).map((x, i) => (i ? x.label.toLowerCase() : x.label)).join(' or ')} is required.` : f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
       out[f.key] = null; continue;
     }
     if (f.type === 'boolean') { if (f.required && v !== true) throw badRequest(`${f.label} is required.`); v = v === true; }
     if (f.type === 'date') { if (typeof v !== 'string' || !day.test(v) || Number.isNaN(Date.parse(v))) throw badRequest(`${f.label}: enter a valid date.`); if (f.max === 0 && v > agencyToday(ctx)) throw badRequest(`${f.label} cannot be in the future.`); }
     if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && d > now()) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }
     if (f.type === 'number' || f.type === 'currency') { v = Number(v); if (!Number.isFinite(v as number) || (v as number) < (f.min ?? 0)) throw badRequest(`${f.label}: enter a number of ${f.min ?? 0} or more.`); }
-    if (f.type === 'picklist' && !(await picklistOptions(ctx.agency.id, f.picklist!)).some((o) => o.value === v)) throw badRequest(`${f.label}: choose one of the options.`);
-    if (f.options && !f.options.some((o) => o.value === String(v))) throw badRequest(`${f.label}: choose one of the options.`);
+    if (f.type === 'picklist' && !f.options && !(await picklistOptions(ctx.agency.id, f.picklist!)).some((o) => o.value === v)) throw badRequest(`${f.label}: choose one of the options.`);
+    if (f.options && (Array.isArray(v) ? v : [v]).some((x) => !f.options!.some((o) => o.value === String(x)))) throw badRequest(`${f.label}: choose one of the options.`);
     if (f.file && !(await query(`select 1 from o_document where agency_id = $1 and id::text = $2 and deleted_at is null`, [ctx.agency.id, String(v)])).length) throw badRequest(`${f.label}: the file was not found. Upload it again.`);
     if (f.type === 'json' && f.listOf) {
       const list = [...new Set((Array.isArray(v) ? v : [v]).map(String))];
@@ -88,7 +89,7 @@ export async function takeStep<S>(ctx: Ctx, object: string, steps: Step<S>[], id
   const step = steps.find((x) => x.key === key);
   if (!step) throw badRequest('This step does not exist.');
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) throw forbidden('You cannot work on an item about yourself.');
-  if (!step.open(r, ctx, s)) throw conflict('This step is not open. Reload to see where the item is now.');
+  if (!(await step.open(r, ctx, s))) throw conflict('This step is not open. Reload to see where the item is now.');
   const v = await readAnswers(ctx, step.asks ? await step.asks(r, ctx, s) : [], raw);
   const result = (await step.run(ctx, r, v, s)) ?? {};
   const line: StepLine = { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, step: key, label: step.label, note: result.note ?? null };
@@ -101,13 +102,14 @@ export const openSteps = async (ctx: Ctx, steps: Step[], r: RecordRow) => listSt
 export async function listSteps<S>(ctx: Ctx, steps: Step<S>[], r: RecordRow, s: S) {
   if (r.subject_user_id && r.subject_user_id === ctx.user.id) return [];
   const out = [];
-  for (const x of steps) if (x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
+  for (const x of steps) if (await x.open(r, ctx, s)) out.push({ key: x.key, label: x.label, primary: typeof x.primary === 'function' ? x.primary(r) : x.primary === true, danger: x.danger === true, warning: x.warning ?? null, asks: x.asks ? await x.asks(r, ctx, s) : [] });
   return out;
 }
 
 /** A letter a named person wrote or approved, filed with the item and never on the member's chart. */
 export async function fileLetter(ctx: Ctx, object: string, r: RecordRow, title: string, body: string): Promise<string> {
-  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, footer: String(r.number ?? '') });
+  if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
+  const pdf = await textToPdf({ title, body: `# ${title}\n\n${body}\n\n${ctx.user.name}\n${ctx.membership.title ?? ''}\n${ctx.agency.name}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number ?? '') });
   const doc = await createDocumentFromBuffer(ctx, pdf, { name: `${title} ${String(r.number ?? '')} ${agencyToday(ctx)}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object, recordId: r.id }], text: body });
   return doc.id;
 }

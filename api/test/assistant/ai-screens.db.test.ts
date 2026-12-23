@@ -60,7 +60,7 @@ describe.skipIf(!url)('AI in the screens and required reports', () => {
     expect((await act('admin', 'send_required_report_for_approval', { id })).s).toBe(400); expect((await act('admin', 'save_required_report_text', { id, section: 'story', text: 'We served {{nothing_here}}.' })).s).toBe(400); expect((await act('admin', 'save_required_report_text', { id, section: 'story', text: 'A quiet year.' })).s).toBe(200);
     expect((await act('admin', 'send_required_report_for_approval', { id })).s).toBe(200); expect((await act('admin', 'decide_required_report', { id, approve: true })).s).toBe(403); expect((await act('admin', 'save_required_report_text', { id, section: 'story', text: 'Changed.' })).s).toBe(409);
     expect((await act('sam', 'decide_required_report', { id, approve: false })).s).toBe(400); expect((await act('sam', 'decide_required_report', { id, approve: false, note: 'Say more.' })).s).toBe(200); await act('admin', 'send_required_report_for_approval', { id });
-    expect((await act('admin', 'record_required_report_sent', { id, sent_on: '2026-01-15', how: 'portal', proof: 'ZZ-1' })).s).toBe(409); expect((await act('sam', 'decide_required_report', { id, approve: true })).s).toBe(200); expect((await act('admin', 'record_required_report_sent', { id, sent_on: '2026-01-15', how: 'portal', proof: 'ZZ-1' })).s).toBe(200);
+    expect((await act('admin', 'record_required_report_sent', { id, sent_on: '2026-01-15', how: 'portal', reference: 'ZZ-1' })).s).toBe(409); expect((await act('sam', 'decide_required_report', { id, approve: true })).s).toBe(200); expect((await act('admin', 'record_required_report_sent', { id, sent_on: '2026-01-15', how: 'portal', reference: 'ZZ-1' })).s).toBe(200);
     expect((await act('admin', 'get_required_report', { id })).b.report?.status ?? 'sent').toBe('sent');
   });
 
@@ -83,8 +83,8 @@ describe.skipIf(!url)('AI in the screens and required reports', () => {
   });
 
   it('keeps documents and records under a legal hold, tasks of the system, and who must be co-signed', async () => {
-    const m = await member('Held'); await make('legal_hold', { matter: 'ZZTEST matter', member_id: m.id, reason: 'Fictional', placed_on: '2026-11-01' }); const task = await make('task', { subject: 'ZZTEST Review', source: 'Workflow', source_key: 'zz:1:x', assignee_id: people.admin!.id });
-    const { refuseHeld } = await import('../../src/platform/engine.js'); await expect(refuseHeld(sys, 'document', { id: m.id, member_id: m.id })).rejects.toThrow('legal hold'); expect((await request('admin', 'DELETE', `/api/o/task/${task.id}`)).s).toBe(400);
+    const m = await member('Held'); await make('legal_hold', { matter: 'ZZTEST matter', scope: 'member', ordered_by: 'ZZTEST Counsel', member_id: m.id, reason: 'Fictional', placed_on: '2026-11-01' }); const task = await make('task', { subject: 'ZZTEST Review', source: 'Workflow', source_key: 'zz:1:x', assignee_id: people.admin!.id });
+    const { refuseHeld } = await import('../../src/platform/holds.js'); await expect(refuseHeld(sys, 'member', { id: m.id })).rejects.toThrow('legal hold'); expect((await request('admin', 'DELETE', `/api/o/task/${task.id}`)).s).toBe(400);
     await request('ana', 'PATCH', '/api/me/preferences', { requires_cosign: false, theme_test: 'x' }); const [p] = await db.query<any>(`select preferences from membership where agency_id = $1 and user_id = $2`, [agencyId, people.ana!.id]); expect(p.preferences.theme_test).toBe('x'); expect(p.preferences.requires_cosign).toBeUndefined();
     const { SIGNING_ROUTES } = await import('../../src/modules/security/signing.js'); expect(SIGNING_ROUTES.has('/api/clinical/review-queue/:id/decide')).toBe(true);
   });

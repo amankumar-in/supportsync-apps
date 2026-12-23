@@ -1,5 +1,6 @@
 // One-off: closes the per-hold billing to-dos made before the billing fixes list, and rebuilds the list for every held
 // charge in every agency. Run inside the API container: node dist/scripts/retire-hold-tasks.js
+import '../db/as-script.js';
 import { query } from '../db/client.js';
 import '../objects/index.js';
 import { recheckWhere, retireHoldTasks } from '../modules/billing/lines.js';

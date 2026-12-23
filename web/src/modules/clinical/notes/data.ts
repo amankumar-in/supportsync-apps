@@ -31,15 +31,17 @@ export interface NoteRow extends RecordRow {
   returned_at: string | null; return_comment: string | null; amendments: Amendment[] | null; encounter_status: string | null; template_form_id: string | null; template_version: number | null;
   content: Answers | null; shared_section: string | null; group_session_id: string | null; copied_from_note_id: string | null; copied_fields: CopiedFields | null; goal_links: GoalLink[] | null;
   entered_at: string | null; late_entry: boolean | null; late_entry_reason: string | null; sign_due_at: string | null; autosaved_at: string | null; draft_version: number | null;
-  interventions?: string[] | null; responses?: string[] | null; funding_source_id?: string | null; frozen_at?: string | null; portal_withheld_reason?: string | null;
+  /** The appointment it was started from. */ appointment_id?: string | null; interventions?: string[] | null; responses?: string[] | null; funding_source_id?: string | null; frozen_at?: string | null;
   author_role: string | null; content_hash: string | null; next_steps?: NextStep[] | null; attached?: Attached[] | null; ai_origin?: AiOrigin | null; corrects_id?: string | null; correction_reason?: string | null; superseded_by_id?: string | null; error_reason?: string | null; error_at?: string | null;
 }
 export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }
 export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
 export interface BillingOutlook { code: string | null; modifiers: string[]; units: number | null; missing: string | null }
+/** Whether the member reads the note on the member website, and who holds it back. */
+export interface NoteSharing { shown: boolean; off: string | null; helpers: boolean; hold: { label: string; detail: string | null; held_by_name: string; held_by_license: string | null; held_at: string; review_on: string } | null; reasons: Array<{ value: string; label: string }>; license: string | null; license_problem: string | null }
 export interface NoteRules {
   required: Array<{ key: string; label: string; missing: boolean }>; logTimes: boolean; frozen: { since: string; message: string; canReopen: boolean } | null; codes: { confirmed: boolean; options: Array<{ code: string; modifiers: string[]; name: string }>; note: string | null };
-  units: { units: number | null; label: string; confirmed: boolean }; copied: { from: string; sections: Array<{ key: string; label: string; confirmed: boolean; text: string }> } | null; sharing: { typeShares: boolean; withheld: string | null; canChange: boolean }; safetyPlan: { id: string; number: string; on: string } | null; fundingSources: Array<{ id: string; name: string }> | null; delete: { allowed: boolean };
+  units: { units: number | null; label: string; confirmed: boolean }; copied: { from: string; sections: Array<{ key: string; label: string; confirmed: boolean; text: string }> } | null; sharing: NoteSharing | null; safetyPlan: { id: string; number: string; on: string } | null; fundingSources: Array<{ id: string; name: string }> | null; delete: { allowed: boolean };
 }
 export interface NoteView {
   rules: NoteRules;

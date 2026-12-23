@@ -1,6 +1,7 @@
 import { ensureProfiles } from '../modules/workforce/identity.js';
 import { seedFederalHolidays } from './us-holidays.js';
 import { query } from '../db/client.js';
+import { inAgency } from '../db/scope.js';
 import { passwordProblem } from '../auth/passwords.js';
 import { auth } from '../auth/auth.js';
 import { now } from './clock.js';
@@ -60,7 +61,7 @@ export async function syncRolePermissions(): Promise<void> {
   const keys = allObjects().map((o) => o.key);
   const agencies = await query<{ id: string; settings: { knownObjects?: string[]; knownRoles?: string[]; roleGrantsVersion?: number } }>(`select id, settings from agency`);
   const latest = Math.max(0, ...roleGrants.map((g) => g.version));
-  for (const agency of agencies) {
+  for (const agency of agencies) await inAgency(agency.id, async () => {
     const offered = agency.settings.knownRoles ?? [];
     if (ADDED_ROLES.some((k) => !offered.includes(k))) {
       const have = (await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1`, [agency.id]));
@@ -76,7 +77,7 @@ export async function syncRolePermissions(): Promise<void> {
     }
     const known = new Set(agency.settings.knownObjects ?? []);
     const fresh = keys.filter((k) => !known.has(k));
-    if (!fresh.length) continue;
+    if (!fresh.length) return;
     const roles = await query<{ id: string; key: string; permissions: string[] }>(`select id, key, permissions from role where agency_id = $1 and system`, [agency.id]);
     for (const role of roles) {
       const template = roleTemplates.find((t) => t.key === role.key);
@@ -86,5 +87,5 @@ export async function syncRolePermissions(): Promise<void> {
       await query(`update role set permissions = $2 where id = $1`, [role.id, merged]);
     }
     await query(`update agency set settings = jsonb_set(settings, '{knownObjects}', $2::jsonb) where id = $1`, [agency.id, JSON.stringify(keys)]);
-  }
+  });
 }

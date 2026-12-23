@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { canonical } from './chain.js';
 import { createDocument, createDocumentFromBuffer, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
@@ -14,6 +14,7 @@ import { formSets } from '../planforms/maps.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
+import { letterheadOf } from '../setup/brand.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
@@ -46,7 +47,7 @@ export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' 
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
-  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
   return { pdf, text: merged.text, missing: merged.missing, held };
 }
 
@@ -244,7 +245,7 @@ export async function listDrafts(ctx: Ctx, filter: { status?: string; memberId?:
   if (filter.memberId) { params.push(filter.memberId); where.push(`r.member_id = $${params.length}`); }
   if (filter.templateId) { params.push(filter.templateId); where.push(`r.template_id = $${params.length}`); }
   if (!ctx.can('phi.sensitive')) where.push('coalesce(d.sensitive, false) = false');
-  if (ctx.role.record_access !== 'all') { params.push(ctx.user.id); where.push(`(r.created_by = $${params.length} or d.owner_id = $${params.length})`); }
+  const p = (v: unknown) => `$${params.push(v)}`; where.push(`(r.created_by = ${p(ctx.user.id)} or (${openSql(ctx, 'document', 'r.document_id', p)} and (r.member_id is null or ${openSql(ctx, 'member', 'r.member_id', p)})))`);
   return query(
     `select r.id, r.template_id, t.name as template_name, r.version, r.status, r.document_id, r.final_document_id, r.member_id, r.created_by, r.created_at, r.reviewed_by, r.reviewed_at, r.review_note, r.mapping_version, d.name as document_name,
             (select count(*)::int from jsonb_array_elements(r.fields) f where f->>'status' in ('needs_entry','blank','preset_cleared','needs_attestation')) as open_items
@@ -321,9 +322,8 @@ export async function createStarterContent(ctx: Ctx): Promise<{ created: string[
     await createRecord(ctx, 'document_template', {
       name: 'Consent to care coordination (example)', kind: 'signable', status: 'active', category: 'consent', body: SAMPLE_CONSENT, font_size: 14,
       summary: 'This says you agree to get care coordination from us.', what_it_means: 'We will work with your doctors and other providers. You can stop at any time and it will not change your health plan benefits.',
-      check_question: 'Can you stop taking part later?', check_options: ['Yes, at any time', 'No, never', 'Only after one year'], check_answer: 'Yes, at any time',
       verbal_allowed: true, verbal_script: 'I am going to read you a short consent. Please tell me if you agree after I finish. You agree to receive care coordination from us. Taking part is your choice and you can stop at any time. Do you agree?',
-      description: 'A fictional example of a document to sign, with an explanation and a question that checks understanding.',
+      description: 'A fictional example of a document to sign, with an explanation in plain words.',
     }, { system: true });
     created.push('Template: Consent to care coordination (example)');
   }

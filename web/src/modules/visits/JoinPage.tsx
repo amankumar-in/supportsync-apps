@@ -11,11 +11,13 @@ import { leaveQuickly } from '../../portal/api';
 import { buildTheme } from '../../theme';
 import '../../styles/visits.css';
 import { Choose } from '../../ui/Choose';
+import { OwnFace } from '../../shell/Brand';
 import { Icon, type IconName } from '../../ui/Icon';
 import { publicInfo, publicJoin, type PublicInfo, type Seat, type TwoLang } from './api';
 import { useLocalMedia, type LocalMedia } from './devices';
 import { Precall, Video } from './parts';
 import { RoomView } from './RoomView';
+import { formatPhone, setDisplayTimeZone } from '../../lib/format';
 import { firstLang, visitStrings, type Lang, type VisitStrings } from './strings';
 import { LEAVE_NOW, useRoom, type Closing } from './useRoom';
 
@@ -32,7 +34,7 @@ function Shell({ info, t, lang, setLang, wide, children }: ShellProps) {
   const other = lang === 'es' ? 'en' : 'es';
   return (
     <div className={`vv-public${wide ? ' is-wide' : ''}`} lang={lang}>
-      <header>{info?.logoUrl ? <img src={info.logoUrl} alt={info.agency} /> : <strong>{info?.agency ?? t.title}</strong>}<div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
+      <header><OwnFace logo={info?.logoUrl} name={info?.agency ?? t.title} named={info?.logoNamed} /><div className="vv-row"><Button type="text" icon={<Icon name="translate" />} onClick={() => setLang(other)} lang={other}>{t.language}</Button><Quickly t={t} /></div></header><main>{children}</main>
     </div>
   );
 }
@@ -43,6 +45,8 @@ export function VisitJoinPage() {
   const q = useQuery({ queryKey: ['visit-public', room, guest], queryFn: () => publicInfo(room, guest), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2, refetchInterval: (query) => (['early', 'personal'].includes(query.state.data?.state ?? '') ? 20_000 : false) });
   const media = useLocalMedia(); const [step, setStep] = useState<'details' | 'check' | 'room'>('details'); const [details, setDetails] = useState<{ name: string; passcode?: string; consent?: 'accept' | 'ask' } | null>(null); const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [resume] = useState(() => stored(room)); const info = q.data;
   useEffect(() => { document.title = t.title; document.documentElement.lang = lang; }, [lang, t.title]);
+  // Times on this page are the agency's, like the time in the appointment's message.
+  const zone = q.data && 'timeZone' in q.data ? q.data.timeZone : undefined; useEffect(() => { if (zone) setDisplayTimeZone(zone); }, [zone]);
   // A seat taken earlier on this device (from the member website, or before a reload): straight to the device check.
   if (resume && info?.state === 'open' && step === 'details' && !details && stored(room)) setStep('check');
 
@@ -58,19 +62,19 @@ export function VisitJoinPage() {
   if (q.isPending) return shell(<Skeleton active />);
   const down = q.error && !(q.error instanceof ApiError && q.error.status < 500); if (down) return shell(<Card icon="warning" title={t.problem} actions={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>} />);
   const dead: [string, string] | null = !info ? [t.invalid, t.invalidHelp] : info.state === 'expired' ? [t.expired, t.expiredHelp] : info.state === 'used' ? [t.used, t.usedHelp] : info.state === 'ended' && step !== 'room' ? [t.ended, ''] : null;
-  if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]} {t.callUs(info?.phone ?? null)}</p></Card>);
-  if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p>{t.callUs(info.phone)}</p></Card>);
-  if (info.state === 'early') return shell(<Card icon="clock" title={t.early}><p>{t.earlyHelp(whenWords(info.opensAt!, lang, info.timeZone))}</p><p>{t.callUs(info.phone)}</p></Card>);
+  if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]} <CallUs phone={info?.phone ?? null} t={t} /></p></Card>);
+  if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p><CallUs phone={info.phone} t={t} /></p></Card>);
+  if (info.state === 'early') return shell(<Card icon="clock" title={t.early}><p>{t.earlyHelp(whenWords(info.opensAt!, lang, info.timeZone))}</p><p><CallUs phone={info.phone} t={t} /></p></Card>);
   const name = say(info.visitName, lang) || t.title;
   if (step === 'details') {
     return shell(
       <Card title={name}>
-        {info.withName && <p>{t.with(info.withName)}</p>}{info.guestRole && <p>{t.guestAs(info.guestRole)}</p>}{info.locked && <Alert type="warning" showIcon title={t.locked} description={`${t.lockedHelp} ${t.callUs(info.phone)}`} />}{problem && <Alert type="error" showIcon title={problem} />}
+        {info.withName && <p>{t.with(info.withName)}</p>}{info.guestRole && <p>{t.guestAs(info.guestRole)}</p>}{info.locked && <Alert type="warning" showIcon title={t.locked} description={<>{t.lockedHelp} <CallUs phone={info.phone} t={t} /></>} />}{problem && <Alert type="error" showIcon title={problem} />}
         <Form layout="vertical" requiredMark={false} size="large" initialValues={details ?? {}} onFinish={(values: { name: string; passcode?: string; consent?: 'accept' | 'ask' }) => { setDetails(values); setProblem(null); setStep('check'); }}>
           <Form.Item name="name" label={t.yourName} extra={t.yourNameHelp} rules={[{ required: true, whitespace: true, message: t.nameNeeded }]}><Input maxLength={80} autoComplete="name" /></Form.Item>{info.needsPasscode && <Form.Item name="passcode" label={t.passcode} extra={t.passcodeHelp} rules={[{ required: true, message: t.passcodeNeeded }]}><Input maxLength={12} autoComplete="off" /></Form.Item>}
           {info.consent && <section aria-label={t.consentTitle}><h2>{t.consentTitle}</h2><div className="vv-consent" tabIndex={0}>{say(info.consent.text, lang).split(/\n{2,}/).map((p, i) => <p key={i}>{p}</p>)}</div><Form.Item name="consent" rules={[{ required: true, message: t.consentNeeded }]}><Choose label={t.consentTitle} options={[{ value: 'accept', label: t.consentAccept }, { value: 'ask', label: t.consentAsk }]} /></Form.Item></section>}
           <Button type="primary" htmlType="submit" block disabled={info.locked}>{t.next}</Button>
-        </Form><p className="vv-quiet">{t.callUs(info.phone)}</p>
+        </Form><p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p>
       </Card>,
     );
   }
@@ -87,15 +91,17 @@ function JoinRoom({ seat, media, t, info, lang, onRejoin, onGone }: { seat: Seat
     return (
       <section className="vv-card is-wide vv-waiting">
         <div className="vv-preview">{show ? (show.kind === 'video' ? <video src={`${API_URL}${show.url}`} controls loop muted playsInline aria-label={say(show.alt, lang)} /> : <img src={`${API_URL}${show.url}`} alt={say(show.alt, lang)} />) : media.hasCam && media.cam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-none"><Icon name="videoOff" size={24} /><span>{t.cameraOff}</span></div>}</div>
-        <div className="vv-stack" aria-live="polite"><h1>{t.waitingTitle}</h1><p>{t.waitingFor(info.withName ?? null)}</p>{room.waitingMessage && <p>{room.waitingMessage}</p>}<p className="vv-quiet">{t.waitingAlone}</p>
-          {room.link === 'reconnecting' && <p className="vv-late">{t.reconnecting}</p>}{room.staffMessages.map((m) => <blockquote key={m.id}><small>{t.messageFrom(m.from)}</small>{m.text}</blockquote>)}<p className="vv-quiet">{t.callUs(info.phone)}</p></div>
+        <div className="vv-stack" aria-live="polite"><h1>{t.waitingTitle}</h1>{room.waitingMessage && <p>{room.waitingMessage}</p>}<p>{t.waitingFor(info.withName ?? null)}</p><p className="vv-quiet">{t.waitingAlone}</p>
+          {room.link === 'reconnecting' && <p className="vv-late">{t.reconnecting}</p>}{room.staffMessages.map((m) => <blockquote key={m.id}><small>{t.messageFrom(m.from)}</small>{m.text}</blockquote>)}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p></div>
       </section>
     );
   }
   if (room.status === 'in') return <div className="vv-public-room"><RoomView room={room} media={media} t={t} lang={lang} quickly={<Quickly t={t} />} ticket={seat.ticket} features={info.features ?? { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, recording: false, captions: false, files: false, snapshots: false }} onLeave={() => media.stop()} /></div>;
   const [title, words]: [string, string] = room.status === 'removed' ? [t.removed, t.removedHelp] : room.status === 'left' ? [t.left, ''] : room.status === 'invalid' ? [t.invalid, ''] : [t.ended, say(info.closingMessage, lang)];
-  return <Card icon={room.status === 'removed' || room.status === 'invalid' ? 'info' : 'ok'} title={title} actions={room.status === 'left' ? <Button type="primary" size="large" onClick={onRejoin}>{t.rejoin}</Button> : undefined}>{words && <p>{words}</p>}{room.closing && <After closing={room.closing} t={t} lang={lang} />}<p className="vv-quiet">{t.callUs(info.phone)}</p></Card>;
+  return <Card icon={room.status === 'removed' || room.status === 'invalid' ? 'info' : 'ok'} title={title} actions={room.status === 'left' ? <Button type="primary" size="large" onClick={onRejoin}>{t.rejoin}</Button> : undefined}>{words && <p>{words}</p>}{room.closing && <After closing={room.closing} t={t} lang={lang} />}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p></Card>;
 }
+/** Help by phone, with the number to tap. Without a number on the agency's profile it names the care team only. */
+function CallUs({ phone, t }: { phone: string | null; t: VisitStrings }) { return phone ? <>{t.callUs} <a className="vv-call" href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{formatPhone(phone)}</a>.</> : <>{t.callTeam}</>; }
 /** What comes after the visit: the next appointment, how it went, and what is left to do. */
 function After({ closing, t, lang }: { closing: Closing; t: VisitStrings; lang: Lang }) {
   return <>{closing.next && <p><b>{t.nextVisit}</b><br />{whenWords(closing.next.start, lang, closing.next.timeZone)}</p>}{(closing.feedback || closing.todos) && <div className="vv-row">{closing.feedback && <Button size="large" href={closing.feedback}>{t.tellUs}</Button>}{closing.todos && <Button size="large" href={closing.todos}>{t.toDos}</Button>}</div>}</>;

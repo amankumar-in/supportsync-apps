@@ -31,6 +31,10 @@ export interface FieldDef {
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
   ownScreen?: boolean;
+  /** A whole file that names several members (a claim file, a remittance). Only a role that opens every member gets it; for the others the generic routes leave it out and nothing filters or reports by it. */
+  wholeFile?: boolean;
+  /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
+  privateOf?: string;
   /** Set by the system, not editable in forms. */
   readOnly?: boolean;
   /** Changed from its own control (for example the stage path), so it is left out of the edit form. */
@@ -47,6 +51,8 @@ export interface FieldDef {
   format?: 'ssn' | 'npi' | 'cin' | 'zip' | 'state' | 'icd10' | 'hcpcs' | 'mbi' | 'ein';
   /** Show this field only when another field has one of these values. */
   visibleWhen?: { field: string; in: unknown[] };
+  /** Shown only while the date in that field makes the person younger than this (facts about minors). */
+  underAge?: { field: string; years: number };
   /** When the server refuses it empty: any one of these. `set`: the other field has a value. The form marks it as needed; the object's own rule still checks. */
   requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
   /** Agency-added field (stored in the record's custom column). */
@@ -158,6 +164,8 @@ export interface ObjectDef {
    * Extra visibility rule for rows of this type, applied everywhere rows are read (lists, search, totals, reports,
    * exports, direct links). Return a SQL condition on alias `t` (use param(value) for values) or null for no limit.
    */
+  /** Exports of some of its records need a permission of their own, such as leads that hold health information. `when` answers a condition on t. */
+  exportNeeds?: { permission: string; when: string; message: string };
   rowFilter?: (ctx: import('../lib/context.js').Ctx, param: (value: unknown) => string) => string | null;
   /** The row filter is the whole rule on who sees a record: the role's own/team/all access is not added to it. */
   ownAccessRule?: boolean;
@@ -206,7 +214,14 @@ export interface PicklistOption {
   reverse?: string;
   /** For pipelines: records only move to a later stage. */
   forward_only?: boolean;
+  /** First and last day on which the value can be chosen, for records of those days. `dated` is worked out: only the dates keep it out today. */
+  start_date?: string | null;
+  end_date?: string | null;
+  dated?: boolean;
 }
+
+/** Filters that count as one, in brackets: "(county is A or B) and status is New". */
+export interface FilterSet { filters: Array<Omit<Filter, 'op'> & { op: Filter['op'] }>; match?: 'and' | 'or'; within?: FilterSet[] }
 
 export interface Filter {
   field: string;

@@ -30,7 +30,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const { can, option } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
-  const [settings, setSettings] = useState(() => ({ title: request.title, order_mode: request.order_mode, identity_check: request.identity_check, message: request.message ?? '', expires_at: request.expires_at ? String(request.expires_at) : null, first_reminder_days: request.first_reminder_days ?? 0, remind_every_days: request.remind_every_days ?? 0, expiry_warning_days: request.expiry_warning_days ?? 0, require_explanation: Boolean(request.require_explanation), verbal_allowed: Boolean(request.verbal_allowed), may_pass_on: Boolean(request.may_pass_on) }));
+  const [settings, setSettings] = useState(() => ({ title: request.title, order_mode: request.order_mode, identity_check: request.identity_check, message: request.message ?? '', expires_at: request.expires_at ? String(request.expires_at) : null, first_reminder_days: request.first_reminder_days ?? 0, remind_every_days: request.remind_every_days ?? 0, expiry_warning_days: request.expiry_warning_days ?? 0, verbal_allowed: Boolean(request.verbal_allowed), may_pass_on: Boolean(request.may_pass_on) }));
   const [recipients, setRecipients] = useState<Recipient[]>(() => detail.signers.map((s) => ({ local: s.id, key: s.id, kind: s.kind, role: s.role, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, language: s.language, message: s.message, sees: s.sees, wants: s.wants, identity: s.identity ?? null })));
   const locked = new Set(correcting ? detail.signers.filter((s) => s.status === 'signed').map((s) => s.id) : []);
   const [boxes, setBoxes] = useState<Box[]>(() => detail.fields.map((f) => ({ local: f.id, choice: f.choice, signer: f.signer_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? '', name: f.name ?? '', props: f.props ?? {} })));
@@ -54,6 +54,8 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
 
   const touch = () => setDirty(true);
+  // A helper who may not sign: the way to their record, where the authority is kept.
+  const refused = recipients.find((r) => r.kind === 'helper' && r.contact_id && problem?.startsWith(`${r.name} cannot sign`))?.contact_id;
   const colorOf = useMemo(() => new Map(recipients.map((s, i) => [s.local, i % 6])), [recipients]);
   const active = who && eligible.some((s) => s.local === who) ? who : eligible[0]?.local ?? null;
   const current = picked.length === 1 ? boxes.find((b) => b.local === picked[0]) ?? null : null;
@@ -115,7 +117,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const body = () => ({
     title: settings.title.trim() || request.title, order_mode: settings.order_mode, identity_check: settings.identity_check, message: settings.message.trim() || null, expires_at: settings.expires_at,
     first_reminder_days: settings.first_reminder_days, remind_every_days: settings.remind_every_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: settings.may_pass_on,
-    ...(request.explanation.has_question ? { require_explanation: settings.require_explanation } : {}), ...(detail.settings.verbal_consent_allowed ? { verbal_allowed: settings.verbal_allowed } : {}),
+    ...(request.verbal_allowed ? { verbal_allowed: settings.verbal_allowed } : {}),
     signers: recipients.map((s, i) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, role: s.role, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? i + 1, language: s.language ?? 'en', message: s.message || null, sees: s.sees ?? null, wants: s.wants ?? null, identity: s.identity ?? null })),
     fields: boxes.filter((b) => recipients.some((r) => r.local === b.signer && r.role !== 'copy' && r.role !== 'viewer')).map((b) => ({ ...wire(b), signer: recipients.findIndex((s) => s.local === b.signer) })),
   });
@@ -234,7 +236,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         ) : (
           <><MoreActions items={menu} /><Button loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
-      <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : refused ? <Button onClick={() => void navigate(`/o/member_contact/${refused}`)}>Open their record</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
       <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : (
         <>
           <Side title="Recipients" extra={!correcting && <Dropdown menu={{ items: addItems }} trigger={['click']}><Button size="small" icon={<Icon name="plus" />}>Add</Button></Dropdown>}>
@@ -268,8 +270,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 {days('First reminder after (days)', 'first_reminder_days', 60)}
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
-                {request.explanation.has_question && <Form.Item><Checkbox checked={settings.require_explanation} onChange={(e) => set('require_explanation', e.target.checked)}>Explain before signing</Checkbox></Form.Item>}
-                {detail.settings.verbal_consent_allowed && <Form.Item><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
+                {Boolean(request.verbal_allowed) && <Form.Item extra={detail.verbal?.why ?? undefined}><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
                 {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>They may pass it on</Checkbox></Form.Item>}
               </Form>
             </Fold>

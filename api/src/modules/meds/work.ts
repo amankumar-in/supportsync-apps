@@ -2,6 +2,7 @@
 // ask for the work that comes due, once per item.
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -65,7 +66,7 @@ export async function runMedsDay(agencyId: string): Promise<void> {
     for (const o of orders.filter((x) => x.method !== 'family' && x.schedule !== 'prn')) {
       const due = dueTimes(planOf(o), yesterday, yesterday, ctx.agency.timezone).filter((d) => !d.held); if (!due.length) continue;
       const [done] = await query<{ n: number }>(`select count(*)::int as n from o_med_dose where agency_id = $1 and order_id = $2 and due_at = any($3::timestamptz[]) and corrected is not true and deleted_at is null`, [agencyId, o.id, due.map((d) => d.at)]);
-      if (done!.n < due.length) await give(`${MED_ORDER}:${o.id}:unrecorded:${yesterday}`, `Record the doses of ${o.number} from ${yesterday.slice(5, 7)}/${yesterday.slice(8)}`, boss, today, o, 'high');
+      if (done!.n < due.length) await give(`${MED_ORDER}:${o.id}:unrecorded:${yesterday}`, `Record the doses of ${o.number} from ${yesterday.slice(5, 7)}/${yesterday.slice(8)}`, boss, yesterday, o, 'high');
     }
     for (const o of open) {
       const ends = day(o.authorization_expires); if (ends && ends <= addDays(today, 30)) await give(`${MED_ORDER}:${o.id}:authorization_ends`, `Renew the authorization for ${o.number}`, o.entered_by ?? boss, ends, o, ends < today ? 'urgent' : 'high');
@@ -75,13 +76,13 @@ export async function runMedsDay(agencyId: string): Promise<void> {
       const days = Math.floor(Number(left?.on_hand ?? 0) / use);
       if (left?.n && days <= s.refill_days) await give(`${MED_ORDER}:${o.id}:refill`, Number(left.refills ?? 0) > 0 ? `Order the refill for ${o.number}` : `Ask the prescriber to renew ${o.number}`, boss, addDays(today, Math.max(0, days - 1)), o, days <= 2 ? 'urgent' : 'high'); else if (left?.n) await closeTask(ctx, `${MED_ORDER}:${o.id}:refill`);
     }
-    for (const x of await query<{ id: string; number: string; member_id: string | null }>(`select id, number, member_id from o_med_supply where agency_id = $1 and deleted_at is null and status = 'stored' and on_hand > 0 and expires_on < $2::date`, [agencyId, today])) await give(`${SUPPLY}:${x.id}:expired`, `Remove expired medication ${x.number}`, boss, today, x, 'high');
+    for (const x of await query<{ id: string; number: string; member_id: string | null; expires_on: string }>(`select id, number, member_id, expires_on::text as expires_on from o_med_supply where agency_id = $1 and deleted_at is null and status = 'stored' and on_hand > 0 and expires_on < $2::date`, [agencyId, today])) await give(`${SUPPLY}:${x.id}:expired`, `Remove expired medication ${x.number}`, boss, x.expires_on, x, 'high');
     for (const c of await query<{ id: string; number: string }>(`select id, number from o_med_count where agency_id = $1 and deleted_at is null and status = 'difference'`, [agencyId])) await give(`${COUNT}:${c.id}:resolve`, `Resolve the count difference in ${c.number}`, boss, today, null, 'urgent');
   }
   const given = s.on ? await all(ctx, MED_ORDER, [{ field: 'status', op: 'in', value: ['active', 'held'] }]) : [];
   await injections(ctx, s, given, today, give);
   await monitoring(ctx, [...given, ...(await listedOnly(agencyId, given))], today, give);
-  for (const r of await all(ctx, ORDER, [{ field: 'status', op: 'in', value: ['ordered', 'collected', 'in_process', 'partial'] }])) if (r.due_on && day(r.due_on)! < today) await give(`${ORDER}:${r.id}:overdue`, `Find the result of ${r.number}`, r.responsible_id, today, r, 'high');
+  for (const r of await all(ctx, ORDER, [{ field: 'status', op: 'in', value: ['ordered', 'collected', 'in_process', 'partial'] }])) if (r.due_on && day(r.due_on)! < today) await give(`${ORDER}:${r.id}:overdue`, `Find the result of ${r.number}`, r.responsible_id, day(r.due_on)!, r, 'high');
   for (const r of (await query<{ id: string }>(`select id from o_clinical_order where agency_id = $1 and deleted_at is null and next_on <= $2::date and status not in ('unsigned','cancelled')`, [agencyId, today]))) { const [full] = await all(ctx, ORDER, [{ field: 'id', op: 'eq', value: r.id }]); if (full) await repeatOrder(ctx, full); }
   await query(`insert into meds_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
 }
@@ -132,8 +133,8 @@ async function monitoring(ctx: Ctx, orders: RecordRow[], today: string, give: (k
 }
 
 export async function runMedsJobs(): Promise<void> {
-  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join meds_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'clinical')}`)) {
+  for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join meds_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'clinical')}`)) await inAgency(a.id, async () => {
     await runMedsNow(a.id).catch((e: Error) => console.error('Medication checks failed', a.id, e.message));
     if (a.ran_on !== dayIn(a.timezone, now())) await runMedsDay(a.id).catch((e: Error) => console.error('Daily medication checks failed', a.id, e.message));
-  }
+  });
 }

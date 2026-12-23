@@ -7,7 +7,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { agencyHas } from '../platform-console/entitlements.js';
-import { allowed, assertAllowed, followUp, logEvent, neutral, type View } from './service.js';
+import { allowed, assertAllowed, episodeRules, followUp, logEvent, neutral, type View } from './service.js';
 
 const scope = 'health' as const;
 const refillKey = (id: string) => `med_refill:${id}:answer`;
@@ -42,6 +42,10 @@ export async function health(view: View) {
   if (!agencyHas(view.agency, 'clinical')) return { available: false as const };
   await assertAllowed(view, { scope }, 'health');
   const since = await lastOpened(view); const A = [view.agency.id, view.member.id];
+  // The problem list is shown only where the agency releases it, and never a restricted or closed Episode to someone without access to it.
+  const rules = await episodeRules(view);
+  const problems = view.settings.show_conditions !== false ? seen(view, await query<{ id: string; description: string; sensitive: boolean | null; episode_id: string | null }>(
+    `select id, description, sensitive, episode_id from o_diagnosis where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and coalesce(kind, 'diagnosis') <> 'social_need' order by lower(description)`, A)).filter((d) => rules.see('health', d.episode_id)) : null;
   const [medications, tests, allergies, vaccines] = await Promise.all([
     meds(view), results(view),
     query<{ id: string; allergen: string; reaction: string | null; no_known_allergies: boolean | null }>(`select id, allergen, reaction, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by lower(allergen)`, A),
@@ -54,6 +58,7 @@ export async function health(view: View) {
     available: true as const,
     medications: seen(view, medications).map((m) => ({ id: m.id, name: m.name, dose: m.dose, how_often: m.frequency, how_taken: m.route ? routes.get(m.route) ?? null : null, route: m.route, as_needed: m.as_needed === true, why: m.indication, prescriber: m.prescriber, pharmacy: m.pharmacy, on_hold: m.status === 'on_hold', refill_asked_at: m.asked_at })),
     results: shared, allergies: allergies.filter((a) => !a.no_known_allergies).map((a) => ({ id: a.id, name: a.allergen, reaction: a.reaction })),
+    conditions: problems?.map((d) => ({ id: d.id, name: d.description })) ?? null,
     no_known_allergies: allergies.length > 0 && allergies.every((a) => a.no_known_allergies), vaccines,
   };
 }

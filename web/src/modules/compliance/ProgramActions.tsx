@@ -1,4 +1,4 @@
-// The actions and tabs the generic record page needs for program records: duties, policies, holds, retention rules,
+// The actions and tabs the generic record page needs for program records: duties, policies,
 // access reviews and corrective actions.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Progress, Tag } from 'antd';
@@ -30,8 +30,6 @@ export function ProgramActions({ object, record }: { object: string; record: Rec
       {manages && record.status === 'active' && <Button onClick={() => modal.confirm({ title: 'Retire this policy?', okText: 'Retire', onOk: () => now(`policies/${id}/retire`, 'Policy retired') })}>Retire</Button>}
       {record.status === 'active' && record.needs_ack === true && acks.data && !acks.data.mine && <Button type="primary" onClick={() => now(`policies/${id}/acknowledge`, 'Policy acknowledged')}>Acknowledge</Button>}
     </>
-    : object === 'legal_hold' ? (!record.released_on && can('compliance.legal_hold') ? <Button danger onClick={() => ask('Release hold', [area('reason', 'Reason')], `holds/${id}/release`, 'Legal hold released', 'Records under this hold can be deleted again after you release it.')}>Release hold</Button> : null)
-    : object === 'retention_rule' ? (!record.approved_on && manages ? <Button onClick={() => now(`retention/${id}/approve`, 'Retention rule approved')}>Approve</Button> : null)
     : object === 'access_review' ? (!record.signed_at ? <Button type="primary" onClick={() => modal.confirm({ title: 'Sign this access review?', content: 'It cannot be changed after you sign it.', okText: 'Sign', onOk: () => now(`access-reviews/${id}/sign`, 'Access review signed') })}>Sign</Button> : null)
     : <>{(steps.data?.steps ?? []).map((s) => <Button key={s.key} danger={s.danger} onClick={() => setDialog({ ...s, run: (v) => post(`case/corrective_action/${id}/${s.key}`, v, `${s.label}: saved`) })}>{s.label}</Button>)}</>;
   return <>{buttons}{dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}</>;

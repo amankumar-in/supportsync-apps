@@ -11,6 +11,7 @@ import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { resolveCoverage } from '../billing/lines.js';
 import { todayIn } from './files.js';
+import { addressLine, contactOf } from '../setup/brand.js';
 
 type Lists = Map<string, Map<string, string>>;
 
@@ -108,7 +109,7 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
   const [staff] = ctx.membership.id ? await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]) : [];
   const data: Record<string, unknown> = {
     today,
-    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '', address: oneLine(address as Record<string, unknown>) },
+    agency: { name: ctx.agency.name, legal_name: ctx.agency.legal_name ?? ctx.agency.name, npi: ctx.agency.npi ?? '', tax_id: ctx.agency.tax_id ?? '', phone: ctx.agency.phone ?? '', fax: contactOf(ctx.agency).fax ?? '', website: contactOf(ctx.agency).website ?? '', mailing_address: addressLine(contactOf(ctx.agency).mailing) || oneLine(address as Record<string, unknown>), street: address.street ?? '', unit: address.unit ?? '', city: address.city ?? '', state: address.state ?? '', zip: address.zip ?? '', address: oneLine(address as Record<string, unknown>) },
     staff: { name: ctx.user.name, email: ctx.user.email, title: ctx.membership.title ?? '', credentials: ctx.membership.credentials ?? '', phone: staff?.phone ?? '' },
   };
   let memberId = subject.memberId ?? null;
@@ -165,7 +166,7 @@ const pathsFor = (prefix: string, fields: FieldDef[]): MergeField[] => fields.fi
 export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<MergeGroup[]> {
   const groups: MergeGroup[] = [
     { key: 'general', label: 'General', fields: [{ path: 'today | longdate', label: 'Today’s date (January 5, 2027)', type: 'date' }, { path: 'today | date', label: 'Today’s date (01/05/2027)', type: 'date' }] },
-    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['address', 'Full address'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
+    { key: 'agency', label: 'Your agency', fields: [['name', 'Name'], ['legal_name', 'Legal name'], ['phone | phone', 'Phone'], ['address', 'Full address'], ['street', 'Street'], ['unit', 'Suite'], ['city', 'City'], ['state', 'State'], ['zip', 'ZIP code'], ['mailing_address', 'Mailing address'], ['fax | phone', 'Fax'], ['website', 'Website'], ['npi', 'NPI']].map(([p, label]) => ({ path: `agency.${p}`, label: label!, type: 'text' })) },
     { key: 'staff', label: 'The person making the document', fields: [['name', 'Name'], ['title', 'Job title'], ['credentials', 'Credentials'], ['email', 'Email'], ['phone | phone', 'Phone']].map(([p, label]) => ({ path: `staff.${p}`, label: label!, type: 'text' })) },
   ];
   const add = async (key: string, objectKey: string, label: string, prefix: string, list = false, extra: MergeField[] = []) => {

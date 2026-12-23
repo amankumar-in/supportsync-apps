@@ -1,14 +1,15 @@
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
+import { AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactNode } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
 import { fromNow, initials } from '../lib/format';
+import { useRecent } from '../lib/recent';
 import { isCompany, useMeta } from '../lib/meta';
 import '../modules';
 import { moduleRoutes } from '../modules/registry';
@@ -16,15 +17,16 @@ import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
 import { HelpButton } from '../modules/help/Help';
-import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
-import { Icon } from '../ui/Icon';
+import { RunBar } from '../modules/tasks/run';
+import { Icon, type IconName } from '../ui/Icon';
+import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
-import { useMarked, useTrail } from '../lib/way-back';
+import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
 
@@ -38,7 +40,7 @@ interface Notice { id: string; kind: string; title: string; body: string | null;
 function GlobalSearch() {
   const navigate = useNavigate();
   const [text, setText] = useState('');
-  const [term, setTerm] = useState('');
+  const [term, setTerm] = useState(''); const [open, setOpen] = useState(false); const recent = useRecent(undefined, open);
   const ref = useRef<{ focus: () => void } | null>(null);
   useEffect(() => { const t = setTimeout(() => setTerm(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   useEffect(() => {
@@ -52,13 +54,15 @@ function GlobalSearch() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
   const { data, isFetching } = useQuery({ queryKey: ['search', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/search?q=${encodeURIComponent(term)}`), enabled: term.length >= 2 });
-  const options = (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name })) }));
+  // Before anything is typed: the records this person opened last.
+  const options = term.length >= 2 ? (data?.groups ?? []).map((group) => ({ label: group.label, options: group.results.map((r) => ({ value: `${group.object}:${r.id}`, label: r.name as ReactNode })) }))
+    : !text && recent.data?.length ? [{ label: 'Recently viewed', options: recent.data.map((r) => ({ value: `${r.object}:${r.id}`, label: <span className="fr-recent"><span>{r.name}</span><small>{r.label}</small></span> as ReactNode })) }] : [];
   return (
     <AutoComplete
       className="ss-global-search"
       value={text}
       options={options}
-      onSearch={setText}
+      onSearch={setText} onOpenChange={setOpen}
       onSelect={(value: string) => { const [object, id] = value.split(':'); setText(''); navigate(`/o/${object}/${id}`); }}
       notFoundContent={term.length >= 2 ? (isFetching ? <Spin size="small" /> : 'No matches') : null}
       popupMatchSelectWidth={360}
@@ -102,9 +106,14 @@ function Notifications() {
   );
 }
 
+/** An icon that leads somewhere: one link with a name, not a button inside a link. */
+function IconLink({ to, label, icon, on }: { to: string; label: string; icon: IconName; on: boolean }) {
+  const navigate = useNavigate();
+  return <Tooltip title={label}><Button type="text" href={to} icon={<Icon name={icon} size={20} />} aria-label={label} aria-current={on ? 'page' : undefined} className={on ? 'is-active' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} /></Tooltip>;
+}
+
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   const { meta, can } = useMeta();
-  const { modal, message } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -117,9 +126,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
+  // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
+  const closed = useMemo(() => { const paths = (list: typeof areas) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const mine = new Set(paths(areas)); return new Set(paths(buildAreas(meta.objects, () => true, isCompany(meta))).filter((p) => !mine.has(p))); }, [areas, meta]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
-  useTrail(); const marked = useMarked();
+  const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
@@ -151,7 +162,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
   const signOut = async () => {
-    if (!(await confirmSignOut(client, modal, (e) => void message.error(e instanceof Error ? e.message : 'Could not clock out.')))) return;
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     activeAgency.clear();
     client.clear();
@@ -185,18 +195,17 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const own = meta.agency.branding;
   const brand = {
     to: '/', label: `${brandName} home`,
-    full: <>{own.logoUrl && <img src={own.logoUrl} alt="" />}{own.appName || own.logoUrl ? <span>{brandName}</span> : <BrandLogo tone="auto" />}</>,
-    mark: own.logoUrl ? <img src={own.logoUrl} alt="" /> : <BrandMark />,
-    place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : <div><span>{meta.agency.name}</span></div>,
+    full: own.logoUrl ? <><span className="ss-own-logo"><img src={own.logoUrl} alt={own.appName ? '' : meta.agency.name} /></span>{own.appName && <span>{own.appName}</span>}</> : own.appName ? <span>{own.appName}</span> : <BrandLogo tone="auto" />,
+    mark: own.logoUrl ? <span className="ss-own-logo"><img src={own.logoUrl} alt="" /></span> : <BrandMark />,
+    place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : own.logoUrl && own.logoNamed && !own.appName ? undefined : <div><span>{meta.agency.name}</span></div>,
   };
 
   return (
     <Frame
-      mainId="ss-main" menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<RunBar />} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}
-          {can('feature.time_clock') && <ClockButton mobile={false} />}
           <HelpButton named />
           {admin && where.kind !== 'admin' && <Link to="/admin"><Button icon={<Icon name="admin" />}>Admin</Button></Link>}
           <Link to="/settings/profile"><Button icon={<Icon name="settings" />}>Settings</Button></Link>
@@ -204,11 +213,11 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       )}
       tools={(
         <>
-          {!phone && can('feature.time_clock') && <ClockButton mobile={false} />}
+          {can('feature.time_clock') && <ClockButton narrow={phone} />}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
-          {!phone && admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<Icon name="admin" size={20} />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}
-          {!phone && <Tooltip title="Settings"><Link to="/settings/profile"><Button type="text" icon={<Icon name="settings" size={20} />} aria-label="Settings" className={where.kind === 'settings' ? 'is-active' : undefined} /></Link></Tooltip>}
+          {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
+          {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
           <Notifications />
           <Dropdown trigger={['click']} menu={accountMenu}>
             <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label="Account"><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Button></Tooltip>
@@ -220,13 +229,13 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           <AppearanceContext.Provider value={{ appearance, setAppearance, compact, setCompact }}>
           <RouteBoundary>
           <Suspense fallback={<div className="ss-center-block"><Spin /></div>}>
-            <Routes>
+            {closed.has(location.pathname) ? <Page><Nothing title="Your role does not include this page" action={<Link to="/"><Button>Go to Home</Button></Link>}>An administrator can change what your role may see.</Nothing></Page> : <Routes>
               <Route index element={<HomePage />} />
               {moduleRoutes().map((route) => <Route key={route.path} path={route.path} element={<route.element />} />)}
               <Route path="o/:object" element={<ObjectRoute />} />
               <Route path="o/:object/:id" element={<RecordPage />} />
               <Route path="*" element={<Result status="404" title="Page not found" extra={<Link to="/"><Button type="primary">Home</Button></Link>} />} />
-            </Routes>
+            </Routes>}
           </Suspense>
           </RouteBoundary>
           </AppearanceContext.Provider>

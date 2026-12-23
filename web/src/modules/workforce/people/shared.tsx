@@ -1,22 +1,16 @@
 // Shared by the Staff screens: the page frame, the data calls and the labels for states.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Avatar, Tag, Typography } from 'antd';
+import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { initials } from '../../../lib/format';
 import '../../../styles/workforce.css';
+import { toneOf } from '../../../ui/tone';
+import { Status, Head, Page } from '../../../ui/Page';
 
-export function StaffPageFrame({ title, actions, children, tag }: { title: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
-  return (
-    <div className="ss-page wf-page">
-      <header className="ss-page-head">
-        <Typography.Title level={3} className="ss-page-title">{title} {tag}</Typography.Title>
-        {actions && <div className="wf-head-actions">{actions}</div>}
-      </header>
-      {children}
-    </div>
-  );
+export function StaffPageFrame({ title, about, actions, children, tag }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
+  return <Page className="wf-page"><Head title={title} status={tag} about={about} actions={actions} />{children}</Page>;
 }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
@@ -30,7 +24,7 @@ export interface Person {
   preferred_name: string | null; legal_name: string | null; job_title: string | null; department: string | null; site_id: string | null; employment_type: string | null; status: string | null; start_date: string | null; end_date: string | null;
   supervisor_id: string | null; supervisor_name?: string | null; can_supervise: boolean; credential_suffix: string | null; npi: string | null; languages: string[]; specialties: string[]; populations: string[];
   work_phone: string | null; work_email: string | null; photo_url: string | null; caseload_capacity: number | null; program_ids: string[]; availability_note: string | null; about: string | null; pronouns: string | null;
-  caseload?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
+  caseload?: number; caseload_backup?: number; direct_reports?: number; is_external?: boolean; external_organization?: string | null; staff_classification?: string | null;
 }
 
 /** One status per person: whether they may sign in comes first, then where they are in their employment. */
@@ -39,13 +33,14 @@ export const statusOf = (p: Pick<Person, 'account_status' | 'status'>) => (p.acc
 export const STATUS: Record<string, { label: string; color?: string }> = {
   active: { label: 'Active', color: 'green' }, invited: { label: 'Invited', color: 'blue' }, onboarding: { label: 'Onboarding', color: 'blue' }, on_leave: { label: 'On leave', color: 'gold' }, offboarding: { label: 'Offboarding', color: 'orange' }, former: { label: 'Inactive' },
 };
-export const StatusTag = ({ status }: { status: string | null | undefined }) => { const s = STATUS[status ?? 'active'] ?? { label: status ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
+export const StatusTag = ({ status }: { status: string | null | undefined }) => { const s = STATUS[status ?? 'active'] ?? { label: status ?? '' }; return <Status tone={toneOf(s.color)}>{s.label}</Status>; };
 
 export const CREDENTIAL_STATE: Record<string, { label: string; color?: string }> = {
   expired: { label: 'Expired', color: 'red' }, due_30: { label: 'Expires within 30 days', color: 'volcano' }, due_60: { label: 'Expires within 60 days', color: 'orange' }, due_90: { label: 'Expires within 90 days', color: 'gold' },
+  missing_expiry: { label: 'Expiration date missing', color: 'orange' }, not_verified: { label: 'Not verified', color: 'orange' }, missing_type: { label: 'License type missing', color: 'orange' }, missing_standing: { label: 'Standing missing', color: 'orange' },
   missing_evidence: { label: 'Missing proof', color: 'magenta' }, pending_verification: { label: 'Pending verification', color: 'blue' }, current: { label: 'Current', color: 'green' }, no_expiry: { label: 'No expiration', color: 'green' },
 };
-export const CredentialTag = ({ state }: { state: string | null | undefined }) => { const s = CREDENTIAL_STATE[state ?? ''] ?? { label: state ?? '' }; return <Tag color={s.color} variant="filled">{s.label}</Tag>; };
+export const CredentialTag = ({ state }: { state: string | null | undefined }) => { const s = CREDENTIAL_STATE[state ?? ''] ?? { label: state ?? '' }; return <Status tone={toneOf(s.color)}>{s.label}</Status>; };
 
 export function PersonCell({ person, sub, own }: { own?: boolean; person: { user_id: string; name: string; image?: string | null; photo_url?: string | null; credential_suffix?: string | null }; sub?: ReactNode }) {
   return (

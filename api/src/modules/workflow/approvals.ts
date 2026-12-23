@@ -14,8 +14,13 @@ import { allObjects, getObject } from '../../platform/registry.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { executeActions, supervisorOf, type ActionEnv } from './actions.js';
 import { dateInZone } from './calendar.js';
+import { actionWords, assigneeWords, type Said } from './describe.js';
+import { recordScope } from './scope.js';
+import { conditionWords, fieldName, typeName, valueName } from './words.js';
+import { recordSetupChange } from '../../platform/setup-history.js';
 import { evaluate, explain, type Scope } from './conditions.js';
 import { agencyPeople, agencySetup, notify, SYSTEM_USER_ID, systemCtxFor } from './store.js';
+import { templateProblems } from './messages.js';
 import { approvalBodySchema, messageProblems, type Action, type ApprovalBody, type ApproverRule } from './types.js';
 
 export interface ProcessRow { id: string; agency_id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body: ApprovalBody & { gate?: Gate }; created_at: Date; updated_at: Date }
@@ -56,17 +61,17 @@ export function checkProcess(object: string, raw: unknown, gate?: Gate | null): 
   if (!def) throw badRequest('Choose the record type this approval is for.');
   const body = approvalBodySchema.parse(raw) as ApprovalBody; const missing = messageProblems([...(body.onSubmit ?? []), ...(body.onApprove ?? []), ...(body.onReject ?? [])])[0]; if (missing) throw badRequest(missing);
   const fields = new Set([...def.fields.map((f) => f.key), 'owner_id']);
-  for (const field of body.lockFields) if (field !== '*' && !fields.has(field)) throw badRequest(`${def.label} has no field "${field}" to lock.`);
-  if (gate && !fields.has(gate.field)) throw badRequest(`${def.label} has no field "${gate.field}".`);
+  for (const field of body.lockFields) if (field !== '*' && !fields.has(field)) throw badRequest(`A field that this approval locks no longer exists on ${def.plural.toLowerCase()}. Choose the fields again.`);
+  if (gate && !fields.has(gate.field)) throw badRequest(`The field that needs an approval no longer exists on ${def.plural.toLowerCase()}. Choose it again.`);
   return gate ? { ...body, gate } : body;
 }
 
 export async function saveProcess(ctx: Ctx, id: string | null, input: { key?: string; name: string; description?: string | null; object: string; enabled?: boolean; body: unknown; gate?: Gate | null }): Promise<ProcessRow> {
-  const body = checkProcess(input.object, input.body, input.gate);
+  const body = checkProcess(input.object, input.body, input.gate); const wording = (await templateProblems(ctx.agency.id, input.object, [...(body.onSubmit ?? []), ...(body.onApprove ?? []), ...(body.onReject ?? [])]))[0]; if (wording) throw badRequest(wording);
   const at = now();
-  let row: ProcessRow | undefined;
+  let row: ProcessRow | undefined; let before: Said | null = null;
   if (id) {
-    const current = await getProcess(ctx.agency.id, id);
+    const current = await getProcess(ctx.agency.id, id); before = await processStates(current);
     [row] = await query<ProcessRow>(`update approval_process set name = $3, description = $4, enabled = $5, body = $6, updated_at = $7, updated_by = $8 where agency_id = $1 and id = $2 returning *`, [ctx.agency.id, current.id, input.name, input.description ?? null, input.enabled ?? current.enabled, JSON.stringify(body), at, ctx.user.id]);
   } else {
     const key = (input.key ?? input.name).toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 60);
@@ -77,8 +82,33 @@ export async function saveProcess(ctx: Ctx, id: string | null, input: { key?: st
   }
   forgetProcesses(ctx.agency.id);
   wrap(input.object);
+  await recordSetupChange(ctx, { kind: 'approval', item: row!.id, label: row!.name, before, after: await processStates(row!) });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'approval_process', recordId: row!.id, recordLabel: row!.name, summary: `${id ? 'Changed' : 'Created'} the approval process ${row!.name}`, ip: ctx.ip });
   return row!;
+}
+
+/** An approval as its screen says it, for the setup history (PROG-029). */
+async function processStates(p: ProcessRow): Promise<Said> {
+  const told = { agencyId: p.agency_id, object: p.object }; const { body } = p; const gate = body.gate;
+  const who = async (rule: ApproverRule): Promise<string> => {
+    switch (rule.type) {
+      case 'agency_role': return `everyone with the role ${(await query<{ name: string }>(`select name from role where agency_id = $1 and key = $2`, [p.agency_id, rule.roleKey]))[0]?.name ?? 'that no longer exists'}`;
+      case 'user': return assigneeWords(told, rule);
+      case 'supervisor_of_submitter': return 'the supervisor of the person who asks';
+      case 'supervisor_of_owner': return 'the supervisor of the record’s owner';
+      case 'record_field': return `the person in “${await fieldName(p.agency_id, p.object, rule.field)}”`;
+      case 'team_lead': return 'the lead of the team of the person who asks';
+    }
+  };
+  const steps = Object.fromEntries(await Promise.all(body.steps.map(async (s, i) => [`Step ${i + 1}`, `${s.label}: ${await who(s.approver)}`] as const)));
+  const then = async (actions: Action[] | undefined) => (await Promise.all((actions ?? []).map((a) => actionWords(told, a)))).join('. ');
+  return {
+    Name: p.name, Description: p.description ?? '', 'Record type': await typeName(p.agency_id, p.object), ...steps,
+    'Can be asked for when': await conditionWords(p.agency_id, p.object, body.entry), 'Approving one’s own request': body.noSelfApproval ? 'No' : 'Allowed',
+    'Locked while it waits': body.lockFields.includes('*') ? 'The whole record' : (await Promise.all(body.lockFields.map((f) => fieldName(p.agency_id, p.object, f)))).join(', '),
+    'Needed before': gate ? `${await fieldName(p.agency_id, p.object, gate.field)} can be ${await valueName(p.agency_id, p.object, gate.field, gate.values)}` : '',
+    'When somebody asks': await then(body.onSubmit), 'When it is approved': await then(body.onApprove), 'When it is rejected': await then(body.onReject), On: p.enabled ? 'Yes' : 'No',
+  };
 }
 
 // ---------- Who approves ----------
@@ -118,9 +148,9 @@ async function runProcessActions(process: ProcessRow, actions: Action[] | undefi
   if (!actions?.length) return;
   const system = systemCtxFor(ctx.agency);
   const setup = await agencySetup(ctx.agency.id);
-  const scope: Scope = { record, related: {}, vars };
+  const { scope: read, relatedObjects } = await recordScope(system, process.object, record, actions); const scope: Scope = { ...read, vars: { ...read.vars, ...vars } };
   const env: ActionEnv = {
-    ctx: system, object: process.object, record: { ...record }, scope, options: { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t) => relativeRange(t, ctx.agency.timezone), me: actorId }, calendar: setup.calendar,
+    ctx: system, object: process.object, record: { ...record }, scope, relatedObjects, options: { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t) => relativeRange(t, ctx.agency.timezone), me: actorId }, calendar: setup.calendar,
     timezone: ctx.agency.timezone, triggeringUserId: actorId, source: { kind: 'approval', key: `approval:${process.id}`, label: `Approval “${process.name}”` },
   };
   const outcome = await executeActions(actions.filter((a) => a.type !== 'wait'), env);
@@ -133,8 +163,9 @@ export async function submitForApproval(ctx: Ctx, processKey: string, recordId: 
   if (!ctx.can(`${process.object}.edit`)) throw forbidden();
   const record = await getRecord(ctx, process.object, recordId);
   const options = { today: dateInZone(now(), ctx.agency.timezone), relativeRange: (t: string) => relativeRange(t, ctx.agency.timezone), me: ctx.user.id };
-  if (process.body.entry && !evaluate(process.body.entry, { record }, options)) {
-    const failing = explain(process.body.entry, { record }, options).filter((c) => !c.passed).map((c) => getObject(process.object)?.fields.find((f) => f.key === c.field)?.label ?? c.field);
+  const { scope } = await recordScope(systemCtxFor(ctx.agency), process.object, record, process.body.entry);
+  if (process.body.entry && !evaluate(process.body.entry, scope, options)) {
+    const failing = [...new Set(await Promise.all(explain(process.body.entry, scope, options).filter((c) => !c.passed).map((c) => fieldName(ctx.agency.id, process.object, c.field))))];
     throw badRequest(`This record cannot be submitted yet. Check: ${failing.join(', ')}.`);
   }
   const steps: RequestStep[] = [];

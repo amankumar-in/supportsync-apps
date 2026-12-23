@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
@@ -32,6 +32,8 @@ export interface ConsentForm {
 
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const textsOf = (entries: Entry[]): Texts => Object.fromEntries(entries.map((e) => [e.key, e.text]));
+/** A form from before the check question was taken out still holds its words. Nobody is asked for them any more. */
+const needed = <T extends { key: string }>(entries: T[]) => entries.filter((e) => !e.key.startsWith('check_'));
 /** A blank the agency still has to fill, written in capitals between square brackets. */
 export const blanksIn = (texts: Texts): string[] => [...new Set(Object.values(texts).flatMap((t) => t.match(/\[[\p{Lu}][^\]\p{Ll}]{2,}\]/gu) ?? []))];
 
@@ -100,7 +102,7 @@ export const draftAllowed = (agency: Pick<AgencyRow, 'settings'>, member: { firs
 export function wordingProblem(form: ConsentForm, language: FormLanguage, draftOk: boolean): string | null {
   const w = form.wording[language];
   if (!form.active) return `${form.name} is not in use.`;
-  if (w.status === 'missing' || form.entries.some((e) => !w.texts[e.key]?.trim())) return language === 'english' ? `${form.name} has no text.` : `${form.name} has no Spanish translation.`;
+  if (w.status === 'missing' || needed(form.entries).some((e) => !w.texts[e.key]?.trim())) return language === 'english' ? `${form.name} has no text.` : `${form.name} has no Spanish translation.`;
   const blanks = blanksIn(w.texts);
   if (blanks.length) return `${form.name} still has blanks to fill: ${blanks.join(', ')}.`;
   if (w.status !== 'approved' && !draftOk) return language === 'english' ? `The wording of ${form.name} is not approved.` : `The Spanish translation of ${form.name} is not approved.`;
@@ -128,7 +130,7 @@ export async function addStarterForms(ctx: Ctx): Promise<{ added: string[] }> {
   for (const s of STARTER_FORMS) {
     if (have.has(s.name)) continue;
     const saved = await createRecord(ctx, 'document_template', {
-      name: s.name, kind: 'signable', status: 'active', category: s.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: s.consent_type === 'release_of_information' ? 14 : 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means, check_question: s.check_question ?? null, check_options: s.check_options ?? null, check_answer: s.check_answer ?? null,
+      name: s.name, kind: 'signable', status: 'active', category: s.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: s.consent_type === 'release_of_information' ? 14 : 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means,
       verbal_allowed: Boolean(s.verbal_script), verbal_script: s.verbal_script ?? null, consent_type: s.consent_type, valid_months: s.valid_months ?? null, questions: s.questions ?? null, wording_source: s.source,
     }, { system: true });
     if (s.spanish) await writeText(ctx, saved.id, 'spanish', s.spanish, { source: 'starter', publication: OURS });
@@ -160,7 +162,7 @@ export async function saveForm(ctx: Ctx, input: FormInput) {
   const allowed = /^(agency|member)\.[a-z_]+$|^today$/; const wrong = fieldsUsed(input.body).filter((f) => !allowed.test(f));
   if (wrong.length) throw fieldError('body', `Unknown merge field: ${wrong.join(', ')}.`);
   const { form_key, in_use, ...values } = input;
-  const patch = { ...values, valid_months: input.valid_months ?? null, questions: input.questions?.length ? checkQuestions(input.questions) : null, check_question: input.check_question || null, check_options: input.check_question ? input.check_options ?? null : null, check_answer: input.check_question ? input.check_answer ?? null : null, status: in_use === false ? 'draft' : 'active' };
+  const patch = { ...values, valid_months: input.valid_months ?? null, questions: input.questions?.length ? checkQuestions(input.questions) : null, status: in_use === false ? 'draft' : 'active' };
   const saved = form_key
     ? await updateRecord(ctx, 'document_template', (await getForm(ctx.agency.id, form_key)).template_id!, patch, { system: true })
     : await createRecord(ctx, 'document_template', { ...patch, kind: 'signable', category: input.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: input.consent_type === 'release_of_information' ? 14 : 12 }, { system: true });
@@ -190,14 +192,14 @@ export async function approveWording(ctx: Ctx, input: ApproveInput) {
   const form = await getForm(ctx.agency.id, input.form_key); const w = form.wording[input.language];
   if (form.state && input.language === 'english') throw badRequest('The state’s English text needs no approval.');
   if (input.approved_on > todayOf(ctx)) throw fieldError('approved_on', 'The approval date cannot be in the future.');
-  const missing = form.entries.filter((e) => !w.texts[e.key]?.trim());
+  const missing = needed(form.entries).filter((e) => !w.texts[e.key]?.trim());
   if (missing.length) throw fieldError(`texts.${missing[0]!.key}`, `${missing[0]!.label} is required.`);
   const blanks = blanksIn(w.texts); if (blanks.length) throw fieldError('texts.body', `Fill in ${blanks.join(', ')} before approving.`);
   // The same rules as any other document to sign (documents/signable.ts). The agreement to electronic records is not itself signed.
   if (!form.state && form.consent_type !== 'electronic_records') {
     const facts = { title: form.name, body: w.texts.body, summary: w.texts.summary, what_it_means: w.texts.what_it_means, check_question: w.texts.check_question, check_options: Object.keys(w.texts).filter((k) => k.startsWith('check_option_')).map((k) => w.texts[k]), check_answer: form.check_answer === null ? null : w.texts[`check_option_${form.check_answer}`], font_size: form.font_size ?? 11, release: false, questions: form.questions };
     const missing = signableMissing(facts);
-    if (missing.length) throw fieldError(missing[0] === 'Comprehension question' || missing[0] === 'Correct answer' ? 'check_question' : missing[0] === 'Summary' ? 'summary' : 'what_it_means', `Add ${missing.join(', ')} before approving.`);
+    if (missing.length) throw fieldError(missing[0] === 'Summary' ? 'summary' : 'what_it_means', `Add ${missing.join(', ')} before approving.`);
   }
   if (input.language !== 'english') {
     if (w.source === 'publisher' ? !w.publication : !w.translator_name || !w.translator_qualification) throw fieldError(w.source === 'publisher' ? 'publication' : 'translator_name', w.source === 'publisher' ? 'Publication is required.' : 'Translator and qualification are required.');
@@ -209,4 +211,23 @@ export async function approveWording(ctx: Ctx, input: ApproveInput) {
   [ctx.agency.id, form.key, input.language, input.approved_by, input.approved_on, approved, ctx.user.id, now()]);
   await log(ctx, form, 'approve', `${input.language === 'english' ? 'Wording' : 'Spanish translation'} approved by ${input.approved_by} on ${input.approved_on}`);
   return viewForm(ctx, form.key);
+}
+
+/** The member website was called an app in the starter wording of the electronic records agreement. It is a name, not a new
+ *  term: agencies that have the old words get the new name, what was approved stays approved and earlier agreements stand. */
+const OLD_NAMES: Array<[string, string]> = [['in the member app under Consents', 'in the member website under Consents'], ['en la aplicación para miembros, en Consentimientos', 'en el sitio web para miembros, en Consentimientos']];
+export async function renameMemberWebsite(): Promise<void> {
+  const renamed = (text: string) => OLD_NAMES.reduce((out, [from, to]) => out.replaceAll(from, to), text);
+  const rows = await query<{ agency_id: string; id: string }>(`select t.agency_id, t.id from o_document_template t where t.consent_type = 'electronic_records' and (position($1 in t.body) > 0 or exists (select 1 from consent_text c where c.agency_id = t.agency_id and c.form_key = t.id::text and position($2 in c.texts::text) > 0))`, [OLD_NAMES[0]![0], OLD_NAMES[1]![0]]);
+  for (const row of rows) {
+    const before = await getForm(row.agency_id, row.id).catch(ifMissing(null));
+    await query(`update o_document_template set body = replace(body, $3, $4) where agency_id = $1 and id = $2`, [row.agency_id, row.id, OLD_NAMES[0]![0], OLD_NAMES[0]![1]]);
+    const [spanish] = await query<{ texts: Texts; approved_hash: string | null }>(`select texts, approved_hash from consent_text where agency_id = $1 and form_key = $2 and language = 'spanish'`, [row.agency_id, row.id]);
+    if (spanish) await query(`update consent_text set texts = $3 where agency_id = $1 and form_key = $2 and language = 'spanish'`, [row.agency_id, row.id, JSON.stringify(Object.fromEntries(Object.entries(spanish.texts).map(([k, v]) => [k, renamed(v)])))]);
+    const after = await getForm(row.agency_id, row.id).catch(ifMissing(null));
+    for (const language of FORM_LANGUAGES) {
+      if (before?.wording[language].status !== 'approved' || !after) continue;
+      await query(`update consent_text set approved_hash = $4 where agency_id = $1 and form_key = $2 and language = $3`, [row.agency_id, row.id, language, approvalHash(textsOf(after.entries), language === 'english' ? null : after.wording[language].texts)]);
+    }
+  }
 }

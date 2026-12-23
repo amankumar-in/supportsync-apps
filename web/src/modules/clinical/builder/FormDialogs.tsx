@@ -3,9 +3,9 @@ import { Icon } from '../../../ui/Icon';
 import { Alert, App, Button, Form, Input, Modal, Select, Typography, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { useMeta } from '../../../lib/meta';
-import { cPost, errorText, type FormDetail, type FormRow } from '../api';
+import { cPost, errorText, useClinical, type FormDetail, type FormRow } from '../api';
 import { checkDefinition, tr, type FormDefinition } from '../forms-eval';
-import { toKey } from './defs';
+import { toKey, uniqueKey } from './defs';
 
 
 function readDefinition(source: string): { definition?: FormDefinition; problems: string[] } {
@@ -24,30 +24,35 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
   const { picklist } = useMeta();
   const categories = (picklist('form_category')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const [form] = Form.useForm();
-  const [keyEdited, setKeyEdited] = useState(false);
   const [source, setSource] = useState('');
   const [saving, setSaving] = useState(false);
   const category = Form.useWatch('category', form);
+  // A form's key is for files and reports. It is made from the name, and no one is asked for it.
+  const existing = useClinical<{ forms: FormRow[] }>(['forms', 'keys'], open ? '/forms' : null);
   const read = importing ? readDefinition(source) : { problems: [] as string[] };
   useEffect(() => {
     if (!open) return;
-    setKeyEdited(false); setSource('');
+    setSource('');
     form.resetFields();
-    form.setFieldsValue(copyFrom ? { name: `${copyFrom.name} (copy)`, key: toKey(`${copyFrom.key}_custom`, 'form'), category: copyFrom.category, note_types: copyFrom.note_types ?? [] } : { category: defaultCategory ?? 'other', note_types: [] });
+    form.setFieldsValue(copyFrom ? { name: `${copyFrom.name} (copy)`, category: copyFrom.category, note_types: copyFrom.note_types ?? [] } : { category: defaultCategory ?? 'other', note_types: [] });
   }, [open, copyFrom, defaultCategory, form]);
   const loadSource = (value: string) => {
     setSource(value);
     const { definition } = readDefinition(value);
-    if (definition && !form.getFieldValue('name')) { const name = tr(definition.title); form.setFieldsValue({ name, key: toKey(definition.key || name, 'form') }); }
+    if (definition && !form.getFieldValue('name')) form.setFieldsValue({ name: tr(definition.title) });
   };
-  const submit = async (values: { name: string; key: string; category: string; description?: string; note_types?: string[] }) => {
+  const submit = async (values: { name: string; category: string; description?: string; note_types?: string[] }) => {
     if (importing && (!read.definition || read.problems.length)) return;
     setSaving(true);
     try {
-      const detail = await cPost<FormDetail>('/forms', {
-        key: values.key, name: values.name, category: values.category, description: values.description || undefined, note_types: values.category === 'note_template' ? values.note_types ?? [] : [],
-        ...(copyFrom ? { copyFromId: copyFrom.id } : {}), ...(importing && read.definition ? { definition: { ...read.definition, key: values.key, title: values.name } } : {}),
+      // A name already taken gets a number; a key held by something no longer listed gets a time stamp.
+      const taken = (existing.data?.forms ?? []).map((f) => f.key);
+      const make = (key: string) => cPost<FormDetail>('/forms', {
+        key, name: values.name, category: values.category, description: values.description || undefined, note_types: values.category === 'note_template' ? values.note_types ?? [] : [],
+        ...(copyFrom ? { copyFromId: copyFrom.id } : {}), ...(importing && read.definition ? { definition: { ...read.definition, key, title: values.name } } : {}),
       });
+      const first = uniqueKey(toKey(values.name, 'form').slice(0, 52), taken);
+      const detail = await make(first).catch((e: unknown) => { if (!/key|already/i.test(errorText(e))) throw e; return make(`${first.slice(0, 48)}_${Date.now().toString(36)}`); });
       message.success(copyFrom ? 'Form cloned' : 'Form created');
       onCreated(detail);
     } catch (e) { message.error(errorText(e)); }
@@ -60,15 +65,11 @@ export function NewFormModal({ open, onClose, onCreated, copyFrom, importing, de
         {importing && (
           <Form.Item label="Form file" required help={read.definition && !read.problems.length ? `${tr(read.definition.title)} · ${read.definition.pages.reduce((n, p) => n + p.sections.reduce((m, s) => m + s.fields.length, 0), 0)} questions` : undefined}>
             <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(loadSource); return false; }}><Button icon={<Icon name="upload" />}>Select file</Button></Upload>
-            <Input.TextArea className="clb-gap-top clb-mono" aria-label="File contents" rows={5} placeholder="Paste file contents" value={source} onChange={(e) => loadSource(e.target.value)} />
             {read.problems.length > 0 && <Alert type="error" showIcon className="clb-gap-top" title="File cannot be imported" description={<ul className="clb-list">{read.problems.slice(0, 6).map((p) => <li key={p}>{p}</li>)}</ul>} />}
           </Form.Item>
         )}
         <Form.Item name="name" label="Form name" rules={[{ required: true, message: 'Form name is required.' }]}>
-          <Input autoFocus={!importing} maxLength={120} onChange={(e) => { if (!keyEdited) form.setFieldsValue({ key: toKey(e.target.value, 'form') }); }} />
-        </Form.Item>
-        <Form.Item name="key" label="Form key" extra="Lowercase letters, numbers, and underscores. Locked after publishing." rules={[{ required: true, message: 'Form key is required.' }, { pattern: /^[a-z][a-z0-9_]*$/, message: 'Enter a key that starts with a letter, using lowercase letters, numbers, and underscores.' }]}>
-          <Input maxLength={60} className="clb-mono" onChange={() => setKeyEdited(true)} />
+          <Input autoFocus={!importing} maxLength={120} />
         </Form.Item>
         <Form.Item name="category" label="Category" rules={[{ required: true }]}><Select options={categories} /></Form.Item>
         {category === 'note_template' && (
@@ -129,7 +130,6 @@ export function LoadWordingModal({ form, onClose, onDone }: { form: FormRow | nu
       <div className="cl-stack-sm">
         <Typography.Paragraph>Questions, order, answer values, and scoring must match the exported form. Only the wording may differ.</Typography.Paragraph>
         <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(setSource); return false; }}><Button icon={<Icon name="upload" />}>Select file</Button></Upload>
-        <Input.TextArea className="clb-mono" aria-label="File contents" rows={6} placeholder="Paste file contents" value={source} onChange={(e) => setSource(e.target.value)} />
         {source && !read.definition && <Alert type="error" showIcon title={read.problems[0] ?? 'File cannot be read.'} />}
       </div>
     </Modal>

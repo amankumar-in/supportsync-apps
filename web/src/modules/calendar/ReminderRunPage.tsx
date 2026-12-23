@@ -54,14 +54,15 @@ function ReminderRun() {
   const shared = useScheduleSets();
   const sets = (shared.data?.sets ?? []).filter((x) => x.staff_ids.length > 0);
   const lines = list.data?.lines ?? [];
-  const ready = lines.filter((l) => l.state === 'ready').map((l) => l.instance_id);
+  const ready = lines.filter((l) => l.state === 'ready' || l.state === 'staff_assisted').map((l) => l.instance_id);
   const picked = chosen === null ? ready : chosen.filter((id) => ready.includes(id));
   const pick = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen(null); };
   const send = async () => {
     setSending(true);
     try {
-      const r = await act<{ sent: number; not_sent: number }>('send_reminder_run', { ...criteria, instance_ids: picked });
+      const r = await act<{ sent: number; not_sent: number; tasks: number }>('send_reminder_run', { ...criteria, instance_ids: picked });
       if (r.sent) void message.success(`${r.sent} ${r.sent === 1 ? 'reminder' : 'reminders'} sent`);
+      if (r.tasks) void message.info(`${r.tasks} ${r.tasks === 1 ? 'task' : 'tasks'} to tell a member`);
       if (r.not_sent) void message.warning(`${r.not_sent} not sent. The list shows why.`);
       setChosen(null); refresh(); void list.refetch();
     } catch (e) { void message.error(errorText(e)); } finally { setSending(false); }
@@ -106,7 +107,7 @@ function ReminderRun() {
         <>
           <Typography.Paragraph type="secondary">{[`${lines.length} ${lines.length === 1 ? 'appointment' : 'appointments'}`, `${ready.length} to remind`, answered('confirmed') && `${answered('confirmed')} confirmed`, answered('waiting') && `${answered('waiting')} not answered`, answered('cancelled') + answered('cannot_come') && `${answered('cancelled') + answered('cannot_come')} can’t come`].filter(Boolean).join(' · ')}</Typography.Paragraph>
           <DataTable<Line> rowKey="instance_id" size="middle" dataSource={lines} columns={columns} pagination={lines.length > 100 ? { pageSize: 100, showSizeChanger: false } : false} opens={{ run: (l) => void open(l) }} scroll={{ x: 1090 }}
-            rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setChosen(keys as string[]), getCheckboxProps: (l) => ({ disabled: l.state !== 'ready' }) }} />
+            rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setChosen(keys as string[]), getCheckboxProps: (l) => ({ disabled: l.state !== 'ready' && l.state !== 'staff_assisted' }) }} />
         </>
       )}
     </CalPage>

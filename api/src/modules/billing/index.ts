@@ -2,6 +2,7 @@
 // billable note is signed its charge is created, and held charges are checked again when the fact
 // that blocked them changes.
 import { moduleOn } from '../platform-console/holdings.js';
+import { inAgency } from '../../db/scope.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { onBillingRecordEvent } from './lines.js';
 import './agency-checks.js';
@@ -25,18 +26,16 @@ export function startBilling(): void {
 
 async function runBillingJobs(): Promise<void> {
   try {
-    const { transaction, query } = await import('../../db/client.js');
+    const { query } = await import('../../db/client.js'); const { onOneServer } = await import('../../db/locks.js');
     const { systemCtx } = await import('../workflow/store.js');
     const { runScheduledUnbilledEligibility } = await import('./eligibility-batch.js');
-    await transaction(async (q) => {
-      const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [81611]);
-      if (!got?.ok) return;
+    await onOneServer('billing', async () => {
       const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off' and ${moduleOn('id', 'eligibility')}`);
-      for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
+      for (const a of agencies) await inAgency(a.id, async () => runScheduledUnbilledEligibility(await systemCtx(a.id)));
       const { runChargeUpkeep } = await import('./charge-work.js');
-      for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await runChargeUpkeep(await systemCtx(a.id)).catch((e: Error) => console.error('Charge upkeep failed', a.id, e.message));
+      for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => runChargeUpkeep(await systemCtx(a.id))).catch((e: Error) => console.error('Charge upkeep failed', a.id, e.message));
       const { runStatusChecks } = await import('./status-inquiry.js');
-      for (const a of await query<{ id: string }>(`select id from agency where (settings->'billing'->>'statusCheckAfterDays') is not null and ${moduleOn('id', 'billing')}`)) await runStatusChecks(await systemCtx(a.id)).catch((e: Error) => console.error('Claim status checks failed', a.id, e.message));
+      for (const a of await query<{ id: string }>(`select id from agency where (settings->'billing'->>'statusCheckAfterDays') is not null and ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => runStatusChecks(await systemCtx(a.id))).catch((e: Error) => console.error('Claim status checks failed', a.id, e.message));
       // Last days on follow-up items, late payers and overpayments close to their return date.
       await (await import('./denials.js')).runAlertsEverywhere();
     });

@@ -74,6 +74,8 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const [dialog, setDialog] = useState<Dialog>(null);
   const [invite, setInvite] = useState<string | null>(null);
   const [form] = Form.useForm();
+  // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
+  const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const reasonNeeded = Boolean((kind && kind !== d.info.kind) || (d.info.baaReference && baa !== undefined && !baa.trim()));
   const path = `/api/console/agencies/${d.agency.id}`;
   const kindName = options?.kinds.find((k) => k.value === d.info.kind)?.label ?? d.info.kind;
   const open = (next: Dialog) => { clear(); setDialog(next); };
@@ -115,15 +117,15 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
         <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', baaReference: d.info.baaReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : dialog === 'status' ? { status: d.agency.status } : {}}>
           {dialog === 'edit' && <>
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
-            <Form.Item name="kind" label="Type"><Select options={options?.kinds} /></Form.Item>
+            <Form.Item name="kind" label="Type" required><Select options={options?.kinds} /></Form.Item>
             <Form.Item name="orderReference" label="Signed order reference"><Input maxLength={200} /></Form.Item>
             <Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item>
             <Form.Item name="endsOn" label="End date"><DayInput /></Form.Item>
-            <Form.Item name="reason" label="Reason for the change"><Input maxLength={1000} /></Form.Item>
+            <Form.Item name="reason" label="Reason for the change" dependencies={['kind', 'baaReference']} rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
           </>}
-          {dialog === 'status' && <Form.Item name="status" label="Status" extra="Suspended: members’ records, consent, records requests and export keep working. Read-only: everything can be read. Closed: nobody can open the agency."><Select options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} /></Form.Item>}
+          {dialog === 'status' && <Form.Item name="status" label="Status" required extra="Suspended: members’ records, consent, records requests and export keep working. Read-only: everything can be read. Closed: nobody can open the agency."><Select options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} /></Form.Item>}
           {dialog === 'status' && <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>}
-          {dialog === 'reset' && <><Typography.Paragraph>Every record in {d.agency.name} is deleted and replaced with new fictional records.</Typography.Paragraph><Form.Item name="name" label={`Type ${d.agency.name} to confirm`} rules={[{ validator: (_, v) => (v === d.agency.name ? Promise.resolve() : Promise.reject(new Error('The name does not match.'))) }]}><Input autoComplete="off" /></Form.Item></>}
+          {dialog === 'reset' && <><Typography.Paragraph>Every record in {d.agency.name} is deleted and replaced with new fictional records.</Typography.Paragraph><Form.Item name="name" label={`Type ${d.agency.name} to confirm`} required rules={[{ validator: (_, v) => (v === d.agency.name ? Promise.resolve() : Promise.reject(new Error('The name does not match.'))) }]}><Input autoComplete="off" /></Form.Item></>}
         </Form>
       </Modal>
     </>

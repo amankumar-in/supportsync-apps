@@ -49,7 +49,7 @@ defineObject({
   ],
   listColumns: ['name', 'type', 'relationships', 'phone', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'],
   related: [
-    { object: 'contact', field: 'organization_id', label: 'Contacts' },
+    { object: 'contact', field: 'organization_id', label: 'Contacts' }, { object: 'calendar_event', field: 'organization_id', label: 'Meetings' },
     { object: 'opportunity', field: 'organization_id' },
     { object: 'referral', field: 'source_organization_id', label: 'Inbound referrals' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
@@ -85,7 +85,7 @@ defineObject({
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
-  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
+  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
   hooks: { beforeSave: async (ctx, next, existing) => { await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
 });
@@ -111,7 +111,7 @@ defineObject({
     pick('source', 'Source', 'lead_source', { required: true }), text('source_detail', 'Source detail', { placeholder: 'No health details' }),
     ref('campaign_id', 'Campaign', 'campaign'), ref('referred_by_org_id', 'Referring organization', 'organization'), ref('referred_by_contact_id', 'Referring contact', 'contact'),
     multi('interests', 'Interested in', 'lead_interest', { visibleWhen: { field: 'type', in: ['member', null] } }),
-    pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true }),
+    pick('rating', 'Priority', 'priority', { default: 'normal' }), num('score', 'Score', { readOnly: true, offByDefault: true }),
     date('date_of_birth', 'Date of birth', { visibleWhen: { field: 'type', in: ['member', null] } }), text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', visibleWhen: { field: 'type', in: ['member', null] } }), text('health_plan', 'Health plan', { visibleWhen: { field: 'type', in: ['member', null] } }), text('plan_member_id', 'Health plan member ID', { visibleWhen: { field: 'type', in: ['member', null] } }),
     ...address(), pick('county', 'County', 'county_ca'),
     /* Empty means nobody has asked, which is not the same as no. */
@@ -142,6 +142,7 @@ defineObject({
     const me = p(ctx.user.id); const mine = `t.owner_id = ${me} or t.created_by = ${me}`;
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
+  exportNeeds: { permission: 'lead.export_health', when: `t.type is distinct from 'partner'`, message: 'Your role may not export leads with health information. Filter the list to partner leads.' },
   related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'status', 'type', 'rating', 'phone', 'owner_id', 'source', 'created_at', 'interests'],
   hooks: {
@@ -194,7 +195,7 @@ defineObject({
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
-  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
+  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Meetings' }],
   hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'owner_id'],
 });
@@ -207,18 +208,18 @@ defineObject({
     text('name', 'Campaign name', { required: true, searchable: true }),
     pick('type', 'Type', 'campaign_type'), pick('status', 'Status', 'campaign_status', { default: 'planned', required: true }),
     date('start_date', 'Start date'), date('end_date', 'End date'),
-    text('location', 'Location'), text('audience', 'Audience'),
-    money('budget', 'Budget'), money('actual_cost', 'Actual cost'),
-    num('expected_responses', 'Expected responses'),
+    text('location', 'Location'),
+    // Nothing works with these: the campaign's people say who it is for and how they responded. Kept for what was entered.
+    text('audience', 'Audience', { offByDefault: true }), money('budget', 'Budget', { offByDefault: true }), money('actual_cost', 'Actual cost', { offByDefault: true }), num('expected_responses', 'Expected responses', { offByDefault: true }),
     ref('program_id', 'Program', 'program'), ref('partner_org_id', 'Partner organization', 'organization'),
     area('description', 'Description'), area('outcome', 'Outcome'),
   ],
   sections: [
     { key: 'main', label: 'Campaign', columns: 2, fields: ['name', 'type', 'status', 'start_date', 'end_date', 'location', 'audience', 'owner_id'] },
-    { key: 'plan', label: 'Plan and results', columns: 2, fields: ['budget', 'actual_cost', 'expected_responses', 'program_id', 'partner_org_id'] },
+    { key: 'plan', label: 'Partnership', columns: 2, fields: ['budget', 'actual_cost', 'expected_responses', 'program_id', 'partner_org_id'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'outcome'] },
   ],
-  listColumns: ['name', 'type', 'status', 'start_date', 'end_date', 'budget', 'owner_id'],
+  listColumns: ['name', 'type', 'status', 'start_date', 'end_date', 'owner_id'],
   related: [{ object: 'lead', field: 'campaign_id' }, { object: 'opportunity', field: 'campaign_id' }],
 });
 void user;

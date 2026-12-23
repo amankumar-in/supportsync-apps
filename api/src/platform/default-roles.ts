@@ -62,6 +62,9 @@ export const STAFF_SELF_SERVICE = ['supervision_hours', 'time_off_request', 'sta
 const OWN_TIME = ['time_entry.view', 'time_card.view', 'staff_time.view', 'staff_expense.view'];
 const STAFF_ROLES = ['agency_admin', 'supervisor', 'care_manager', 'intake_coordinator', 'clinician', 'nurse', 'prescriber', 'billing_specialist', 'privacy_officer', 'trainee', 'outreach_marketing'];
 
+/** Who exports lists and opens both leads and members exports leads about a person too, unless an admin takes it away. */
+export const exportsHealth = (p: string[]): boolean => ['data.export', 'lead.view', 'member.view'].every((k) => p.includes(k));
+
 export function permissionsFor(template: RoleTemplate): string[] {
   const out = new Set<string>(template.special);
   for (const object of allObjects()) {
@@ -72,6 +75,7 @@ export function permissionsFor(template: RoleTemplate): string[] {
     for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
     if (template.special.includes('data.import') && actionsFor[level].includes('create')) out.add(`${object.key}.import`);
   }
+  if (exportsHealth([...out])) out.add('lead.export_health');
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];
 }

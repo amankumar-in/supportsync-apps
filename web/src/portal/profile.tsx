@@ -46,7 +46,7 @@ export function ProfilePage() {
       {p.checking.length > 0 && <Alert type="info" showIcon title={t.weCheck} />}
       {p.checking.length === 0 && p.declined && <Alert type="warning" showIcon title={t.notChanged(p.declined)} />}
       <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={(v) => void save(v)} className="pt-form"
-        initialValues={{ ...p, phone: p.phone ? formatPhone(p.phone) : null, emergency: p.emergency ? { ...p.emergency, phone: p.emergency.phone ? formatPhone(p.emergency.phone) : null } : {}, same: !p.mailing_street }}>
+        initialValues={{ ...p, phone: p.phone ? formatPhone(p.phone) : null, emergency: p.emergency ? { ...p.emergency, phone: p.emergency.phone ? formatPhone(p.emergency.phone) : null } : {}, same: !p.address_private && !p.mailing_street }}>
         <Card>
           <p><strong>{t.legalName}:</strong> {p.name}<br /><strong>{t.dob}:</strong> {longDate(p.date_of_birth, lang)}</p><p className="pt-quiet">{t.nameChange}</p>
           <Form.Item name="preferred_name" label={t.preferredName}><Input maxLength={80} autoComplete="nickname" /></Form.Item>
@@ -54,8 +54,10 @@ export function ProfilePage() {
           <Form.Item name="phone" label={t.phoneNumber}><Input maxLength={30} inputMode="tel" autoComplete="tel" /></Form.Item>
           <Form.Item name="email" label={t.email} rules={[{ type: 'email', message: t.email }]}><Input maxLength={200} inputMode="email" autoComplete="email" /></Form.Item>
         </Card>
-        <Card title={t.homeAddress}><Address /></Card>
-        <Card title={t.mailingAddress}><Form.Item name="same" valuePropName="checked"><Checkbox>{t.sameAddress}</Checkbox></Form.Item>{!(same ?? !p.mailing_street) && <Address prefix="mailing_" />}</Card>
+        {p.address_private ? <><Card title={t.homeAddress}><p className="pt-quiet">{t.addressPrivate}</p></Card><Card title={t.mailingAddress}><Address prefix="mailing_" /></Card></> : <>
+          <Card title={t.homeAddress}><Address /></Card>
+          <Card title={t.mailingAddress}><Form.Item name="same" valuePropName="checked"><Checkbox>{t.sameAddress}</Checkbox></Form.Item>{!(same ?? !p.mailing_street) && <Address prefix="mailing_" />}</Card>
+        </>}
         <Card title={t.emergencyContact}>
           <div className="pt-fields"><Form.Item name={['emergency', 'first_name']} label={t.firstName} className="is-half"><Input maxLength={80} autoComplete="off" /></Form.Item><Form.Item name={['emergency', 'last_name']} label={t.lastName} className="is-half"><Input maxLength={80} autoComplete="off" /></Form.Item></div>
           <Form.Item name={['emergency', 'relationship']} label={t.relationship}><Select allowClear options={named(p.choices.relationships, t.relationshipNames)} /></Form.Item>

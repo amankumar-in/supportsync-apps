@@ -7,19 +7,24 @@ import { isSystemWrite } from './clinical.js';
 import { area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, url, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import { now } from '../lib/clock.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
-import type { ObjectHooks, RecordRow } from '../platform/types.js';
+import type { FieldDef, ObjectHooks, RecordRow } from '../platform/types.js';
 import { protectedInfoIn } from '../modules/compliance/rules.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // ----- Lists -----
 list('grievance_kind', 'Grievance type', [c('grievance', 'Grievance'), c('appeal', 'Appeal')], true);
-list('grievance_status', 'Grievance status', [c('received', 'Received', 'blue'), c('acknowledged', 'Acknowledged', 'gold'), c('under_review', 'Under review', 'gold'), c('resolved', 'Resolved', 'green'), c('closed', 'Closed', 'default', true)], true);
+list('grievance_status', 'Grievance status', [c('received', 'Received', 'blue'), c('acknowledged', 'Acknowledged', 'gold'), c('under_review', 'Under review', 'gold'), c('with_plan', 'With health plan', 'geekblue'), c('next_level', 'Hearing or outside review', 'purple'), c('resolved', 'Resolved', 'green'), c('closed', 'Closed', 'default', true)], true);
 list('grievance_priority', 'Priority', [c('standard', 'Standard'), c('expedited', 'Expedited', 'red')], true);
 list('grievance_category', 'Grievance category', ['Quality of care', 'Access to services', 'Staff conduct', 'Privacy', 'Discrimination', 'Language or interpreter', 'Disability access', 'Billing', 'Service denied, reduced or ended', 'Facility', 'Other']);
-list('grievance_outcome', 'Outcome', [c('substantiated', 'Substantiated', 'orange'), c('partly_substantiated', 'Partly substantiated', 'gold'), c('not_substantiated', 'Not substantiated'), c('withdrawn', 'Withdrawn'), c('referred', 'Referred to health plan', 'blue'), c('overturned', 'Appeal granted', 'green'), c('upheld', 'Decision upheld')]);
+list('grievance_outcome', 'Outcome', [c('substantiated', 'Substantiated', 'orange'), c('partly_substantiated', 'Partly substantiated', 'gold'), c('not_substantiated', 'Not substantiated'), c('withdrawn', 'Withdrawn'), c('referred', 'Referred to health plan', 'blue'), c('overturned', 'Appeal granted', 'green'), c('partly_overturned', 'Appeal granted in part', 'gold'), c('dismissed', 'Dismissed'), c('upheld', 'Decision upheld')]);
+// Who decides a complaint that a health plan keeps for itself, and the levels after the plan's own decision (42 CFR 438.402, 438.408 and 422.592).
+list('grievance_filer', 'Filed with the health plan by', [c('member', 'The member, with our help'), c('agency', 'The agency, for the member')], true);
+list('appealed_decision', 'Decision appealed', [c('denied', 'Service denied'), c('reduced', 'Service reduced'), c('ended', 'Service ended'), c('payment', 'Payment denied'), c('other', 'Other')], true);
+list('continue_services', 'Continue services during the appeal', [c('asked', 'Asked for'), c('not_asked', 'Not asked for'), c('continuing', 'Services continue', 'green'), c('refused', 'Refused by the health plan', 'orange')], true);
+list('appeal_level', 'Appeal level', [c('health_plan', 'Health plan'), c('state_hearing', 'State hearing'), c('independent_medical_review', 'Independent medical review'), c('medicare_review', 'Medicare independent review')], true);
 list('compliance_method', 'Method', ['Phone call', 'In person', 'Mail', 'Email', 'Fax', { value: 'member_app', label: 'Member website' }, 'Through a helper', 'Other']);
 list('incident_status', 'Incident status', [c('draft', 'Draft'), c('submitted', 'Supervisor review', 'blue'), c('compliance_review', 'Compliance review', 'gold'), c('returned', 'Returned', 'orange'), c('closed', 'Closed', 'default', true)], true);
 list('incident_type', 'Incident type', ['Fall or injury', 'Medical emergency', 'Medication error', 'Death', 'Suicide attempt or self-harm', 'Overdose', 'Assault or threat', 'Abuse, neglect or exploitation', 'Missing member', 'Property loss or damage', 'Vehicle accident', 'Infection or exposure', 'Service interruption', 'Other']);
@@ -27,7 +32,7 @@ list('incident_severity', 'Severity', [c('minor', 'Minor'), c('moderate', 'Moder
 list('incident_place', 'Place', ['Member’s home', 'Agency site', 'Community', 'Vehicle', 'Health care facility', 'Telehealth', 'Other']);
 list('compliance_yes_no', 'Answer', [c('yes', 'Yes'), c('no', 'No'), c('undecided', 'Not decided', 'gold')], true);
 list('privacy_stage', 'Privacy incident status', [c('reported', 'Reported', 'blue'), c('triage', 'Triage', 'gold'), c('contained', 'Contained', 'geekblue'), c('assessment', 'Risk assessment', 'gold'), c('notices', 'Notices', 'orange'), c('review', 'Post-incident review', 'purple'), c('closed', 'Closed', 'default', true)], true);
-list('privacy_category', 'Privacy incident category', ['Sent to the wrong person', 'Seen by the wrong person', 'Lost or stolen device', 'Lost or stolen paper', 'Shared account or password', 'Phishing or malware', 'System outage', 'Vendor incident', 'Improper disposal', 'Attempt, no access', 'Other']);
+list('privacy_category', 'Privacy incident category', ['Sent to the wrong person', 'Seen by the wrong person', 'Shared without consent or other legal basis', 'Lost or stolen device', 'Lost or stolen paper', 'Shared account or password', 'Phishing or malware', 'System outage', 'Vendor incident', 'Improper disposal', 'Attempt, no access', 'Other']);
 list('privacy_severity', 'Severity', [c('1', '1 Critical', 'red'), c('2', '2 High', 'orange'), c('3', '3 Medium', 'gold'), c('4', '4 Low')], true);
 list('privacy_risk', 'Risk level', [c('low', 'Low'), c('medium', 'Medium', 'gold'), c('high', 'High', 'red')], true);
 // 45 CFR 164.402: a breach is presumed unless the risk assessment shows a low probability of compromise, or one of three exceptions applies.
@@ -39,14 +44,22 @@ list('outside_method', 'Method sent', [c('plan_portal', 'Website or portal'), c(
 list('concern_from', 'Reported by', [c('staff', 'Staff'), c('member', 'Member'), c('family', 'Family or helper'), c('outside', 'Someone outside the agency')], true);
 list('grievance_handling', 'Grievances decided by', [c('plan', 'Health plan'), c('agency', 'Agency')], true);
 list('privacy_notice_to', 'Outside notice', [c('hhs', 'Federal regulator (HHS)'), c('ag', 'California Attorney General'), c('state', 'State agency'), c('plan', 'Health plan'), c('owner', 'Owner of the data'), c('media', 'Media'), c('other', 'Other')], true);
-list('records_kind', 'Request type', [c('copies', 'Copies'), c('inspect', 'Inspection'), c('amendment', 'Amendment'), c('accounting', 'Accounting of disclosures')], true);
-list('amendment_decision', 'Amendment decision', [c('accepted', 'Accepted', 'green'), c('denied', 'Denied', 'orange')], true);
+list('records_kind', 'Request type', [c('copies', 'Copies'), c('inspect', 'Inspection'), c('amendment', 'Correction'), c('accounting', 'Accounting of disclosures')], true);
+list('amendment_decision', 'Correction decision', [c('accepted', 'Accepted', 'green'), c('denied', 'Denied', 'orange')], true);
+list('accounting_entry', 'Entry of an accounting', [c('list', 'List it'), c('leave_out', 'Leave it out')], true);
+// The grounds of 45 CFR 164.524(a) and Health and Safety Code 123115(a)(2), named in letters.ts with the words of the letter.
+list('withhold_ground', 'Legal ground', [c('danger', 'Danger to someone’s life or physical safety, 45 CFR 164.524(a)(3)(i)'), c('other_person', 'Substantial harm to another person named in it, 45 CFR 164.524(a)(3)(ii)'), c('representative_harm', 'Substantial harm if a representative gets it, 45 CFR 164.524(a)(3)(iii)'), c('minor_harm', 'Harm to the minor or to the work with the minor, Health and Safety Code 123115(a)(2)'), c('psychotherapy_notes', 'Psychotherapy notes, 45 CFR 164.524(a)(1)(i)'), c('legal_proceeding', 'Prepared for a legal proceeding, 45 CFR 164.524(a)(1)(ii)'), c('confidential_source', 'Would name a confidential source, 45 CFR 164.524(a)(2)(v)'), c('other_law', 'Another law, named in the reason')], true);
+// 45 CFR part 171, the exceptions that can fit one record.
+list('sharing_exception', 'Information-blocking exception', [c('171.201', 'Preventing harm, 45 CFR 171.201'), c('171.202', 'Privacy, 45 CFR 171.202'), c('171.203', 'Security, 45 CFR 171.203'), c('171.204', 'Infeasibility, 45 CFR 171.204'), c('171.206', 'Protecting care access, 45 CFR 171.206')], true);
+list('records_refusal', 'Refusal reason', [c('no_authority', 'No release or authority on file'), c('not_covered', 'The release does not cover it'), c('not_ours', 'We do not have the records'), c('other', 'Other')], true);
+list('amendment_ground', 'Ground for denial', [c('not_ours', 'Not created by the agency'), c('not_in_record', 'Not part of the record'), c('not_available', 'The member may not see this record'), c('accurate', 'Accurate and complete')], true);
+list('benefit_program', 'Benefit program', [c('medi_cal', 'Medi-Cal'), c('ihss', 'In-Home Supportive Services (IHSS)'), c('calworks', 'CalWORKs'), c('ssdi', 'Social Security Disability Insurance (SSDI)'), c('ssi_ssp', 'SSI/SSP'), c('veterans', 'Veterans disability benefits'), c('calfresh', 'CalFresh'), c('capi', 'Cash Assistance Program for Immigrants (CAPI)'), c('housing', 'Government-funded housing subsidy'), c('u_visa', 'U visa petition'), c('vawa', 'Self-petition under the Violence Against Women Act')], true);
 list('second_review_decision', 'Second review decision', [c('upheld', 'Withholding upheld'), c('released', 'Release the records', 'green')], true);
 list('records_requester', 'Requested by', [c('member', 'Member'), c('representative', 'Personal representative'), c('third_party', 'Third party'), c('court', 'Subpoena or court order')], true);
 list('records_status', 'Request status', [c('received', 'Received', 'blue'), c('gathering', 'Gathering records', 'gold'), c('review', 'In review', 'gold'), c('ready', 'Ready to release', 'geekblue'), c('completed', 'Completed', 'green', true), c('denied', 'Denied', 'orange', true), c('withdrawn', 'Withdrawn', 'default', true)], true);
 list('records_format', 'Format', [c('electronic', 'Electronic'), c('paper', 'Paper')], true);
 list('records_delivery', 'Delivery method', [c('member_app', 'Member website'), c('pickup', 'Picked up in person'), c('mail', 'Mail'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('inspected', 'Inspected in person'), c('other', 'Other')], true);
-list('records_section', 'Records', [c('member', 'Demographics and contacts'), c('episode', 'Episodes and authorizations'), c('assessment', 'Assessments'), c('care_plan', 'Care plans'), c('note', 'Notes'), c('health', 'Health information'), c('referral', 'Referrals'), c('consent', 'Consents'), c('document', 'Documents'), c('message', 'Messages'), c('billing', 'Billing records')], true);
+list('records_section', 'Records', [c('member', 'Demographics and contacts'), c('episode', 'Episodes and authorizations'), c('appointment', 'Appointments'), c('assessment', 'Assessments'), c('care_plan', 'Care plans'), c('note', 'Notes'), c('health', 'Health information'), c('referral', 'Referrals'), c('placement', 'Placement'), c('consent', 'Consents'), c('document', 'Documents'), c('message', 'Messages'), c('billing', 'Billing records')], true);
 list('corrective_status', 'Corrective action status', [c('open', 'Open', 'blue'), c('done', 'Done, not verified', 'gold'), c('verified', 'Verified', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('duty_frequency', 'Frequency', [c('once', 'Once'), c('monthly', 'Monthly'), c('quarterly', 'Quarterly'), c('semiannual', 'Every 6 months'), c('yearly', 'Yearly'), c('two_years', 'Every 2 years'), c('three_years', 'Every 3 years')], true);
 list('duty_area', 'Area', ['Privacy', 'Security', 'Quality', 'Health plan reporting', 'Licensing', 'Billing compliance', 'Staff', 'Safety', 'Other']);
@@ -62,6 +75,8 @@ const register = (assignee: string, extra: string[] = [], also?: (me: string) =>
   return ctx.can('compliance.manage') ? notAboutMe : `${notAboutMe} and (${[`t.created_by = ${me}`, `t."${assignee}" = ${me}`, ...extra.map((f) => `t."${f}" = ${me}`), ...(also ? [also(me)] : [])].join(' or ')})`;
 };
 const managersOnly = (ctx: Ctx, p: (v: unknown) => string): string | null => (ctx.can('compliance.manage') ? null : `t.assignee_id = ${p(ctx.user.id)}`);
+
+const appealOnly = (fields: FieldDef[]): FieldDef[] => fields.map((f) => ({ ...f, visibleWhen: { field: 'kind', in: ['appeal'] } }));
 
 /** Registers are changed through their own steps, so a stage, a decision or a date sent cannot be typed over. */
 const viaSteps = (label: string, closed: (existing: RecordRow) => boolean, checked: string[] = []): ObjectHooks => ({
@@ -95,13 +110,13 @@ defineObject({
     ref('payer_id', 'Health plan', 'payer', { required: true }), text('source', 'Source document', { required: true }), text('source_edition', 'Edition'), date('effective_from', 'Effective from'), text('contract_reference', 'Contract reference', { help: 'Without one, the terms are shown as not confirmed.' }), user('confirmed_by', 'Confirmed by', { readOnly: true }), date('confirmed_on', 'Confirmed on', { readOnly: true }),
     num('incident_hours', 'Report a privacy incident within (hours)', { min: 1, max: 1440 }), phone('incident_phone', 'Incident phone'), email('incident_email', 'Incident email'), url('incident_web', 'Incident report page'), text('incident_fax', 'Incident fax'), area('incident_address', 'Incident address'), text('incident_source', 'Section'),
     pick('grievances', 'Grievances and appeals decided by', 'grievance_handling', { required: true, default: 'plan' }), phone('grievance_phone', 'Member services phone'), url('grievance_web', 'Grievance page'), area('grievance_address', 'Grievance address'),
-    num('ack_days', 'Acknowledgment (days)', { min: 1, max: 30 }), num('resolution_days', 'Standard decision (days)', { min: 1, max: 90 }), num('expedited_hours', 'Expedited decision (hours)', { min: 1, max: 720 }), num('appeal_days', 'Member appeal (days from the notice)', { min: 1, max: 365 }), num('hearing_days', 'State hearing (days from the appeal decision)', { min: 1, max: 365 }), text('grievance_source', 'Section'),
+    num('refer_business_days', 'Send a grievance to the plan within (business days)', { min: 1, max: 30, help: 'The agency’s own target. Leave empty when there is none.' }), num('ack_days', 'Acknowledgment (days)', { min: 1, max: 30 }), num('resolution_days', 'Standard decision (days)', { min: 1, max: 90 }), num('expedited_hours', 'Expedited decision (hours)', { min: 1, max: 720 }), num('appeal_days', 'Member appeal (days from the notice)', { min: 1, max: 365 }), num('hearing_days', 'State hearing (days from the appeal decision)', { min: 1, max: 365 }), text('grievance_source', 'Section'),
     email('quality_email', 'Quality issue email'), text('quality_source', 'Section'), num('retention_years', 'Keep records (years)', { min: 1, max: 99 }), text('retention_source', 'Section'),
   ],
   sections: [
     { key: 'plan', label: 'Health plan', columns: 2, fields: ['payer_id', 'source', 'source_edition', 'effective_from', 'contract_reference', 'confirmed_by', 'confirmed_on'] },
     { key: 'incident', label: 'Privacy incidents', columns: 2, fields: ['incident_hours', 'incident_source', 'incident_phone', 'incident_email', 'incident_web', 'incident_fax', 'incident_address'] },
-    { key: 'grievance', label: 'Grievances and appeals', columns: 2, fields: ['grievances', 'grievance_source', 'grievance_phone', 'grievance_web', 'ack_days', 'resolution_days', 'expedited_hours', 'appeal_days', 'hearing_days', 'grievance_address'] },
+    { key: 'grievance', label: 'Grievances and appeals', columns: 2, fields: ['grievances', 'grievance_source', 'grievance_phone', 'grievance_web', 'refer_business_days', 'ack_days', 'resolution_days', 'expedited_hours', 'appeal_days', 'hearing_days', 'grievance_address'] },
     { key: 'other', label: 'Quality and records', columns: 2, fields: ['quality_email', 'quality_source', 'retention_years', 'retention_source'] },
   ],
   listColumns: ['payer_id', 'incident_hours', 'grievances', 'source', 'contract_reference'], defaultSort: { field: 'created_at', dir: 'asc' }, writePermission: 'compliance.manage',
@@ -119,24 +134,36 @@ defineObject({
   description: 'Grievances and appeals', nameTemplate: '{number}',
   fields: [
     pick('kind', 'Type', 'grievance_kind', { required: true, default: 'grievance' }), pick('priority', 'Priority', 'grievance_priority', { required: true, default: 'standard' }),
-    ref('member_id', 'Member', 'member'), text('complainant_name', 'Name', { help: 'When the person is not a member.' }), text('filed_by_name', 'Filed by', { help: 'When someone files for the member.' }), text('filed_by_relationship', 'Relationship'),
+    ref('member_id', 'Member', 'member', { help: 'Or name the person who is not a member.' }), text('complainant_name', 'Person who is not a member'), text('filed_by_name', 'Filed by', { help: 'When someone files for the member.' }), text('filed_by_relationship', 'Relationship'),
     date('received_on', 'Received date', { required: true, default: '$today' }), pick('method', 'Method', 'compliance_method', { required: true }), pick('language', 'Language', 'language'),
     area('own_words', 'Grievance in the member’s words', { required: true }), area('wanted_outcome', 'Outcome requested'),
     pick('category', 'Category', 'grievance_category', { required: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'), user('subject_user_id', 'Staff member involved'),
+    // An appeal of a service that was denied, reduced or ended.
+    ...appealOnly([ref('authorization_id', 'Authorization', 'authorization'), pick('decision_type', 'Decision appealed', 'appealed_decision'), text('service_appealed', 'Service'), date('notice_on', 'Date on the notice', { max: 0 }), date('effective_on', 'Change takes effect'), pick('continue_services', 'Services during the appeal', 'continue_services'), date('continue_asked_on', 'Continuation asked for on', { max: 0 }), ref('work_item_id', 'Related claim appeal', 'work_item')]),
+    date('appeal_by', 'Last day to appeal', { readOnly: true }), date('continue_by', 'Last day to ask that services continue', { readOnly: true }), date('hearing_by', 'Last day to ask for a state hearing', { readOnly: true }),
+    pick('handled_by', 'Decided by', 'grievance_handling', { readOnly: true }), date('send_by', 'Send to health plan by', { readOnly: true }),
     pick('status', 'Status', 'grievance_status', { required: true, default: 'received', readOnly: true }), user('assigned_to', 'Reviewer', { readOnly: true }),
     date('ack_due', 'Acknowledgment due', { readOnly: true }), date('acknowledged_on', 'Acknowledged date', { readOnly: true }), pick('ack_method', 'Acknowledgment method', 'compliance_method', { readOnly: true }), user('ack_by', 'Acknowledged by', { readOnly: true }),
     date('resolution_due', 'Resolution due', { readOnly: true }), area('findings', 'Findings', { readOnly: true }), area('resolution', 'Resolution', { readOnly: true }), pick('outcome', 'Outcome', 'grievance_outcome', { readOnly: true }), date('resolved_on', 'Resolved date', { readOnly: true }), user('resolved_by', 'Resolved by', { readOnly: true }),
     date('notified_on', 'Resolution letter date', { readOnly: true }), pick('notified_method', 'Resolution letter method', 'compliance_method', { readOnly: true }),
     ref('payer_id', 'Health plan', 'payer', { readOnly: true }), date('plan_filed_on', 'Date sent to health plan', { readOnly: true }), text('plan_reference', 'Health plan reference', { readOnly: true }), pick('plan_method', 'Method', 'compliance_method', { readOnly: true }),
+    pick('plan_filer', 'Filed by', 'grievance_filer', { readOnly: true }), date('consent_on', 'Member’s written consent', { readOnly: true }), ref('consent_file_id', 'Consent on file', 'document', { readOnly: true }), ref('plan_proof_id', 'Proof of sending', 'document', { readOnly: true }), date('plan_decided_on', 'Date of the plan’s decision', { readOnly: true }), ref('plan_decision_id', 'Decision letter', 'document', { readOnly: true }),
+    json('levels', 'Appeal levels', { readOnly: true }), json('letters', 'Letters', { readOnly: true }), ref('privacy_incident_id', 'Privacy incident', 'privacy_incident', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }),
     ref('original_id', 'Original grievance', 'grievance', { readOnly: true }), num('appeal_level', 'Appeal level', { readOnly: true }), num('times_reopened', 'Times reopened', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     text('source', 'Source', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
   sections: [
     { key: 'who', label: 'Who', columns: 2, fields: ['member_id', 'complainant_name', 'filed_by_name', 'filed_by_relationship', 'language'] },
     { key: 'what', label: 'Grievance', columns: 2, fields: ['kind', 'priority', 'received_on', 'method', 'category', 'subject_user_id', 'program_id', 'site_id', 'own_words', 'wanted_outcome'] },
+    { key: 'appeal', label: 'Service appealed', columns: 2, fields: ['decision_type', 'service_appealed', 'authorization_id', 'notice_on', 'effective_on', 'continue_services', 'continue_asked_on', 'work_item_id'] },
   ],
-  listColumns: ['number', 'received_on', 'category', 'member_id', 'status', 'priority', 'assigned_to', 'resolution_due'], defaultSort: { field: 'received_on', dir: 'desc' },
-  ownAccessRule: true, rowFilter: register('assigned_to'), hooks: viaSteps('grievance', (r) => r.status === 'closed'),
+  listColumns: ['number', 'kind', 'received_on', 'category', 'member_id', 'status', 'assigned_to', 'resolution_due'], defaultSort: { field: 'received_on', dir: 'desc' },
+  ownAccessRule: true, rowFilter: register('assigned_to'),
+  hooks: ((base: ObjectHooks): ObjectHooks => ({ ...base, beforeSave: (ctx, next, existing) => {
+    const value = (k: string) => (next[k] === undefined ? existing?.[k] : next[k]);
+    if (!value('member_id') && !String(value('complainant_name') ?? '').trim()) throw fieldError('member_id', 'Choose the member, or name the person who is not a member.');
+    return base.beforeSave?.(ctx, next, existing);
+  } }))(viaSteps('grievance', (r) => r.status === 'closed')),
 });
 
 // ----- Member incident reports -----
@@ -201,23 +228,25 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), pick('kind', 'Request type', 'records_kind', { required: true, default: 'copies' }), pick('requester', 'Requested by', 'records_requester', { required: true, default: 'member' }),
     text('requester_name', 'Requester name', { visibleWhen: { field: 'requester', in: ['representative', 'third_party', 'court'] } }), ref('requester_organization_id', 'Requester organization', 'organization', { visibleWhen: { field: 'requester', in: ['third_party', 'court'] } }), ref('contact_id', 'Representative on file', 'member_contact', { visibleWhen: { field: 'requester', in: ['representative'] } }), phone('requester_phone', 'Phone'), email('requester_email', 'Email'), area('deliver_to', 'Delivery address'),
     date('received_on', 'Received date', { required: true, default: '$today' }), pick('method', 'Method received', 'compliance_method', { required: true }), pick('format', 'Format', 'records_format', { default: 'electronic', visibleWhen: { field: 'kind', in: ['copies'] } }),
-    multi('scope', 'Records requested', 'records_section', { help: 'Leave empty for the whole record.' }), date('from_date', 'From date'), date('to_date', 'To date'), bool('for_benefits', 'For a public benefits claim or appeal'), area('request_note', 'Request details'),
+    multi('scope', 'Records requested', 'records_section', { help: 'Leave empty for the whole record.' }), date('from_date', 'From date'), date('to_date', 'To date'), bool('for_benefits', 'For a public benefits claim or appeal', { help: 'The copy is free.', visibleWhen: { field: 'kind', in: ['copies'] } }), pick('benefit_program', 'Benefit program', 'benefit_program', { visibleWhen: { field: 'for_benefits', in: [true] } }), area('request_note', 'Request details', { help: 'For a correction: what is wrong.' }), area('amend_to', 'What it should say', { visibleWhen: { field: 'kind', in: ['amendment'] } }),
     pick('status', 'Status', 'records_status', { required: true, default: 'received', readOnly: true }), user('assigned_to', 'Assigned to', { readOnly: true }), user('subject_user_id', 'Staff member involved', { readOnly: true }),
     date('completed_on', 'Completed date', { readOnly: true }), bool('late', 'Late', { readOnly: true }), date('due_on', 'Due date', { readOnly: true }), date('outer_due_on', 'Legal limit', { readOnly: true }), text('due_basis', 'Deadline source', { readOnly: true }), date('extended_on', 'Extension date', { readOnly: true }), area('extension_reason', 'Extension reason', { readOnly: true }),
     ref('consent_id', 'Signed release', 'consent', { readOnly: true }), text('legal_basis', 'Legal basis', { readOnly: true }), user('basis_by', 'Legal basis recorded by', { readOnly: true }),
     money('fee', 'Fee', { readOnly: true }), text('fee_basis', 'Fee basis', { readOnly: true }), ref('packet_id', 'Records packet', 'document', { readOnly: true }), text('packet_sha256', 'Packet hash', { readOnly: true }), multi('packet_kinds', 'Kinds of information in the packet', 'disclosure_category', { readOnly: true }),
     pick('delivery', 'Delivery method', 'records_delivery', { readOnly: true }), datetime('released_at', 'Released', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), ref('disclosure_id', 'Disclosure', 'disclosure', { readOnly: true }), ref('inspection_id', 'Inspection appointment', 'calendar_event', { readOnly: true }),
     bool('some_withheld', 'Some records withheld', { readOnly: true }), date('second_review_on', 'Second review requested', { readOnly: true }), user('second_reviewer', 'Second reviewer', { readOnly: true }), pick('second_decision', 'Second review decision', 'second_review_decision', { readOnly: true }),
-    pick('amendment_decision', 'Amendment decision', 'amendment_decision', { readOnly: true }), area('amendment_reason', 'Decision reason', { readOnly: true }), area('disagreement', 'Statement of disagreement', { readOnly: true }), area('denial_reason', 'Denial reason', { readOnly: true }), text('member_note', 'Note to the member', { readOnly: true }),
-    text('source', 'Source', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    pick('amendment_decision', 'Correction decision', 'amendment_decision', { readOnly: true }), area('amendment_reason', 'Decision reason', { readOnly: true }), pick('amendment_ground', 'Ground for denial', 'amendment_ground', { readOnly: true }), json('amend_records', 'Records to correct', { readOnly: true }), json('amend_told', 'Told about the correction', { readOnly: true }), bool('amend_attach', 'Request and denial go with the record', { readOnly: true }), ref('amend_document_id', 'Correction on the chart', 'document', { readOnly: true }),
+    area('disagreement', 'Statement of disagreement', { readOnly: true }), date('disagreement_on', 'Statement received', { readOnly: true }), area('rebuttal', 'Our answer to the statement', { readOnly: true }), pick('denial_ground', 'Denial reason', 'records_refusal', { readOnly: true }), area('denial_reason', 'Denial details', { readOnly: true }),
+    json('letters', 'Letters', { readOnly: true }), ref('written_request_id', 'Written request', 'document', { readOnly: true }), ref('benefits_proof_id', 'Proof for the benefits claim', 'document', { readOnly: true }), ref('grievance_id', 'For the appeal', 'grievance', { readOnly: true }), text('member_note', 'Note to the member', { readOnly: true }),
+    json('accounting_decisions', 'Entries decided', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('portal_account_id', 'Member website account', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
     // What a member chose when they asked, on the member website, for records to go to someone else. The release form is filled from these.
     multi('release_categories', 'Information the member agreed to send', 'disclosure_category', { readOnly: true }), date('release_until', 'Release ends', { readOnly: true }), text('release_purpose', 'Why it is needed', { readOnly: true }), text('release_request_id', 'Release form sent to sign', { readOnly: true }),
   ],
   sections: [
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'requester_organization_id', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },
-    { key: 'what', label: 'Request', columns: 2, fields: ['kind', 'received_on', 'method', 'format', 'scope', 'from_date', 'to_date', 'for_benefits', 'request_note'] },
+    { key: 'what', label: 'Request', columns: 2, fields: ['kind', 'received_on', 'method', 'format', 'scope', 'from_date', 'to_date', 'for_benefits', 'benefit_program', 'request_note', 'amend_to'] },
   ],
-  listColumns: ['number', 'received_on', 'member_id', 'kind', 'requester', 'status', 'assigned_to', 'due_on'], defaultSort: { field: 'due_on', dir: 'asc' },
+  listColumns: ['number', 'member_id', 'kind', 'status', 'received_on', 'assigned_to', 'due_on'], defaultSort: { field: 'due_on', dir: 'asc' },
   ownAccessRule: true, rowFilter: register('assigned_to', ['second_reviewer'], (me) => `exists (select 1 from records_request_item ri where ri.request_id = t.id and ri.reviewer_id = ${me})`), hooks: viaSteps('records request', (r) => ['completed', 'denied', 'withdrawn'].includes(String(r.status))),
 });
 
@@ -257,29 +286,48 @@ defineObject({
   listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
+list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('agency', 'The whole agency')], true);
+list('hold_status', 'Legal hold status', [c('active', 'In effect', 'blue'), c('released', 'Released', undefined, true)], true);
 defineObject({
-  key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, noClone: true, dateField: 'placed_on',
+  key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, route: '/compliance/holds', noClone: true, dateField: 'placed_on',
   description: 'Legal holds', nameTemplate: '{number}',
   fields: [
-    text('matter', 'Matter', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { help: 'Empty holds every record in the agency.' }), area('reason', 'Reason', { required: true }), date('placed_on', 'Placed date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }),
-    date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }),
+    text('matter', 'Name', { required: true, searchable: true }), text('matter_reference', 'Matter reference', { searchable: true, placeholder: 'Case or claim number' }), text('ordered_by', 'Ordered by', { required: true, placeholder: 'Attorney, court or agency' }), area('reason', 'Reason', { required: true }), ref('order_file_id', 'Written order', 'document'),
+    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] }, requiredWhen: [{ field: 'scope', in: ['member', 'episode'] }] }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] }, requiredWhen: [{ field: 'scope', in: ['episode'] }] }),
+    date('from_on', 'Records from'), date('to_on', 'Records to', { help: 'Leave both dates empty to hold records of every date.' }), date('placed_on', 'Start date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }), pick('status', 'Status', 'hold_status', { required: true, default: 'active', readOnly: true }), num('record_count', 'Records held', { readOnly: true }), date('counted_on', 'Counted on', { readOnly: true }),
+    date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'member_id', 'reason', 'placed_on', 'placed_by', 'released_on', 'released_by', 'release_reason'] }],
-  listColumns: ['number', 'matter', 'member_id', 'placed_on', 'placed_by', 'released_on'], defaultSort: { field: 'placed_on', dir: 'desc' },
+  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'matter_reference', 'ordered_by', 'placed_on', 'placed_by', 'reason', 'order_file_id'] }, { key: 'scope', label: 'Records covered', columns: 2, fields: ['scope', 'member_id', 'episode_id', 'from_on', 'to_on'] }, { key: 'released', label: 'Release', columns: 2, fields: ['released_on', 'released_by', 'release_reason'] }],
+  listColumns: ['matter', 'scope', 'member_id', 'record_count', 'placed_on', 'placed_by', 'status', 'number'], defaultSort: { field: 'placed_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') || ctx.can('compliance.legal_hold') ? null : 'false'),
-  writePermission: 'compliance.legal_hold', hooks: viaSteps('legal hold', (r) => Boolean(r.released_on)),
+  writePermission: 'compliance.legal_hold', hooks: { ...viaSteps('legal hold', (r) => Boolean(r.released_on)), beforeSave: async (ctx, next, existing) => {
+    await viaSteps('legal hold', (r) => Boolean(r.released_on)).beforeSave!(ctx, next, existing); const all = { ...existing, ...next };
+    // What a hold covers never shrinks quietly: a new hold is placed, and the old one is released with its reason.
+    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('The records covered cannot be changed. Place a new hold, then release this one.'); return; }
+    if (all.scope === 'episode') {
+      if (!all.episode_id) throw fieldError('episode_id', 'Episode is required.');
+      const [e] = await ctx.query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agencyId, all.episode_id]); if (all.member_id && e?.member_id !== all.member_id) throw fieldError('episode_id', 'This Episode belongs to another member.'); next.member_id = e?.member_id ?? null;
+    } else next.episode_id = null;
+    if (all.scope === 'agency') next.member_id = null; else if (!next.member_id) throw fieldError('member_id', 'Member is required.');
+    if (all.from_on && all.to_on && String(all.from_on) > String(all.to_on)) throw fieldError('to_on', 'Records to must be after Records from.');
+  } },
 });
+list('retention_class', 'Record type', [c('member_service', 'Member service records'), c('audit_disclosure', 'Audit trail and disclosure log'), c('compliance', 'Compliance records'), c('operational_log', 'System logs'), c('reference', 'Reference editions'), c('transient', 'Temporary files')], true);
+list('keep_unit', 'Period', [c('years', 'Years'), c('months', 'Months'), c('days', 'Days'), c('permanent', 'Permanently')], true);
+list('retention_status', 'Retention status', [c('unconfirmed', 'Not confirmed', 'gold'), c('approved', 'Approved', 'green')], true);
 defineObject({
-  key: 'retention_rule', label: 'Retention rule', plural: 'Retention rules', group: 'compliance', icon: 'history', hidden: true, noClone: true,
-  description: 'Record retention schedule', nameField: 'record_kind',
+  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, addOnly: true, kept: true, route: '/compliance/retention', noClone: true,
+  description: 'How long each type of record is kept', nameField: 'record_kind',
+  // One line for each type of record. A period changes through its own step, with a reason, and needs a new approval.
   fields: [
-    text('record_kind', 'Record type', { required: true, searchable: true }), num('years', 'Years kept', { required: true, min: 1, max: 100 }), text('counted_from', 'Counted from', { required: true, placeholder: 'Last service date' }), text('minor_rule', 'Rule for minors'), text('requirement_source', 'Requirement source', { required: true }),
-    user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved date', { readOnly: true }),
+    text('record_kind', 'Record type', { required: true, searchable: true, readOnly: true }), pick('record_class', 'Type', 'retention_class', { readOnly: true }), text('includes', 'Includes', { readOnly: true }), num('years', 'Years kept', { readOnly: true, min: 1, max: 100 }), num('keep_for', 'Keep for', { readOnly: true, min: 1, max: 1000 }), pick('keep_unit', 'Period', 'keep_unit', { readOnly: true }), text('period', 'Kept for', { readOnly: true }),
+    text('counted_from', 'Counted from', { readOnly: true }), num('minor_age', 'For minors, at least until age', { readOnly: true, min: 18, max: 30 }), text('minor_rule', 'Rule for minors', { readOnly: true }), text('requirement_source', 'Source', { readOnly: true }), pick('status', 'Status', 'retention_status', { required: true, default: 'unconfirmed', readOnly: true }),
+    user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved date', { readOnly: true }), ref('approval_file_id', 'Signed approval', 'document', { readOnly: true }), user('changed_by', 'Changed by', { readOnly: true }), date('reviewed_on', 'Last reviewed', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }),
+    bool('audit_open', 'Audit in progress', { readOnly: true }), date('audit_completed_on', 'Last audit completed', { readOnly: true }), json('terms', 'Contract terms', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Retention rule', columns: 2, fields: ['record_kind', 'years', 'counted_from', 'minor_rule', 'requirement_source', 'approved_by', 'approved_on'] }],
-  listColumns: ['record_kind', 'years', 'counted_from', 'minor_rule', 'requirement_source', 'approved_by', 'approved_on'], defaultSort: { field: 'record_kind', dir: 'asc' },
-  // A change to an approved rule needs a new approval.
-  writePermission: 'compliance.manage', hooks: { beforeSave: (_ctx, next, existing) => { const system = isSystemWrite(next); if (existing && !system) { next.approved_by = null; next.approved_on = null; } } },
+  sections: [{ key: 'main', label: 'Retention', columns: 2, fields: ['period', 'counted_from', 'includes', 'minor_age', 'requirement_source', 'audit_open', 'audit_completed_on'] }, { key: 'approval', label: 'Approval', columns: 2, fields: ['approved_by', 'approved_on', 'approval_file_id', 'reviewed_on', 'reviewed_by'] }],
+  listColumns: ['record_kind', 'period', 'counted_from', 'requirement_source', 'status', 'reviewed_on'], defaultSort: { field: 'created_at', dir: 'asc' }, writePermission: 'compliance.manage',
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!isSystemWrite(next)) throw badRequest(existing ? 'Change a retention period with its own step, so that the reason is kept.' : 'The retention schedule has one line for each type of record.'); }, beforeDelete: () => { throw badRequest('The retention schedule has one line for each type of record, and they are not deleted.'); } },
 });
 defineObject({
   key: 'access_review', label: 'Access review', plural: 'Access reviews', group: 'compliance', icon: 'audit', numberPrefix: 'AR', hidden: true, noClone: true, dateField: 'started_on',

@@ -37,7 +37,7 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked, bill
 }
 
 export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The plan has not confirmed how units are counted. */ unconfirmed?: boolean; note: NoteRow; billing: BillingOutlook | null; onEdit?: () => void }) {
-  const { can } = useMeta(); const label = usePickLabel(); const charges = useRecords('service_line', { filters: [{ field: 'note_id', op: 'eq', value: note.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }, can('service_line.view') && note.status !== 'draft' && note.billable === true); const charge = charges.data?.records[0];
+  const { can } = useMeta(); const label = usePickLabel(); const charges = useRecords('service_line', { filters: [note.appointment_id ? { field: 'id', op: 'eq', value: note.appointment_id } : { field: 'note_id', op: 'eq', value: note.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }, can('service_line.view') && note.status !== 'draft' && note.billable === true); const charge = charges.data?.records[0];
   const own = [note.service_code, note.modifiers].filter(Boolean).join(' '); const code = own || (billing?.code ? [billing.code, ...billing.modifiers].join(' ') : ''); const count = note.units ?? billing?.units; const units = count ? `${count} ${count === 1 ? 'unit' : 'units'}` : null;
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>

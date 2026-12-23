@@ -11,7 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { openReview } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
@@ -19,7 +19,7 @@ import { onDelivered } from '../messaging/sender.js';
 import { systemCtx } from '../workflow/store.js';
 import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
-import { outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
+import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
 const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -50,20 +50,21 @@ async function withSharing<T extends { id?: unknown }>(ctx: Ctx, memberId: strin
 }
 
 /** Proposes "unable to reach" to the supervisor, with the attempts as the evidence. Nothing closes until they decide. */
-export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string) {
+export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string, early?: string | null) {
   if (!ctx.can('outreach_attempt.create')) throw forbidden('Your role cannot propose this.');
   await getRecord(ctx, 'member', memberId);
   const { episode } = await openCase(ctx.agency.id, memberId);
   const state = await unableToReach(ctx.agency.id, episode);
   if (!episode || !state.applies) throw badRequest('“Unable to reach” is proposed for a member in outreach.');
   if (state.review?.status === 'pending') throw badRequest('A proposal is already waiting for the supervisor.');
-  if (state.needs.length) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
+  // Before the minimum, only with the reason for proposing early; never for a member who agreed (MEMB-196).
+  if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, say why it cannot wait.`);
   if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
-    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' order by attempted_at`, [ctx.agency.id, episode.id]);
+    `select attempted_at, method, outcome, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
-    summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
+    summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}${state.needs.length ? ` Proposed before the minimum (${state.needs.join('; ')}): ${early!.trim()}` : ''}`.slice(0, 480),
     checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
   });
   return { reviewId: review.id };
@@ -77,11 +78,13 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   const helpers = ctx.can('member_contact.view') ? await query<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>(
     `select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
   const attempts = ctx.can('outreach_attempt.view') ? await query<{ id: string; attempted_at: Date; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>(
-    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception from o_outreach_attempt
+    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception, corrects_id from o_outreach_attempt
       where agency_id = $1 and member_id = $2 and deleted_at is null order by attempted_at desc limit 25`, [ctx.agency.id, memberId]) : [];
   const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
   const cautions: string[] = [];
   if (member.safety_hold) cautions.push('A safety hold is on this member. Check the safety notes before any contact, and do not leave messages.');
+  // How to reach them, as staff wrote it on the chart: it is read where the call is made.
+  const notes = ctx.can('sticky_note.view') ? (await listRecords(ctx, 'sticky_note', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 })).records.filter((n) => n.category === 'contact' && (!n.show_until || String(n.show_until).slice(0, 10) >= agencyToday(ctx))).map((n) => String(n.text)) : [];
   if (member.interpreter_needed) cautions.push('The member needs an interpreter.');
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
   return {
@@ -92,7 +95,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
       text_gap: (await consentGap(ctx.agency.id, member, 'text', null))?.why ?? null, email_gap: (await consentGap(ctx.agency.id, member, 'email', null))?.why ?? null,
       phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
-    cautions, helpers: await withSharing(ctx, memberId, helpers),
+    notes, cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };
@@ -105,6 +108,12 @@ export interface ContactInput {
   consentException?: string | null;
   /** When the member was reached before enrollment: did they agree to take part? */
   agreed?: 'yes' | 'not_yet' | null;
+  /** For a decline: who decided, and whether they want to hear about other programs. */
+  declinedBy?: 'member' | 'representative' | null;
+  declinedContactId?: string | null;
+  wantsOtherPrograms?: boolean | null;
+  /** The attempt this one corrects. The original stays on record beside it. */
+  correctsId?: string | null;
 }
 
 /** Logs one attempt to reach a member on their open case. Returns the attempt and what should happen next. */
@@ -124,8 +133,14 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? null,
     consent_exception: gap ? input.consentException!.trim() : null,
-    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null,
+    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
+    declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
   }, { system: true });
+  // “Do not call me” is kept on the number that was called, at once: every place that shows the number then says so.
+  if (input.outcome === 'do_not_call') {
+    const digits = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10); const other = Boolean(digits(member.phone_alt)) && digits(input.contactUsed) === digits(member.phone_alt);
+    await updateRecord(ctx, 'member', memberId, { [other ? 'phone_alt_no_calls' : 'phone_no_calls']: true }, { system: true, reason: 'The member asked not to be called (recorded with the contact)' });
+  }
   const stage = String(episode?.stage ?? '');
   const reached = REACHED.includes(input.outcome);
   const next: Array<{ label: string; path: string }> = [];

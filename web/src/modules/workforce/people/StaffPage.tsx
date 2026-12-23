@@ -1,8 +1,7 @@
 // Staff › one person. Follows the BambooHR employee profile: who they are on the left, tabs for each part of their
 // record on the right. The first tab is their work in the product (cases, tasks, appointments, visits, notes), as the
 // Salesforce user record shows a person's open work, so a profile is the way in to everything assigned to them.
-import { EditOutlined } from '@ant-design/icons';
-import { Alert, Avatar, Button, Skeleton, Tabs, Tag, Typography } from 'antd';
+import { Avatar, Button, Skeleton, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatPhone, initials } from '../../../lib/format';
@@ -14,6 +13,8 @@ import { usePick } from './helpers';
 import { AccessTab } from './access';
 import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
 interface Credential { id: string; name: string; type: string | null; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; state: string; expiry_label: string; rule: string }
@@ -53,7 +54,7 @@ export function StaffPage() {
   const profile = useWorkforce<Profile>(`staff/${userId}`);
   const p = profile.data;
   const work = useWorkforce<Work>(`staff/${userId}/work`, Boolean(p));
-  if (profile.error) return <StaffPageFrame title="Staff member"><Alert type="error" showIcon title="Could not load staff member" description={(profile.error as Error).message} /></StaffPageFrame>;
+  if (profile.error) return <StaffPageFrame title="Staff member"><Notice of={[{ tone: 'bad', title: 'Could not load staff member', why: (profile.error as Error).message }]} /></StaffPageFrame>;
   if (!p) return <StaffPageFrame title="Staff member"><Skeleton active avatar paragraph={{ rows: 8 }} /></StaffPageFrame>;
   const person = p.person;
   const w = work.data;
@@ -61,7 +62,7 @@ export function StaffPage() {
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
   const tab = params.get('tab') ?? 'work';
 
-  const workTab = work.error ? <Alert type="info" showIcon title="Only the staff member, their supervisor, and staff managers can view this work" /> : !w ? <Skeleton active /> : (
+  const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
     <div className="wf-stack">
       <section className="wf-figures" aria-label="Workload">
         <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>
@@ -72,7 +73,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Caseload">
         <Typography.Title level={5}>Caseload</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/episode/${r.id}` }} size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No open cases' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/episode/${r.id}` }} size="small" rowKey="id" dataSource={w.cases} pagination={w.cases.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No open cases' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Case', key: 'n', render: (_, r) => <Link to={`/o/episode/${r.id}`} className="ss-row-link">{r.number}</Link> },
             { title: 'Member', key: 'm', render: (_, r) => <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> },
@@ -84,7 +85,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Open tasks">
         <Typography.Title level={5}>Open tasks</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/task/${r.id}` }} size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No open tasks' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/task/${r.id}` }} size="small" rowKey="id" dataSource={w.tasks} pagination={w.tasks.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No open tasks' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Subject', key: 's', render: (_, r) => <Link to={`/o/task/${r.id}`} className="ss-row-link">{r.subject}</Link> },
             { title: 'Member', key: 'm', render: (_, r) => (r.member_id ? <Link to={`/o/member/${r.member_id}`}>{r.member}</Link> : '') },
@@ -95,7 +96,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Upcoming appointments">
         <Typography.Title level={5}>Upcoming appointments</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
             { title: 'Appointment', dataIndex: 'title' },
@@ -105,7 +106,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Recent video visits">
         <Typography.Title level={5}>Recent video visits</Typography.Title>
-        <DataTable opens={{ to: (r) => `/visits/${r.id}` }} size="small" rowKey="id" dataSource={w.visits} pagination={false} locale={{ emptyText: 'No video visits' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/visits/${r.id}` }} size="small" rowKey="id" dataSource={w.visits} pagination={false} locale={{ emptyText: 'No video visits' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/visits/${r.id}`} className="ss-row-link">{formatDateTime(r.started_at ?? r.start_at)}</Link> },
             { title: 'Visit', dataIndex: 'title' },
@@ -115,13 +116,13 @@ export function StaffPage() {
       </section>
       <section aria-label="Recent notes">
         <Typography.Title level={5}>Recent notes</Typography.Title>
-        <DataTable opens={{ to: (r) => `/notes/${r.id}` }} size="small" rowKey="id" dataSource={w.notes} pagination={false} locale={{ emptyText: 'No notes' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/notes/${r.id}` }} size="small" rowKey="id" dataSource={w.notes} pagination={false} locale={{ emptyText: 'No notes' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Note', key: 'n', render: (_, r) => <Link to={`/notes/${r.id}`} className="ss-row-link">{r.number}</Link> },
             { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.service_date) },
             { title: 'Type', key: 't', render: (_, r) => pick('note_type', r.type) },
             { title: 'Member', dataIndex: 'member' },
-            { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'draft' ? 'gold' : undefined}>{pick('note_status', r.status)}</Tag> },
+            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'draft' ? 'warn' : 'none'}>{pick('note_status', r.status)}</Status> },
           ]} />
       </section>
     </div>
@@ -136,7 +137,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Payer enrollment">
         <Typography.Title level={5}>Payer enrollment</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={p.enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Payer', key: 'p', render: (_, r) => <Link to={`/o/payer_enrollment/${r.id}`} className="ss-row-link">{r.payer ?? r.number}</Link> },
             { title: 'Status', key: 's', render: (_, r) => pick('wf_enrollment_status', r.status) },
@@ -148,12 +149,12 @@ export function StaffPage() {
       </section>
       <section aria-label="Exclusion checks">
         <Typography.Title level={5}>Exclusion checks</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="list" dataSource={p.screenings} pagination={false} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="list" dataSource={p.screenings} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
             { title: 'Last checked', key: 'c', render: (_, r) => (r.last_checked ? formatDate(r.last_checked) : 'Never') },
             { title: 'Result', key: 'r', render: (_, r) => (r.result === 'clear' ? 'No match' : pick('wf_screening_result', r.result)) },
-            { title: 'Status', key: 's', render: (_, r) => (r.due ? <Tag color="orange" variant="filled">Due</Tag> : <Tag color="green" variant="filled">Current</Tag>) },
+            { title: 'Status', key: 's', render: (_, r) => (r.due ? <Status tone="warn">Due</Status> : <Status tone="good">Current</Status>) },
           ]} />
       </section>
     </div>
@@ -163,7 +164,7 @@ export function StaffPage() {
     <div className="wf-stack">
       <section aria-label="Supervisors of record">
         <Typography.Title level={5}>Supervisors of record</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="id" dataSource={p.supervision} pagination={false} locale={{ emptyText: 'No supervisors of record' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="id" dataSource={p.supervision} pagination={false} locale={{ emptyText: 'No supervisors of record' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Supervisor', key: 'a', render: (_, r) => <Link to={`/workforce/staff/${r.supervisor_id}`}>{r.supervisor}</Link> },
             { title: 'Supervisee', key: 'b', render: (_, r) => <Link to={`/workforce/staff/${r.supervisee_id}`}>{r.supervisee}</Link> },
@@ -179,8 +180,8 @@ export function StaffPage() {
           <ul className="wf-org">{p.reports.map((r) => <li key={r.user_id}><Link to={`/workforce/staff/${r.user_id}`}>{r.name}</Link>{r.title ? ` · ${r.title}` : ''}</li>)}</ul>
         </section>
       )}
-      {p.restrictions.length > 0 && <Alert type="info" showIcon title="Trainee restrictions" description={<ul className="wf-org">{p.restrictions.map((r) => <li key={r}>{r}</li>)}</ul>} />}
-      <Link to={`/workforce/supervision?person=${userId}`}>Supervision hours</Link>
+      <Notice of={[(p.restrictions.length > 0) && { tone: 'info', title: 'Trainee restrictions', why: <ul className="wf-org">{p.restrictions.map((r) => <li key={r}>{r}</li>)}</ul> }]} />
+      <Link to={`/supervision?tab=hours&person=${userId}`}>Supervision hours</Link>
     </div>
   );
 
@@ -193,13 +194,13 @@ export function StaffPage() {
   );
 
   return (
-    <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <Tag variant="filled" className="wf-tag-gap">External</Tag>}</>}
-      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
-      {(blocked.length > 0 || warned.length > 0 || (p.gates.training.enforced && !p.gates.training.allowed)) && (
+    <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
+      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
+      {(blocked.length > 0 || warned.length > 0 || (!p.gates.training.allowed)) && (
         <div className="wf-alerts">
-          {blocked.map((g) => <Alert key={g.message} type="error" showIcon title={g.message} />)}
-          {!blocked.length && warned.map((g) => <Alert key={g.message} type="warning" showIcon title={g.message} />)}
-          {p.gates.training.enforced && !p.gates.training.allowed && <Alert type="error" showIcon title={p.gates.training.message} />}
+          {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
+          {!blocked.length && warned.map((g) => <Notice key={g.message} of={[{ tone: 'warn', title: g.message }]} />)}
+          {!p.gates.training.allowed && <Notice of={[{ tone: 'warn', title: p.gates.training.message }]} />}
         </div>
       )}
       <div className="wf-profile">
@@ -259,24 +260,24 @@ interface Training {
 function StaffTraining({ userId }: { userId: string }) {
   const pick = usePick();
   const training = useWorkforce<Training>(`training/people/${userId}`);
-  if (training.error) return <Alert type="info" showIcon title="Only the staff member, their supervisor, and training managers can view this training" />;
+  if (training.error) return <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and training managers can view this training' }]} />;
   if (!training.data) return <Skeleton active />;
   const t = training.data;
   return (
     <div className="wf-stack">
       <section aria-label="Assigned training">
         <Typography.Title level={5}>Assigned training</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Course', key: 'c', render: (_, r) => r.course.title },
             { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due_date) },
-            { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'overdue' ? 'red' : r.status === 'complete' ? 'green' : undefined}>{r.status_label}</Tag> },
+            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'overdue' ? 'bad' : r.status === 'complete' ? 'good' : 'none'}>{r.status_label}</Status> },
             { title: 'Blocks access', key: 'b', render: (_, r) => (r.blocking ? 'Yes' : '') },
           ]} />
       </section>
       <section aria-label="Transcript">
         <Typography.Title level={5}>Transcript</Typography.Title>
-        <DataTable opens={null} size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }}
+        <DataTable opens={null} size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Course', dataIndex: 'title' },
             { title: 'Completion date', key: 'd', render: (_, r) => formatDate(r.completed_on) },

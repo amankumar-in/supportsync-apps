@@ -1,6 +1,7 @@
 // Beside the draft of a session: notes that staff dictate, a summary the member can read, the brief before a session, and the figures about both.
 // Precedents: Dragon Medical One (dictation into the chart), Abridge (patient summary beside the note), Epic's "since last visit" view.
 // Requirements: docs/requirements, TELE-105, 118, 120, 121, 125, 254.
+import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -13,7 +14,7 @@ import { getRecord } from '../../platform/engine.js';
 import { generate, readerOf } from '../ai/generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
-import { askerOf, dictationStops, openBytes, openJson, sealBytes, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
+import { askerOf, byHand, dictationStops, openBytes, openJson, sealBytes, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
 import { contentOf, draftFromDictation, draftTemplates, factsFor, openFor, passagesOf, shownDraft, thin, trail, wishesOf, type DraftRow } from './scribe.js';
 import { passagesFrom, SCRIBE_VERSION, writeDraft, type Content, type Look } from './scribe-write.js';
 import { hostVisit, writeLog, type VisitRow } from './service.js';
@@ -34,9 +35,9 @@ export const heard = () => Promise.allSettled([...listening.values()]);
 
 /** Sound that staff spoke after a session, or a file they had already. It waits for its member when none is chosen yet. */
 export async function addDictation(ctx: Ctx, i: { name: string; mime: string; audio: Buffer; seconds: number | null; memberId: string | null; visitId: string | null; template?: string | null }) {
-  if (!i.audio.length) throw badRequest('The file is empty.'); if (!/^(audio|video)\//.test(i.mime)) throw badRequest('Choose a sound file, such as MP3, M4A or WAV.');
+  if (!i.audio.length) throw badRequest('The file is empty.'); if (!/^(audio|video)\//.test(i.mime)) throw badRequest('Select an audio file, such as MP3, M4A, or WAV.');
   let member = i.memberId; if (i.visitId) { const { visit } = await hostVisit(ctx, i.visitId); if ((await sessionOf(visit)).members.length > 1) throw badRequest('Dictate a group session as one file for each member.'); member = visit.member_id; } if (member) await getRecord(ctx, 'member', member, { audit: false });
-  const stop = (await stopsFor(ctx, member))[0]; if (stop) throw conflict(`${stop.text} Write the note by hand.`);
+  const stop = (await stopsFor(ctx, member))[0]; if (stop) throw conflict(byHand(stop.text));
   const [d] = await query<Dictation>(`insert into visit_dictation (agency_id, owner_id, owner_name, member_id, visit_id, name, mime, size, seconds, sealed, status, made_at, matched_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'listening',$11,$12) returning ${COLUMNS}`,
     [ctx.agency.id, ctx.user.id, ctx.user.name, member, i.visitId, i.name.trim().slice(0, 160) || 'Dictation', i.mime.slice(0, 80), i.audio.length, i.seconds, await sealBytes(ctx.agency.id, i.audio), now(), member ? now() : null]);
   await listen(ctx, d!, i.template); return oneDictation(ctx, d!.id);
@@ -56,14 +57,15 @@ async function write(ctx: Ctx, d: Dictation, template?: string | null, look: Par
   await draftFromDictation(ctx, { dictation: d.id, visit, member: d.member_id!, template, ...look, words: async () => ({ passages: passagesFrom([{ recording: null, segments: words }]), simulated: d.simulated, seconds: d.seconds ?? 0 }) }); await query(`update visit_dictation set status = 'used' where id = $1`, [d.id]);
 }
 export async function matchDictation(ctx: Ctx, id: string, i: { member_id: string; template_form_id?: string | null } & Partial<Look>) {
-  const d = await mine(ctx, id); await getRecord(ctx, 'member', i.member_id, { audit: false }); if (d.status === 'listening') throw conflict('The sound is still being turned into text.'); if (d.visit_id && d.member_id !== i.member_id) throw conflict('This dictation belongs to a session of another member.');
-  if ((await query(`select 1 from visit_scribe where dictation_id = $1 and status = 'approved'`, [d.id])).length) throw conflict('The note from this dictation is already approved.'); const stop = (await stopsFor(ctx, i.member_id))[0]; if (stop) throw conflict(`${stop.text} Write the note by hand.`); if (!(await wordsFor(d)).length) throw conflict('There is no text yet. Try the sound again first.');
+  const d = await mine(ctx, id); await getRecord(ctx, 'member', i.member_id, { audit: false }); if (d.status === 'listening') throw conflict('The transcription is still in progress.'); if (d.visit_id && d.member_id !== i.member_id) throw conflict('This dictation belongs to a session of another member.');
+  if ((await query(`select 1 from visit_scribe where dictation_id = $1 and status = 'approved'`, [d.id])).length) throw conflict('The note from this dictation is already approved.'); const stop = (await stopsFor(ctx, i.member_id))[0]; if (stop) throw conflict(byHand(stop.text)); if (!(await wordsFor(d)).length) throw conflict('There is no transcript yet. Retry the transcription first.');
   const [m] = await query<Dictation>(`update visit_dictation set member_id = $2, matched_at = $3 where id = $1 returning ${COLUMNS}`, [d.id, i.member_id, now()]); await write(ctx, m!, i.template_form_id, i); return oneDictation(ctx, d.id);
 }
 export async function retryDictation(ctx: Ctx, id: string) { const d = await mine(ctx, id); const stop = (await stopsFor(ctx, d.member_id))[0]; if (stop) throw conflict(stop.text); const [ok] = await query<Dictation>(`update visit_dictation set status = 'listening', problem = null where id = $1 and status = 'failed' returning ${COLUMNS}`, [d.id]); if (!ok) throw conflict('This dictation already has its text.'); await listen(ctx, ok); return oneDictation(ctx, d.id); }
 export async function dictationSound(ctx: Ctx, id: string): Promise<{ mime: string; bytes: Buffer }> { const d = await mine(ctx, id); const [r] = await query<{ sealed: Buffer | null }>(`select sealed from visit_dictation where id = $1`, [d.id]); if (!r?.sealed) throw notFound('Sound'); return { mime: d.mime, bytes: await openBytes(d.agency_id, r.sealed) }; }
 export async function dropDictation(ctx: Ctx, id: string) {
-  const d = await mine(ctx, id); await query(`update visit_dictation set sealed = null, words = null, deleted_at = $2 where id = $1`, [d.id, now()]); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2 where dictation_id = $1 and status in ('ready', 'making', 'failed')`, [d.id, now()]);
+  const d = await mine(ctx, id); const holds = await heldAbout(ctx.agency.id, { memberId: d.member_id, day: d.made_at }); if (holds.length) throw conflict(sayHeld(ctx, holds));
+  await query(`update visit_dictation set sealed = null, words = null, deleted_at = $2 where id = $1`, [d.id, now()]); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2 where dictation_id = $1 and status in ('ready', 'making', 'failed')`, [d.id, now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'visit.dictation_deleted', object: d.member_id ? 'member' : null, recordId: d.member_id, summary: 'Deleted a dictation', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true };
 }
 const memberName = async (ctx: Ctx, id: string | null) => (id ? (await query<{ name: string }>(`select trim(coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name) as name from o_member where id = $1 and agency_id = $2`, [id, ctx.agency.id]))[0]?.name ?? null : null);
@@ -82,7 +84,7 @@ export async function myDictations(ctx: Ctx) {
 export async function tendDictations(): Promise<void> {
   for (const a of await query<{ agency_id: string; settings: Record<string, unknown> }>(`select distinct d.agency_id, a.settings from visit_dictation d join agency a on a.id = d.agency_id where d.deleted_at is null`)) {
     const days = visitSettings({ settings: a.settings } as never).capture.draftDays;
-    await query(`update visit_dictation d set sealed = null, words = null, deleted_at = $2 where d.agency_id = $1 and d.deleted_at is null and d.made_at < $3 and not exists (select 1 from visit_scribe s where s.dictation_id = d.id and s.status = 'ready')`, [a.agency_id, now(), new Date(now().getTime() - days * DAY)]);
+    await query(`update visit_dictation d set sealed = null, words = null, deleted_at = $2 where d.agency_id = $1 and d.deleted_at is null and d.made_at < $3 and not exists (select 1 from visit_scribe s where s.dictation_id = d.id and s.status = 'ready') and not exists (select 1 from o_legal_hold h where h.agency_id = d.agency_id and ${active('h')} and ${covers('h', { members: 'array_remove(array[d.member_id::text], null)', episode: 'null::text', days: 'array[agency_day(d.agency_id, d.made_at)]' })})`, [a.agency_id, now(), new Date(now().getTime() - days * DAY)]);
   }
   await query(`update visit_dictation set status = 'failed', problem = 'This was interrupted. Try again.' where status = 'listening' and made_at < $1::timestamptz - interval '30 minutes'`, [now()]);
 }

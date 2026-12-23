@@ -26,8 +26,8 @@ export async function followUpSentFiles(ctx: Ctx): Promise<number> {
     const who = f.delivered_by ?? f.prepared_by; const plan = await name(ctx, f.payer_id); const days = settings.ackDays[f.payer_id];
     if (!days) { await task(`payer:${f.payer_id}:ack_window`, { subject: `Ask ${plan} how many days it takes to confirm a file, and record it under File setup`, due: today, who }); continue; }
     const due = addDays(dayIn(ctx.agency.timezone, f.delivered_at), days); if (due >= today) continue;
-    await task(`exchange_file:${f.id}:ack`, { subject: `Ask ${plan} whether it received ${f.number}`, due: today, who, priority: 'high' });
-    if (addDays(due, 3) < today && who) await task(`exchange_file:${f.id}:ack_late`, { subject: `${plan} has not confirmed ${f.number}: follow up`, due: today, who: await supervisorOf(ctx, who), priority: 'high' });
+    await task(`exchange_file:${f.id}:ack`, { subject: `Ask ${plan} whether it received ${f.number}`, due, who, priority: 'high' });
+    if (addDays(due, 3) < today && who) await task(`exchange_file:${f.id}:ack_late`, { subject: `${plan} has not confirmed ${f.number}: follow up`, due: addDays(due, 3), who: await supervisorOf(ctx, who), priority: 'high' });
   }
   return made;
 }

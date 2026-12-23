@@ -1,7 +1,7 @@
 // Setup, forms: every form the agency uses, the templates to start from, and the look and rules all forms share. Precedents: Jotform's form list
 // and template gallery, REDCap's instrument library.
 import { useQueryClient, useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Form, Input, Select, Tabs, Upload } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, Select, Tabs, Upload, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -44,7 +44,7 @@ export function FormLibraryPage() {
   const all = useMemo(() => query.data?.forms ?? [], [query.data]);
   const categoryLabel = (v: string) => option('form_category', v)?.label ?? v;
   const found = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
-  const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
+  const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : tab === 'drafts' ? f.status === 'draft' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
   const templates: Template[] = [
     ...all.filter((f) => f.standard && f.license_status !== 'permission_needed').map((f) => ({ id: f.id, name: f.name, standard: true, form: f })),
     ...(blocks.data?.blocks ?? []).filter((b) => b.kind === 'form').map((b) => ({ id: b.id, name: b.name, standard: false, content: b.content as FormDefinition })),
@@ -75,7 +75,7 @@ export function FormLibraryPage() {
         ]} />
         {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setCopyFrom(null); setImporting(false); setNewOpen(true); }}>New form</Button>}
       </>} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'drafts', label: `Drafts (${all.filter((f) => f.status === 'draft').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
       <div className="clb-filters">
         <Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} />
         {tab !== 'templates' && <Select virtual={false} allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}
@@ -92,9 +92,9 @@ export function FormLibraryPage() {
           <DataTable<FormRow> opens={{ to: (f) => `/setup/forms/${f.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status']}
             columns={[
               { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryLabel(f.category), languagesOf(f), f.published_at && formatDate(f.published_at)].filter(Boolean).join(' · ')}</small></div>}</>, sorter: (a, b) => a.name.localeCompare(b.name) },
-              ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: FormRow) => categoryLabel(f.category) }]),
+              ...(phone ? [] : [{ title: 'Category', key: 'cat', className: 'ss-keep', render: (_: unknown, f: FormRow) => categoryLabel(f.category) }]),
               { title: 'Status', key: 'status', render: (_, f) => (f.wording_pending ? <Status tone="warn">Wording not loaded</Status> : f.license_confirm_needed && !f.license_confirmed_at ? <Status tone="warn">License not confirmed</Status> : <Status tone={f.status === 'published' ? 'good' : 'none'}>{f.status === 'published' ? `Version ${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Status>) },
-              ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
+              ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', className: 'ss-keep', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
               { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
                 ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
                 ...(build && f.license_status !== 'not_recorded' ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
@@ -120,9 +120,7 @@ const PLACES = [{ value: 'assessments', label: 'Assessments' }, { value: 'consen
 function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
   const q = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<Settings>('/api/forms/settings'), enabled: open });
   return (
-    <Drawer title="Form settings" open={open} onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer">
-      {q.data && <SettingsForm initial={q.data} onClose={onClose} />}
-    </Drawer>
+    <>{open && (q.data ? <SettingsForm initial={q.data} onClose={onClose} /> : <Drawer title="Form settings" open onClose={onClose} size={640} className="ss-form-drawer"><Skeleton active /></Drawer>)}</>
   );
 }
 function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => void }) {
@@ -143,7 +141,9 @@ function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => 
     finally { setBusy(false); }
   };
   return (
-    <Form layout="vertical" component="div">
+    <Drawer title="Form settings" open onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer"
+      footer={<div className="cl-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button></div>}>
+    <Form layout="vertical" component="div" requiredMark={false}>
       <Form.Item label="Accent color"><Select aria-label="Accent color" value={value.theme.accent} options={ACCENT_OPTIONS} onChange={(accent: string) => theme({ accent })} showSearch={searchBox(ACCENT_OPTIONS.length)} /></Form.Item>
       <Form.Item label="Background"><Choose label="Background" value={value.theme.background} onChange={(background) => theme({ background })} options={[{ value: 'plain', label: 'Plain' }, { value: 'tint', label: 'Tinted' }]} /></Form.Item>
       <Form.Item label="Logo on forms and PDFs">
@@ -161,7 +161,7 @@ function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => 
       {(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => (
         <Form.Item key={o.value} label={o.label}><Select aria-label={o.label} value={value.chartPlaces[o.value] ?? 'assessments'} onChange={(place: string) => setValue({ ...value, chartPlaces: { ...value.chartPlaces, [o.value]: place } })} options={PLACES} /></Form.Item>
       ))}
-      <div className="clb-drawer-do"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button></div>
     </Form>
+    </Drawer>
   );
 }

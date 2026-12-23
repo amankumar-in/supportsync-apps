@@ -34,3 +34,4 @@ route('GET /api/members/:id/portal/messages', 'get_member_app_messages', 'Read m
 route('POST /api/members/:id/portal/messages', 'send_member_app_message', 'Send a member website message', 'final', 'Sends a message the member or helper reads in the member website. id: the member.', { contacts: true, fields: { thread: 'member, or the helper thread' } });
 
 skip('makes a sign-up link', 'POST /api/members/:id/portal/invites');
+skip('gives a one-time sign-in code', 'POST /api/members/:id/portal/recovery-code');
