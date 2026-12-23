@@ -221,3 +221,4 @@ a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12);
 .pt-history summary { min-height: var(--ss-48); display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--ant-color-link); }
 .pt-choices { display: flex; flex-direction: column; gap: var(--ss-4); }
 .pt-choices .ant-radio-wrapper { min-height: var(--ss-48); align-items: center; }
+.pt-fold > summary { cursor: pointer; min-height: var(--ss-48); align-content: center; font-weight: 600; }

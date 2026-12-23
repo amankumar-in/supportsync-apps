@@ -3,6 +3,7 @@ import { CheckCircleFilled } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton } from 'antd';
 import { useState } from 'react';
+import { formatPhone } from '../lib/format';
 import { Link, useParams } from 'react-router';
 import { papi } from './api';
 import { longDate, usePortal } from './context';
@@ -19,7 +20,7 @@ function One({ id, step, onDone }: { id: string; step: Step; onDone: () => void 
   const lines = (label: string, values: string[]) => <p><strong>{label}:</strong> {values.length ? values.join(', ') : t.checkNone}</p>;
   return (
     <Card title={t.checkSteps[step.key]}>
-      {step.key === 'details' && <>{lines(t.phoneLabel, [step.phone ?? ''].filter(Boolean))}{lines(t.email, [step.email ?? ''].filter(Boolean))}{step.address && lines(t.homeAddress, [step.address])}</>}
+      {step.key === 'details' && <>{lines(t.phoneLabel, step.phone ? [formatPhone(step.phone)] : [])}{lines(t.email, [step.email ?? ''].filter(Boolean))}{step.address && lines(t.homeAddress, [step.address])}</>}
       {step.key === 'coverage' && lines(t.insurance, (step.plans ?? []).map((p) => [p.name, p.number].filter(Boolean).join(' · ')))}
       {step.key === 'medicines' && <>{lines(t.meds, step.medications ?? [])}{lines(t.allergies, step.allergies ?? [])}</>}
       {step.key === 'papers' && (step.open ? <><p>{t.checkOpen(step.open)}</p><Link to="/my"><Button size="large" block>{t.readyPapers}</Button></Link></> : <p className="pt-ok"><CheckCircleFilled /> {t.checkNothing}</p>)}

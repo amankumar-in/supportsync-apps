@@ -12,6 +12,8 @@ import { Card } from './parts';
 import { say } from './say';
 
 const dollars = (value: number) => `$${value.toFixed(2)}`;
+/** The processor names a saved card in English: "Visa ending 4242". */
+const cardName = (label: string, lang: string) => (lang === 'es' ? label.replace(/^Test card/, 'Tarjeta de prueba').replace(/ ending (\d+)$/, ' que termina en $1') : label);
 type Frequency = 'weekly' | 'biweekly' | 'monthly';
 interface PlanView {
   can_start: boolean; balance: number; limits: { min_payment: number; max_months: number; min_total: number }; test: boolean; card_consent: string;
@@ -41,11 +43,14 @@ export function Superbill() {
   const { t, lang } = usePortal(); const file = useFile();
   const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null);
   return (
-    <Card title={t.superbill}>
+    <Card>
+      <details className="pt-fold">
+      <summary>{t.superbill}</summary>
       <p>{t.superbillWhy}</p>
       <label className="pt-label">{t.fromDate}</label><BirthDate lang={lang} value={from} onChange={setFrom} />
       <label className="pt-label">{t.toDate}</label><BirthDate lang={lang} value={to} onChange={setTo} />
       <Button size="large" block className="pt-gate-alt" disabled={!from || !to} onClick={() => file(`/api/portal/billing/superbill?from=${from}&to=${to}`)}>{t.superbillSave}</Button>
+      </details>
     </Card>
   );
 }
@@ -56,9 +61,11 @@ function Agreement({ text }: { text: string }) {
   return <>{lang === 'es' && <p className="pt-meta">{t.onlyEnglishWords}</p>}<p lang="en" className="pt-terms">{text}</p></>;
 }
 
+export const usePlan = () => useQuery({ queryKey: ['portal-plan'], queryFn: () => papi<PlanView>('/api/portal/billing/plan'), retry: false });
+
 export function PaymentPlan() {
   const { t, lang } = usePortal(); const { message } = App.useApp();
-  const q = useQuery({ queryKey: ['portal-plan'], queryFn: () => papi<PlanView>('/api/portal/billing/plan') });
+  const q = usePlan();
   const [open, setOpen] = useState(false); const [amount, setAmount] = useState(''); const [frequency, setFrequency] = useState<Frequency>('monthly');
   const [start, setStart] = useState<0 | 7 | 30>(7); const [card, setCard] = useState<string | null>(null); const [cardOk, setCardOk] = useState(false); const [agreed, setAgreed] = useState(false);
   const [course, setCourse] = useState<Course | null>(null); const [busy, setBusy] = useState(false); const [stopping, setStopping] = useState(false);
@@ -82,7 +89,7 @@ export function PaymentPlan() {
               <p className="pt-bill-total"><span>{often[p.plan.frequency]}</span><strong>{dollars(p.plan.installment)}</strong></p>
               <p>{t.planPaid(dollars(p.plan.paid), dollars(p.plan.total))}</p>
               {p.plan.next_due && <p>{p.plan.status === 'paused' ? t.planPaused : t.planNext(longDate(p.plan.next_due, lang))}</p>}
-              {p.plan.card && <p className="pt-meta">{p.plan.card}</p>}
+              {p.plan.card && <p className="pt-meta">{cardName(p.plan.card, lang)}</p>}
               {p.plan.consent_text && <details className="pt-history"><summary>{t.planWords}</summary><Agreement text={p.plan.consent_text} /></details>}
               <Button size="large" block onClick={() => setStopping(true)}>{t.planStop}</Button>
               <Modal open={stopping} title={t.planStopSure} okText={t.planStop} cancelText={t.cancel} confirmLoading={busy} onCancel={() => setStopping(false)} onOk={() => void stop()}><p>{t.planStopWhat}</p></Modal>
@@ -99,7 +106,7 @@ export function PaymentPlan() {
               <span className="pt-label">{t.planFirst}</span>
               <Radio.Group className="pt-choices" value={start} onChange={(e) => { setStart(e.target.value); setCourse(null); }} options={[{ value: 0, label: t.startToday }, { value: 7, label: t.startWeek }, { value: 30, label: t.startMonth }]} />
               <span className="pt-label">{t.planCard}</span>
-              {p.cards.length ? <Radio.Group className="pt-choices" value={method} onChange={(e) => setCard(e.target.value)} options={p.cards.map((c) => ({ value: c.id, label: c.label }))} /> : (
+              {p.cards.length ? <Radio.Group className="pt-choices" value={method} onChange={(e) => setCard(e.target.value)} options={p.cards.map((c) => ({ value: c.id, label: cardName(c.label, lang) }))} /> : (
                 <>
                   <Agreement text={p.card_consent} />
                   <Checkbox checked={cardOk} onChange={(e) => setCardOk(e.target.checked)}>{t.cardAgree}</Checkbox>
@@ -121,7 +128,7 @@ export function PaymentPlan() {
           )}
         </Card>
       )}
-      {p.cards.length > 0 && <Card title={t.savedCards}><ul className="pt-bill-list">{p.cards.map((c) => <li key={c.id}><span>{c.label}</span></li>)}</ul><p className="pt-quiet">{t.cardRemoveCall}</p></Card>}
+      {p.cards.length > 0 && <Card title={t.savedCards}><ul className="pt-bill-list">{p.cards.map((c) => <li key={c.id}><span>{cardName(c.label, lang)}</span></li>)}</ul><p className="pt-quiet">{t.cardRemoveCall}</p></Card>}
     </>
   );
 }

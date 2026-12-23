@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import type { Strings } from './strings';
 import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
@@ -6,9 +7,9 @@ import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
-import { PaymentPlan, Receipts, Superbill } from './bills';
+import { PaymentPlan, Receipts, Superbill, usePlan } from './bills';
 import { useChoices } from './booking';
-import { BackLink, Card } from './parts';
+import { BackLink, Card, Typed } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
 import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
@@ -226,6 +227,15 @@ function AskForVisit({ after }: { after: boolean }) {
 
 // ---------- Care plan and care team ----------
 
+/** A step that is the same under several goals is shown once for the whole plan. The member's own steps stay with their goal. */
+function oncePerPlan<A extends { id: string; what: string; who: string | null; how_often: string | null }, G extends { actions: A[] }>(goals: G[]): { goals: G[]; shared: A[] } {
+  const key = (a: A) => `${a.what}|${a.who}|${a.how_often}`;
+  const under = new Map<string, number>();
+  for (const g of goals) for (const k of new Set(g.actions.filter((a) => a.who !== 'you').map(key))) under.set(k, (under.get(k) ?? 0) + 1);
+  const shared = new Map(goals.flatMap((g) => g.actions).filter((a) => (under.get(key(a)) ?? 0) > 1).map((a) => [key(a), a]));
+  return { goals: goals.map((g) => ({ ...g, actions: g.actions.filter((a) => !shared.has(key(a))) })), shared: [...shared.values()] };
+}
+
 export function CarePlanPage() {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -243,17 +253,25 @@ export function CarePlanPage() {
               {p.summary && <p className="pt-detail">{p.summary}</p>}
               {p.in_your_words && <><h3 className="pt-sub">{t.inYourWords}</h3><p className="pt-detail">{p.in_your_words}</p></>}
               {p.strengths && <><h3 className="pt-sub">{t.strengths}</h3><p className="pt-detail">{p.strengths}</p></>}
+              {(p.summary || p.in_your_words || p.strengths) && <Typed />}
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
           <h2 className="pt-section">{t.goals}</h2>
-          {(p.goals ?? []).map((g) => (
+          {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
-              {typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
+              <Typed />
+              {Boolean(g.progress) && typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
               {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
           ))}
+          {oncePerPlan(p.goals ?? []).shared.length > 0 && (
+            <Card title={t.wholePlan}>
+              <ul className="pt-steps">{oncePerPlan(p.goals ?? []).shared.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who, a.how_often].filter(Boolean).join(' · ')}</span></span></li>)}</ul>
+              <Typed />
+            </Card>
+          )}
         </>
       )}
       {Boolean(p?.referrals?.length) && (
@@ -449,6 +467,10 @@ interface Bills { available: boolean; owes?: number; credit?: number; balance?: 
 interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
 const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
+function Fold({ closed, label, children }: { closed: boolean; label: string; children: ReactNode }) {
+  return closed ? <details className="pt-fold"><summary>{label}</summary>{children}</details> : <>{children}</>;
+}
+
 export function BillsPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
@@ -456,6 +478,7 @@ export function BillsPage({ me }: { me: Me }) {
   const [open, setOpen] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>('');
   const [busy, setBusy] = useState(false);
+  const running = Boolean(usePlan().data?.plan);
   const one = useQuery({ queryKey: ['portal-statement', open], queryFn: () => papi<BillStatement>(`/api/portal/billing/statements/${open}`), enabled: Boolean(open) });
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
@@ -488,23 +511,24 @@ export function BillsPage({ me }: { me: Me }) {
       <h1 className="pt-hello">{t.bills}</h1>
       {/* The question reaches the billing team as its own conversation (PORT-214). */}
       {me.acting?.scopes.includes('messages') && <Link to="/my/messages?new=1&topic=Billing"><Button size="large" block>{t.askBill}</Button></Link>}
-      <Card tone={b.balance ? 'do' : 'plain'}>
+      {running && <PaymentPlan />}
+      <Card tone={b.balance && !running ? 'do' : 'plain'}>
         {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
         {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}
         {b.can_pay && (
-          <div className="pt-pay">
+          <Fold closed={running} label={t.payMore}><div className="pt-pay">
             <label htmlFor="pt-pay-amount">{t.payAmount}</label>
             <Input id="pt-pay-amount" size="large" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
             <Button type="primary" size="large" block loading={busy} onClick={() => void pay()}>{t.payGo}</Button>
             {b.test && <p className="pt-quiet">{t.payTest}</p>}
-          </div>
+          </div></Fold>
         )}
       </Card>
       {(b.charges ?? []).length > 0 && <Card title={t.charges}><ul className="pt-bill-list">{b.charges!.map((c) => <li key={c.id}><span>{longDate(c.date, lang)} · {c.what}</span><strong>{dollars(c.you_owe)}</strong></li>)}</ul></Card>}
       <Card title={t.statements}>
         {(b.statements ?? []).length ? <ul className="pt-bill-list">{b.statements!.map((s) => <li key={s.id}><Button type="link" className="pt-bill-link" onClick={() => setOpen(s.id)}>{longDate(s.date, lang)}</Button><strong>{dollars(s.amount_due)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noStatements}</p>}
       </Card>
-      <PaymentPlan />
+      {!running && <PaymentPlan />}
       <Receipts receipts={b.receipts ?? []} />
       {b.superbill && <Superbill />}
     </>

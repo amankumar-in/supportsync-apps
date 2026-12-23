@@ -6,7 +6,7 @@ import { App, Button, Input, Skeleton, Tag } from 'antd';
 import { useState } from 'react';
 import { papi, portalDownload, type Health, type HealthMed } from './api';
 import { longDate, usePortal } from './context';
-import { Card } from './parts';
+import { Card, Typed } from './parts';
 import { say } from './say';
 import { Chart } from '../ui/Chart';
 import { SharingCards } from './sharing';
@@ -62,8 +62,8 @@ function Results({ results }: { results: NonNullable<Health['results']> }) {
           <li key={r.id}>
             <span className="pt-list-main">
               <strong>{r.test}</strong><span>{[r.value, r.unit].filter(Boolean).join(' ')}</span>
-              <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(r.range) : null].filter(Boolean).join(' · ')}</span>
-              {r.comment && <span><strong>{t.fromTeam}:</strong> {r.comment}</span>}
+              <span className="pt-meta">{[r.day ? longDate(r.day, lang) : null, r.range ? t.normalRange(lang === 'es' ? r.range.replace(/(\d) to (\d)/g, '$1 a $2') : r.range) : null].filter(Boolean).join(' · ')}</span>
+              {r.comment && <><span><strong>{t.fromTeam}:</strong> {r.comment}</span><Typed /></>}
               {all.length > 1 && (
                 <details className="pt-history">
                   <summary>{t.earlier(all.length - 1)}</summary>
@@ -90,6 +90,7 @@ function Medication({ med, refills, onDone }: { med: HealthMed; refills: boolean
       <span className="pt-list-main">
         <strong>{med.name}</strong>{how && <span>{how}</span>}
         <span className="pt-meta">{[med.why ? t.takenFor(med.why) : null, med.prescriber ? t.prescribedBy(med.prescriber) : null, med.pharmacy].filter(Boolean).join(' · ')}</span>
+        {(med.dose || med.how_often || med.why) && <Typed />}
         {med.refill_asked_at ? <span className="pt-meta">{t.refillAsked(longDate(med.refill_asked_at, lang))}</span> : refills && !med.on_hold && !open && <span><Button onClick={() => setOpen(true)}>{t.askRefill}</Button></span>}
         {open && <span className="pt-ask">
           <label className="pt-label" htmlFor={`left-${med.id}`}>{t.refillLeft}</label><Input id={`left-${med.id}`} maxLength={100} value={left} onChange={(e) => setLeft(e.target.value)} />
@@ -124,7 +125,7 @@ export function HealthPage({ refills }: { refills: boolean }) {
         {h.conditions.length ? <ul className="pt-list">{h.conditions.map((c) => <li key={c.id}><span className="pt-list-main"><strong>{c.name}</strong></span></li>)}</ul> : none(t.conditionsNone)}
       </Card>}
       <Card title={t.allergies}>
-        {h.allergies!.length ? <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <span className="pt-meta">{a.reaction}</span>}</span></li>)}</ul> : none(h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone)}
+        {h.allergies!.length ? <ul className="pt-list">{h.allergies!.map((a) => <li key={a.id}><span className="pt-list-main"><strong>{a.name}</strong>{a.reaction && <><span className="pt-meta">{a.reaction}</span><Typed /></>}</span></li>)}</ul> : none(h.no_known_allergies ? t.noKnownAllergies : t.allergiesNone)}
       </Card>
       <Card title={t.vaccines}>
         {h.vaccines!.length ? <ul className="pt-list">{h.vaccines!.map((v) => <li key={v.id}><span className="pt-list-main"><strong>{v.vaccine}</strong><span className="pt-meta">{[v.given_on ? longDate(v.given_on, lang) : null, v.next_due ? t.nextDue(longDate(v.next_due, lang)) : null].filter(Boolean).join(' · ')}</span></span></li>)}</ul> : none(t.vaccinesNone)}
