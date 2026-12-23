@@ -63,6 +63,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
+- `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
+  clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.
@@ -150,7 +152,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
 - The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
 - Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
-  A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
+  Test copies of an agency and the quote document are not offered. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
 - System health (`health.ts`) keeps address patterns, counts, codes and times: never an address, a message or a name. A new background queue is a line in `QUEUES`, a new outside connection a line in `LINKS`; a rule in
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an

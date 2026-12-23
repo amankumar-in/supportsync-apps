@@ -112,7 +112,8 @@ export const FUNCTIONS: Record<string, { min: number; max: number; summary?: boo
   PERCENT_OF_TOTAL: { min: 1, max: 1, summary: true, help: 'PERCENT_OF_TOTAL(measure) gives the share of the grand total, 0 to 100' },
 };
 
-export function parseFormula(source: string): Node {
+/** `functions` is this list, or a longer one where the formula is worked out by another compiler (platform/formula.ts). */
+export function parseFormula(source: string, functions: typeof FUNCTIONS = FUNCTIONS): Node {
   if (typeof source !== 'string' || !source.trim()) fail('type a formula.');
   const tokens = tokenize(source);
   let pos = 0;
@@ -179,7 +180,7 @@ export function parseFormula(source: string): Node {
         const upper = token.text.toUpperCase();
         if (peek().type === 'lparen') {
           take();
-          const spec = FUNCTIONS[upper];
+          const spec = functions[upper];
           if (!spec) fail(`there is no function called ${token.text.slice(0, 40)}.`);
           const args: Node[] = [];
           if (peek().type !== 'rparen') {

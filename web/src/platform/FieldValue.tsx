@@ -1,10 +1,11 @@
 import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
+import { Stars } from './Stars';
 import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
-import { formatDate, formatDateTime, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
+import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import type { FieldDef, RecordRow } from '../lib/types';
 
@@ -44,8 +45,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'datetime': return <span className="ss-keep">{formatDateTime(value)}</span>;
     case 'time': return <>{formatTime(value)}</>;
     case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
-    case 'number': return <span className="ss-num">{formatNumber(value)}</span>;
-    case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
+    case 'number':
+      if (field.display === 'rating') return <Stars disabled count={field.max ?? 5} value={Number(value)} className="ss-rating" />;
+      if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
+      return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
+    case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
     case 'phone': {

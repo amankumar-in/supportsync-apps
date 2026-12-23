@@ -9,6 +9,7 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest } from '../../../lib/errors.js';
 import { createRecord, deleteRecord, updateRecord } from '../../../platform/engine.js';
+import { FIELD_SETTINGS } from '../../../platform/fields.js';
 import { allPermissionKeys } from '../../../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
@@ -79,7 +80,7 @@ export interface Handler {
 const ok = (): ItemCheck => ({ problems: [], warnings: [], mapping: [] });
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const norm = (v: unknown) => text(v).trim().toLowerCase();
-const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'];
+const CUSTOM_TYPES = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags', 'time', 'autonumber'];
 
 /** Keeps the items that are safe to carry and lists the rest with the reason. */
 function sift(section: SectionKey, items: PackItem[], extra: LeftOut[] = []): { items: PackItem[]; leftOut: LeftOut[] } {
@@ -151,7 +152,7 @@ const customFields: Handler = {
     const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 order by object, key`, [env.agencyId]);
     return sift('custom_fields', rows.map((r) => ({
       key: `${r.object}.${r.key}`, label: `${getObject(String(r.object))?.label ?? r.object}: ${r.label}`,
-      data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}) as Row, ['required', 'help', 'sensitive', 'picklist', 'ref']) },
+      data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}) as Row, FIELD_SETTINGS) },
     })));
   },
   check(item, existing, env, pack) {
@@ -188,7 +189,7 @@ const customFields: Handler = {
 
 // ---------- Record type names and page layouts ----------
 
-const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFields', 'requiredFields', 'sections', 'listColumns'] as const;
+const OVERRIDE_KEYS = ['label', 'plural', 'fieldLabels', 'fieldHelp', 'hiddenFields', 'requiredFields', 'sections', 'listColumns', 'fieldSettings'] as const;
 const SYSTEM_FIELDS = ['owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by'];
 
 const recordTypes: Handler = {
