@@ -12,7 +12,7 @@ export const OWNED: Owned[] = [
   { fact: 'Benefit dates of the case', columns: ['o_episode.benefit_start', 'o_episode.benefit_end'], by: ['modules/casework/', 'modules/programs/', 'modules/foster/'], owner: 'Programs' },
   { fact: 'Assessment and care plan due', columns: ['o_episode.assessment_due', 'o_episode.care_plan_due', 'o_episode.assessment_done', 'o_episode.care_plan_done'], by: ['modules/casework/', 'modules/programs/', 'modules/clinical/forms.ts', 'modules/clinical/careplans.ts'], owner: 'Programs' },
   { fact: 'Next reassessment', columns: ['o_form_response.next_due'], by: ['modules/clinical/forms.ts'], owner: 'Forms' },
-  { fact: 'Active or inactive member', columns: ['o_member.status'], by: ['modules/casework/', 'modules/clinical/transitions.ts', 'modules/members/', 'modules/foster/'], starts: ['modules/crm/convert.ts', 'modules/exchange/inbound.ts', 'modules/intake/', 'modules/edi/enrollment834.ts'], owner: 'Members' },
+  { fact: 'Active or inactive member', columns: ['o_member.status'], by: ['modules/casework/', 'modules/clinical/transitions.ts', 'modules/members/', 'modules/foster/'], starts: ['modules/crm/convert.ts', 'modules/exchange/inbound.ts', 'modules/intake/', 'modules/edi/enrollment834.ts', /* a made-up case that is taken back */ 'modules/workflow/draft-check.ts'], owner: 'Members' },
   { fact: 'Agreement to texts and emails', columns: ['o_member.ok_text', 'o_member.ok_email'], by: ['modules/messaging/', 'modules/portal/service.ts'], starts: ['modules/crm/convert.ts', 'modules/intake/', 'modules/exchange/inbound.ts'], owner: 'Messaging' },
   { fact: 'Units used', columns: ['o_authorization.units_used'], by: ['modules/billing/lines.ts'], owner: 'Billing' },
   { fact: 'Decision on an authorization', columns: ['o_authorization.status', 'o_authorization.decision_on', 'o_authorization.units_authorized'], by: ['modules/casework/', 'modules/exchange/proposals.ts'], starts: ['modules/exchange/inbound.ts'], owner: 'Eligibility' },
@@ -47,7 +47,6 @@ export const OPEN_WRITERS: Array<{ column: string; file: string; owner: string; 
   { column: 'o_authorization.status', file: 'modules/planforms/hand.ts', owner: 'Eligibility', why: 'A plan form sent by hand writes “submitted” itself.' },
   { column: 'o_authorization.decision_on', file: 'modules/exchange/inbound.ts', owner: 'Eligibility', why: 'A plan file changes a proposal that already exists.' },
   { column: 'o_service_line.status', file: 'modules/clinical/note-corrections.ts', owner: 'Billing', why: 'Voids a charge itself; billing/lines.ts has setNonBillable.' },
-  { column: 'o_calendar_event.status', file: 'modules/portal/wired.ts', owner: 'Calendar', why: '“I’m here” and “confirm” write the appointment themselves; scheduling has the action.' },
 ];
 
 /** Two things that do the same job under two names. The test finds them by title; these stand today. */

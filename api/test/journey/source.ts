@@ -1,10 +1,12 @@
 // Reads the server's own code, so that a test can say which file writes which column, who makes which table and which web address opens which page.
 import { readdirSync, readFileSync } from 'node:fs';
-import { dirname, join, relative } from 'node:path';
+import { dirname, join, relative as between } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const API = join(dirname(fileURLToPath(import.meta.url)), '../..');
+/** With slashes, also on Windows. */
+const relative = (from: string, to: string) => between(from, to).replaceAll('\\', '/');
 const files = (dir: string, ext: RegExp): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? files(join(dir, d.name), ext) : ext.test(d.name) && !/\.test\.tsx?$/.test(d.name) ? [join(dir, d.name)] : []));
 
 /** `keys` is empty when the code does not name the columns in one place, such as a patch made elsewhere. */

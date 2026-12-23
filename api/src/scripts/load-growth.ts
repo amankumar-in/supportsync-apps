@@ -1,6 +1,7 @@
 // Loads the published growth tables (CDC, 2 to 20 years, and WHO, birth to 2 years) that percentiles are worked out from. Run once per server:
 //   npx tsx src/scripts/load-growth.ts <chart: weight|height|bmi> <file.csv> "<source and edition>"
 // The file is the CSV as published: columns Sex (1 boys, 2 girls), Agemos or Month, L, M, S. The files stay outside this repository.
+import '../db/as-script.js';
 import { readFileSync } from 'node:fs';
 import { pool, query } from '../db/client.js';
 

@@ -3,7 +3,7 @@
 import { agencyWords } from '../../platform/engine.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
@@ -47,7 +47,7 @@ export async function keepLogo(agencyId: string, file: Buffer): Promise<{ url: s
   await query(`insert into agency_image (agency_id, sha256, mime, bytes, width, height, created_at) values ($1, $2, 'image/png', $3, $4, $5, $6) on conflict do nothing`, [agencyId, sha, data, out.width, out.height, now()]);
   return { url: `/api/public/brand/${sha}.png`, width: out.width, height: out.height };
 }
-export const logoFile = async (sha: string): Promise<Buffer | null> => (await query<{ bytes: Buffer }>(`select bytes from agency_image where sha256 = $1 limit 1`, [sha]))[0]?.bytes ?? null;
+export const logoFile = async (sha: string): Promise<Buffer | null> => (await queryAs<{ bytes: Buffer }>('public', `select bytes from agency_image where sha256 = $1 limit 1`, [sha]))[0]?.bytes ?? null;
 /** The uploaded logo itself. A logo that is only a link is not fetched. */
 export async function logoOf(agencyId: string, url: string | null | undefined): Promise<Buffer | null> {
   const sha = PATH.exec(url ?? '')?.[1]; return sha ? (await query<{ bytes: Buffer }>(`select bytes from agency_image where agency_id = $1 and sha256 = $2`, [agencyId, sha]))[0]?.bytes ?? null : null;

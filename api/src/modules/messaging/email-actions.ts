@@ -19,7 +19,7 @@ defineAction({
     version: z.number().int().nullish().describe('The version that was opened, so that a teammate’s newer words are not lost.'), shared: z.boolean().optional().describe('Let teammates who can open the conversation finish it.'),
   }), run: (ctx, i) => saveDraft(ctx, { id: i.id, threadId: i.thread_id, content: i.content, version: i.version, shared: i.shared }),
 });
-defineAction({ name: 'delete_message_draft', title: 'Discard draft', effect: 'change', permission: edit, description: 'Deletes a draft that was not sent.', input: z.object({ id: uuid.describe('The draft.') }), run: async (ctx, i) => { await removeDraft(ctx, i.id); return { ok: true }; } });
+defineAction({ name: 'delete_message_draft', title: 'Discard message draft', effect: 'change', permission: edit, description: 'Deletes a draft that was not sent.', input: z.object({ id: uuid.describe('The draft.') }), run: async (ctx, i) => { await removeDraft(ctx, i.id); return { ok: true }; } });
 defineAction({ name: 'list_message_drafts', title: 'List drafts', effect: 'read', permission: ['conversation.view'], description: 'Lists the drafts of the current user and the shared drafts of conversations they can open.', input: z.object({}), run: async (ctx) => ({ drafts: await listDrafts(ctx) }) });
 defineAction({ name: 'take_back_message', title: 'Undo send', effect: 'change', permission: edit, description: 'Takes back a text or email that has not left yet and returns its words for editing.', input: z.object({ message_id: uuid.describe('The message.') }), run: (ctx, i) => takeBack(ctx, i.message_id) });
 defineAction({

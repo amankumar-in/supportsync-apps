@@ -3,7 +3,7 @@
 import { OWN_SUD_CONSENT } from '../documents/minor-rules.js';
 import { verifyPassword } from 'better-auth/crypto';
 import { randomUUID } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { badRequest, conflict, fieldError, notFound } from '../../lib/errors.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { sys } from '../clinical/common.js';
@@ -141,7 +141,7 @@ export async function setElectronic(view: View, on: boolean, language: FormLangu
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
   // Taking the agreement back asks for the password again, so that a phone left signed in cannot do it (PORT-119).
   if (!on) {
-    const [account] = view.account ? await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [view.account.user_id]) : [];
+    const [account] = view.account ? await queryAs<{ password: string | null }>('member-website', `select password from account where user_id = $1 and password is not null limit 1`, [view.account.user_id]) : [];
     if (!password) throw fieldError('password', 'Enter your password to switch to paper.');
     if (!account?.password || !await verifyPassword({ hash: account.password, password })) throw fieldError('password', 'That password does not match.');
   }

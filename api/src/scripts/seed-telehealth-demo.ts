@@ -1,6 +1,7 @@
 // Fills the demonstration agency with video, phone and in-person sessions: one open now, one phone call and one visit in person that are over, with their
 // recording, transcript and AI note draft. Everything goes through the functions the screens use, so every check that holds in the app holds here. Only made-up people.
 // Usage: SEED_SOUND=<file.webm> tsx --env-file-if-exists=.env src/scripts/seed-telehealth-demo.ts
+import '../db/as-script.js';
 import { readFileSync } from 'node:fs';
 import '../objects/index.js';
 import '../modules/billing/index.js';

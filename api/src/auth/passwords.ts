@@ -13,7 +13,7 @@ registerDdl(`create table if not exists password_history (user_id text not null,
 
 /** The strictest rules among the agencies a person belongs to. A password belongs to the person, not to one agency. */
 export async function strictestPolicy(who: { userId: string } | { email: string }): Promise<SecurityPolicy & { expirySince: string | null }> {
-  const rows = await query<{ settings: Record<string, unknown> | null }>(
+  const rows = await queryAs<{ settings: Record<string, unknown> | null }>('sign-in',
     `select a.settings from membership m join agency a on a.id = m.agency_id join "user" u on u.id = m.user_id where m.status = 'active' and ${'userId' in who ? 'u.id = $1' : 'lower(u.email) = lower($1)'}`, ['userId' in who ? who.userId : who.email]);
   return rows.map((r) => policyOf(r)).reduce<SecurityPolicy & { expirySince: string | null }>((a, p) => ({
     ...a, minPasswordLength: Math.max(a.minPasswordLength, p.minPasswordLength), passwordHistory: Math.max(a.passwordHistory, p.passwordHistory),

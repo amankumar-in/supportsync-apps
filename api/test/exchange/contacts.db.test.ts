@@ -58,8 +58,8 @@ describe.skipIf(!url)('contacts in the ECM return file', () => {
       ['2026-02-21', 'text'], // the file has no column for it
       ['2026-01-31', 'phone'], ['2026-03-01', 'phone'], // outside the period
     ]);
-    // Both cases open for one member.
-    bo = await person('Bo'); boEcm = await kase(bo, ecm, { stage: 'outreach', assigned_on: '2026-01-10', populations: ['homeless_adult'], populations_confirmed: ['homeless_adult'], populations_evidence: 'ZZTEST' }); boRelease = await kase(bo, release, { stage: 'enrolled', assigned_on: '2026-01-25', enrolled_on: '2026-02-03', benefit_start: '2026-02-03', populations: ['justice_adult'], populations_confirmed: ['justice_adult'], populations_evidence: 'ZZTEST' });
+    // Both cases open for one member, as they stand from before the rule that refuses the second.
+    bo = await person('Bo'); boEcm = await kase(bo, ecm, { stage: 'outreach', assigned_on: '2026-01-10', populations: ['homeless_adult'], populations_confirmed: ['homeless_adult'], populations_evidence: 'ZZTEST' }); boRelease = await engine.createRecord(ctx, 'episode', { member_id: bo.id, program_id: release.id, payer_id: payer.id, care_manager_id: careManagerId, ...{ stage: 'enrolled', assigned_on: '2026-01-25', enrolled_on: '2026-02-03', benefit_start: '2026-02-03', populations: ['justice_adult'], populations_confirmed: ['justice_adult'], populations_evidence: 'ZZTEST' } }, { system: true, skipHooks: true });
     await attempt(bo, boEcm, '2026-02-01', 'phone'); await notes(bo, boRelease, [['2026-02-04', 'in_person']]); await notes(bo, boEcm, [['2026-02-06', 'phone']]);
     // One case ended before the next began: the plan hears of the end and of the new start.
     cy = await person('Cy'); const ended = await kase(cy, ecm, { stage: 'enrolled', assigned_on: '2025-11-01', enrolled_on: '2025-11-10', benefit_start: '2025-11-10' }); await db.query(`update o_episode set stage = 'closed', closed_on = '2026-02-15', closure_reason = '1' where id = $1`, [ended.id]);
