@@ -1,0 +1,179 @@
+// Starting a care plan: from the signed assessment, from a template, or from what the AI finds in signed notes, transcripts and the assessment.
+// All three propose goals with their source on one page; the person keeps, changes or removes each one, and only then is the draft made. The member's own
+// words are never filled in (CLIN-142). Whole-plan templates have versions: a published one never changes, and it says which clinician reviewed it.
+import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
+import { createRecord, getRecord } from '../../platform/engine.js';
+import { assessmentSource, finalPlanAssessment, planAssessmentAnswers } from '../planforms/assessment.js';
+import { systemCtx } from '../workflow/store.js';
+import { createCarePlan, getCarePlan } from './careplans.js';
+import { sysCreate, sysUpdate, todayOf } from './common.js';
+import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
+import { addDays, carePlanDomains, toDay } from './rules.js';
+
+type Row = Record<string, any>;
+const areaName = new Map<string, string>(carePlanDomains.map(([k, l]) => [k, l])); const WHO = ['member', 'staff', 'family', 'outside_provider'] as const;
+const words = (n: number) => z.string().trim().min(1).max(n);
+const Action = z.object({ description: words(600).describe('The action.'), responsible_type: z.enum(WHO).default('staff').describe('Who does it.'), frequency: z.string().trim().max(120).nullish().describe('How often.') });
+const Goal = z.object({
+  title: z.string().trim().max(200).nullish().describe('Short name.'), text: words(600).describe('The goal.'), domain: words(60).describe('Area of need.'), problem: z.string().trim().max(2000).nullish().describe('The need behind it.'), measurable: z.string().trim().max(1000).nullish().describe('How it is measured.'),
+  target_days: z.number().int().min(1).max(3650).nullish().describe('Days until the target date.'), objectives: z.array(z.object({ text: words(400).describe('The objective.'), days: z.number().int().min(1).max(3650).nullish().describe('Days until it is due.') })).max(12).default([]).describe('Measurable steps.'),
+  interventions: z.array(Action).max(15).default([]).describe('Actions.'), core_services: z.array(z.string().max(40)).max(7).default([]).describe('ECM core services.'),
+});
+export type PlanGoal = z.infer<typeof Goal>;
+interface Source { kind: 'assessment' | 'template' | 'note' | 'transcript'; label: string; quote?: string | null; path?: string | null }
+export interface Proposed extends PlanGoal { key: string; sources: Source[]; /** Library goals that also fit this need. */ others?: Array<{ id: string; title: string }> }
+export interface Proposal { from: 'assessment' | 'template' | 'ai'; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
+
+const fromLibrary = (g: LibraryGoal | Row): PlanGoal => ({ title: g.title, text: String(g.text), domain: String(g.domain ?? 'other'), problem: g.problem ?? null, measurable: g.measurable ?? null, target_days: g.target_days ?? null, objectives: ((g.objectives ?? []) as Row[]).filter((o) => o?.text).map((o) => ({ text: String(o.text), days: o.days ?? null })), interventions: ((g.interventions ?? []) as Row[]).filter((a) => a?.description).map((a) => ({ description: String(a.description), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), core_services: g.core_services ?? [] });
+const uncovered = (p: Pick<Proposal, 'goals' | 'no_need'>) => { const have = new Set([...p.goals.map((g) => g.domain), ...p.no_need.map((n) => n.domain)]); return carePlanDomains.filter(([d]) => !have.has(d)).map(([domain, label]) => ({ domain, label })); };
+
+// ---------- From the signed assessment ----------
+
+/** Each area of the assessment, the plan area it belongs to, and the library goal that fits best. */
+const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => string }> = {
+  physical: { domain: 'physical_developmental', name: 'Physical health', goal: (a) => (yes(a.er_past_6_months) ? 'avoid_ed' : a.physical_conditions ? 'chronic_condition' : 'primary_care') }, behavioral: { domain: 'mental_health', name: 'Behavioral health', goal: () => 'mental_health_care' },
+  substance: { domain: 'substance_use', name: 'Substance use', goal: () => 'sud_treatment' }, medications: { domain: 'medications', name: 'Medications', goal: () => 'medicines' }, cognitive: { domain: 'dementia', name: 'Memory and thinking', goal: (a) => (yes(a.dementia_diagnosis) ? 'dementia_support' : 'memory_evaluation') },
+  palliative: { domain: 'palliative', name: 'Serious illness and palliative needs', goal: () => 'palliative_care' }, housing: { domain: 'housing', name: 'Housing', goal: (a) => (/stable/i.test(String(a.housing_situation ?? '')) || /at_risk|at risk/i.test(String(a.housing_situation ?? '')) ? 'keep_housing' : 'find_housing') },
+  food: { domain: 'food', name: 'Food', goal: () => 'food' }, transportation: { domain: 'transportation', name: 'Transportation', goal: () => 'transport' }, income: { domain: 'community_social', name: 'Income and benefits', goal: () => 'benefits' }, legal: { domain: 'legal', name: 'Legal', goal: () => 'legal' },
+  functional: { domain: 'ltss', name: 'Daily living', goal: (a) => (yes(a.ihss) ? 'stay_home' : 'ihss') }, social: { domain: 'social_supports', name: 'Social supports', goal: () => 'connections' }, caregiver: { domain: 'caregiver', name: 'Caregiver', goal: () => 'caregiver' }, safety: { domain: 'safety', name: 'Safety', goal: () => 'safety_home' },
+};
+const yes = (v: unknown) => v === true || v === 'yes'; const no = (v: unknown) => v === false || v === 'no';
+interface Assessed { answers: Row; label: string; path: string; mayRead: boolean; /** Words for the AI, without the parts only people with access to sensitive information read. */ text: string }
+/** The member's assessment: the plan's own form once it is final, where the plan has one, else the agency's signed assessment. */
+async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
+  if ((await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) })).source === 'plan') {
+    const f = await finalPlanAssessment(ctx.agency.id, String(episode.id)); if (!f || !ctx.can('plan_form.view')) return null; const a = await planAssessmentAnswers(ctx.agency.id, f.id);
+    return { answers: a.answers, label: `Assessment form ${a.number}${a.day ? ` of ${longDay(a.day, ctx.agency.timezone)}` : ''}`, path: `/plan-forms/${f.id}`, mayRead: true, text: a.text.split('\n').filter((l) => !SENSITIVE.test(l.split(':')[0]!)).join('\n') };
+  }
+  const [a] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed', 'amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${id ? 'and id = $4' : ''} order by signed_at desc limit 1`, id ? [ctx.agency.id, episode.member_id, episode.id, id] : [ctx.agency.id, episode.member_id, episode.id]);
+  if (!a) return null; const r = await getRecord(ctx, 'form_response', a.id); const answers = (r.answers ?? {}) as Row;
+  return { answers, label: `Assessment signed ${longDay(new Date(String(r.signed_at)), ctx.agency.timezone)}`, path: `/forms/responses/${r.id}`, mayRead: ctx.can('phi.sensitive') || r.sensitive !== true, text: Object.entries(answers).filter(([k, v]) => typeof v === 'string' && v.length > 3 && !SENSITIVE.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('\n') };
+}
+const longDay = (v: unknown, zone = 'America/Los_Angeles') => new Date(`${v instanceof Date || /T/.test(String(v)) ? dayIn(zone, new Date(v as string)) : toDay(v)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
+
+/** Pure, so it can be tested: the needs of an assessment as goals, and the areas it found no need in. */
+export function goalsFromAssessment(answers: Row, about: { label: string; path: string | null; mayRead: boolean }): Pick<Proposal, 'goals' | 'no_need'> {
+  const goals: Proposed[] = []; const none = new Map<string, string>();
+  for (const [area, m] of Object.entries(AREAS)) {
+    if (no(answers[`${area}_need`])) { if (areaName.has(m.domain)) none.set(m.domain, `${about.label}: ${m.name}, no need`); continue; } if (!yes(answers[`${area}_need`])) continue;
+    const base = LIBRARY_GOALS.find((g) => g.key === m.goal(answers))!; const summary = String(answers[`${area}_summary`] ?? '').trim();
+    goals.push({ ...fromLibrary(base), domain: m.domain, problem: about.mayRead && summary ? summary : base.problem ?? null, key: `a_${area}`, sources: [{ kind: 'assessment', label: `${about.label}: ${m.name}`, quote: about.mayRead ? summary || null : null, path: about.path }] });
+  }
+  for (const g of goals) none.delete(g.domain); return { goals, no_need: [...none].map(([domain, source]) => ({ domain, label: areaName.get(domain)!, source })) };
+}
+
+// ---------- From a template ----------
+
+async function templateFor(ctx: Ctx, id: string): Promise<Row> { const t = await getRecord(ctx, 'care_plan_set', id); if (t.status !== 'active') throw badRequest('This template is not published.'); return t; }
+const fromTemplate = (t: Row): Pick<Proposal, 'goals' | 'no_need'> => ({ no_need: [], goals: ((t.goals ?? []) as Row[]).map((g, i) => ({ ...fromLibrary(g), key: `t${i + 1}`, sources: [{ kind: 'template' as const, label: `${t.name}, version ${t.version}` }] })) });
+
+// ---------- From notes and transcripts, with AI ----------
+
+const Found = z.object({ goals: z.array(z.object({ title: words(120), text: words(400), domain: z.string().max(60), problem: words(500), measurable: words(400), objectives: z.array(words(300)).max(4), actions: z.array(z.object({ what: words(300), who: z.enum(WHO) })).min(1).max(5), sources: z.array(z.object({ source: z.string().max(10), quote: words(400) })).min(1).max(3) })).max(8) });
+const flat = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, '').replace(/\s+/g, ' ').trim();
+async function fromNotes(ctx: Ctx, episode: Row, assessment: Assessed | null): Promise<Pick<Proposal, 'goals' | 'no_need' | 'made_from'>> {
+  const { generate, readerOf } = await import('../ai/generate.js'); const { memberFor, newNumbers, notesOf } = await import('../ai/write.js'); const { aiSettings } = await import('../ai/settings.js'); const { agencyPicklists } = await import('../../platform/engine.js'); const { count } = await import('../../lib/words.js');
+  if (!aiSettings(ctx.agency).drafts.care_plan) throw forbidden('Your agency has turned AI care plan drafts off.'); const reader = readerOf(ctx); const { member, pronouns } = await memberFor(reader, episode.member_id); const notes = await notesOf(reader, String(episode.member_id), { limit: 15 });
+  // A transcript is read by the AI only when the member agreed to AI help with their records.
+  const talks = reader.can('note.view') ? await query<Row>(`select r.started_at, r.transcript from visit_recording r join video_visit v on v.id = r.visit_id where r.agency_id = $1 and v.member_id = $2 and r.deleted_at is null and r.transcript is not null and exists (select 1 from o_consent c where c.agency_id = $1 and c.member_id = $2 and c.type = 'ai_assistance' and c.status in ('active', 'expiring') and c.deleted_at is null) order by r.started_at desc limit 3`, [ctx.agency.id, episode.member_id]) : [];
+  const text = (v: unknown): string => (typeof v === 'string' ? v : JSON.stringify(v ?? '')); const sources = [
+    ...notes.map((n) => ({ kind: 'note' as const, label: `Note of ${longDay(n.service_date)}`, path: `/notes/${n.id}`, text: [n.narrative, n.member_response, n.plan, n.template_answers ? text(n.template_answers) : null, ...(n.amendments ?? [])].filter(Boolean).join('\n') })),
+    ...talks.map((t) => ({ kind: 'transcript' as const, label: `Transcript of ${longDay(new Date(t.started_at), ctx.agency.timezone)}`, path: null, text: text(t.transcript).slice(0, 12_000) })),
+    ...(assessment && reader.can('form_response.view') ? [{ kind: 'assessment' as const, label: assessment.label, path: assessment.path, text: assessment.text }] : []),
+  ].filter((s) => s.text.trim()).map((s, i) => ({ ...s, key: `R${i + 1}` }));
+  if (!sources.length) throw badRequest('There are no signed notes, transcripts or assessment to read yet. Start from a template instead.');
+  const domains = ((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'care_domain')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  const data = { member, what_was_written: sources.map((s) => ({ source: s.key, from: s.label, text: s.text })), allowed_domains: domains };
+  const r = await generate(reader, {
+    kind: 'draft_new_plan', material: { data, pronouns }, schema: Found,
+    task: 'Propose the goals of a first care plan for this member, only for needs that the text clearly shows. One goal for each need, the most important first, at most eight. Word the goal as what will be different, starting with a verb, not in the first person and not as the member’s words. Give one way to measure it, up to three small steps, and the first actions with who does them. Suggest no treatment, medicine or diagnosis. For each goal name the sources and copy the words that show the need. An empty list is a good answer.',
+    form: '{"goals": [{"title": "two to six words", "text": "the goal", "domain": "one of allowed_domains value", "problem": "the need in one sentence", "measurable": "how it is measured", "objectives": ["a small step"], "actions": [{"what": "the action", "who": "staff | member | family | outside_provider"}], "sources": [{"source": "R1", "quote": "words copied exactly, at most 25 words"}]}]}',
+    check: (v) => v.goals.flatMap((g, i) => { const at = `Goal ${i + 1}`; const out: string[] = []; if (!domains.some((d) => d.value === g.domain)) out.push(`${at}: use one of the allowed domains.`); for (const s of g.sources) { const found = sources.find((x) => x.key === s.source); if (!found) out.push(`${at}: there is no source ${s.source}.`); else if (!flat(found.text).includes(flat(s.quote).replace(/[.…]+$/, ''))) out.push(`${at}: the quote is not in ${s.source}. Copy the words exactly.`); } if (/^(i|my)\b/i.test(g.text)) out.push(`${at}: do not write in the first person.`); const bad = newNumbers(JSON.stringify([g.title, g.text, g.problem, g.measurable, g.objectives, g.actions]), data); if (bad.length) out.push(`${at}: these numbers are not in the data: ${bad.join(', ')}.`); return out; }),
+  });
+  return { no_need: [], made_from: [notes.length ? count(notes.length, 'signed note') : '', talks.length ? count(talks.length, 'transcript') : '', assessment ? 'the signed assessment' : ''].filter(Boolean).join(', '), goals: r.goals.map((g, i) => ({ key: `n${i + 1}`, title: g.title, text: g.text, domain: g.domain, problem: g.problem, measurable: g.measurable, target_days: null, objectives: g.objectives.map((t) => ({ text: t, days: null })), interventions: g.actions.map((a) => ({ description: a.what, responsible_type: a.who, frequency: null })), core_services: [], sources: g.sources.map((s) => { const x = sources.find((y) => y.key === s.source)!; return { kind: x.kind, label: x.label, quote: s.quote.trim(), path: x.path }; }) })) };
+}
+/** Assessment answers that only people with access to sensitive information read. They never go to the AI. */
+const SENSITIVE = /suicide|substance|overdose|feels_safe|abuse|safety|weapons|legal/i;
+
+defineAction({
+  name: 'propose_care_plan', title: 'Propose a care plan', effect: 'read', permission: ['care_plan.create'], description: 'Proposes the goals of a care plan from the signed assessment, from a template, or with AI from signed notes and transcripts. Nothing is saved.',
+  input: z.object({ episode_id: z.uuid().describe('The case.'), from: z.enum(['assessment', 'template', 'ai']).describe('Where the goals come from.'), assessment_id: z.uuid().nullish().describe('The signed assessment. The latest one when empty.'), template_id: z.uuid().nullish().describe('The template.') }),
+  run: async (ctx, i): Promise<Proposal> => {
+    const episode = await getRecord(ctx, 'episode', i.episode_id); let p: Omit<Proposal, 'ask' | 'from'>;
+    if (i.from === 'template') { if (!i.template_id) throw fieldError('template_id', 'Template is required.'); const t = await templateFor(ctx, i.template_id); p = { ...fromTemplate(t), made_from: `${t.name}, version ${t.version}` }; } else {
+      const a = await signedAssessment(ctx, episode, i.assessment_id); if (i.from === 'ai') p = await fromNotes(ctx, episode, a);
+      else { if (!a) throw badRequest('There is no signed assessment to start from.'); if (!Object.keys(AREAS).some((k) => `${k}_need` in a.answers)) throw badRequest('This assessment does not say which areas have a need. Start from a template instead.'); p = { ...goalsFromAssessment(a.answers, a), made_from: a.label }; }
+    }
+    return { ...p, from: i.from, ask: uncovered(p) };
+  },
+});
+
+async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanGoal[], manager: string | null): Promise<void> {
+  const today = todayOf(ctx); const [{ n }] = (await query<{ n: number }>(`select coalesce(max(position), 0)::int as n from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])) as [{ n: number }]; const due = (d?: number | null) => (d ? addDays(today, d) : null);
+  for (const [i, g] of goals.entries()) {
+    const goal = await createRecord(ctx, 'care_plan_goal', { care_plan_id: planId, member_id: memberId, domain: g.domain, problem: g.problem ?? null, goal: g.text, measurable: g.measurable ?? null, target_date: due(g.target_days), objectives: g.objectives.length ? g.objectives.map((o) => ({ text: o.text, target_date: due(o.days), status: 'not_started' })) : null, core_services: g.core_services, position: n + i + 1 });
+    for (const [k, a] of g.interventions.entries()) await createRecord(ctx, 'care_plan_intervention', { care_plan_id: planId, goal_id: goal.id, member_id: memberId, description: a.description, frequency: a.frequency ?? null, responsible_type: a.responsible_type, responsible_user_id: a.responsible_type === 'staff' ? manager : null, position: k + 1 });
+  }
+}
+defineAction({
+  name: 'start_care_plan', title: 'Start a care plan', effect: 'draft', permission: ['care_plan.create'], description: 'Makes a draft care plan with the goals the person kept, or adds them to a draft that is open. The draft still needs a supervisor’s approval.',
+  input: z.object({ episode_id: z.uuid().describe('The case.'), care_plan_id: z.uuid().nullish().describe('A draft to add the goals to.'), assessment_id: z.uuid().nullish().describe('The signed assessment.'), start_date: z.iso.date().nullish().describe('Plan start.'), review_cycle_months: z.number().int().min(1).max(36).nullish().describe('Months between reviews.'), started_from: z.string().trim().max(300).nullish().describe('What it was started from.'), goals: z.array(Goal).max(30).default([]).describe('The goals to keep, as edited.'), no_need: z.array(z.string().max(60)).max(9).default([]).describe('Areas where the assessment found no need.') }),
+  run: async (ctx, i) => {
+    const episode = await getRecord(ctx, 'episode', i.episode_id); let plan: Row;
+    if (i.care_plan_id) { plan = await getRecord(ctx, 'care_plan', i.care_plan_id); if (plan.episode_id !== i.episode_id) throw notFound('Care plan'); if (!['draft', 'returned'].includes(String(plan.status))) throw conflict('This care plan is no longer a draft. Start a new version to change it.'); }
+    else plan = (await createCarePlan(ctx, { episodeId: i.episode_id, assessmentId: i.assessment_id ?? null, ...(i.start_date ? { startDate: i.start_date } : {}), ...(i.review_cycle_months ? { reviewCycleMonths: i.review_cycle_months } : {}) })).plan as Row;
+    await addGoals(ctx, String(plan.id), String(episode.member_id), i.goals, (episode.care_manager_id as string | null) ?? null);
+    const covered = new Set((await query<{ domain: string }>(`select distinct domain from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [plan.id])).map((g) => g.domain)); const domains = { ...((plan.domains ?? {}) as Row) }; for (const d of i.no_need) if (areaName.has(d) && !covered.has(d)) domains[d] = 'no_need'; for (const d of covered) delete domains[d];
+    await sysUpdate(ctx, 'care_plan', String(plan.id), { domains, ...(i.started_from ? { started_from: [plan.started_from, i.started_from].filter(Boolean).join('; ').slice(0, 300) } : {}) });
+    return { care_plan_id: String(plan.id), plan: await getCarePlan(ctx, String(plan.id)) };
+  },
+});
+
+// ---------- Templates: add, change, publish, review, retire ----------
+
+const mayEdit = (ctx: Ctx) => { if (!ctx.can('care_plan_template.edit')) throw forbidden('Your role does not allow you to change care plan templates.'); };
+defineAction({
+  name: 'save_care_plan_template', title: 'Save a care plan template', effect: 'change', permission: ['care_plan_template.edit'], description: 'Saves a whole-plan template as a draft. Changing a published template makes the next version as a draft and leaves the published one in use until the new one is published.',
+  input: z.object({ id: z.uuid().nullish().describe('The template that is changed.'), name: words(160).describe('Name.'), program_type: z.string().max(40).nullish().describe('Program.'), population: z.string().max(60).nullish().describe('ECM population of focus.'), condition: z.string().trim().max(160).nullish().describe('Condition.'), summary: z.string().trim().max(300).nullish().describe('One line.'), source: z.string().trim().max(400).nullish().describe('Where the content comes from.'), change_note: z.string().trim().max(400).nullish().describe('What changed.'), goals: z.array(Goal).min(1, 'Add at least one goal.').max(40).describe('Goals with their objectives and actions.') }),
+  run: async (ctx, i) => {
+    mayEdit(ctx); const { id, ...v } = i; const have = new Set(v.goals.map((g) => g.domain)); const values: Row = { ...v, consider: i.program_type === 'ecm' ? carePlanDomains.filter(([d]) => !have.has(d)).map(([d]) => d) : [] };
+    if (!id) return { id: String((await sysCreate(ctx, 'care_plan_set', { ...values, version: 1, status: 'draft', lineage_id: randomUUID() })).id) };
+    const t = await getRecord(ctx, 'care_plan_set', id); if (t.status === 'draft') { await sysUpdate(ctx, 'care_plan_set', id, { ...values, reviewed_by_name: null, reviewed_on: null }); return { id }; }
+    const [open] = await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'draft' and deleted_at is null`, [ctx.agency.id, t.lineage_id]); if (open) throw conflict('A draft of the next version is already open. Change that one.');
+    const [top] = await query<{ n: number }>(`select max(version)::int as n from o_care_plan_set where agency_id = $1 and lineage_id = $2`, [ctx.agency.id, t.lineage_id]); return { id: String((await sysCreate(ctx, 'care_plan_set', { ...values, version: (top?.n ?? 1) + 1, status: 'draft', lineage_id: t.lineage_id, library_key: t.library_key ?? null })).id) };
+  },
+});
+defineAction({
+  name: 'set_care_plan_template_status', title: 'Publish, review or retire a care plan template', effect: 'change', permission: ['care_plan_template.edit'], description: 'Publishes a template, which retires its earlier version; records that a clinician reviewed it; or retires it. Plans started with it do not change.',
+  input: z.object({ id: z.uuid().describe('The template.'), step: z.enum(['publish', 'review', 'retire']).describe('What to do.') }),
+  run: async (ctx, i) => {
+    mayEdit(ctx); const t = await getRecord(ctx, 'care_plan_set', i.id); const today = todayOf(ctx);
+    if (i.step === 'review') { if (!ctx.can('notes.cosign')) throw forbidden('A supervisor or clinician who approves care plans reviews a template.'); if (t.status === 'retired') throw badRequest('This template is retired.'); await sysUpdate(ctx, 'care_plan_set', i.id, { reviewed_by_name: ctx.user.name, reviewed_on: today }); }
+    else if (i.step === 'retire') { if (t.status === 'retired') throw badRequest('This template is already retired.'); await sysUpdate(ctx, 'care_plan_set', i.id, { status: 'retired', retired_on: today }); }
+    else { if (t.status !== 'draft') throw badRequest('Only a draft is published.'); for (const old of await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'active' and deleted_at is null`, [ctx.agency.id, t.lineage_id])) await sysUpdate(ctx, 'care_plan_set', old.id, { status: 'retired', retired_on: today }); await sysUpdate(ctx, 'care_plan_set', i.id, { status: 'active', published_on: today }); }
+    return { ok: true };
+  },
+});
+
+// ---------- The starter content ----------
+
+const EDITION = 1;
+/** Gives every agency the starter goals and plan templates once. What an agency changed or retired is never touched or brought back. */
+export async function ensurePlanLibrary(agencyId?: string): Promise<number> {
+  const agencies = await query<{ id: string }>(`select id from agency where coalesce((settings->>'planLibraryEdition')::int, 0) < $1 ${agencyId ? 'and id = $2' : ''}`, agencyId ? [EDITION, agencyId] : [EDITION]);
+  for (const a of agencies) {
+    const ctx = await systemCtx(a.id); const have = new Set((await query<{ k: string }>(`select library_key as k from o_care_plan_template where agency_id = $1 and library_key is not null union all select library_key from o_care_plan_set where agency_id = $1 and library_key is not null`, [a.id])).map((x) => x.k));
+    // The first starter goals (before editions) spoke in the member's voice. They go, unless somebody changed them.
+    await query(`update o_care_plan_template set status = 'inactive' where agency_id = $1 and library_key is null and updated_at = created_at and title = any($2::text[])`, [a.id, ['Connect with a primary care provider', 'Stable housing', 'Take medications as prescribed', 'Connect with mental health services', 'Enough food at home', 'Reliable transportation to care']]);
+    for (const { key, ...g } of LIBRARY_GOALS) if (!have.has(key)) await sysCreate(ctx, 'care_plan_template', { ...g, kind: 'goal', status: 'active', library_key: key });
+    for (const p of LIBRARY_PLANS) if (!have.has(`plan:${p.key}`)) await sysCreate(ctx, 'care_plan_set', { name: p.name, version: 1, status: 'active', lineage_id: randomUUID(), program_type: p.program, population: p.population, condition: p.condition, summary: p.summary, source: p.source, consider: p.consider, library_key: `plan:${p.key}`, published_on: todayOf(ctx), goals: p.goals.map((k) => { const { key: _k, source: _s, ...g } = LIBRARY_GOALS.find((x) => x.key === k)!; return g; }) });
+    await query(`update agency set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('planLibraryEdition', $2::int) where id = $1`, [a.id, EDITION]);
+  }
+  return agencies.length;
+}

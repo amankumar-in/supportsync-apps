@@ -68,7 +68,7 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   copyForwardFields: { label: 'What is carried over when a note is copied forward', confirmed: false, source: 'Agency policy. Narrative text is never carried over unless the agency adds it here (scope CM-092).' },
   draftVersionMinutes: { label: 'Minutes between saved draft versions', confirmed: true, source: 'Product setting.' },
   carePlanReviewMonths: { label: 'Months between care plan reviews', confirmed: false, source: 'Agency policy. CenCal asks for the care plan again with each reauthorization (scope CM-R48); no fixed review interval is published.' },
-  carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment first', confirmed: true, source: 'Product scope CM-070.' },
+  carePlanRequiresAssessment: { label: 'A care plan needs a signed assessment before approval', confirmed: true, source: 'Product scope CM-070.' },
   consentReminderDays: { label: 'Days before a consent ends to remind staff', confirmed: true, source: 'Product scope CM-053: 30 days before the one-year expiry or the 18th birthday.' },
   verbalConsentAccepted: { label: 'Our plans accept a recorded verbal consent', confirmed: false, source: 'To verify with each plan (scope CM-R43). Off until the agency records it.' },
   housingConsentRequired: { label: 'Housing information needs the member’s permission', confirmed: false, source: 'Depends on the local Continuum of Care privacy notice (scope CM-R45). On until verified.' },

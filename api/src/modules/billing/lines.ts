@@ -920,7 +920,7 @@ export async function supervisorOfRecord(agencyId: string, userId: string | null
   if (!userId) return null;
   const rows = await query<{ supervisor_id: string }>(
     `select supervisor_id from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and deleted_at is null and supervisor_id is not null and start_date <= $3 and (end_date is null or end_date >= $3)
-      order by is_primary desc nulls last, start_date desc limit 1`, [agencyId, userId, date]).catch(() => []);
+      order by is_primary desc nulls last, start_date desc limit 1`, [agencyId, userId, date]);
   return rows[0]?.supervisor_id ?? null;
 }
 

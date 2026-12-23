@@ -25,7 +25,7 @@ registerRecordLayout('member', [
   { key: 'care', label: 'Care', tabs: ['rel-episode-member_id', 'chart-notes', 'chart-assessments', 'chart-care-plan', 'chart-health', 'med-record', 'orders', 'outside-records', 'foster', 'rel-outreach_attempt-member_id', 'chart-referrals', 'rel-task-member_id'], labels: { 'rel-episode-member_id': 'Episodes', 'chart-assessments': 'Assessments', 'rel-outreach_attempt-member_id': 'Outreach', 'chart-referrals': 'Referrals out' } },
   { key: 'schedule', label: 'Schedule', tabs: ['appointments'] },
   { key: 'coverage', label: 'Coverage', tabs: ['eligibility', 'rel-authorization-member_id'], labels: { eligibility: 'Eligibility' } },
-  { key: 'documents', label: 'Documents', tabs: ['rel-document-member_id', 'chart-consents'] },
+  { key: 'documents', label: 'Documents', tabs: ['rel-document-member_id', 'chart-consents', 'prior-records'] },
   { key: 'messages', label: 'Messages', tabs: ['messages'] },
   { key: 'billing', label: 'Billing', tabs: ['billing'] },
   { key: 'record', label: 'Record', tabs: ['details', 'rel-referral-member_id', 'rel-member_contact-member_id', 'member-app', 'compliance', 'history'], labels: { 'rel-referral-member_id': 'Incoming referrals' } },

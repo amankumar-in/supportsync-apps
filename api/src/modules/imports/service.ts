@@ -15,8 +15,9 @@ import type { FieldDef } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { sha256Of } from '../documents/storage.js';
 import { parseCsv, readTable, type Table } from '../exchange/table.js';
-import { guessFields, guessValue, norm, profile, sureMatch, type Profile } from './detect.js';
+import { guessFields, guessValue, isCredential, norm, profile, sureMatch, type Profile } from './detect.js';
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
+import { changedBy } from './touched.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
 
 registerDdl(
@@ -113,7 +114,7 @@ export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
   if (['matching', 'checking', 'ready'].includes(b.status)) {
     const rows = (await query<{ raw: string[] }>(`select raw from import_row where batch_id = $1 order by n`, [b.id])).map((r) => r.raw);
     for (const [i, column] of b.headers.entries()) {
-      const values = rows.map((r) => r[i] ?? ''); const map = b.mapping.filter((m) => m.column === column); const p = profile(values); const main = map[0]; const field = type.fields.find((x) => x.key === main?.field); let words: ColumnView['words'] = [];
+      const values = rows.map((r) => (isCredential(column) ? '' : r[i] ?? '')); const map = b.mapping.filter((m) => m.column === column); const p = profile(values); const main = map[0]; const field = type.fields.find((x) => x.key === main?.field); let words: ColumnView['words'] = [];
       if (field?.picklist && (field.type === 'picklist' || field.type === 'multipicklist')) {
         const list = await reader.options(field.picklist); options[field.key] = list.filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const seen = new Map<string, number>();
         for (const r of rows) { const text = cellOf(main!, (c) => r[b.headers.indexOf(c)] ?? ''); for (const w of field.type === 'multipicklist' ? text.split(/[;|]/).map((x) => x.trim()) : [text]) if (w && !HIDDEN.test(w)) seen.set(w, (seen.get(w) ?? 0) + 1); }
@@ -329,7 +330,7 @@ export async function startUndo(ctx: Ctx, id: string): Promise<Batch> {
 /** Why a record stays: a person has worked on it since, or something now depends on it. */
 async function keptBecause(b: Batch, r: Row): Promise<string | null> {
   const key = b.object; const reason = reasonOf(b, r.n);
-  const [touched] = await query<{ user_name: string | null }>(`select user_name from audit_log where agency_id = $1 and object = $2 and record_id::text = $3 and at > $4 and action not in ('view', 'export') and user_id is not null and user_id not in ('system', 'system-automation') and coalesce(reason, '') <> $5 order by at desc limit 1`, [b.agency_id, key, r.record_id, r.done_at, reason]); if (touched) return `Changed by ${touched.user_name ?? 'a person'} after the import.`;
+  const who = await changedBy(b.agency_id, key, r.record_id!, r.done_at!, reason); if (who) return `Changed by ${who} after the import.`;
   if (r.state !== 'created') return null;
   for (const o of allObjects()) for (const x of o.fields) if (x.type === 'lookup' && x.ref === key) {
     const [used] = await query<{ id: string }>(`select t.id from ${tableOf(o)} t where t.agency_id = $1 and t."${x.key}" = $2 and t.deleted_at is null and coalesce(t.created_by, '') not in ('system', 'system-automation') and not exists (select 1 from import_row i where i.batch_id = $3 and i.record_id = t.id) limit 1`, [b.agency_id, r.record_id, b.id]); if (used) return `Used by a ${o.label.toLowerCase()} added after the import.`;

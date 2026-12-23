@@ -4,7 +4,7 @@
 import { addDays, dayIn } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import { careTeamClause, emergencyClause } from './care-access.js';
-import { query, transaction } from '../db/client.js';
+import { query, rehearsing, transaction } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
@@ -12,6 +12,8 @@ import { isUuid, personId } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
+import { AGENCY_WIDE } from './agency-wide.js';
+import { nameSignatures } from './signatures.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 
@@ -329,11 +331,13 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
   if (custom) parts.push(`(${custom})`);
+  // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
+  if (!ctx.can('member.view') && def.key !== 'task' && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member')) { const me = sql.p(ctx.user.id); parts.push(`(t.member_id is null or t.created_by = ${me} or t.owner_id = ${me})`); }
   return parts.length ? parts.join(' and ') : null;
 }
 
 function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (ctx.role.record_access === 'all' || def?.ownAccessRule) return null;
+  if (ctx.role.record_access === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
   const me = sql.p(ctx.user.id);
   const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
@@ -717,7 +721,8 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
 async function nextNumber(q: typeof query, agencyId: string, def: ObjectDef): Promise<string> {
   const rows = await q<{ value: number }>(
     `insert into counter (agency_id, key, value) values ($1, $2, 1) on conflict (agency_id, key) do update set value = counter.value + 1 returning value`,
-    [agencyId, def.key],
+    // A rehearsal counts for itself, so that it never holds the line for people who add records meanwhile.
+    [agencyId, rehearsing() ? `rehearsal:${def.key}` : def.key],
   );
   return `${def.numberPrefix}-${String(rows[0]!.value).padStart(6, '0')}`;
 }
@@ -738,6 +743,8 @@ export interface WriteOptions {
   system?: boolean; reason?: string; skipHooks?: boolean; version?: string;
   /** Records from an older system: saved and audited, but nothing reacts to them (no task, message, deadline or charge). */
   quiet?: boolean;
+  /** A record of an older system may lack something that is required today. It is kept as it was; the caller lists what is missing. */
+  incomplete?: boolean;
 }
 /** Everything a save does, taken back at the last moment. Thrown inside the transaction, so nothing is kept. */
 class OnlyChecked extends Error { constructor(readonly changes: Record<string, { from: unknown; to: unknown }>) { super('checked'); } }
@@ -776,6 +783,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
     const issues: FieldIssue[] = [];
     const columns: Record<string, unknown> = {};
@@ -788,7 +796,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       if (field.type === 'autonumber') continue;
       const raw = next[field.key];
       if (raw === undefined) {
-        if (!existing && field.required) issues.push({ path: field.key, message: `${field.label} is required.` });
+        if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
       if (field.readOnly && !options.system && !(def.hooks?.beforeSave && input[field.key] === undefined)) continue;
@@ -799,7 +807,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
-      if (empty && field.required) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
+      if (empty && field.required && !options.incomplete) { issues.push({ path: field.key, message: `${field.label} is required.` }); continue; }
       const before = currentValue(field) ?? (Array.isArray(value) ? [] : null);
       const comparableBefore = field.type === 'datetime' && before ? new Date(before as string).toISOString() : before;
       if (existing && sameValue(comparableBefore, value)) continue;

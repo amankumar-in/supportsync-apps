@@ -37,14 +37,14 @@ export async function enrollmentGaps(query: Q, agencyId: string, episode: Record
   // ASCMI: either signed and current, or the member's refusal recorded (p4 d_sign or d_nosign). Sharing consent is
   // optional for ECM, but the choice must be on file before services start.
   const consent = await query<{ status: string }>(
-    `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]).catch(() => []);
+    `select status from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active','expiring','declined') limit 1`, [agencyId, memberId]);
   if (!consent.length) gaps.push('no ASCMI consent or recorded refusal is on file');
   // Eligibility: the latest answer that speaks for the enrollment date. Medi-Cal coverage runs by the month, so a check
   // made afterwards for that same month counts (a check run the evening after the visit, for example); otherwise the
   // answer must be from the 30 days before. Days are the agency's own, so a check at 5 PM Pacific is today's check.
   const checks = await query<{ active: boolean | null; run_at: string }>(
     `select active, to_char(agency_day(agency_id, run_at), 'YYYY-MM-DD') as run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and (agency_day(agency_id, run_at) <= $3::date or to_char(service_date, 'YYYY-MM') = to_char($3::date, 'YYYY-MM')) order by run_at desc limit 1`,
-    [agencyId, memberId, on]).catch(() => []);
+    [agencyId, memberId, on]);
   const latest = checks[0];
   if (!latest) gaps.push('coverage has not been checked');
   else if (latest.active !== true) gaps.push(`the latest eligibility check (${latest.run_at}) says coverage is not active`);

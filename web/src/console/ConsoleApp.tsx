@@ -27,6 +27,7 @@ const GuidancePage = page(() => import('./pages/GuidancePage'), 'GuidancePage');
 const ReadinessSetupPage = page(() => import('./pages/ReadinessSetupPage'), 'ReadinessSetupPage');
 const PackagesPage = page(() => import('./pages/PackagesPage'), 'PackagesPage');
 const OperatorsPage = page(() => import('./pages/OperatorsPage'), 'OperatorsPage');
+const MigrationsPage = page(() => import('./pages/MigrationsPage'), 'MigrationsPage');
 const AuditPage = page(() => import('./pages/AuditPage'), 'AuditPage');
 
 const MENU: Array<{ path: string; label: string; icon: IconName; needs?: string }> = [
@@ -34,6 +35,7 @@ const MENU: Array<{ path: string; label: string; icon: IconName; needs?: string 
   { path: '/console/requests', label: 'Requests', icon: 'inbox', needs: 'tenants.manage' },
   { path: '/console/onboarding', label: 'Onboarding', icon: 'flag' },
   { path: '/console/readiness', label: 'Go-live', icon: 'ok' },
+  { path: '/console/migrations', label: 'Migrations', icon: 'swap', needs: 'imports.manage' },
   { path: '/console/guidance', label: 'Guidance', icon: 'note' },
   { path: '/console/packages', label: 'Packages', icon: 'tag' },
   { path: '/console/setup/onboarding', label: 'Onboarding template', icon: 'assessment', needs: 'readiness.manage' },
@@ -89,6 +91,7 @@ export function ConsoleApp() {
               <Route path="requests" element={<RequestsPage />} />
               <Route path="onboarding" element={<OnboardingPage />} />
               <Route path="readiness" element={<ReadinessPage />} />
+              <Route path="migrations" element={<MigrationsPage />} />
               <Route path="guidance" element={<GuidancePage />} />
               <Route path="packages" element={<PackagesPage />} />
               <Route path="setup/onboarding" element={<TemplatePage />} />

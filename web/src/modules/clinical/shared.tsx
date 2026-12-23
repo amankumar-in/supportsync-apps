@@ -1,5 +1,5 @@
 // Small building blocks shared by every clinical screen. Styling is in styles/clinical.css (classes start "cl-").
-import { ArrowLeftOutlined, PrinterOutlined } from '@ant-design/icons';
+import { PrinterOutlined } from '@ant-design/icons';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Typography } from 'antd';
 import { useRef, type ReactNode } from 'react';
@@ -9,7 +9,7 @@ import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { errorText } from './api';
 import '../../styles/clinical.css';
-import { Head } from '../../ui/Page';
+import { Back, Head } from '../../ui/Page';
 
 /** A dropdown value shown as a colored tag with the agency's own label. */
 export function PickTag({ list, value, fallback }: { list: string; value: unknown; fallback?: string }) {
@@ -101,7 +101,7 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
   return (
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">
-        {back && <Link to={back}><Button icon={<ArrowLeftOutlined />}>Back</Button></Link>}
+        {back && <Back to={back} label="Back" />}
         <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
       </div>
       <article className="cl-print-sheet">

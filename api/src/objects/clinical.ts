@@ -290,7 +290,7 @@ defineObject({
     user('author_id', 'Author', { default: '$me', readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }), user('reviewer_id', 'Approver'),
     datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
     area('approval_comment', 'Approver comment', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }), datetime('returned_at', 'Returned date', { readOnly: true }),
-    json('snapshot', 'Approved snapshot', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
+    text('started_from', 'Started from', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Care plan', columns: 3, fields: ['number', 'member_id', 'episode_id', 'version', 'status', 'prior_version_id', 'change_reason', 'assessment_id', 'start_date', 'review_cycle_months', 'review_due', 'last_reviewed_on'] },
@@ -429,11 +429,28 @@ defineObject({
     area('problem', 'Problem'), area('text', 'Wording', { required: true, searchable: true }), area('measurable', 'Measurement'),
     num('target_days', 'Target days', { min: 0 }), text('frequency', 'Frequency'), pick('responsible_type', 'Responsible party', 'responsible_type'),
     json('objectives', 'Objectives'), json('interventions', 'Interventions'), multi('core_services', 'ECM core services', 'ecm_core_service'), ref('program_id', 'Program', 'program'),
-    pick('status', 'Status', 'active_status', { default: 'active' }),
+    pick('status', 'Status', 'active_status', { default: 'active' }), text('source', 'Source', { maxLength: 400 }), text('library_key', 'Starter key', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Template', columns: 2, fields: ['kind', 'title', 'domain', 'program_id', 'problem', 'text', 'measurable', 'target_days', 'frequency', 'responsible_type', 'core_services', 'status'] }],
   listColumns: ['title', 'kind', 'domain', 'frequency', 'status'],
   defaultSort: { field: 'title', dir: 'asc' },
+});
+
+// Whole plans to start from. A published template never changes: an edit makes the next version, and plans keep what they were started with.
+list('plan_set_status', 'Template status', [{ value: 'draft', label: 'Draft', color: 'default' }, { value: 'active', label: 'Published', color: 'green' }, { value: 'retired', label: 'Retired', color: 'default', closed: true }], true);
+defineObject({
+  key: 'care_plan_set', label: 'Care plan template', plural: 'Care plan templates', group: 'clinical', icon: 'book', hidden: true, route: '/care-plans/templates', noClone: true,
+  description: 'Whole-plan templates',
+  nameTemplate: '{name} v{version}',
+  fields: [
+    text('name', 'Name', { required: true, searchable: true, maxLength: 160 }), num('version', 'Version', { readOnly: true, default: 1 }), pick('status', 'Status', 'plan_set_status', { default: 'draft', readOnly: true }), text('lineage_id', 'Template', { readOnly: true }),
+    pick('program_type', 'Program', 'program_type'), pick('population', 'Population of focus', 'ecm_population'), text('condition', 'Condition', { maxLength: 160, searchable: true }), text('summary', 'Summary', { maxLength: 300 }),
+    json('goals', 'Goals'), json('consider', 'Areas to ask about'), text('source', 'Source', { maxLength: 400 }), text('library_key', 'Starter key', { readOnly: true }), text('change_note', 'What changed', { maxLength: 400 }),
+    text('reviewed_by_name', 'Reviewed by', { readOnly: true }), date('reviewed_on', 'Review date', { readOnly: true }), date('published_on', 'Published date', { readOnly: true }), date('retired_on', 'Retired date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Template', columns: 3, fields: ['name', 'version', 'status', 'program_type', 'population', 'condition', 'summary', 'source', 'reviewed_by_name', 'reviewed_on', 'published_on', 'retired_on', 'change_note'] }],
+  listColumns: ['name', 'version', 'status', 'program_type', 'population', 'condition', 'reviewed_by_name'], defaultSort: { field: 'name', dir: 'asc' },
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!isSystemWrite(next)) throw badRequest(existing ? 'Change a template on its own page.' : 'Add a template on the care plan templates page.'); } },
 });
 
 // ----- Health record -----

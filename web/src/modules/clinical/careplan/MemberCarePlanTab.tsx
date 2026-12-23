@@ -1,79 +1,22 @@
 // The care plan tab of the member chart: choose the episode, start a plan, and work on it in place.
 import { PlusOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
-import { formatDate } from '../../../lib/format';
+import { Alert, Button, Select, Skeleton, Typography } from 'antd';
+import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
-import { DateInput } from '../../../platform/FieldInput';
-import { cPost, errorText, useClinicalSettings, useMemberEpisodes, useRefreshClinical } from '../api';
+import { useMemberEpisodes } from '../api';
 import { Blank, LoadError, usePickLabel } from '../shared';
 import { CarePlanView } from './PlanView';
-import { queryRows, useEpisodePlans, type PlanView } from './data';
-import { getAssessmentSource } from '../../planforms/api';
-
-function StartPlan({ open, onClose, memberId, episodeId, onStarted }: { open: boolean; onClose: () => void; memberId: string; episodeId: string; onStarted: (id: string) => void }) {
-  const [form] = Form.useForm();
-  const { message } = App.useApp();
-  const settings = useClinicalSettings();
-  const [saving, setSaving] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
-  const needs = settings.data?.settings.carePlanRequiresAssessment !== false;
-  const assessments = useQuery({
-    queryKey: ['records', 'form_response', 'signed-assessments', memberId], enabled: open,
-    queryFn: () => queryRows<RecordRow>('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['signed', 'amended'] }], sort: [{ field: 'signed_at', dir: 'desc' }], pageSize: 50 }),
-  });
-  const usable = (assessments.data ?? []).filter((a) => !a.episode_id || a.episode_id === episodeId);
-  // Where the plan has its own assessment form, that form (final, with its signed copy) is the assessment the care plan is based on.
-  const source = useQuery({ queryKey: ['assessment-source', 'episode', episodeId], queryFn: () => getAssessmentSource({ episodeId }), enabled: open && Boolean(episodeId) });
-  const planForm = source.data?.source === 'plan';
-  const planDone = planForm ? source.data?.done ?? null : null;
-  useEffect(() => { if (open) { form.resetFields(); setRefused(null); form.setFieldsValue({ reviewCycleMonths: settings.data?.settings.carePlanReviewMonths ?? 6 }); } }, [open, form, settings.data]);
-  useEffect(() => { if (open && usable[0] && !form.getFieldValue('assessmentId')) form.setFieldValue('assessmentId', usable[0].id); }, [open, usable, form]);
-  const start = async () => {
-    const values = await form.validateFields();
-    setSaving(true); setRefused(null);
-    try {
-      const view = await cPost<PlanView>('/care-plans', { episodeId, assessmentId: values.assessmentId ?? null, ...(values.startDate ? { startDate: values.startDate } : {}), ...(values.reviewCycleMonths ? { reviewCycleMonths: values.reviewCycleMonths } : {}) });
-      message.success(`Care plan ${view.plan.number} created`); onStarted(view.plan.id); onClose();
-    } catch (e) { setRefused(errorText(e)); } finally { setSaving(false); }
-  };
-  const blocked = needs && (planForm ? source.isSuccess && !planDone : assessments.isSuccess && source.isSuccess && !usable.length);
-  return (
-    <Modal open={open} onCancel={onClose} title="Create care plan" okText="Create care plan" confirmLoading={saving} okButtonProps={{ disabled: blocked }} onOk={() => void start()} destroyOnHidden>
-      {refused && <Alert className="ss-gap-bottom" type="error" showIcon title={refused} action={<Link to={`/forms?member=${memberId}`}><Button size="small">Start assessment</Button></Link>} />}
-      {blocked && !planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title="Signed assessment required" action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start assessment</Button></Link>} />}
-      {blocked && planForm && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Final ${source.data?.planName ?? 'plan'} assessment form required`} action={<Link to={`/plan-forms/for?episode=${episodeId}&kind=assessment`}><Button size="small" type="primary">Open form</Button></Link>} />}
-      <Form form={form} layout="vertical" requiredMark="optional">
-        {planForm ? (
-          <Form.Item label="Assessment" required>
-            {planDone ? <Typography.Text>{source.data?.planName ?? 'Plan'} assessment form <Link to={`/plan-forms/${planDone.id}`}>{planDone.number}</Link> (final)</Typography.Text> : <Typography.Text type="secondary">Not final</Typography.Text>}
-          </Form.Item>
-        ) : (
-          <Form.Item name="assessmentId" label="Assessment" rules={needs ? [{ required: true, message: 'Assessment is required.' }] : []}>
-          <Select allowClear loading={assessments.isLoading} placeholder={usable.length ? 'Select' : 'No signed assessments'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} />
-        </Form.Item>
-        )}
-        <div className="clp-form-grid">
-          <Form.Item name="startDate" label="Plan start"><DateInput /></Form.Item>
-          <Form.Item name="reviewCycleMonths" label="Review cycle (months)"><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
-        </div>
-      </Form>
-    </Modal>
-  );
-}
+import { useEpisodePlans } from './data';
 
 export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
   const memberId = member?.id;
-  const { can } = useMeta();
+  const { can } = useMeta(); const go = useNavigate();
   const label = usePickLabel();
-  const refresh = useRefreshClinical();
   const episodes = useMemberEpisodes(memberId);
   const [episodeChoice, setEpisodeChoice] = useState<string | undefined>();
   const [planChoice, setPlanChoice] = useState<string | undefined>();
-  const [startOpen, setStartOpen] = useState(false);
   const list = episodes.data ?? [];
   const episodeId = episodeChoice && list.some((e) => e.id === episodeChoice) ? episodeChoice : (list.find((e) => e.stage !== 'closed') ?? list[0])?.id;
   const plans = useEpisodePlans(episodeId);
@@ -94,10 +37,10 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
           <Select id="clp-episode" className="clp-episode-select" value={episodeId} onChange={(v) => { setEpisodeChoice(v); setPlanChoice(undefined); }} options={list.map((e) => ({ value: e.id, label: `${String(e._name ?? e.number ?? 'Episode')} · ${e._labels?.program_id ?? 'Program'} · ${label('episode_stage', e.stage)}` }))} />
           {all.length > 1 && <Select aria-label="Version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `v${p.version} (${label('care_plan_status', p.status)})` }))} />}
         </div>
-        {canStart && <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Create care plan</Button>}
+        {canStart && <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button>}
       </div>
       {plans.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : plans.error ? <LoadError error={plans.error} onRetry={() => void plans.refetch()} /> : !planId ? (
-        <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setStartOpen(true)}>Create care plan</Button> : undefined}>
+        <Blank action={canStart ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void go(`/care-plans/start?episode=${episodeId}`)}>Create care plan</Button> : undefined}>
           <Typography.Text>No care plan</Typography.Text>
         </Blank>
       ) : (
@@ -107,7 +50,6 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
           <CarePlanView key={planId} planId={planId} embedded onOpenPlan={(id) => { setPlanChoice(id || undefined); void plans.refetch(); }} />
         </>
       )}
-      {episodeId && <StartPlan open={startOpen} onClose={() => setStartOpen(false)} memberId={memberId} episodeId={episodeId} onStarted={(id) => { setPlanChoice(id); refresh(); void plans.refetch(); }} />}
     </div>
   );
 }

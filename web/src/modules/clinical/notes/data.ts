@@ -53,7 +53,7 @@ export const useNote = (id: string | undefined) => useClinical<NoteView>(['note'
 export const useNoteTemplates = (noteType?: string | null) => useClinical<{ forms: FormRow[] }>(['note-templates', noteType ?? ''], `/note-templates${noteType ? `?noteType=${encodeURIComponent(noteType)}` : ''}`);
 
 /** Goals on the member's care plans that a note can be linked to, with their actions. */
-export interface GoalOption { id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string; plan_status?: string; interventions: Array<{ id: string; description: string; status: string }> }
+export interface GoalOption { id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string; plan_status?: string; /** On the plan in force of its episode: the approved one, or the draft while none is approved. */ current: boolean; interventions: Array<{ id: string; description: string; status: string }> }
 export function useMemberGoals(memberId: string | undefined, enabled = true) {
   return useQuery({
     queryKey: ['clinical', 'member-goals', memberId], enabled: Boolean(memberId) && enabled, retry: false,
@@ -65,13 +65,13 @@ export function useMemberGoals(memberId: string | undefined, enabled = true) {
         api<{ records: RecordRow[] }>('/api/o/care_plan_intervention/query', { json: { filters, pageSize: 500, sort: [{ field: 'position', dir: 'asc' }] } }).catch(() => ({ records: [] as RecordRow[] })),
       ]);
       const planStatus = new Map(plans.records.map((p) => [p.id, String(p.status)]));
-      const open = (status: string | undefined) => !status || ['active', 'draft', 'returned', 'in_review'].includes(status);
+      const RANK = ['active', 'in_review', 'returned', 'draft']; const inForce = new Map<string, RecordRow>();
+      for (const p of plans.records) { const at = RANK.indexOf(String(p.status)); if (at < 0) continue; const best = inForce.get(String(p.episode_id)); if (!best || at < RANK.indexOf(String(best.status))) inForce.set(String(p.episode_id), p); } const current = new Set([...inForce.values()].map((p) => p.id));
       const all = goals.records.map((g) => ({
-        id: g.id, goal: String(g.goal ?? ''), domain: String(g.domain ?? ''), status: String(g.status ?? ''), progress_pct: g.progress_pct as number | null, care_plan_id: String(g.care_plan_id), plan_status: planStatus.get(String(g.care_plan_id)),
+        id: g.id, goal: String(g.goal ?? ''), domain: String(g.domain ?? ''), status: String(g.status ?? ''), progress_pct: g.progress_pct as number | null, care_plan_id: String(g.care_plan_id), plan_status: planStatus.get(String(g.care_plan_id)), current: !plans.records.length || current.has(String(g.care_plan_id)),
         interventions: actions.records.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, description: String(a.description ?? ''), status: String(a.status ?? '') })),
       }));
-      // Goals on the approved plan first; replaced versions are left out.
-      return all.filter((g) => open(g.plan_status)).sort((a, b) => Number(b.plan_status === 'active') - Number(a.plan_status === 'active'));
+      return all;
     },
   });
 }

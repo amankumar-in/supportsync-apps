@@ -1,0 +1,13 @@
+// Who may open the fixed copy of a record: the people who may open the record it was made from. Kept apart so that record types can use it.
+import type { Ctx } from '../../lib/context.js';
+import { registerDdl } from '../../platform/ddl.js';
+
+registerDdl(`create table if not exists record_copy (
+  agency_id uuid not null, object text not null, record_id text not null, version text not null, document_id uuid, tries int not null default 0, error text, created_at timestamptz not null default now(), primary key (agency_id, object, record_id, version))`,
+`create index if not exists record_copy_document on record_copy (document_id)`);
+
+export const COPY_PERMISSION: Record<string, string> = { care_plan: 'care_plan.view', note: 'note.view', form_response: 'form_response.view', referral_out: 'referral_out.view', case_closing: 'episode.view', required_report: 'reports.view' };
+/** SQL that hides a copy from people who may not open its record. `p` binds a value. */
+export const copyClause = (ctx: Pick<Ctx, 'can'>, alias: string, p: (v: unknown) => string): string | null => {
+  const closed = Object.entries(COPY_PERMISSION).filter(([, k]) => !ctx.can(k)).map(([o]) => o); return closed.length ? `not exists (select 1 from record_copy rc where rc.document_id = ${alias}.id and rc.object = any(${p(closed)}::text[]))` : null;
+};
