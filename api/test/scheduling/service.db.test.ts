@@ -696,6 +696,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(again.sync_cursor).toBe('c1');
     outside = [];
     expect(await sync.syncConnection(again, fakeAdapter)).toMatchObject({ pulled: 0, pushed: 0, removed: 0 });
+    // Something saved the entries again later, with nothing the outside calendar shows. They are not sent a second time; a changed time is, also right after a run.
+    await db.query(`update o_calendar_event set updated_at = updated_at + interval '5 seconds' where calendar_id = $1`, [benCalendar]); expect(await sync.syncConnection(again, fakeAdapter)).toMatchObject({ pulled: 0, pushed: 0, removed: 0 });
     outside = [{ id: 'g-dentist', etag: '"2"', status: 'cancelled' as any, title: '', start: undefined as any, end: undefined as any }];
     setNow('2027-02-25T18:05:00Z');
     await actions.updateEvent(ben, String(visit.event!.id), { start_at: at(26, 10), end_at: at(26, 11) });
