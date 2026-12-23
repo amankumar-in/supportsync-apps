@@ -237,6 +237,38 @@ export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body:
   return { subject: (options.subject ?? '').trim() || (lang === 'es' ? `Un mensaje de ${name}` : `A message from ${name}`), body: text + footer };
 }
 
+// ---------- What a person agreed to ----------
+
+/** What a text can be about. An agreement names these, one by one, for one number. `given`: may also go to a number the person gave for their care, without a written agreement; that list is an
+ *  agency setting and starts with the topics marked so. `never`: always needs the written agreement. */
+export const TOPICS = {
+  appointments: { label: 'Appointments', es: 'Citas', given: true },
+  care_notices: { label: 'Follow-up after a visit or hospital stay', es: 'Seguimiento después de una visita o estancia en el hospital', given: true },
+  conversation: { label: 'Answers from staff', es: 'Respuestas del personal', given: true },
+  todos: { label: 'Things to do and documents to sign', es: 'Cosas por hacer y documentos por firmar', given: false },
+  secure_notice: { label: 'Notice of a new secure message', es: 'Aviso de un nuevo mensaje seguro', given: false },
+  notices: { label: 'Agency news and notices', es: 'Avisos de la agencia', given: false },
+  safety_call: { label: 'Requests to call us', es: 'Avisos para que nos llame', given: false },
+  billing: { label: 'Payments and statements', es: 'Pagos y estados de cuenta', given: false, never: true },
+} as const satisfies Record<string, { label: string; es: string; given: boolean; never?: true }>;
+export type Topic = keyof typeof TOPICS;
+export const TOPIC_KEYS = Object.keys(TOPICS) as Topic[];
+/** What the agency's texting agreement asks for. Payments are asked for apart. */
+export const AGREEMENT_TOPICS: Topic[] = ['appointments', 'todos', 'secure_notice', 'notices', 'safety_call'];
+export const topicOf = (purpose: Purpose): Topic => (purpose === 'sensitive' ? 'safety_call' : purpose === 'secure_prompt' ? 'secure_notice' : purpose === 'action_prompt' ? 'todos' : 'conversation');
+
+/** `basis` null: the number on file is not one the person agreed to. */
+export interface AgreementFacts { basis: 'number_given' | 'written' | null; topics: string[]; otherNumber?: string | null }
+export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopics: string[], textLength: number): string | null {
+  const t = TOPICS[topic]; const about = `“${t.label}”`;
+  if (!facts.basis) return `No agreement to texts is on file for this number.${facts.otherNumber ? ` The person agreed for the number ending in ${facts.otherNumber.slice(-4)}.` : ''} Ask, then record it.`;
+  if (facts.basis === 'written' && facts.topics.includes(topic)) return null;
+  if ('never' in t || !givenTopics.includes(topic)) return facts.basis === 'written' ? `The person’s agreement to texts does not cover ${about}.` : `Texts about ${about} need a written agreement that names them.`;
+  // Answers in a conversation are written by a person, one at a time.
+  if (facts.basis === 'number_given' && topic !== 'conversation' && textLength >= 160) return `Without a written agreement a text must be under 160 characters. This one is ${textLength}.`;
+  return null;
+}
+
 // ---------- The decision ----------
 
 export interface SendInput {
@@ -255,6 +287,8 @@ export interface SendInput {
     address: string | null;
     /** Member or contact permission for this channel (OK to text / OK to email). */
     permission: boolean | null;
+    /** For a text to a member or helper: why their agreement does not cover it. */
+    agreement?: string | null; /** The member asked for no texts because they are not safe. */ unsafeToText?: boolean; /** A “Please call us” text goes only to the number the member named as safe. */ noSafePhone?: boolean;
     /** Someone at the agency confirmed this phone or email belongs to the person. */
     verified: boolean;
     optedOut: boolean;
@@ -276,17 +310,17 @@ export interface SendDecision {
   outcome: 'send' | 'hold' | 'block';
   /** When a held message may go (end of quiet hours). */
   sendAt: Date | null;
-  /** Plain-language reasons, in the order the checks ran. */
+  /** Plain-language reasons, in the order the checks ran. For a refusal only what refuses it, not that it would also have waited. */
   reasons: string[];
   checks: Check[];
   urgentOverride: boolean;
 }
 
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
-export const CHECK_ORDER = ['audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'address', 'permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
+export const CHECK_ORDER = ['audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'unsafe', 'address', 'permission', 'agreement', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
 const CHECK_LABELS: Record<(typeof CHECK_ORDER)[number], string> = {
-  audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', address: 'Phone number or email on file',
+  audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', unsafe: 'Texts are safe for the member', address: 'Phone number or email on file', agreement: 'Agreement covers this kind of text',
   permission: 'Permission for this channel', opt_out: 'Has not opted out', ownership: 'Phone or email confirmed as theirs', wording: 'Approved wording', details: 'No personal details outside the secure inbox',
   agency_name: 'Agency name in the message', length: 'Length', frequency: 'Not too many messages', quiet_hours: 'Quiet hours',
 };
@@ -327,13 +361,16 @@ export function evaluateSend(input: SendInput): SendDecision {
     }
 
     if (outside) {
+      if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”. No text is sent, whatever it says.');
       // 4. Somewhere to send it.
-      if (!recipient.address) fail('address', `${who} has no ${channel === 'sms' ? 'phone number' : 'email address'} on file.`);
+      if (recipient.noSafePhone) fail('address', 'A “Please call us” text goes only to the member’s safe phone number, and none is on file. Record it on the member, or call.');
+      else if (!recipient.address) fail('address', `${who} has no ${channel === 'sms' ? 'phone number' : 'email address'} on file.`);
       // 5. Permission for the channel.
       if (recipient.permission !== true) {
         fail('permission', recipient.kind === 'member' ? `The member has not agreed to ${channel === 'sms' ? 'texts' : 'email'}. Turn on “OK to ${channel === 'sms' ? 'text' : 'email'}” on the member’s record after they agree.`
           : recipient.kind === 'helper' ? 'The helper is not allowed to receive messages for the member.' : `${who} has asked not to get ${channel === 'sms' ? 'texts' : 'email'}, or has not agreed to them.`);
       }
+      else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
       if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out by replying STOP. Nobody on this number gets texts until someone replies START from it.' : 'This email address unsubscribed.');
       // 7. Ownership.
@@ -387,7 +424,7 @@ export function evaluateSend(input: SendInput): SendDecision {
   return {
     outcome: blocked ? 'block' : held ? 'hold' : 'send',
     sendAt: !blocked && held && quietNow ? quietNow.allowedAt : null,
-    reasons: failed.map((c) => c.message!).filter(Boolean),
+    reasons: failed.filter((c) => !blocked || c.effect === 'block').map((c) => c.message!).filter(Boolean),
     checks,
     urgentOverride: Boolean(!blocked && !held && quietNow && quietNow.quiet && input.urgent?.reason?.trim()),
   };

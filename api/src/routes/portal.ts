@@ -120,6 +120,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/again', async (request) => bookAgain(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.put<{ Params: { id: string } }>('/api/portal/groups/:id', async (request) => registerForGroup(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), z.object({ on: z.boolean() }).parse(request.body).on));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/visit', async (request) => wired.joinVisit(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id), request.headers['user-agent'], z.object({ ask_staff: z.boolean().optional() }).parse(request.body ?? {}).ask_staff === true));
+  app.post('/api/portal/prefs/texts', async (request) => wired.signTextAgreement(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/consent', async (request) => wired.signVisitConsent(await portal.requireView(request), z.string().min(1).max(120).parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/portal/appointments/:id/ask', async (request) => {
     const body = z.object({ ask: z.enum(['cancel', 'change', 'call']), note: z.string().max(1000).nullable().optional() }).parse(request.body);

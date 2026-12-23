@@ -102,7 +102,7 @@ defineObject({
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
     phone('phone_alt', 'Alternate phone'), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
-    bool('confidential_phone', 'Confidential phone numbers'),
+    bool('confidential_phone', 'Confidential phone numbers'), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
     email('email', 'Email', { searchable: true }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
@@ -124,7 +124,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'safe_phone', 'unsafe_to_text', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },

@@ -236,6 +236,12 @@ export async function signVisitConsent(view: View, id: string) {
   return openRequest(view, await startVisitConsent(view, type, view.lang === 'es' ? 'spanish' : 'english'));
 }
 
+/** "Choose what we may text you about": the agency's own texting agreement, signed on the member website. */
+export async function signTextAgreement(view: View) {
+  noPreview(view); if (!view.self) throw neutral();
+  return openRequest(view, await startVisitConsent(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english'));
+}
+
 /** Opens the signing screen for the signed-in signer. The signing module still runs every one of its own checks. */
 export async function openToSign(view: View, signerId: string) {
   noPreview(view);
