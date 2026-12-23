@@ -41,7 +41,8 @@ export function registerDdl(...statements: string[]): void {
 
 export async function syncObjectTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
-  await query(AGENCY_DAY_SQL);
+  // Two servers that start together must not replace the function at the same moment: the second one waits.
+  await query(`select pg_advisory_xact_lock(815, 1); ${AGENCY_DAY_SQL}`);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
   // Things done once per agency (or once per agency and day), whichever server gets there first.
   await query(`create table if not exists startup_step (key text not null, agency_id uuid not null references agency(id) on delete cascade, done_at timestamptz not null default now(), primary key (key, agency_id))`);
