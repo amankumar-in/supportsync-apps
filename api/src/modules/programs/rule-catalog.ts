@@ -19,6 +19,8 @@ const DHCS_REFERRAL = 'DHCS ECM Policy Guide'; const FAQ = 'CenCal Health ECM FA
 const YES = 'yes_no' as const;
 
 export const RULES: RuleEntry[] = [
+  // Only a loaded set can be chosen (intake/criteria.ts). The September 2026 Policy Guide set joins the choices once its wording is loaded and checked (MEMB-122).
+  { key: 'criteria_set', label: 'Population of Focus criteria', type: 'choice', choices: [{ value: 'aug_2024', label: 'Referral Standards, August 2024' }], programs: ['ecm'], group: 'Eligibility', start: 'aug_2024', startLabel: 'LAW', startSource: 'DHCS ECM Referral Standards, August 2024. The September 2026 Policy Guide criteria are not loaded' },
   { key: 'outreach_attempts', label: 'Outreach attempts before unable to reach', type: 'number', unit: 'attempts', programs: ['ecm', 'cs', 'ccm'], group: 'Outreach', start: '3', startLabel: 'TV', startSource: FAQ, startFor: ['ecm'], min: 1, max: 20 },
   { key: 'outreach_attempts_hard', label: 'Attempts for hard-to-reach members', type: 'number', unit: 'attempts', programs: ['ecm'], group: 'Outreach', start: '4', startLabel: 'TV', startSource: FAQ, min: 1, max: 20 },
   { key: 'outreach_in_person', label: 'Of these, in person', type: 'number', unit: 'attempts', programs: ['ecm', 'cs', 'ccm'], group: 'Outreach', start: '1', startLabel: 'TV', startSource: FAQ, startFor: ['ecm'], min: 0, max: 20 },
