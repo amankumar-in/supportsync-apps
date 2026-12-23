@@ -10,7 +10,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import { composeOutside, pickVariant, renderTemplate as fillTemplate, sensitiveSms } from '../messaging/rules.js';
-import { neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings } from './access.js';
+import { aboutPerson, neutralTitle, outsideDetailAllowed, publicBaseUrl, schedulingSettings, titleInEmail } from './access.js';
 import type { EventRow } from './events.js';
 import { tellsDetails, wordsFor } from './member-words.js';
 import { detailsAllowed } from '../messaging/text-details.js';
@@ -79,19 +79,19 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   // An appointment with a member leaves the agency as "Appointment" and its time: no member, program or service name and no notes,
   // unless the agency has recorded the agreement that allows fuller detail.
   const hasMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
-  const neutralOutside = row.kind === 'appointment' && hasMember && !outsideDetailAllowed(agency);
+  const neutralOutside = hasMember && !outsideDetailAllowed(agency);
   const seeGuests = row.guest_permissions?.see_guests !== false;
   let sent = 0;
   for (const person of people) {
-    const neutral = (person.outside && neutralOutside) || isDvService(row.group_service);
-    const title = neutral ? neutralTitle(row) : row.title;
-    // Outside guests get the title and time only; member names and notes stay inside the agency.
+    const neutral = (person.outside ? neutralOutside : aboutPerson(row)) || isDvService(row.group_service);
+    const title = !neutral ? row.title : person.outside ? neutralTitle(row) : titleInEmail(row);
+    // An entry about a person: only its kind and time, also to staff. Names, place and notes stay in the product; the link opens them.
     const ics = buildIcs([toIcsEvent(row, agency.timezone, {
       minimal: neutral, title, organizer: { name: actor.name, email: actor.email },
       attendees: (seeGuests && !neutral ? people : [person]).map((p) => ({ email: p.email, name: p.name, rsvp: p.a.rsvp, optional: p.a.optional })),
     })], { method: what === 'cancelled' ? 'CANCEL' : 'REQUEST', now: now() });
     const lines = [what === 'cancelled' ? `${actor.name} canceled this event.` : what === 'updated' ? `${actor.name} changed this event.` : `${actor.name} invited you.`, '', title, when.text + (row.all_day ? '' : ` (${tz})`)];
-    if (!person.outside && locationText(row)) lines.push(locationText(row)!);
+    if (!person.outside && !neutral && locationText(row)) lines.push(locationText(row)!);
     if (note && !neutral) lines.push('', note);
     if (!person.outside) lines.push('', `${publicBaseUrl()}${eventLink(row, tz)}`);
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: subjectFor(title), body: lines.join('\n'), eventId: row.id, userId: person.a.user_id ?? null, kind: `event_${what}`,

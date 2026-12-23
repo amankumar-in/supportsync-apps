@@ -17,9 +17,8 @@ import { askMembersForFeedback } from './feedback.js';
 import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
-import { titleOutside } from './access.js';
+import { titleInEmail, titleOutside } from './access.js';
 import { askSafeContact } from '../programs/groups.js';
-import { isDvService } from '../programs/services-list.js';
 import { outsideRules } from './outside-rules.js';
 import { runSnoozed } from './snooze.js';
 import { emptyOldTrash } from './trash.js';
@@ -86,7 +85,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           const person = emails.get(userId);
           if (!person) { run.skipped++; continue; }
           // Email leaves the agency's systems, so it names the kind of entry and the time, never the member.
-          const label = row.kind === 'appointment' ? type?.name ?? 'Appointment' : 'Calendar entry';
+          const label = titleInEmail(row);
           await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: `${label}\n${when.text}\n\nOpen it: ${publicBaseUrl()}${eventLink({ id: row.id, start_at: instance.start }, agency.timezone)}`, eventId: row.id, userId, kind: 'staff_reminder', at });
           run.queued++;
         }
@@ -114,8 +113,7 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
     const rows = await loadRows(agency.id, from, to, { staffIds: [person.user_id], where: `t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')` });
     const todays = (await expandRows(agency.id, rows, from, to, agency.timezone)).instances.filter((i: Instance) => localDate(i.start, tz) === day || (i.start < from && i.end > from));
     if (!todays.length) continue;
-    const types = new Map((await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1`, [agency.id])).map((t) => [t.id, t.name]));
-    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${isDvService(i.row.group_service) ? titleOutside(i.row) : i.row.kind === 'appointment' ? (i.row.appointment_type_id && types.get(i.row.appointment_type_id)) || 'Appointment' : i.row.title}`);
+    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${titleInEmail(i.row)}`);
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Your day: ${formatWhen(from, tz, true).date}`, userId: person.user_id, kind: 'daily_agenda', at,
       body: `Hello ${person.name.split(' ')[0]},\n\nYou have ${todays.length === 1 ? '1 entry' : `${count(todays.length, 'entry', 'entries')}`} today:\n\n${lines.join('\n')}\n\nOpen your calendar: ${publicBaseUrl()}/calendar?date=${day}` });
     sent++;

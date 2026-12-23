@@ -739,7 +739,9 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(outside.subject).toMatch(/^Invitation: Appointment \(/);
     expect(`${outside.subject} ${outside.body} ${outside.attachments[0]!.content}`).not.toMatch(/Housing|Rivera|lease|notice|Ben Cho|See you there/);
     expect(outside.attachments[0]!.content).toContain('SUMMARY:Appointment');
-    expect(inside.subject).toContain('Housing review with landlord');
+    // The email to a colleague leaves the product too: the kind of entry, the time and the link that opens the rest.
+    expect(inside.subject).toMatch(/^Invitation: Appointment \(/); expect(inside.body).toContain('/calendar?date=');
+    expect(`${inside.subject} ${inside.body} ${inside.attachments[0]!.content}`).not.toMatch(/Housing|Rivera|lease|notice|Landlord|See you there/);
     // A meeting with no member keeps its title for outside guests.
     const meeting = await actions.createEvent(ana, { kind: 'event', title: 'Partner agencies roundtable', start_at: at(30, 13), end_at: at(30, 14), show_as: 'free', attendees: [{ type: 'guest', email: 'partner@example.test' }] });
     await db.query(`delete from outbox_message where agency_id = $1`, [ana.agency.id]);

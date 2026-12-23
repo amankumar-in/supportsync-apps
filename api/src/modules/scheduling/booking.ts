@@ -11,7 +11,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
 import { createRecord, updateRecord } from '../../platform/engine.js';
-import { ensurePersonalCalendar, publicBaseUrl, schedulingSettings } from './access.js';
+import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
 import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
@@ -471,7 +471,7 @@ export async function memberTextReply(agency: AgencyRow, memberId: string, kind:
     if (one.status === 'confirmed') return say('Thank you. Your appointment is already confirmed.', 'Gracias. Su cita ya está confirmada.');
     if (one.status === 'scheduled') {
       await updateRecord(ctx, 'calendar_event', one.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'sms' }, { system: true, reason: 'Confirmed by the member by text (replied 1)' });
-      await notifyUsers(agency.id, [one.staff_id], { title: 'Appointment confirmed by the member', body: `${one.title} · ${when}`, link: eventLink(one, agency.timezone) });
+      await notifyUsers(agency.id, [one.staff_id], { title: 'Appointment confirmed by the member', body: `${titleOutside(one)} · ${when}`, link: eventLink(one, agency.timezone) });
       return say('Thank you. Your appointment is confirmed.', 'Gracias. Su cita está confirmada.');
     }
   }
@@ -498,12 +498,12 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     if (view.confirmed) return view;
     if (!view.can_confirm) throw conflict('This appointment can no longer be confirmed online. Please call us.');
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: at.toISOString(), confirmed_via: 'link' }, { system: true });
-    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment confirmed by the ${who}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment confirmed by the ${who}`, body: `${titleOutside(row)} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else if (action === 'cancel') {
     if (!view.can_cancel) throw conflict('This appointment can no longer be canceled online. Please call us.');
     const late = row.start_at.getTime() - at.getTime() < schedulingSettings(agency).late_cancel_hours * 3_600_000;
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancelled_by_party: 'member', cancel_reason: 'member_request', cancel_note: clip(input.reason, 1000) || null, cancelled_at: at.toISOString(), late_cancel: late, confirmation_status: 'declined' }, { system: true, reason: `Canceled by the ${who} through their link` });
-    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment canceled by the ${who}${late ? ' (late)' : ''}`, body: `${row.title} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
+    await notifyUsers(agency.id, [row.staff_id], { kind: 'cancellation', title: `Appointment canceled by the ${who}${late ? ' (late)' : ''}`, body: `${titleOutside(row)} · ${formatWhen(row.start_at, agency.timezone).text}`, link: eventLink(row, agency.timezone) });
   } else {
     if (!view.can_reschedule || !page) throw conflict('This appointment can no longer be changed online. Please call us.');
     const start = new Date(String(input.start));
@@ -517,7 +517,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
       if (!plan.byStart.has(start.getTime())) throw conflict('That time is not available. Please choose another.');
       await updateRecord(ctx, 'calendar_event', row.id, { ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), start_at: start.toISOString(), end_at: new Date(start.getTime() + plan.durationMin * 60000).toISOString(), status: page.mode === 'instant' ? 'scheduled' : 'requested', confirmation_status: 'not_requested', rescheduled_by: 'member' }, { system: true, reason: `Moved by the ${who} through their link` });
     });
-    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment moved by the ${who}`, body: `${row.title} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
+    await notifyUsers(agency.id, [row.staff_id], { title: `Appointment moved by the ${who}`, body: `${titleOutside(row)} · now ${formatWhen(start, agency.timezone).text}`, link: eventLink({ id: row.id, start_at: start }, agency.timezone) });
   }
   const fresh = (await loadEventRow(agency.id, row.id))!;
   const lead = row.lead_id as string | null | undefined;
