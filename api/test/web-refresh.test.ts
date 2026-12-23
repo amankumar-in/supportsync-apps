@@ -1,21 +1,22 @@
 // Asking is not a change (web/src/lib/refresh.ts): what only reads, and what an open screen asks again and again by itself, must not reload the page. An open draft
-// once asked who is writing every few seconds, and each answer reloaded everything.
+// once asked who is writing every few seconds, and each answer reloaded everything. For named actions the server says it, so that no list of names can fall behind.
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 vi.hoisted(() => { Object.assign(process.env, { DATABASE_URL: process.env.TEST_DATABASE_URL ?? 'postgres://localhost/none', BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' }); });
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { announceChange } from '../../web/src/lib/refresh.js';
-import { allActions } from '../src/platform/actions.js';
+import { allActions, onlyAsks } from '../src/platform/actions.js';
 import { buildApp } from '../src/app.js';
 
 describe('what reloads the page', () => {
   let changes = 0; beforeAll(async () => { await buildApp({ logger: false }); /* Loads every action. */ vi.stubGlobal('window', { dispatchEvent: () => { changes += 1; return true; } }); }, 60_000);
-  const reloads = (name: string) => { changes = 0; announceChange(`/api/actions/${name}`, 'POST'); return changes > 0; };
-  it('no action that only reads, and not the question who is writing', () => {
-    const reads = allActions().filter((a) => a.effect === 'read').map((a) => a.name); expect(reads.length).toBeGreaterThan(50); expect(reads.filter(reloads)).toEqual([]); expect(['hold_pen', 'release_pen'].filter(reloads)).toEqual([]);
+  const reloads = (path: string, method = 'POST') => { changes = 0; announceChange(path, method); return changes > 0; };
+  it('the server says of every reading action, and of the question who is writing, that nothing changed', () => {
+    const all = allActions(); expect(all.filter((a) => a.effect === 'read').length).toBeGreaterThan(50); expect(all.filter((a) => onlyAsks(a.name) !== (a.effect === 'read' || ['hold_pen', 'release_pen'].includes(a.name))).map((a) => a.name)).toEqual([]);
+    const read = (f: string) => readFileSync(join(import.meta.dirname, f), 'utf8'); expect(read('../src/routes/actions.ts')).toContain("reply.header('x-unchanged', '1')"); expect(read('../src/app.ts')).toMatch(/exposedHeaders: \[[^\]]*'x-unchanged'/); expect(read('../../web/src/lib/api.ts')).toContain("!response.headers.get('x-unchanged')");
   });
-  it('every action that changes something', () => {
-    const quiet = allActions().filter((a) => a.effect !== 'read' && !['hold_pen', 'release_pen'].includes(a.name) && !reloads(a.name)).map((a) => a.name); expect(quiet).toEqual([]);
-  });
+  it('every other action reloads, whatever its name', () => { expect(allActions().filter((a) => !reloads(`/api/actions/${a.name}`)).map((a) => a.name)).toEqual([]); });
   it('a save reloads, an autosave does not', () => {
-    for (const [path, method, yes] of [['/api/o/task/1', 'PATCH', true], ['/api/clinical/notes/1/sign', 'POST', true], ['/api/clinical/notes/1/draft', 'PATCH', false], ['/api/o/task/query', 'POST', false], ['/api/o/task/1', 'GET', false]] as const) { changes = 0; announceChange(path, method); expect(changes > 0, `${method} ${path}`).toBe(yes); }
+    for (const [path, method, yes] of [['/api/o/task/1', 'PATCH', true], ['/api/clinical/notes/1/sign', 'POST', true], ['/api/clinical/notes/1/draft', 'PATCH', false], ['/api/o/task/query', 'POST', false], ['/api/o/task/1', 'GET', false]] as const) expect(reloads(path, method), `${method} ${path}`).toBe(yes);
   });
 });

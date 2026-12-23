@@ -1,72 +1,88 @@
-// Today's video visits and who is waiting: the list a staff member keeps an eye on between visits. Starting a visit
-// from here opens the same visit as starting it from the appointment or the chart.
-import { VideoCameraOutlined } from '@ant-design/icons';
+// Visits: who is waiting and what comes next today, the person's own sessions that still need an outcome or a signed note, and every past session.
+// One list, split by state. Precedent: Doxy.me's waiting room queue for today, Epic's telehealth encounter list for the rest. Requirements: TELE-002, 022, 063.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Segmented, Skeleton, Space, Tag, Typography } from 'antd';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
-import { ApiError } from '../../lib/api';
+import { App, Button, Input, Skeleton, Tabs } from 'antd';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
 import { formatClock } from '../../lib/format';
-import '../../styles/visits.css';
-import { getQueue, openVisitFor, type QueueVisit } from './api';
+import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { act } from '../cards/data';
+import '../../styles/visits.css';
+import { getQueue, getSessions, openVisitFor, placeWord, type QueueVisit } from './api';
+import { Ask, errorText } from './Ask';
+import { SessionList } from './HistoryPage';
 
-const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)); return m < 1 ? 'just now' : `${m} min`; };
+type Tab = 'today' | 'finish' | 'past';
+const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)); return m < 1 ? 'less than 1 min' : `${m} min`; };
 
 export function VisitQueuePage() {
-  const navigate = useNavigate();
-  const { message } = App.useApp();
-  const [scope, setScope] = useState<'mine' | 'all'>('mine');
-  const [opening, setOpening] = useState<string | null>(null);
-  const q = useQuery({ queryKey: ['visit-queue'], queryFn: getQueue, refetchInterval: 5000 });
-  const all = useMemo(() => q.data?.visits ?? [], [q.data]);
-  const rows = scope === 'mine' ? all.filter((v) => v.mine) : all;
-  const now = q.data ? new Date(q.data.now).getTime() : 0;
-  const waiting = all.filter((v) => v.mine).reduce((n, v) => n + v.waiting.length, 0);
-  // A new arrival is heard as well as seen, with nothing about the member in the sound or the page title.
+  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const { can } = useMeta(); const [link, setLink] = useState(false);
+  const tab = (['finish', 'past'].includes(params.get('tab') ?? '') ? params.get('tab') : 'today') as Tab;
+  const q = useQuery({ queryKey: ['visit-queue'], queryFn: getQueue, refetchInterval: 5000 }); const finish = useQuery({ queryKey: ['visit-history', 'finish=1'], queryFn: () => getSessions('finish=1') });
+  const room = useQuery({ queryKey: ['my-video-room'], queryFn: () => act<{ on: boolean; url: string | null }>('get_my_video_room', {}) });
+  const mine = useMemo(() => (q.data?.visits ?? []).filter((v) => v.mine), [q.data]); const waiting = mine.reduce((n, v) => n + v.waiting.length, 0);
+  // A new arrival is heard as well as seen, with nothing about the member in the sound or in the title of the browser tab.
   const before = useRef(0);
   useEffect(() => {
-    document.title = waiting ? `(${waiting}) Video visits` : 'Video visits';
     if (waiting > before.current && typeof AudioContext !== 'undefined') {
       const ctx = new AudioContext(); const osc = ctx.createOscillator(); const gain = ctx.createGain();
-      gain.gain.value = 0.08; osc.frequency.value = 660; osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.18);
-      window.setTimeout(() => void ctx.close(), 400);
+      gain.gain.value = 0.08; osc.frequency.value = 660; osc.connect(gain); gain.connect(ctx.destination); osc.start(); osc.stop(ctx.currentTime + 0.18); window.setTimeout(() => void ctx.close(), 400);
     }
     before.current = waiting;
   }, [waiting]);
-  const open = async (v: QueueVisit) => {
-    setOpening(v.eventRef);
-    try { navigate(`/visits/${v.visitId ?? (await openVisitFor(v.eventRef)).id}`); }
-    catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not open the visit.'); }
-    finally { setOpening(null); }
-  };
+  const menu = [
+    ...(room.data?.on ? [{ key: 'link', label: 'My video link', icon: <Icon name="link" />, onClick: () => setLink(true) }] : []),
+    ...(can('setup.customize') ? [{ key: 'settings', label: 'Video visit settings', icon: <Icon name="settings" />, onClick: () => navigate('/admin/video-visits') }] : []),
+  ];
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Video visits</Typography.Title>
-        </div>
-        <Space wrap>
-          <Segmented value={scope} onChange={(v) => setScope(v as 'mine' | 'all')} options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'All' }]} aria-label="Visit scope" />
-          <Button onClick={() => navigate('/visits/history')}>Session history</Button>
-          <Button onClick={() => navigate('/calendar')}>Calendar</Button>
-        </Space>
-      </header>
-      {q.error && <Alert type="error" showIcon title="Could not load video visits" description={q.error instanceof ApiError ? q.error.message : undefined} className="vv-gap" />}
-      {q.isPending ? <Skeleton active /> : (
-        <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }}
-          rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 760 }}
-          locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={scope === 'mine' ? 'No video visits today' : 'No video visits today'} /> }}
-          rowClassName={(v) => (v.waiting.length ? 'vv-row-waiting' : '')}
-          columns={[
-            { title: 'Time', key: 'time', width: 150, render: (_, v) => <span className="ss-num">{formatClock(v.start)} – {formatClock(v.end)}</span> },
-            { title: 'Member', key: 'member', render: (_, v) => v.memberName ?? <Typography.Text type="secondary">{v.title}</Typography.Text> },
-            { title: 'Waiting room', key: 'waiting', render: (_, v) => (v.waiting.length ? <Space size={4} wrap>{v.waiting.map((w) => <Tag key={w.id} color="gold">{w.name} · {since(w.since, now)}</Tag>)}</Space> : <Typography.Text type="secondary">None</Typography.Text>) },
-            { title: 'Status', key: 'status', width: 170, render: (_, v) => (v.outcome ? <Tag>{v.outcome}</Tag> : v.status === 'ended' ? <Tag color="orange">Outcome needed</Tag> : v.status === 'open' ? <Tag color="green">In progress · {v.inVisit} joined</Tag> : v.window === 'early' ? <Tag>Not open</Tag> : <Tag color="blue">Not started</Tag>) },
-            { title: '', key: 'go', width: 170, align: 'right', render: (_, v) => <Button type={v.waiting.length || v.status === 'open' ? 'primary' : 'default'} icon={<VideoCameraOutlined />} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Open visit' : v.status === 'open' ? 'Join visit' : 'Start visit'}</Button> },
-          ]}
-        />
-      )}
-    </div>
+    <Page>
+      <Head title="Visits" tab={waiting ? `(${waiting}) Visits` : 'Visits'} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/dictations')}>Dictations</Button>}</>} />
+      <Tabs activeKey={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} items={[
+        { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>To finish{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
+      ]} />
+      {tab === 'today' ? <Today pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
+      {link && <MyLink url={room.data?.url ?? ''} onClose={() => setLink(false)} onNew={() => void room.refetch()} />}
+    </Page>
   );
+}
+
+function stateOf(v: QueueVisit, now: number): ReactNode {
+  if (v.waiting.length) return <Status tone="warn">{`Waiting ${since(v.waiting.reduce((a, w) => (w.since < a ? w.since : a), v.waiting[0]!.since), now)}`}</Status>;
+  if (v.outcome) return <Status tone={v.outcome === 'Completed' ? 'good' : 'none'}>{v.outcome}</Status>;
+  if (v.status === 'ended') return <Status tone="warn">Outcome not set</Status>;
+  if (v.status === 'open') return <Status tone="info">In progress</Status>;
+  return new Date(v.start).getTime() < now ? <Status tone="bad">Not started</Status> : <Status tone="none">Scheduled</Status>;
+}
+function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
+  const navigate = useNavigate(); const { message } = App.useApp(); const [scope, setScope] = useState<'mine' | 'all'>('mine'); const [opening, setOpening] = useState<string | null>(null);
+  // Whoever waits stands first.
+  const rows = (scope === 'mine' ? visits.filter((v) => v.mine) : [...visits]).sort((a, b) => Number(b.waiting.length > 0) - Number(a.waiting.length > 0)); const waits = rows.some((v) => v.waiting.length); const others = visits.some((v) => !v.mine);
+  const open = async (v: QueueVisit) => { setOpening(v.eventRef); try { navigate(`/visits/${v.visitId ?? (await openVisitFor(v.eventRef)).id}`); } catch (e) { void message.error(errorText(e, 'The visit could not be opened.')); setOpening(null); } };
+  if (error && !visits.length) return <Nothing title="The visits could not be loaded" action={<Button onClick={retry}>Try again</Button>}>{errorText(error)}</Nothing>;
+  if (pending) return <Skeleton active />;
+  return (
+    <>
+      {others && <div className="vv-tools"><Choose label="Whose visits" options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'Everyone’s' }]} value={scope} onChange={setScope} /></div>}
+      <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'In the waiting room']} locale={{ emptyText: 'No visits today' }} columns={[
+        { title: 'Member', key: 'member', render: (_, v) => <strong>{v.memberName ?? v.title}</strong> },
+        { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },
+        { title: 'Type', key: 'type', render: (_, v) => placeWord[v.place] },
+        ...(scope === 'all' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, v: QueueVisit) => v.staffName ?? '' }] : []),
+        { title: 'Status', key: 'status', render: (_, v) => stateOf(v, now) },
+        ...(waits ? [{ title: 'In the waiting room', key: 'waiting', render: (_: unknown, v: QueueVisit) => v.waiting.map((w) => w.name).join(', ') }] : []),
+        { title: '', key: 'go', align: 'right', render: (_, v) => (v.outcome || v.window === 'expired' ? null : <Button type={v.waiting.length ? 'primary' : 'default'} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Set outcome' : v.status === 'open' ? 'Join visit' : v.window === 'early' ? 'Prepare' : 'Start visit'}</Button>) },
+      ]} />
+    </>
+  );
+}
+/** The person's own link: the same for every visit, until they replace it. */
+function MyLink({ url, onClose, onNew }: { url: string; onClose: () => void; onNew: () => void }) {
+  const { message } = App.useApp(); const [renew, setRenew] = useState(false);
+  if (renew) return <Ask title="Replace my video link" ok="Replace link" danger onClose={onClose} onOk={async () => { await act('renew_my_video_room', {}); onNew(); void message.success('Link replaced'); }}><p>The old link stops working at once, also where you gave it to somebody.</p></Ask>;
+  const copy = () => navigator.clipboard.writeText(url).then(() => message.success('Link copied'), () => message.error('The link could not be copied. Select it and copy it yourself.'));
+  return <Ask title="My video link" onClose={onClose} third={<Button onClick={() => setRenew(true)}>Replace link</Button>}><p>It leads each member to the visit they have with you at that time.</p><div className="vv-copy"><Input readOnly value={url} aria-label="My video link" onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => void copy()}>Copy</Button></div></Ask>;
 }

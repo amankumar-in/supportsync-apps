@@ -374,6 +374,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     if (made.id) await actions.deleteEvent(admin, made.id);
   });
 
+  it('warns when a visit passes the plan’s limit per day, week or month', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Limits Plan', payer_id: 'ZZ003', type: 'medi_cal_mcp' }); const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', max_per_week: 1, service_code: 'G9008' }); const base = { kind: 'appointment', title: 'Authorized visit', member_id: memberId, authorization_id: auth.id };
+    const warned = async (day: number) => { const r = await actions.createEvent(admin, { ...base, start_at: at(day, 8), end_at: at(day, 9) }).then((x) => ({ id: String(x.event!.id), error: null as any }), (error) => ({ id: null, error })); if (r.id) await actions.deleteEvent(admin, r.id); return ((r.error?.warnings ?? []) as any[]).filter((w) => w.code === 'authorization').map((w) => w.message); };
+    expect(await warned(15)).toEqual([]); const booked = await actions.createEvent(admin, { ...base, start_at: at(15, 8), end_at: at(15, 9) }, { override_reason: 'Test' }); expect(await warned(16)).toEqual(['The authorization allows 1 unit per week. 1 is used or booked in that week, and this visit needs 1.']); expect(await warned(22)).toEqual([]); await actions.deleteEvent(admin, String(booked.event!.id));
+  });
+
   it('counts booked visits against an authorization, so it cannot be overbooked, including repeating ones', async () => {
     const payer = await make('payer', { name: 'ZZTEST Plan', payer_id: 'ZZ001', type: 'medi_cal_mcp' });
     const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-03-01', end_date: '2027-06-30', units_authorized: 3, service_code: 'G9008' });

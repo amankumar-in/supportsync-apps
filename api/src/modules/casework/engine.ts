@@ -213,7 +213,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const [stats] = await query<{ first: string | null; reached: string | null }>(
     `select to_char(min(attempted_at at time zone $3), 'YYYY-MM-DD') as first,
             to_char(max(attempted_at at time zone $3) filter (where outcome in ('reached', 'reached_helper', 'booked')), 'YYYY-MM-DD') as reached
-       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and deleted_at is null and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
+       from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and deleted_at is null and coalesce(not_billable_reason, '') <> 'no_contact_consent' and not exists (select 1 from o_outreach_attempt x where x.corrects_id = o.id and x.deleted_at is null)`, [ctx.agency.id, episode.id, ctx.agency.timezone]);
   const { made, patch: standing } = await outreachState(ctx, episode);
   const patch: Record<string, unknown> = { outreach_attempts: made.n, outreach_in_person: made.in_person, ...standing, outreach_started_on: day(episode.outreach_started_on) ?? stats?.first ?? null };
   if (stats?.reached) patch.last_contact_on = maxDay(day(episode.last_contact_on), stats.reached);

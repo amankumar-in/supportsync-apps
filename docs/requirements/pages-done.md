@@ -7,6 +7,12 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | --- | --- | --- | --- |
 | `/o/program/:id` (tabs Rules, Services, Capacity) | 2026-12-23 | 2026-12-23 | With the rule panel and its past, the service panel (new and existing), Set capacity for the program and a site |
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/eligibility` (Check, Coverage changes, Many members, All checks) | 2026-12-23 | web 7, 4, 9, 12; phone 7, 4, 9, 11 | Answers for active, not active, not found, by hand, corrected; dark looked at for the check and one check. |
+| `/o/member/:id?tab=eligibility` | 2026-12-23 | web 20, phone 20 | Coverage only; the other panels on it belong to the member record |
+| `/o/payer/:id?tab=eligibility` | 2026-12-23 | web 9, phone 6 | |
+| `/authorizations` | 2026-12-23 | web 2, phone 2 | |
+| `/o/authorization/:id` | 2026-12-23 | web 5, phone 5 | Dark looked at |
+| `/eligibility/changes/:id` | 2026-12-23 | web 1, phone 1 | Dark looked at |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |

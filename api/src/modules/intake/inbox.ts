@@ -12,6 +12,7 @@ import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../li
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { audit } from '../../platform/audit.js';
+import { openCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
 import { findDuplicates } from '../../routes/crm.js';
 import { assertAssignable } from '../workforce/checks.js';
@@ -235,8 +236,7 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
     `update o_document d set member_id = $3 where d.agency_id = $1 and d.member_id is null and d.deleted_at is null
         and exists (select 1 from doc_link l where l.document_id = d.id and l.object = 'referral' and l.record_id = $2)`, [ctx.agency.id, r.id, memberId]);
   if (r.payer_id) {
-    const has = await query(`select 1 from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, r.payer_id]);
-    if (!has.length) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: r.payer_id, rank: 1, member_number_text: r.person_cin ?? member.cin ?? null }, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
+    if (!(await openCoverage(ctx, memberId, String(r.payer_id), agencyToday(ctx)))) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: r.payer_id, rank: 1, member_number_text: r.person_cin ?? member.cin ?? null }, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   }
 }
 
