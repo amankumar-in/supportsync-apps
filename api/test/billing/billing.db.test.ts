@@ -63,7 +63,9 @@ describe.skipIf(!url)('billing with a database', () => {
     return { note, line: row ? await read('service_line', row.id) : null };
   };
   /** Somebody confirmed that the phone and email on file are this member's. */
-  const confirmed = async (id: string) => { const m = await read('member', id); for (const [channel, address] of [['sms', m.phone], ['email', m.email]]) if (address) await sql(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, $2, $3, 'member', $4, now(), now()) on conflict do nothing`, [ctx.agency.id, channel, address, id]); };
+  const confirmed = async (id: string) => { const m = await read('member', id); for (const [channel, address] of [['sms', m.phone], ['email', m.email]]) if (address) await sql(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, $2, $3, 'member', $4, now(), now()) on conflict do nothing`, [ctx.agency.id, channel, address, id]);
+    // They also signed that texts may be about payments.
+    if (m.phone) await (await import('../../src/modules/messaging/agreements.js')).addAgreement(ctx.agency.id, { object: 'member', id, memberId: id }, { channel: 'sms', address: String(m.phone), basis: 'written', topics: ['billing'], how: 'website', agreedOn: '2026-01-01', by: null }); };
   const n2 = (v: unknown) => Number(v ?? 0);
   const findings = (line: RecordRow) => ((line.check_results as any)?.findings ?? []).filter((f: any) => f.level === 'hold' || f.level === 'refuse').map((f: any) => f.code);
   /** A sent, accepted claim with one charge of $75. */
@@ -1478,8 +1480,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(paidRow).toMatchObject({ received: 20, posted: 20, to_apply: 0, method_label: 'Test card ending 4242' });
     expect((await mb.listReceipts(ctx, { memberId: m.id, method: 'card' })).receipts).toHaveLength(1);
     // Text-to-pay: the text carries the agency, the amount and the link, nothing else.
-    const pending = async () => (await sql(`select count(*)::int as n from o_processor_transaction where member_id = $1`, [m.id]))[0]!.n; const pages = await pending(); await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/^Not sent\./); expect(await pending()).toBe(pages);
-    // The agency allows more than one message a day here: a receipt already went to this member.
+    const pending = async () => (await sql(`select count(*)::int as n from o_processor_transaction where member_id = $1`, [m.id]))[0]!.n; const pages = await pending(); await sql(`update o_member set ok_text = false where id = $1`, [m.id]); await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/^Not sent\./); expect(await pending()).toBe(pages); await sql(`update o_member set ok_text = true where id = $1`, [m.id]);
+    // A receipt already went to this member today. The link is an answer too, so the limit of one a day does not hold it.
+    // The failed payments below all happen on one day here, so the limit is raised for them.
     await sql(`update agency set settings = jsonb_set(settings, '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"capPerDay": 20, "capPerWeek": 50}'::jsonb) where id = $1`, [ctx.agency.id]);
     await confirmed(m.id); await pay.textPayLink(ctx, m.id, 5);
     const [sms] = await sql(`select body from outbox_message where kind = 'pay_link' and member_id = $1`, [m.id]);

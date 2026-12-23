@@ -2,6 +2,8 @@
 // Locked lists carry values that an outside standard or the software's own logic depends on.
 import { CS_REASONS, OTHER_REASONS } from '../modules/casework/closing-reasons.js';
 import { codesOf } from '../modules/exchange/schema.js';
+import { RULES } from '../modules/programs/rule-catalog.js';
+import { PLAN_SERVICES } from '../modules/programs/services-list.js';
 import { definePicklist as list } from '../platform/registry.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -31,7 +33,7 @@ list('campaign_type', 'Campaign type', ['Outreach event', 'Email', 'Text message
 list('campaign_status', 'Campaign status', [c('planned', 'Planned'), c('active', 'Active', 'green'), c('completed', 'Completed', 'default', true), c('cancelled', 'Canceled', 'default', true)]);
 
 // ----- Programs, payers -----
-list('program_type', 'Program type', [c('ecm', 'Enhanced Care Management (ECM)'), c('cs', 'Community Supports'), c('chw', 'Community Health Worker'), c('doula', 'Doula'), c('asthma', 'Asthma remediation and education'), c('tcs', 'Transitional Care Services'), c('ccm', 'Complex Care Management'), c('reentry', 'Justice-involved reentry'), c('street', 'Street medicine'), c('bh', 'Behavioral health'), c('capts', 'Parenting classes (CAPTS)'), c('foster', 'Foster care'), c('grant', 'Grant-funded program'), c('other', 'Other')]);
+list('program_type', 'Program type', [c('ecm', 'Enhanced Care Management (ECM)'), c('cs', 'Community Supports'), c('chw', 'Community Health Worker'), c('doula', 'Doula'), c('asthma', 'Asthma remediation and education'), c('tcs', 'Transitional Care Services'), c('maternal', 'Maternal and perinatal'), c('medicare', 'Medicare care management'), c('ccm', 'Complex Care Management'), c('reentry', 'Justice-involved ECM after release'), c('prerelease', 'Justice-involved pre-release'), c('street', 'Field Medicine'), c('bh', 'Behavioral health'), c('capts', 'Parenting classes (CAPTS)'), c('foster', 'Foster care'), c('grant', 'Grant-funded program'), c('other', 'Other')]);
 list('card_capture', 'Card capture', [c('camera', 'Camera'), c('file', 'Scanner or file')], true);
 list('payer_type', 'Payer type', [c('medi_cal_mcp', 'Medi-Cal managed care plan'), c('medi_cal_ffs', 'Medi-Cal fee-for-service'), c('medicare_b', 'Medicare Part B'), c('medicare_advantage', 'Medicare Advantage'), c('county', 'County'), c('commercial', 'Commercial'), c('grant', 'Grant'), c('self_pay', 'Self-pay')], true);
 list('coding_edits', 'National coding edits', [c('not_confirmed', 'Not confirmed: warn'), c('applies', 'The payer applies them: hold'), c('not_used', 'The payer does not use them')], true);
@@ -43,6 +45,9 @@ list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', '
 // ----- Members -----
 list('gender', 'Gender identity', ['Female', 'Male', 'Transgender female', 'Transgender male', 'Non-binary', 'Another gender', 'Declined to answer']);
 list('sex_at_birth', 'Sex assigned at birth', [c('F', 'Female'), c('M', 'Male'), c('U', 'Unknown')], true);
+list('name_prefix', 'Name prefix', ['Mr.', 'Mrs.', 'Ms.', 'Mx.', 'Dr.']);
+list('sexual_orientation', 'Sexual orientation', ['Straight or heterosexual', 'Lesbian or gay', 'Bisexual', 'Another orientation', 'Do not know', 'Declined to answer']);
+list('marital_status', 'Marital status', ['Never married', 'Married', 'Domestic partner', 'Separated', 'Divorced', 'Widowed', 'Declined to answer']);
 list('pronouns', 'Pronouns', ['She/her', 'He/him', 'They/them', 'Other', 'Declined to answer']);
 list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Pacific Islander', 'White', 'Other', 'Declined to answer']);
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
@@ -136,3 +141,26 @@ list('x12_usage', 'Usage', [c('T', 'Test'), c('P', 'Production')], true);
 
 
 list('incident_to_reporting', 'Incident-to reporting', [c('supervisor_as_rendering', 'Supervising provider as rendering provider'), c('rendering_plus_supervisor', 'Rendering provider plus supervising provider')], true);
+
+// ----- Program rules and the services an agency may give (modules/programs) -----
+list('program_rule_key', 'Rule', RULES.map((r) => c(r.key, r.label)), true);
+list('rule_status', 'Status', [c('not_confirmed', 'Not confirmed', 'orange'), c('confirmed', 'Confirmed', 'green')], true);
+// The services a health plan or county may contract the agency for. The 14 pre-approved Community Supports, Transitional Rent and the preventive benefits (DHCS Community Supports Policy Guide; provider manual).
+list('plan_service', 'Service', PLAN_SERVICES.map((x) => c(x.key, x.label)), true);
+list('service_mode', 'How the service is given', [c('referral_only', 'Referral only', 'default'), c('direct', 'Given by the agency', 'green'), c('subcontract', 'Given by a subcontractor', 'cyan')], true);
+list('plan_offer', 'In the plan’s list', [c('offered', 'Offered', 'green'), c('from_date', 'Offered from a later date', 'gold'), c('blank', 'Blank or a dash', 'default')], true);
+list('participation_status', 'Participation', [c('pending', 'Application pending', 'gold'), c('waitlisted', 'Waitlisted', 'orange'), c('active', 'Active', 'green'), c('suspended', 'Suspended', 'red'), c('expired', 'Expired', 'default')], true);
+list('delivery_outcome', 'Outcome', [c('delivered', 'Delivered', 'green'), c('partial', 'Partly delivered', 'gold'), c('cancelled', 'Canceled', 'default'), c('refused', 'Refused by the member', 'orange')], true);
+list('delivery_unit', 'Unit', [c('visit', 'Visits'), c('day', 'Days'), c('meal', 'Meals'), c('hour', 'Hours'), c('quarter_hour', '15 minutes'), c('month', 'Months'), c('item', 'Items'), c('dollar', 'Dollars')], true);
+list('transfer_status', 'Status', [c('requested', 'With the plan', 'blue'), c('accepted', 'Accepted', 'green'), c('rejected', 'Not accepted', 'red'), c('done', 'Transferred', 'green', true), c('restored', 'Stayed in the first program', 'default', true)], true);
+list('custody_status', 'Status', [c('in_custody', 'In custody', 'gold'), c('released', 'Released', 'green', true), c('transferred', 'Moved to another facility', 'default', true)], true);
+list('custody_facility_type', 'Facility type', [c('jail', 'County jail'), c('prison', 'State prison'), c('youth', 'Youth correctional facility')], true);
+list('facility_ready', 'Published status', [c('live', 'Live', 'green'), c('approved', 'Approved, not live', 'gold'), c('not_live', 'Not live', 'default')], true);
+list('county_auth_status', 'Status', [c('received', 'To verify', 'gold'), c('active', 'Active', 'green'), c('superseded', 'Earlier version', 'default', true), c('closed', 'Closed', 'default', true)], true);
+list('county_extension_status', 'Extension', [c('requested', 'Requested', 'blue'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red')], true);
+list('remediation_status', 'Status', [c('proposed', 'Proposed', 'default'), c('approved', 'Approved', 'blue'), c('partial', 'Partly delivered', 'gold'), c('delivered', 'Delivered', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
+list('delivery_type', 'Delivery type', [c('managed_care', 'Managed care benefit'), c('preventive', 'Preventive benefit'), c('ffs', 'Fee-for-service'), c('county', 'County contract'), c('grant', 'Grant'), c('other', 'Other')]);
+list('program_research', 'Statewide rules', [c('researched', 'Researched', 'green'), c('partly', 'Partly researched', 'gold'), c('not_researched', 'Not yet researched', 'default')], true);
+list('cs_engagement', 'Community Supports status', [c('pending', 'Pending Outreach'), c('outreach', 'Currently in Outreach', 'gold'), c('delivering', 'Currently Delivering Service', 'green'), c('discontinued', 'Services Discontinued', 'default', true)], true);
+/** The agency's own finer steps inside a stage. The stage and the state's engagement status underneath never change with them. */
+list('episode_sub_status', 'Episode sub-status', [c('waiting_records', 'Waiting for records'), c('waiting_member', 'Waiting for the member'), c('waiting_plan', 'Waiting for the plan'), c('paused', 'Paused')]);

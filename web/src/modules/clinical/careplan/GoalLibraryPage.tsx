@@ -1,16 +1,19 @@
 // The agency's library of goal and action templates for care plans (/care-plans/library).
-import { DeleteOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Segmented, Select, Tabs, Tag } from 'antd';
+import { App, Button, Drawer, Dropdown, Empty, Form, Input, Radio, Segmented, Select, Space, Tabs } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { cPost, errorText, useRefreshClinical } from '../api';
-import { LoadError, PageHead, PickTag, usePickLabel } from '../shared';
+import { LoadError, usePickLabel } from '../shared';
 import { GoalFields } from './GoalFields';
 import { PlanSets } from './PlanSets';
 import { queryRows, removeRow, saveRow, type TemplateRow } from './data';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Head, MoreActions, Page, Status } from '../../../ui/Page';
+import { PlanSettings } from './PlanSettings';
 
 function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: boolean; template: TemplateRow | null; kind: 'goal' | 'intervention'; onClose: () => void; onSaved: () => void }) {
   const [form] = Form.useForm();
@@ -37,7 +40,7 @@ function TemplateDrawer({ open, template, kind, onClose, onSaved }: { open: bool
   return (
     <Drawer open={open} onClose={onClose} size={640} destroyOnHidden title={template ? 'Edit template' : 'Add template'} footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={saving} onClick={() => void save()}>Save</Button></div>}>
       <Form form={form} layout="vertical" requiredMark="optional">
-        <Form.Item name="kind" label="Type" rules={[{ required: true }]}><Radio.Group optionType="button" disabled={Boolean(template)} options={[{ value: 'goal', label: 'Goal' }, { value: 'intervention', label: 'Intervention' }]} /></Form.Item>
+        <Form.Item name="kind" label="Type" rules={[{ required: true }]}><Radio.Group optionType="button" disabled={Boolean(template)} options={[{ value: 'goal', label: 'Goal' }, { value: 'intervention', label: 'Action' }]} /></Form.Item>
         <GoalFields kind={current} />
         <Form.Item name="status" label="Status" className="clp-form-title"><Radio.Group options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }]} /></Form.Item>
       </Form>
@@ -55,7 +58,7 @@ export function GoalLibraryPage() {
   const [domain, setDomain] = useState<string | undefined>();
   const [q, setQ] = useState('');
   const [editing, setEditing] = useState<{ template: TemplateRow | null; kind: 'goal' | 'intervention' } | null>(null);
-  const [seeding, setSeeding] = useState(false); const [params, setParams] = useSearchParams(); const plans = params.get('tab') === 'plans'; const navigate = useNavigate();
+  const [settings, setSettings] = useState(false); const [seeding, setSeeding] = useState(false); const [params, setParams] = useSearchParams(); const plans = params.get('tab') === 'plans'; const navigate = useNavigate();
   const query = useQuery({ queryKey: ['records', 'care_plan_template', 'library'], queryFn: () => queryRows<TemplateRow>('care_plan_template', { pageSize: 500, sort: [{ field: 'title', dir: 'asc' }] }), retry: false });
   const all = useMemo(() => query.data ?? [], [query.data]);
   const shown = useMemo(() => all.filter((t) => (kind === 'all' || t.kind === kind) && (status === 'all' || (t.status ?? 'active') === status) && (!domain || t.domain === domain) && (!q.trim() || `${t.title} ${t.text} ${t.problem ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))), [all, kind, status, domain, q]);
@@ -70,18 +73,16 @@ export function GoalLibraryPage() {
 
   if (!can('care_plan_template.view')) return <LoadError page error={new Error('You don’t have access to the goal library.')} />;
   return (
-    <div className="ss-page">
-      <PageHead
-        title="Care plan library"
-        extra={canCreate && plans ? <Button type="primary" icon={<PlusOutlined />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
-          <Dropdown.Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing({ template: null, kind: 'goal' })} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add intervention template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}>Add template</Dropdown.Button>
-        ) : undefined}
-      />
-      <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and interventions' }, { key: 'plans', label: 'Plan templates' }]} />
+    <Page>
+      <Head title="Care plan library" actions={<>{can('setup.customize') && <MoreActions items={[{ key: 'settings', label: 'Care plan settings', onClick: () => setSettings(true) }]} />}{canCreate && plans ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => void navigate('/care-plans/templates/new')}>Add plan template</Button> : canCreate ? (
+        <Space.Compact><Button type="primary" icon={<Icon name="plus" />} onClick={() => setEditing({ template: null, kind: 'goal' })}>Add template</Button><Dropdown trigger={['click']} menu={{ items: [{ key: 'goal', label: 'Add goal template', onClick: () => setEditing({ template: null, kind: 'goal' }) }, { key: 'action', label: 'Add action template', onClick: () => setEditing({ template: null, kind: 'intervention' }) }] }}><Button type="primary" icon={<Icon name="down" size={12} />} aria-label="Kind of template" /></Dropdown></Space.Compact>
+      ) : null}</>} />
+      {settings && <PlanSettings onClose={() => setSettings(false)} />}
+      <Tabs activeKey={plans ? 'plans' : 'goals'} onChange={(k) => setParams(k === 'plans' ? { tab: 'plans' } : {}, { replace: true })} items={[{ key: 'goals', label: 'Goals and actions' }, { key: 'plans', label: 'Plan templates' }]} />
       {plans ? <PlanSets /> : <>
       <div className="cl-toolbar">
         <Input className="cl-toolbar-search" allowClear prefix={<SearchOutlined />} placeholder="Search templates" aria-label="Search templates" value={q} onChange={(e) => setQ(e.target.value)} />
-        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Interventions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
+        <Segmented value={kind} onChange={(v) => setKind(v as typeof kind)} options={[{ value: 'all', label: 'All' }, { value: 'goal', label: `Goals (${all.filter((t) => t.kind === 'goal' && t.status !== 'inactive').length})` }, { value: 'intervention', label: `Actions (${all.filter((t) => t.kind === 'intervention' && t.status !== 'inactive').length})` }]} />
         <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'inactive', label: 'Retired' }, { value: 'all', label: 'All' }]} />
       </div>
@@ -95,18 +96,18 @@ export function GoalLibraryPage() {
               </Empty>
             ) }}
             columns={[
-              { title: 'Template', key: 'title', render: (_, t) => <div><Button type="link" className="clp-link" disabled={!canEdit} onClick={() => setEditing({ template: t, kind: t.kind })}>{t.title}</Button><div className="cl-muted cl-small cl-pre">{t.text}</div></div> },
-              { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => <Tag variant="filled">{v === 'goal' ? 'Goal' : 'Intervention'}</Tag> },
-              { title: 'Care domain', dataIndex: 'domain', width: 200, responsive: ['md'], render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
-              { title: 'Details', key: 'with', width: 150, responsive: ['lg'], render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length === 1 ? '1 intervention' : `${(t.interventions ?? []).length} interventions`}${t.target_days ? ` · ${t.target_days === 1 ? '1 day' : `${t.target_days} days`}` : ''}` : t.frequency ?? '') },
-              { title: 'Status', dataIndex: 'status', width: 110, render: (v: string) => <PickTag list="active_status" value={v === 'inactive' ? 'inactive' : 'active'} /> },
+              { title: 'Template', key: 'title', render: (_, t) => <div><strong>{t.title}</strong><div className="cl-muted cl-small cl-pre">{t.text}</div></div> },
+              { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => (v === 'goal' ? 'Goal' : 'Action') },
+              { title: 'Care domain', dataIndex: 'domain', width: 200, render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
+              { title: 'Holds', key: 'with', width: 170, render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length === 1 ? '1 action' : `${(t.interventions ?? []).length} actions`}${t.target_days ? `, ${t.target_days === 1 ? '1 day' : `${t.target_days} days`}` : ''}` : t.frequency ?? '') },
+              { title: 'Status', dataIndex: 'status', width: 110, render: (v: string) => (v === 'inactive' ? <Status tone="none">Retired</Status> : <Status tone="good">Active</Status>) },
               ...(canEdit ? [{
-                title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 170,
+                title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 56,
                 render: (_: unknown, t: TemplateRow) => (
-                  <div className="cl-row">
-                    <Button size="small" onClick={() => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Reactivated' : 'Retired')}>{t.status === 'inactive' ? 'Reactivate' : 'Retire'}</Button>
-                    {can('care_plan_template.delete') && <Button size="small" type="text" danger icon={<DeleteOutlined />} aria-label={`Delete ${t.title}`} onClick={() => modal.confirm({ title: 'Delete template?', content: 'Existing care plans are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') })} />}
-                  </div>
+                  <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [
+                    { key: 'r', label: t.status === 'inactive' ? 'Reactivate' : 'Retire', onClick: () => void act(() => saveRow('care_plan_template', t.id, { status: t.status === 'inactive' ? 'active' : 'inactive' }), t.status === 'inactive' ? 'Reactivated' : 'Retired') },
+                    ...(can('care_plan_template.delete') ? [{ type: 'divider' as const }, { key: 'd', danger: true, label: 'Delete', onClick: () => void modal.confirm({ title: 'Delete template?', content: 'Existing care plans are not changed.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act(() => removeRow('care_plan_template', t.id), 'Template deleted') }) }] : []),
+                  ] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More for ${t.title}`} /></Dropdown>
                 ),
               }] : []),
             ]}
@@ -115,6 +116,6 @@ export function GoalLibraryPage() {
       )}
       </>}
       <TemplateDrawer open={Boolean(editing)} template={editing?.template ?? null} kind={editing?.kind ?? 'goal'} onClose={() => setEditing(null)} onSaved={reload} />
-    </div>
+    </Page>
   );
 }

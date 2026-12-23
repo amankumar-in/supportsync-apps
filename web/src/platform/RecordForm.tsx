@@ -129,7 +129,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const dupEnabled = open && creating && ['member', 'lead', 'contact', 'organization', 'payer'].includes(object) && dupKey.length > 2;
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field]);
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field] ?? null);
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))

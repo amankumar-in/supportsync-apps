@@ -1,5 +1,5 @@
 // Small building blocks shared by every clinical screen. Styling is in styles/clinical.css (classes start "cl-").
-import { PrinterOutlined } from '@ant-design/icons';
+import { Icon } from '../../ui/Icon';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Result, Skeleton, Tag, Typography } from 'antd';
 import { useRef, type ReactNode } from 'react';
@@ -102,7 +102,7 @@ export function PrintPage({ title, sub, back, watermark, children }: { title: Re
     <div className="ss-page cl-print-page">
       <div className="cl-print-bar cl-no-print">
         {back && <Back to={back} label="Back" />}
-        <Button type="primary" icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>
+        <Button type="primary" icon={<Icon name="print" />} onClick={() => window.print()}>Print</Button>
       </div>
       <article className="cl-print-sheet">
         {watermark && <div className="cl-watermark" aria-label={watermark}>{watermark}</div>}

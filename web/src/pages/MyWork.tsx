@@ -8,6 +8,7 @@ import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api } from '../lib/api';
+import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
 import { Count, Section, Status } from '../ui/Page';
 import '../styles/home.css';
@@ -65,6 +66,10 @@ export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
   const [privacy, setPrivacy] = useState(false);
+  const { option } = useMeta();
+  /** How to reach this member, as far as it is recorded. */
+  const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
+    r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [snooze, setSnooze] = useState<Item | null>(null);
   const [reason, setReason] = useState('');
@@ -80,7 +85,7 @@ export function MyWork() {
       case 'clocks': return { key: `c:${r.id}`, section: key, title: String(r.title), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : 'warn', tag: r.confirmed ? LABELS[String(r.label)] ?? String(r.label ?? '') : 'Not confirmed', row: r };
       case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who: privacy ? who : `${String(r.last_name ?? '')}, ${String(r.first_name ?? '')}`, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
       case 'responses': return { key: `r:${r.id}`, section: key, title: String(r.title), who, when: String(r.responded_on), tone: null, tag: 'Unverified', row: r };
-      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact', who, when: null, tone: null, tag: null, row: r };
+      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact', who, when: null, tone: null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : null, row: r };
       case 'consents': return { key: `s:${r.id}`, section: key, title: 'Consent ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
       default: return { key: `u:${r.id}`, section: key, title: `Authorization ${String(r.number ?? '')} ends`, who, when: String(r.end_date), tone: dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 7 ? 'bad' : dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 14 ? 'warn' : null, tag: null, row: r };
     }
@@ -142,7 +147,7 @@ export function MyWork() {
             {g.items.map((i) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
-                  <span className="dy-what"><span>{i.title}</span>{i.who && <small>{i.who}</small>}</span>
+                  <span className="dy-what"><span>{i.title}</span>{i.who && <small>{[i.who, i.section === 'noContact' ? reach(i.row) : ''].filter(Boolean).join(' · ')}</small>}</span>
                   {i.tag && !['Overdue', 'Today'].includes(i.tag) ? <Status tone={i.tag === 'Not confirmed' ? 'warn' : 'none'}>{i.tag}</Status> : <span />}
                   {i.when ? (i.tone === 'bad' ? <Status tone="bad">Due {dayjs(i.when).format('MMM D')}</Status> : <span className="dy-date">{i.when === today ? 'Today' : dayjs(i.when).format('MMM D')}</span>) : <span />}
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />

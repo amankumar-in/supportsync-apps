@@ -12,6 +12,4 @@ route('POST /api/automation/rules/:id/test', 'test_automation_rule', 'Test a sav
 route('POST /api/automation/test', 'test_unsaved_automation_rule', 'Test an unsaved rule', 'read', 'Shows what a rule not yet saved would do for one record.', { fields: { object: 'record type', recordId: 'record id' } });
 route('GET /api/automation/runs', 'list_automation_runs', 'List automation runs', 'read', 'Lists what rules have done.', { fields: { ruleId: 'rule id', recordId: 'record id' } });
 route('POST /api/automation/starter', 'install_starter_rules', 'Install the starter rules', 'final', 'Installs the starter automation rules that are missing.');
-route('GET /api/automation/message-templates', 'list_automation_message_templates', 'List automation message templates', 'read', 'Lists the email and text templates rules use.');
-route('PUT /api/automation/message-templates', 'save_automation_message_template', 'Save a message template', 'change', 'Creates or changes an email or text template by its key.', { fields: { key: 'template key' } });
-route('GET /api/automation/messages', 'list_queued_rule_messages', 'List messages prepared by rules', 'read', 'Lists queued and sent rule messages without their wording.');
+route('GET /api/automation/messages', 'list_rule_messages', 'List messages of rules and workflows', 'read', 'Lists the texts and emails that rules and workflows sent, queued or could not send with the reason, without their wording.');

@@ -37,11 +37,11 @@ export function HoldMoney({ open, onClose, payerId, remittanceId, max }: { open:
   return (
     <Modal open={open} title="Record unapplied money" okText="Save" confirmLoading={step.busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {step.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={step.problem} />}
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ payer_id: payerId ?? undefined, amount: max, kind: 'overpaid' }} preserve={false} onFinish={(v) => void step.run('hold_payer_money', { ...v, reference: v.reference || null, remittance_id: remittanceId ?? null }, 'Unapplied money recorded', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
+      <Form form={form} layout="vertical" initialValues={{ payer_id: payerId ?? undefined, amount: max, kind: 'overpaid' }} preserve={false} onFinish={(v) => void step.run('hold_payer_money', { ...v, reference: v.reference || null, remittance_id: remittanceId ?? null }, 'Unapplied money recorded', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
         {!payerId && <Form.Item name="payer_id" label="Payer" rules={[{ required: true, message: 'Payer is required.' }]}><LookupInput object="payer" /></Form.Item>}
         {payerId && <Form.Item name="payer_id" hidden><Input /></Form.Item>}
         <Amount max={max} /><Form.Item name="received_on" label="Date received" rules={[{ required: true, message: 'Date received is required.' }]}><DateInput /></Form.Item>
-        <Form.Item name="kind" label="Why it is not on a charge"><Select options={KINDS} /></Form.Item><Form.Item name="reference" label="Check or transfer number (optional)"><Input maxLength={120} /></Form.Item>
+        <Form.Item name="kind" label="Why it is not on a charge"><Select options={KINDS} /></Form.Item><Form.Item name="reference" label="Check or transfer number"><Input maxLength={120} /></Form.Item>
         <Form.Item name="comment" label="Comment" rules={[{ required: true, whitespace: true, min: 3, message: 'Comment is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
@@ -86,7 +86,7 @@ export function PayerCredits() {
       </Drawer>
       <Modal open={Boolean(task)} title={title} okText={task?.kind === 'refund' ? 'Request approval' : 'Save'} confirmLoading={step.busy} onCancel={() => setTask(null)} onOk={() => form.submit()} destroyOnHidden>
         {step.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={step.problem} />}
-        <Form form={form} layout="vertical" requiredMark={false} preserve={false} onFinish={submit}>
+        <Form form={form} layout="vertical" preserve={false} onFinish={submit}>
           {task?.kind === 'apply' && <><Form.Item name="charge_id" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><LookupInput object="service_line" filters={chargesOf('payer_id', task.credit.payer_id)} placeholder="Charge number" /></Form.Item><Amount max={task.credit.left_amount} /><Why /></>}
           {task?.kind === 'transfer' && <><Form.Item name="to_payer_id" label="Payer" rules={[{ required: true, message: 'Payer is required.' }]}><LookupInput object="payer" /></Form.Item><Amount max={task.credit.left_amount} /><Why /></>}
           {task?.kind === 'refund' && <><Amount max={task.credit.left_amount} /><Why /></>}
@@ -104,7 +104,7 @@ export function MoveTakeback({ line, payerId, onClose }: { line: { id: string; p
   return (
     <Modal open={Boolean(line)} title="Move takeback" okText="Move" confirmLoading={step.busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {step.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={step.problem} />}
-      <Form form={form} layout="vertical" requiredMark={false} preserve={false} initialValues={{ amount: max }} onFinish={(v) => line && void step.run('move_payer_takeback', { remittance_line_id: line.id, ...v }, 'Takeback moved', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
+      <Form form={form} layout="vertical" preserve={false} initialValues={{ amount: max }} onFinish={(v) => line && void step.run('move_payer_takeback', { remittance_line_id: line.id, ...v }, 'Takeback moved', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
         <Form.Item name="charge_id" label="Charge it belongs to" rules={[{ required: true, message: 'Charge is required.' }]}><LookupInput object="service_line" filters={payerId ? chargesOf('payer_id', payerId) : undefined} placeholder="Charge number" /></Form.Item><Amount max={max} /><Why />
       </Form>
     </Modal>
@@ -118,9 +118,9 @@ export function NegativePayment({ claim, lines, open, onClose }: { claim: Claim;
   return (
     <Modal open={open} title="Post negative payment" okText="Post" confirmLoading={step.busy} okButtonProps={{ disabled: !paid.length }} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {step.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={step.problem} />}
-      {!paid.length ? <Typography.Text type="secondary">No payments on this claim</Typography.Text> : <Form form={form} layout="vertical" requiredMark={false} preserve={false} onFinish={save}>
+      {!paid.length ? <Typography.Text type="secondary">No payments on this claim</Typography.Text> : <Form form={form} layout="vertical" preserve={false} onFinish={save}>
         {paid.map((l) => <Form.Item key={l.id} name={['amounts', l.id]} label={`${l.number} · ${formatDate(l.service_date)} · paid ${money(l.paid)}`}><InputNumber min={0} max={Number(l.paid)} precision={2} prefix="−$" className="ss-full" /></Form.Item>)}
-        <Form.Item name="reference" label="Payer reference (optional)"><Input maxLength={120} /></Form.Item><Why />
+        <Form.Item name="reference" label="Payer reference"><Input maxLength={120} /></Form.Item><Why />
       </Form>}
     </Modal>
   );
@@ -131,10 +131,10 @@ export function MoveBalance({ charges, open, onClose }: { charges: Charge[]; ope
   return (
     <Modal open={open} title="Move balance" okText="Move" confirmLoading={step.busy} okButtonProps={{ disabled: !owed.length }} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       {step.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={step.problem} />}
-      {!owed.length ? <Typography.Text type="secondary">No balance on this claim</Typography.Text> : <Form form={form} layout="vertical" requiredMark={false} preserve={false} initialValues={{ to: 'next_payer', charge_id: owed.length === 1 ? owed[0]!.id : undefined }} onFinish={(v) => void step.run('transfer_charge_balance', { ...v, amount: v.amount ?? null }, v.to === 'member' ? 'Balance moved to the member' : 'Claim to the next payer started', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
+      {!owed.length ? <Typography.Text type="secondary">No balance on this claim</Typography.Text> : <Form form={form} layout="vertical" preserve={false} initialValues={{ to: 'next_payer', charge_id: owed.length === 1 ? owed[0]!.id : undefined }} onFinish={(v) => void step.run('transfer_charge_balance', { ...v, amount: v.amount ?? null }, v.to === 'member' ? 'Balance moved to the member' : 'Claim to the next payer started', (f) => form.setFields(f.map((x) => ({ name: x.path, errors: [x.message] }))))}>
         <Form.Item name="to" label="Move to"><Radio.Group options={[{ value: 'next_payer', label: 'Next payer' }, { value: 'member', label: 'Member' }]} /></Form.Item>
         <Form.Item name="charge_id" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><Select options={owed.map((l) => ({ value: l.id, label: `${l.number} · ${formatDate(l.service_date)} · ${money(l.balance)}` }))} /></Form.Item>
-        {to === 'member' && <Form.Item name="amount" label="Amount (optional)" extra="Leave empty to move the whole balance."><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item>}<Why />
+        {to === 'member' && <Form.Item name="amount" label="Amount" extra="Leave empty to move the whole balance."><InputNumber min={0.01} precision={2} prefix="$" className="ss-full" /></Form.Item>}<Why />
       </Form>}
     </Modal>
   );

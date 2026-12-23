@@ -16,7 +16,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { pullFiles, pushFile } from '../exchange/sftp.js';
+import { connectionFor, pullFiles, pushFile } from '../exchange/sftp.js';
 import './tables.js';
 
 export type EdiTransaction = '270' | '276' | '278' | '837p' | '837i' | 'ack' | '835' | '834' | 'mif' | 'rtf';
@@ -37,11 +37,8 @@ export function profileOf(c: Record<string, unknown>): { delimiters?: { element:
 }
 
 export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTransaction): Promise<Partner | null> {
-  const rows = await query<{ id: string; transactions: unknown }>(
-    `select id, transactions from o_exchange_connection where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by created_at`, [ctx.agency.id, payerId]);
-  const chosen = rows.find((r) => list(r.transactions).includes(transaction)) ?? (rows.length === 1 && !list(rows[0]!.transactions).length ? rows[0] : null);
-  if (!chosen) return null;
-  const connection = await getRecord(ctx, 'exchange_connection', chosen.id, { system: true });
+  const connection = await connectionFor(ctx, payerId, transaction);
+  if (!connection) return null;
   const payer = await getRecord(ctx, 'payer', payerId, { system: true }).catch(ifMissing(null));
   const settings = (ctx.agency.settings as { billing?: { edi?: { senderId?: string } } } | null)?.billing?.edi ?? {};
   const usage = connection.usage === 'P' && list(connection.certified).includes(transaction) ? 'P' : 'T';

@@ -1,33 +1,42 @@
 // On the member chart: every form given to this member, newest first, with scores and alerts, the
 // latest result for each screening tool, and starting a new one.
-import { FileAddOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Segmented, Space, Tag, Typography } from 'antd';
+import { Button, Space } from 'antd';
 import { useMemo, useState } from 'react';
+import { api } from '../../../lib/api';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import type { ResponseRow } from '../api';
-import { CATEGORY_LABELS } from '../builder/defs';
 import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
-import { DataTable, useRowOpens } from '../../../platform/DataTable';
+import { MemberForms } from './MemberForms';
+import { Icon } from '../../../ui/Icon';
+import { Facts, Notice, Section, Status, type Tone } from '../../../ui/Page';
+import { DataTable } from '../../../platform/DataTable';
+
+const PLACES = [['assessments', 'Assessments and forms'], ['consents', 'Consent forms'], ['health', 'Health record forms'], ['documents', 'Document forms']] as const;
+const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
 
 export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
-  const rowOpens = useRowOpens<ResponseRow>();
   const { can } = useMeta();
   const [start, setStart] = useState(false);
-  const [category, setCategory] = useState('all');
   const memberId = member?.id ? String(member.id) : undefined;
   const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
   const source = useQuery({ queryKey: ['assessment-source', memberId], queryFn: () => getAssessmentSource({ memberId }), enabled: Boolean(memberId) });
   const planIsAssessment = source.data?.source === 'plan';
-  const rows = useMemo(() => ((q.data?.records ?? []) as unknown as ResponseRow[]).filter((r) => category === 'all' || r.category === category), [q.data, category]);
+  // Where each category shows is the agency's choice (form settings).
+  const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ chartPlaces: Record<string, string> }>('/api/forms/settings'), enabled: can('form_definition.view') });
+  const groups = useMemo(() => {
+    const places = settings.data?.chartPlaces ?? {};
+    const rows = (q.data?.records ?? []) as unknown as ResponseRow[];
+    return PLACES.map(([key, title]) => ({ key, title, rows: rows.filter((r) => (places[r.category] ?? 'assessments') === key) })).filter((g) => g.rows.length || g.key === 'assessments');
+  }, [q.data, settings.data]);
   const latestByTool = useMemo(() => {
     const map = new Map<string, ResponseRow>();
     for (const r of (q.data?.records ?? []) as unknown as ResponseRow[]) if (r.category === 'instrument' && r.status !== 'draft' && !map.has(r.form_key)) map.set(r.form_key, r);
@@ -39,36 +48,29 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     <div className="cl-member-forms">
       {planIsAssessment && source.data?.episodeId && (
         <div className="cl-plan-assessment">
-          <Alert type="info" showIcon title={`${source.data.planName} comprehensive assessment`} description={source.data.done ? `Completed: ${source.data.done.number}` : undefined} />
+          <Notice of={[{ tone: 'info', title: `${source.data.planName} has its own comprehensive assessment form`, why: source.data.done ? `Completed: ${source.data.done.number}` : undefined }]} />
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
+      <MemberForms memberId={memberId} memberName={member?._name as string | undefined} />
       {latestByTool.length > 0 && (
-        <div className="cl-latest-tools">
-          {latestByTool.map((r) => (
-            <Card key={r.form_key} size="small" hoverable {...rowOpens(r, { to: (x) => `/forms/responses/${x.id}` })} className="cl-latest-tool ss-opens">
-              <Typography.Text type="secondary">{r.form_name}</Typography.Text>
-              <div className="cl-latest-score"><strong className="ss-num">{r.total_score ?? r.outcome ?? '—'}</strong>{r.score_band && <span>{r.score_band}</span>}</div>
-              <Typography.Text type="secondary" className="cl-muted">{formatDate(r.administered_on)}</Typography.Text>
-            </Card>
-          ))}
-        </div>
+        <Section title="Latest screening results">
+          <Facts items={latestByTool.map((r) => [r.form_name, <Link key={r.id} to={`/forms/responses/${r.id}`}>{`${r.total_score ?? r.outcome ?? '—'}${r.score_band ? ` · ${r.score_band}` : ''} · ${formatDate(r.administered_on)}`}</Link>])} />
+        </Section>
       )}
-      <Space wrap className="cl-toolbar">
-        <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => k !== 'note_template').map(([value, label]) => ({ value, label }))]} />
-        <span className="ss-toolbar-spacer" />
-        {can('form_response.create') && <Button type="primary" icon={<FileAddOutlined />} onClick={() => setStart(true)}>Start form</Button>}
-      </Space>
-      <DataTable opens={{ to: (r) => `/forms/responses/${r.id}` }}
-        size="small" rowKey="id" loading={q.isLoading} dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 760 }} locale={{ emptyText: 'No forms' }}
-        columns={[
-          { title: 'Form', key: 'f', render: (_, r: ResponseRow) => <Link className="ss-row-link" to={`/forms/responses/${r.id}`}>{r.form_name}</Link> },
-          { title: 'Date administered', key: 'd', render: (_, r: ResponseRow) => formatDate(r.administered_on) },
-          { title: 'Result', key: 's', render: (_, r: ResponseRow) => (r.total_score !== null && r.total_score !== undefined ? <span><strong className="ss-num">{r.total_score}</strong> {r.score_band}</span> : r.outcome ?? '') },
-          { title: 'Alerts', key: 'a', render: (_, r: ResponseRow) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}</Space> : null) },
-          { title: 'Status', key: 'st', render: (_, r: ResponseRow) => <Space size={4}><Tag>{({ draft: 'In progress', completed: 'Completed', signed: 'Signed', amended: 'Amended' } as Record<string, string>)[r.status] ?? r.status}</Tag>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Tag color="orange">Member-reported</Tag>}</Space> },
-        ]}
-      />
+      {groups.map((g) => (
+        <Section key={g.key} title={g.title} extra={g.key === 'assessments' && can('form_response.create') && <Button icon={<Icon name="plus" />} onClick={() => setStart(true)}>Start form</Button>}>
+          <DataTable<ResponseRow> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" loading={q.isLoading} dataSource={g.rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status', 'Date administered']}
+            columns={[
+              { title: 'Form', key: 'f', render: (_, r) => <b>{r.form_name}</b> },
+              { title: 'Date administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
+              { title: 'Result', key: 's', render: (_, r) => (r.total_score != null ? `${r.total_score}${r.score_band ? ` · ${r.score_band}` : ''}` : r.outcome ?? '') },
+              { title: 'Alerts', key: 'a', render: (_, r) => (r.alerts?.length ? <Space size={4} wrap>{r.alerts.slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}</Space> : null) },
+              { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
+            ]}
+          />
+        </Section>
+      ))}
       {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
     </div>
   );

@@ -473,7 +473,8 @@ export const SAMPLE_MAPPING: MapRow[] = [
 // ---------- Sealing a signed document ----------
 
 export interface SealField {
-  type: 'signature' | 'initials' | 'date' | 'text' | 'checkbox';
+  /** A signature, initials or tick is drawn; every other kind of box is its words. */
+  type: string;
   page: number; x: number; y: number; w: number; h: number;
   value: string | null;
   /** PNG of a drawn or uploaded signature. */
@@ -483,10 +484,11 @@ export interface SealField {
 }
 export interface CertificateSigner {
   name: string; role: string; method: string; signedAt: string | null; ip: string | null; identity: string; email?: string | null;
-  status: string; note?: string | null;
+  status: string; note?: string | null; meaning?: string | null; attachments?: string[];
 }
 export interface Certificate {
   agencyName: string; requestNumber: string; title: string; documentHash: string; createdBy: string; createdAt: string; completedAt: string; timezone: string;
+  /** The ID of the document that was signed, printed on every page, and the template it was made from. */ documentNumber?: string; template?: string | null; templateHash?: string | null; sealed?: string | null;
   signers: CertificateSigner[];
   events: Array<{ at: string; kind: string; who: string; hash: string; detail?: string }>;
 }
@@ -536,7 +538,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     }
     if (field.caption) page.drawText(safe(field.caption), { x, y: y + 1, size: Math.max(4.5, Math.min(6.5, h * 0.16)), font, color: grey });
   }
-  const stamp = safe(`SupportSync signature request ${certificate.requestNumber}`);
+  const stamp = safe(`SupportSync signature request ${certificate.requestNumber}${certificate.documentNumber ? `, document ${certificate.documentNumber}` : ''}`);
   for (const page of pages) page.drawText(stamp, { x: 18, y: 10, size: 6.5, font, color: grey });
 
   // Certificate of completion.
@@ -554,6 +556,9 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line(certificate.agencyName, { size: 11, color: grey, gap: 12 });
   line(`Document: ${certificate.title}`, { font: bold });
   line(`Signature request: ${certificate.requestNumber}`);
+  if (certificate.documentNumber) line(`Document ID: ${certificate.documentNumber}`);
+  if (certificate.template) line(`Template: ${certificate.template}`);
+  if (certificate.templateHash) line(`Fingerprint of the template text (SHA-256): ${certificate.templateHash}`);
   line(`Fingerprint of the document that was signed (SHA-256): ${certificate.documentHash}`);
   line(`Sent by: ${certificate.createdBy} on ${certificate.createdAt}`);
   line(`Completed: ${certificate.completedAt} (${certificate.timezone})`, { gap: 12 });
@@ -565,6 +570,8 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
     line(`How we checked who they are: ${signer.identity}`, { indent: 12 });
     if (signer.email) line(`Sent to: ${signer.email}`, { indent: 12 });
     if (signer.ip) line(`Internet address: ${signer.ip}`, { indent: 12 });
+    if (signer.meaning) line(`Meaning of the signature: ${signer.meaning}`, { indent: 12 });
+    for (const file of signer.attachments ?? []) line(`Attached: ${file}`, { indent: 12 });
     if (signer.note) line(signer.note, { indent: 12 });
     y -= 4;
   }
@@ -573,6 +580,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   for (const event of certificate.events) line(`${event.at}  ·  ${event.kind}  ·  ${event.who}${event.detail ? `  ·  ${event.detail}` : ''}  ·  ${event.hash.slice(0, 12)}`, { size: 8.5 });
   y -= 8;
   line('Each event above carries the fingerprint of the event before it, so a change to any of them can be detected. This page was added by SupportSync as a system. It is not a person’s signature. The signatures on the earlier pages were made by the people named, by their own action.', { size: 8.5, color: grey });
+  if (certificate.sealed) line(`${certificate.sealed}. The seal is this system’s, over the whole file.`, { size: 8.5, color: grey });
   doc.setProducer('SupportSync');
   return doc.save();
 }

@@ -3,7 +3,8 @@
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
-import { addressFor, benefitLimits } from '../benefits/service.js';
+import { addressFor } from '../benefits/service.js';
+import { programLimits } from '../programs/limits.js';
 import { codingFacts, type CodingUse } from './coding-edits.js';
 import { agencyFindings } from './agency-checks.js';
 import { overlapKind } from './check-extras.js';
@@ -25,6 +26,7 @@ import { checkLine, codeStatus, csOptionsClash, csServiceOf, selectCode, selectR
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
+import { cinWarning } from '../../lib/cin.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type Row } from './store.js';
@@ -454,9 +456,15 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const badDiagnoses = (await Promise.all(diagnoses.map((d) => codeProblem(d, date)))).filter((x): x is string => Boolean(x));
   const edits = await codingFacts({ id: line.id, agencyId: ctx.agency.id, memberId: String(line.member_id), staffId: (line.rendering_user_id as string) ?? null, date: String(line.service_date).slice(0, 10), code: (line.service_code as string) ?? null, modifiers: modifiersOf(line), units: n(line.units) }, ((await find(ctx, 'payer', line.payer_id))?.coding_edits as CodingUse) ?? 'not_confirmed');
   const place = await addressFor(line); if (place) { patch.service_address = place; await query(`update o_service_line set service_address = $2 where id = $1`, [line.id, place]); }
+  // The claim carries the coverage's member ID, or the member's CIN (claims.ts). Only the CIN has a form to check.
+  let cinProblem: string | null = null;
+  if (String(payer?.type ?? '').startsWith('medi_cal')) {
+    const cin = String((await find(ctx, 'member', line.member_id))?.cin ?? '');
+    if (cin && String(coverage?.member_number_text ?? cin) === cin) cinProblem = cinWarning(cin);
+  }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
   const others = (Array.isArray(line.funding) ? line.funding as Row[] : []).filter((s) => !s.plan).map((s) => String(s.name));
-  const facts: LineFacts = { extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await benefitLimits(ctx, line, (program?.type as string) ?? null),
+  const facts: LineFacts = { cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),

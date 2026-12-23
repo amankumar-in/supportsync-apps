@@ -83,7 +83,7 @@ defineObject({
     pick('unit_rule', 'Unit rule', 'unit_rule'),
     num('timely_filing_days', 'Timely filing limit (days)'), num('correction_days', 'Corrected claim limit (days)'), num('dispute_days', 'Dispute limit (days)'), num('expected_payment_days', 'Expected payment (days)'),
     num('correction_months', 'Corrected claim limit (months)', { min: 1, max: 36 }),
-    num('dispute_months', 'Dispute limit (months)', { min: 1, max: 36 }), num('appeal_days', 'Appeal limit (days)', { min: 1, max: 730 }),
+    num('dispute_months', 'Dispute limit (months)', { min: 1, max: 36 }), num('appeal_days', 'Provider appeal (days from the decision)', { min: 1, max: 730 }),
     num('dispute_ack_business_days', 'Acknowledgment time (business days)', { min: 1, max: 120 }), num('dispute_decision_business_days', 'Decision time (business days)', { min: 1, max: 365 }),
     bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
     pick('filing_rule', 'Filing rule', 'filing_rule'), num('filing_months', 'Filing limit (months)', { min: 1, max: 36 }),
@@ -543,7 +543,7 @@ defineObject({
 
 // The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
 // electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
-definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)')], true);
+definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)'), o('plan_forms', 'Plan forms')], true);
 definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('printed_form', 'Claim printed by software', [o('not_confirmed', 'Not confirmed', 'orange'), o('accepted', 'Accepted'), o('original_only', 'Original red form only')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
@@ -559,7 +559,7 @@ defineObject({
     text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500 }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
     text('acceptance_evidence', 'Plan’s written confirmation', { maxLength: 500, help: 'Where the plan’s letter or email is kept that says it accepts invoices from this agency for this program.' }), json('invoice_template', 'Plan invoice template', { readOnly: true }),
     pick('printed_form', 'Claim printed by software', 'printed_form', { default: 'not_confirmed' }), text('signature_wording', 'Wording in the signature boxes', { maxLength: 60 }),
-    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
     json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],

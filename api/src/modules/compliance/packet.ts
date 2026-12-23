@@ -10,6 +10,8 @@ import { badRequest, ifMissing } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { agencyPicklists, getRecord, resolveObject } from '../../platform/engine.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
+import type { DisclosureCategory } from '../clinical/rules.js';
+import { categoryOf } from '../health-exchange/sensitivity.js';
 import { appMessages } from '../messaging/member-app.js';
 import { publishedForm } from '../clinical/forms.js';
 import { renderContent } from '../clinical/notes.js';
@@ -83,6 +85,21 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
   return { found, drafts: d!.n };
 }
 const titleOf = (object: string) => ({ document: 't.name', legacy_record: 't.title', form_response: 't.form_name', conversation: 't.subject', medication: 't.name', diagnosis: 't.description', lab_result: 't.test_name', member_contact: `concat_ws(' ', t.first_name, t.last_name)` } as Record<string, string>)[object] ?? 'null::text';
+
+/** Which kinds of protected information the included records hold, each with the first record it was found in. A diagnosis, medicine or result says it by its code or name; for text that a person wrote
+ *  only a restricted mark is known (`unsorted`), and a person names the kind. */
+export async function kindsIn(ctx: Ctx, items: Item[], minorConsent: boolean): Promise<{ kinds: Map<DisclosureCategory, string>; unsorted: Item[] }> {
+  const kinds = new Map<DisclosureCategory, string>(); const unsorted: Item[] = []; const add = (k: DisclosureCategory, i: Item) => { if (!kinds.has(k)) kinds.set(k, i.label); };
+  const coded = { diagnosis: ['problem', `select id, description as name, code, 'icd10' as system, null::text as why from o_diagnosis`], medication: ['medication', `select id, name, rxnorm_code as code, 'rxnorm' as system, indication as why from o_medication`], lab_result: ['result', `select id, test_name as name, loinc_code as code, 'loinc' as system, null::text as why from o_lab_result`] } as const;
+  const facts = new Map<string, { name: string; code: string | null; system: string; why: string | null }>();
+  for (const [object, [, sql]] of Object.entries(coded)) { const ids = items.filter((i) => i.object === object).map((i) => i.record_id); if (ids.length) for (const r of await query<{ id: string; name: string; code: string | null; system: string; why: string | null }>(`${sql} where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])) facts.set(r.id, r); }
+  for (const i of items) {
+    if (['claim', 'member_statement', 'coverage'].includes(i.object)) { add('health_insurance', i); continue; }
+    const f = facts.get(i.record_id); const kind = categoryOf({ kind: f ? coded[i.object as keyof typeof coded][0] : 'text', name: f?.name ?? i.label, code: f?.code ?? null, system: (f?.system ?? null) as never, sensitive: i.sensitive, data: { indication: f?.why } });
+    if (kind === 'unsorted') unsorted.push(i); else add(minorConsent && ['general_medical', 'mental_health'].includes(kind) ? 'minor_consent_service' : kind, i);
+  }
+  return { kinds, unsorted };
+}
 
 // ---------- Turning records into pages ----------
 

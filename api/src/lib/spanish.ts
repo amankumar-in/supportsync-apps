@@ -67,7 +67,10 @@ const ES: Record<string, string> = {
   // Signing
   'This request does not use a one-time code.': 'Esta solicitud no usa un código.',
   'A code was just sent. Wait a minute before asking for another.': 'Acabamos de enviar un código. Espere un minuto antes de pedir otro.',
-  'There is no email address or mobile number to send a code to. Call the person who sent you this link.': 'No hay correo ni teléfono para enviar un código. Llame a quien le envió este enlace.',
+  'You only receive a copy of this document.': 'Usted solo recibe una copia de este documento.',
+  'Choose what your signature means: author, reviewer or approver.': 'Elija qué significa su firma: autor, revisor o quien aprueba.',
+  'Only staff can use a saved signature. Members sign each time.': 'Solo el personal puede usar una firma guardada. Los miembros firman cada vez.',
+  'You have no saved signature.': 'No tiene una firma guardada.',
   'You already signed this document.': 'Usted ya firmó este documento.',
   'Please confirm who you are first.': 'Primero confirme quién es usted.',
   'Agree to use electronic records first.': 'Primero acepte usar documentos electrónicos.',

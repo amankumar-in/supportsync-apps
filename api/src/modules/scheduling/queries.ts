@@ -6,6 +6,7 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
@@ -230,7 +231,8 @@ export async function memberAppointments(ctx: Ctx, memberId: string, limit = 25)
   const from = new Date(at.getTime() - 2 * 365 * 86_400_000); const to = new Date(at.getTime() + 365 * 86_400_000);
   const rows = await loadRows(ctx.agency.id, from, to, { memberIds: [memberId], where: `t.kind = 'appointment'` });
   const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone, { perSeriesLimit: 200 });
-  const shown = await presentAll(ctx, instances);
+  // A session this person may not see is left out here: "Busy" on a member's own list would say that something is hidden.
+  const shown = await presentAll(ctx, ctx.can('dv.roster') ? instances : instances.filter((i) => !isDvService(i.row.group_service)));
   const live = (e: Record<string, unknown>) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'cancelled'].includes(String(e.status));
   const upcoming = shown.filter((e) => new Date(String(e.start_at)) >= at);
   const past = shown.filter((e) => new Date(String(e.start_at)) < at).reverse();

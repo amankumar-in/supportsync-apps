@@ -16,7 +16,7 @@ import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../m
 import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
 import '../modules/exchange/proposals.js';
 import { followUpSentFiles } from '../modules/exchange/delivery.js';
-import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, decideProtectedContact, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
 import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, type FileKind } from '../modules/exchange/schema.js';
@@ -69,7 +69,7 @@ async function fileView(ctx: Ctx, id: string) {
     rules: { requireSecondApprover: settings.requireSecondApprover, youPrepared: file.prepared_by === ctx.user.id },
     // Shown on a file still being prepared or approved, so nobody signs off on rows that no longer match the records.
     outOfDate: file.kind !== 'CUSTOM' && !inbound && ['draft', 'awaiting_approval'].includes(String(file.status)) ? changesText(await changesSinceBuilt(ctx, file as RecordRow)) : null,
-    connection: file.direction === 'outbound' && file.payer_id ? Boolean(await connectionFor(ctx, String(file.payer_id))) : false,
+    connection: file.direction === 'outbound' && file.payer_id ? Boolean(await connectionFor(ctx, String(file.payer_id), 'rtf')) : false,
   };
 }
 
@@ -408,6 +408,13 @@ export async function exchangeRoutes(app: FastifyInstance) {
     assertCan(ctx, 'exchange_file.edit');
     const body = z.object({ reason: z.string().max(500).optional(), excluded: z.boolean() }).parse(request.body);
     const { file, row } = await editRow(ctx, request.params.id, body);
+    return { row, summary: await outboundSummary(file.id) };
+  });
+
+  app.post<{ Params: { id: string } }>('/api/exchange/rows/:id/protected-contact', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'exchange_file.edit');
+    const { file, row } = await decideProtectedContact(ctx, request.params.id, z.object({ share: z.boolean('Choose whether the plan gets it.'), reason: z.string().trim().min(1, 'Reason is required.').max(500) }).parse(request.body));
     return { row, summary: await outboundSummary(file.id) };
   });
 

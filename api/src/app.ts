@@ -19,6 +19,7 @@ import { HttpError } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
+import { registerHandover } from './modules/documents/handover.js';
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -110,6 +111,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
   registerPens(app);
+  // A staff sign-in handed to a signer reaches nothing else until it is unlocked.
+  registerHandover(app);
   await app.register(moduleRoutes);
   await app.register(platformRoutes);
   return app;

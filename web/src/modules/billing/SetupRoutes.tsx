@@ -17,7 +17,7 @@ import { DataTable } from '../../platform/DataTable';
 interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
   id: string; number: string; payer_id: string; transaction: string; route_type: string; status: string; owner_user_id: string | null; backup_user_id: string | null; clearinghouse_name: string | null;
-  portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; notes: string | null; acceptance_evidence: string | null; invoice_template: InvoiceTemplate | null; printed_form: string | null; signature_wording: string | null;
+  portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; destination: string | null; confirmation_reference: string | null; confirmed_on: string | null; notes: string | null; acceptance_evidence: string | null; invoice_template: InvoiceTemplate | null; printed_form: string | null; signature_wording: string | null;
   onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null;
   gaps: string[]; electronic: boolean; _labels?: Record<string, string | null>;
 }
@@ -48,7 +48,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
         const routes = data.routes.filter((r) => !payer || r.payer_id === payer);
         const open = data.routes.find((r) => r.id === openId) ?? null;
         const payerName = (id: string) => data.payers.find((p) => p.id === id)?.name ?? '';
-        const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', acceptance_evidence: r.acceptance_evidence ?? '', printed_form: r.printed_form ?? 'not_confirmed', signature_wording: r.signature_wording ?? '', notes: r.notes ?? '' }); };
+        const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, destination: r.destination ?? '', confirmation_reference: r.confirmation_reference ?? '', confirmed_on: r.confirmed_on, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', acceptance_evidence: r.acceptance_evidence ?? '', printed_form: r.printed_form ?? 'not_confirmed', signature_wording: r.signature_wording ?? '', notes: r.notes ?? '' }); };
         const save = () => run('save', async () => {
           const v = await form.validateFields().catch(() => null);
     if (!v) return;
@@ -144,6 +144,11 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                         return null;
                       }}
                     </Form.Item>
+                    {open.transaction === 'plan_forms' && <>
+                      <Form.Item noStyle dependencies={['route_type']}>{({ getFieldValue }) => (getFieldValue('route_type') === 'portal' ? null : <Form.Item name="destination" label={getFieldValue('route_type') === 'fax' ? 'Fax number' : 'Address'}><Input maxLength={300} /></Form.Item>)}</Form.Item>
+                      <Form.Item name="confirmation_reference" label="How the plan confirmed it"><Input maxLength={300} placeholder="Letter, email or call, and with whom" /></Form.Item>
+                      <Form.Item name="confirmed_on" label="Confirmed on"><DateInput /></Form.Item>
+                    </>}
                     <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
                   </Form>
                   {canEdit && open.status !== 'retired' && <Button type="primary" loading={busy === 'save'} onClick={() => void save()}>Save</Button>}

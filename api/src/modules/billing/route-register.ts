@@ -14,11 +14,11 @@ import type { RecordRow } from '../../platform/types.js';
 import { create, get, rows, twoPeopleRequired, update } from './store.js';
 import { rememberRoute } from './claim-hand.js';
 
-export type Transaction = 'claims_out' | 'ack_in' | 'remit_in' | 'claim_status' | 'eligibility' | 'authorization';
+export type Transaction = 'claims_out' | 'ack_in' | 'remit_in' | 'claim_status' | 'eligibility' | 'authorization' | 'plan_forms';
 export type RouteType = 'portal' | 'paper' | 'fax' | 'secure_email' | 'phone' | 'invoice' | 'direct_edi' | 'clearinghouse';
-export const TRANSACTIONS: Transaction[] = ['claims_out', 'ack_in', 'remit_in', 'claim_status', 'eligibility', 'authorization'];
+export const TRANSACTIONS: Transaction[] = ['claims_out', 'ack_in', 'remit_in', 'claim_status', 'eligibility', 'authorization', 'plan_forms'];
 /** What each kind of work can go by. An authorization request is sent by staff: no electronic connection for it exists yet. */
-export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper'] };
+export const ALLOWED: Record<Transaction, RouteType[]> = { claims_out: ['portal', 'paper', 'invoice', 'direct_edi', 'clearinghouse'], ack_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], remit_in: ['portal', 'paper', 'direct_edi', 'clearinghouse'], claim_status: ['portal', 'phone', 'direct_edi', 'clearinghouse'], eligibility: ['portal', 'phone', 'direct_edi', 'clearinghouse'], authorization: ['portal', 'fax', 'secure_email', 'phone', 'paper'], plan_forms: ['portal', 'fax', 'secure_email', 'paper'] };
 const fits = (transaction: unknown, type: unknown) => { if (!ALLOWED[transaction as Transaction]?.includes(type as RouteType)) throw badRequest(`${label('route_transaction', transaction)} cannot go by “${label('route_type', type)}”.`); };
 const ELECTRONIC: RouteType[] = ['direct_edi', 'clearinghouse'];
 const label = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
@@ -44,6 +44,10 @@ export function approvalGaps(route: RecordRow): string[] {
   if (route.owner_user_id && route.owner_user_id === route.backup_user_id) gaps.push('The backup must be a different person from the owner.');
   if (type === 'portal' && !(Array.isArray(route.portal_users) && route.portal_users.length)) gaps.push('Name the people who use the payer’s website. No sign-in details are stored.');
   if (type === 'invoice' && !String(route.acceptance_evidence ?? '').trim()) gaps.push('The plan’s written confirmation that it accepts invoices is missing.');
+  if (route.transaction === 'plan_forms') {
+    if (!String(route.confirmation_reference ?? '').trim() || !route.confirmed_on) gaps.push('Record how the plan confirmed this way of sending, and when. A number printed on a form is not a confirmation.');
+    if (['fax', 'secure_email', 'paper'].includes(type) && !String(route.destination ?? '').trim()) gaps.push(type === 'fax' ? 'The fax number is missing.' : 'The address is missing.');
+  }
   if (ELECTRONIC.includes(type)) {
     if (!String(route.enrollment_evidence ?? '').trim()) gaps.push('Enrollment evidence is missing.');
     if (!String(route.agreement_reference ?? '').trim()) gaps.push('The trading partner agreement reference is missing.');
@@ -84,7 +88,7 @@ export async function listRoutes(ctx: Ctx) {
   return { payers, routes: list.map(view), onboarding: ONBOARDING, allowed: ALLOWED, can_edit: ctx.can('payer_contract.edit'), can_approve: ctx.can('setup.agency') || ctx.can('billing.submit'), two_people: twoPeopleRequired(ctx) };
 }
 
-const EDITABLE = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'notes'];
+const EDITABLE = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'owner_user_id', 'backup_user_id', 'clearinghouse_name', 'portal_users', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on', 'notes'];
 const SECRET = /pass(word|code|phrase)?\s*[:=]|pwd\s*[:=]|secret\s*[:=]/i;
 
 /** Saves a route's details. A change to how it travels or to its evidence takes an approval off: it has to be approved again. */
@@ -99,7 +103,7 @@ export async function saveRoute(ctx: Ctx, id: string, input: Record<string, unkn
   if (patch.route_type !== undefined && patch.route_type !== route.route_type) fits(route.transaction, patch.route_type);
   if (patch.invoice_template) { const { checkTemplate } = await import('./claim-invoice.js'); patch.invoice_template = checkTemplate(patch.invoice_template); }
   if (patch.printed_form !== undefined && !['not_confirmed', 'accepted', 'original_only'].includes(String(patch.printed_form))) throw badRequest('Choose whether the payer takes a claim printed by software.');
-  const material = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
+  const material = ['acceptance_evidence', 'invoice_template', 'printed_form', 'signature_wording', 'route_type', 'clearinghouse_name', 'enrollment_evidence', 'agreement_reference', 'test_evidence', 'payer_identifiers', 'destination', 'confirmation_reference', 'confirmed_on'].some((k) => patch[k] !== undefined && JSON.stringify(patch[k] ?? null) !== JSON.stringify(route[k] ?? null));
   if (material) await rememberRoute(ctx, route);
   if (material) Object.assign(patch, { prepared_by: ctx.user.id, ...(route.status === 'approved' ? { status: 'draft', approved_by: null, approved_at: null, status_reason: 'Changed after approval: approve it again.' } : {}) });
   else if (!route.prepared_by) patch.prepared_by = ctx.user.id;

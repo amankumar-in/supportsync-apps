@@ -10,6 +10,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { refusal, type Subject } from './facts.js';
+import type { RuleFinding } from './form-rules.js';
 import type { FormDef } from './maps.js';
 
 registerDdl(
@@ -21,15 +22,16 @@ registerDdl(
   `create index if not exists form_hold_episode_idx on form_hold (agency_id, episode_id)`,
 );
 
-export interface HoldReason { code: 'conflicting_facts' | 'unknown_age' | 'unverified_plan' | 'missing_fact'; reason: string; clears: string }
+export interface HoldReason { code: 'conflicting_facts' | 'unknown_age' | 'unverified_plan' | 'missing_fact' | 'form_rule'; reason: string; clears: string }
 export interface HoldRow {
   id: string; agency_id: string; plan_form_id: string; episode_id: string | null; member_id: string | null; form_title: string; code: string; reason: string; clears_when: string; owner_id: string | null; task_id: string | null;
   opened_at: Date; opened_by: string | null; cleared_at: Date | null; cleared_by: string | null; cleared_by_name: string | null; cleared_how: string | null;
 }
 
 /** Why this form cannot go forward right now, each in plain words with what is waiting and what will clear it. */
-export function holdReasons(subject: Subject, form: FormDef, conflicts: Array<{ label: string; message: string }>): HoldReason[] {
+export function holdReasons(subject: Subject, form: FormDef, conflicts: Array<{ label: string; message: string }>, rules: RuleFinding[] = []): HoldReason[] {
   const out: HoldReason[] = [];
+  for (const r of rules) if (r.level === 'hold') out.push({ code: 'form_rule', reason: r.message, clears: 'Correct it on the form.' });
   if (conflicts.length) out.push({ code: 'conflicting_facts', reason: `Records disagree about: ${conflicts.map((c) => c.label || c.message).join(', ')}.`, clears: 'Correct the record that is wrong, so both say the same.' });
   const no = refusal(subject, form);
   if (no && subject.age === null && form.age) out.push({ code: 'unknown_age', reason: 'The date of birth is not recorded, so the adult and child forms cannot be told apart.', clears: 'Record the member’s date of birth.' });
