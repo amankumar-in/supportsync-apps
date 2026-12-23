@@ -5,7 +5,7 @@ import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { fieldError } from '../../platform/actions.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
@@ -219,7 +219,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
     const revenue = facility ? await revenueOf(l) : null;
     lineDocs.push({
       ...(revenue ? { revenueCode: revenue.code, revenueName: revenue.name, nonCovered: l.non_covered ? n(l.non_covered) : null } : {}),
-      lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
+      lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), ...(l.service_to ? { serviceDateTo: String(l.service_to) } : {}), ...(l.line_note ? { note: String(l.line_note) } : {}), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
       charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, ...(l.ndc ? { drug: { ndc: String(l.ndc), quantity: n(l.ndc_quantity), unit: String(l.ndc_unit) } } : {}), placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
       authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)), referring: await referringOf(l),
       ...(decided.length ? { adjudication: decided } : {}),
@@ -290,9 +290,12 @@ export async function recomputeClaim(ctx: Ctx, claimId: string): Promise<RecordR
 
 export interface BuildOptions { lineIds?: string[]; payerId?: string; programId?: string; memberId?: string; through?: string }
 
+/** Lines that say the same service of the same person on the same day. */
+const dayKey = (l: Row): string => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
+
 export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise<{ claims: RecordRow[]; skipped: Array<{ line: string; reason: string }> }> {
   const settings = billingSettings(ctx);
-  const where = [`t.status in ('ready', 'encounter_only')`, 't.claim_id is null'];
+  const where = [`t.status in ('ready', 'encounter_only')`, 't.claim_id is null']; if (settings.chargeApproval) where.push('t.approved_at is not null');
   const params: unknown[] = [];
   const p = (value: unknown) => { params.push(value); return `$${params.length + 1}`; };
   if (options.lineIds?.length) where.push(`t.id = any(${p(options.lineIds)}::uuid[])`);
@@ -304,7 +307,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   const skipped: Array<{ line: string; reason: string }> = [];
   if (options.lineIds?.length) {
     const found = new Set(lines.map((l) => l.id));
-    for (const id of options.lineIds) if (!found.has(id)) skipped.push({ line: id, reason: 'This charge is not ready to bill or is already on a claim.' });
+    for (const id of options.lineIds) if (!found.has(id)) skipped.push({ line: id, reason: settings.chargeApproval ? 'This charge is not approved yet, or is already on a claim.' : 'This charge is not ready to bill or is already on a claim.' });
   }
 
   const contracts = new Map<string, Row | null>();
@@ -318,7 +321,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
     const date = String(line.service_date);
     const period = grouping === 'member_day' ? date : grouping === 'per_line' ? line.id : grouping === 'member_authorization' ? `${date.slice(0, 7)}|${line.authorization_id ?? ''}` : date.slice(0, 7);
     const provider = await defaultProvider(ctx, contract);
-    const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period].join('|');
+    const key = [line.member_id, line.payer_id, line.coverage_id ?? '', line.contract_id ?? '', provider?.id ?? '', period, line.claim_form ?? ''].join('|');
     if (!groups.has(key)) groups.set(key, { lines: [], contract, providerId: provider?.id ?? null, period: date.slice(0, 7) });
     groups.get(key)!.lines.push(line);
   }
@@ -331,11 +334,13 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
       const first = chunk[0]!;
       const claim = await create(ctx, 'claim', {
         member_id: first.member_id, payer_id: first.payer_id, coverage_id: first.coverage_id ?? null, billing_provider_id: group.providerId, contract_id: first.contract_id ?? null,
-        form: group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
+        form: first.claim_form ?? group.contract?.claim_form ?? '837p', frequency: '1', status: 'draft', payer_rank: 1, prepared_by: ctx.user.id, claim_period: group.period, owner_id: ctx.user.id,
       });
       for (const line of chunk) await update(ctx, 'service_line', line.id, { claim_id: claim.id, status: 'on_claim', hold_reason: null, hold_detail: null });
       await recomputeClaim(ctx, claim.id);
       await scrub(ctx, claim.id);
+      // The contract says whether the same service twice in a day goes as one line (BILL-054).
+      if (group.contract?.same_day_lines === 'combined' && new Set(chunk.map(dayKey)).size < chunk.length) await combineLines(ctx, claim.id);
       claims.push(await get(ctx, 'claim', claim.id));
     }
   }
@@ -385,6 +390,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   if (result.errors.some((e) => e.code === 'duplicate_claim') && lines.every((l) => ((l.overrides ?? []) as Row[]).some((o) => o.code === 'possible_duplicate'))) {
     result.errors = result.errors.filter((e) => e.code !== 'duplicate_claim'); result.passed = result.errors.length === 0;
   }
+  for (const f of [...result.errors, ...result.warnings]) f.message = usDays(f.message);
   result.checked_at = now().toISOString();
   const saved = await update(ctx, 'claim', claimId, { scrub_results: result, scrub_passed: result.passed, ...(claim.status === 'draft' ? { diagnosis_codes: doc.diagnoses.join(', ') || null, authorization_number: doc.authorizationNumber ?? null, place_of_service: doc.placeOfService || null } : {}) });
   return { ...result, claim: saved };
@@ -451,21 +457,30 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
   const line = await get(ctx, 'service_line', lineId);
   const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
   if (claim && claim.status !== 'draft') throw badRequest('This charge is on a claim that has been approved or sent. Start a replacement claim to correct it.');
-  const allowed = ['service_date', 'service_code', 'revenue_code', 'non_covered', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'place_of_service', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'authorization_id', 'supervising_user_id', 'rendering_npi'];
+  const allowed = ['service_date', 'service_code', 'revenue_code', 'non_covered', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge', 'place_of_service', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'authorization_id', 'supervising_user_id', 'rendering_npi', 'service_to', 'line_note', 'start_time', 'end_time'];
   const clean: Row = {};
   for (const key of allowed) if (patch[key] !== undefined) clean[key] = patch[key];
   if (!Object.keys(clean).length) throw badRequest('Nothing to change.');
+  const last = clean.service_to ?? line.service_to; if (last && String(last) < String(clean.service_date ?? line.service_date)) throw fieldError('service_to', 'The last date is before the first.');
+  const touched = (...keys: string[]) => keys.some((k) => clean[k] !== undefined && String(clean[k] ?? '') !== String(line[k] ?? ''));
+  const service = touched('service_date', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'start_time', 'end_time');
   // Hand-entered units and prices are remembered, so a later check keeps them; a new code or units without a typed
   // price is priced again from the contract (the old price never stays on new units).
   const overrides = (Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : []).filter((o) => {
     const code = typeof o === 'string' ? o : String(o.code);
     if (code === 'manual_price' && clean.charge === undefined && ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes'].some((k) => clean[k] !== undefined)) return false;
     if (code === 'manual_units' && clean.minutes !== undefined && clean.units === undefined) return false;
+    // What a person accepted was about the service as it stood. A different date, code, time or amount of it is looked at again.
+    if (service && ['possible_duplicate', 'possible_overlap', 'edition_review', 'daily_maximum', 'monthly_maximum'].includes(code)) return false;
+    if (code === 'sensitive_disclosure' && touched('diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4')) return false;
+    if (code === 'manual_authorization' && clean.authorization_id !== undefined) return false;
     return true;
   });
   const mark = (code: string) => { if (!overrides.some((o) => (typeof o === 'string' ? o : o.code) === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason }); };
   if (clean.units !== undefined && clean.minutes === undefined) mark('manual_units');
   if (clean.charge !== undefined) mark('manual_price');
+  if (clean.authorization_id) mark('manual_authorization');
+  clean.approved_at = null; clean.approved_by = null;
   clean.overrides = overrides;
   const charge = clean.charge !== undefined ? n(clean.charge) : n(line.charge);
   clean.balance = round2(charge - n(line.paid) - n(line.adjusted) - n(line.written_off));
@@ -949,7 +964,7 @@ export async function combineLines(ctx: Ctx, claimId: string, lineIds?: string[]
   const claim = await get(ctx, 'claim', claimId);
   assertSplittable(claim);
   const lines = await loadClaimLines(ctx, claim);
-  const keyOf = (l: Row) => [l.service_date, l.service_code ?? l.revenue_code, ...modifiersOf(l), l.rate_id ?? '', l.rendering_user_id ?? ''].join('|');
+  const keyOf = dayKey;
   const pool = lineIds?.length ? lines.filter((l) => lineIds.includes(l.id)) : lines;
   const groups = new Map<string, Row[]>();
   for (const l of pool) groups.set(keyOf(l), [...(groups.get(keyOf(l)) ?? []), l]);

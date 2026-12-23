@@ -4,6 +4,8 @@
 import { moduleOn } from '../platform-console/holdings.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { onBillingRecordEvent } from './lines.js';
+import './agency-checks.js';
+import './charge-work.js';
 
 let started = false;
 export function startBilling(): void {
@@ -26,6 +28,8 @@ async function runBillingJobs(): Promise<void> {
       if (!got?.ok) return;
       const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off' and ${moduleOn('id', 'eligibility')}`);
       for (const a of agencies) await runScheduledUnbilledEligibility(await systemCtx(a.id));
+      const { runChargeUpkeep } = await import('./charge-work.js');
+      for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await runChargeUpkeep(await systemCtx(a.id)).catch((e: Error) => console.error('Charge upkeep failed', a.id, e.message));
       // Last days on follow-up items, late payers and overpayments close to their return date.
       await (await import('./denials.js')).runAlertsEverywhere();
     });

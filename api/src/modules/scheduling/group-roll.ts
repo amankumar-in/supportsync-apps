@@ -11,7 +11,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { picklistOptions } from '../../platform/engine.js';
 import { ABSENT, cameToSession } from './visit-rules.js';
 import { schedulingSettings } from './access.js';
-import { groupSession, saveGroupSession } from './actions.js';
+import { assertCanSee, groupSession, saveGroupSession } from './actions.js';
 import { expandRows, loadEventRow, loadRows, parseInstanceId, presentAll, TABLE } from './events.js';
 import type { RosterEntry } from './event-rules.js';
 import { localDate } from './tz.js';
@@ -82,6 +82,7 @@ async function makeupSessions(ctx: Ctx, i: { event_id: string; member_id: string
   // Reading makes nothing: a date of a series that has attendance already has its own row.
   const row = await loadEventRow(ctx.agency.id, parseInstanceId(i.event_id).id);
   if (!row || !row.is_group || row.rrule) throw fieldError('event_id', 'Choose a group session with attendance.');
+  await assertCanSee(ctx, row);
   const entry = (row.roster ?? []).find((e) => e.member_id === i.member_id && e.status === 'enrolled');
   if (!entry) throw fieldError('member_id', 'Choose a member on the roster.');
   const at = now(); const to = new Date(at.getTime() + 90 * 86_400_000);

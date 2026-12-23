@@ -8,7 +8,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)('partners, stages and scores', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let clock: typeof import('../../src/lib/clock.js');
-  let queues: typeof import('../../src/modules/crm/queues.js'); let auto: typeof import('../../src/modules/workflow/automation.js'); let automatic: typeof import('../../src/modules/messaging/automatic.js');
+  let queues: typeof import('../../src/modules/crm/queues.js'); let auto: typeof import('../../src/modules/workflow/automation.js');
   let cookies: Record<string, string> = {}; let app: FastifyInstance; let admin: Ctx; let ana: Ctx; let ben: Ctx; let cleo: Ctx; let outreach: Ctx; let supervisor: Ctx; let privacy: Ctx;
   const at = (iso: string) => { cookies = {}; clock.setClockOffset(new Date(iso).getTime() - Date.now()); }; // A jump ends the sessions.
   const person = async (agency: Ctx['agency'], roles: Record<string, string>, name: string, role: string): Promise<Ctx> => {
@@ -29,7 +29,7 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js');
     app = await (await import('../../src/app.js')).buildApp({ logger: false });
-    queues = await import('../../src/modules/crm/queues.js'); auto = await import('../../src/modules/workflow/automation.js'); automatic = await import('../../src/modules/messaging/automatic.js');
+    queues = await import('../../src/modules/crm/queues.js'); auto = await import('../../src/modules/workflow/automation.js');
     const { createAgency } = await import('../../src/lib/agencies.js');
     const made = await createAgency({ name: 'ZZTEST Partners', slug: `zztest-partners-${Date.now()}`, timezone: 'America/Los_Angeles' });
     await db.query(`delete from auto_rule where agency_id = $1`, [made.id]);

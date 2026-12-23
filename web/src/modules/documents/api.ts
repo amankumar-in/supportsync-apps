@@ -5,13 +5,15 @@ import { activeAgency, api, ApiError } from '../../lib/api';
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
   document_date: string | null; expires_on: string | null; member_id: string | null; member_name?: string | null; starred: boolean | null; kind: string; mime: string; extension: string | null; size: number; sha256: string;
-  version: number; pages: number | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
+  version: number; pages: number | null; signers?: string | null; locked_by?: string | null; mismatch?: boolean | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
   created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
 }
-export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; allowed_users?: string[] | null; count: number }
+export type Level = 'viewer' | 'commenter' | 'editor' | 'manager';
+export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; restricted: boolean | null; starred: boolean | null; shared: boolean; level: Level | null; count: number }
 export interface DocumentSettings { verbal_consent_allowed: boolean; verbal_consent_reference: string; signing_expiry_days: number; reminder_days: number; expiry_notice_days: number[]; storage_limit_gb: number }
 export interface Overview {
-  folders: Folder[]; roles: Array<{ id: string; name: string }>; tags: Array<{ tag: string; count: number }>;
+  folders: Folder[]; roles: Array<{ id: string; name: string }>; teams: Array<{ id: string; name: string }>; tag_colors: Array<{ tag: string; color: string }>; unfiled: number | null;
+  library: { public_links: boolean; upload_links: boolean; trash_days: number; blocked_types: string[]; storage_warn_percent: number }; tags: Array<{ tag: string; count: number }>;
   usage: { bytes: number; files: number; documents: number; trashed: number; versions: number; limitBytes: number | null; byCategory: Array<{ category: string | null; bytes: number; documents: number }> };
   limits: { maxBytes: number; maxFiles: number; types: string[]; scanner: { connected: boolean; label: string }; pdfText: boolean };
   settings: DocumentSettings; fax: { connected: boolean; label: string; detail: string };
@@ -24,6 +26,7 @@ export interface DocumentDetail {
   requests: Array<{ id: string; number: string; title: string; status: string; progress: string | null; sent_at: string | null; completed_at: string | null; signed_document_id: string | null }>;
   sends: Array<{ id: string; number: string; destination: string; route: string; status: string; sent_at: string; sent_by: string | null; ack_reference: string | null; document_version: number }>;
   drafts: Array<{ id: string; version: number; status: string; template_id: string }>;
+  lock: { kind: 'lock' | 'checkout'; user_id: string; until: string | null; note: string | null; name: string | null } | null; level: Level;
 }
 export interface UploadResult { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
 export interface ActivityRow { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; ip: string | null }
@@ -141,3 +144,8 @@ export function previewKind(doc: Pick<DocumentRow, 'mime'>): 'pdf' | 'image' | '
   if (doc.mime.startsWith('video/')) return 'video';
   return 'none';
 }
+
+/** A named server action (platform/actions.ts). */
+export const act = <T = unknown>(name: string, input: Record<string, unknown> = {}) => api<T>(`/api/actions/${name}`, { json: input });
+/** Files the server turns into readable text and tables for the preview. */
+export const isOffice = (doc: Pick<DocumentRow, 'mime'>) => doc.mime.includes('wordprocessingml') || doc.mime.includes('spreadsheetml') || doc.mime === 'text/csv';

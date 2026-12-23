@@ -1,6 +1,7 @@
 // Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
 // that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
 // they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { agreementFromConsent } from '../messaging/agreements.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
@@ -10,7 +11,7 @@ import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
-import { carryCriteria, consentInForce, revokeConsent } from '../clinical/consents.js';
+import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
 import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData } from '../documents/merge.js';
@@ -160,7 +161,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
   return createRequest(ctx, {
     title, memberId: member.id, episodeId: more.episodeId ?? null, payload, signers,
     text: {
-      title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.font_size ?? undefined, language,
+      title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.consent_type === 'release_of_information' ? Math.max(14, form.font_size ?? 14) : form.font_size ?? undefined, language,
       questions: words.questions, captions: { signature: frame.signature, date: frame.date }, roles: frame.roles, template: form.template_id ? { id: form.template_id, version: form.version ?? 1, verbal: form.verbal_allowed } : null,
       explanation: form.state ? undefined : { summary: t.summary, what_it_means: t.what_it_means, question: words.answer ? t.check_question : undefined, options: words.answer ? words.options : undefined, answer: words.answer ?? undefined, verbal_script: t.verbal_script ? renderTemplate(t.verbal_script, { agency: { name: ctx.agency.name } }, today).text : undefined },
     },
@@ -209,7 +210,9 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     const said = Object.fromEntries(p.questions.map((q) => [form?.questions.find((x) => x.key === q.key)?.text ?? q.text, form?.questions.find((x) => x.key === q.key)?.answers[answers.get(q.key)!] ?? q.answers[answers.get(q.key)!]]));
     const signed = { signed_on: signedOn, received_on: today, expires_on: p.release ? p.release.expires_on ?? null : p.valid_months ? addMonths(signedOn, p.valid_months) : null };
     const typed = p.questions.filter((q) => q.consent_type);
-    if (!typed.length) await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...(p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {}) });
+    if (!typed.length) { const saved = await save({ type: p.consent_type, ...signed, choices: p.questions.length ? said : null, ...(p.release ? { categories: p.release.categories, recipient_name: p.release.recipient_name ?? null, recipient_organization_id: p.release.recipient_organization_id ?? null, purpose: p.release.purpose ?? null, expiry_event: p.release.expiry_event ?? null } : {}) });
+      if (p.consent_type === 'text_messaging') await agreementFromConsent(ctx, { memberId: request.member_id, consentId: saved.id, topics: p.questions.filter((q) => answers.get(q.key) === q.yes).map((q) => q.key), signedOn, by: p.from_member_app ? null : p.requested_by });
+    }
     // A form can ask for more than one permission: each yes is its own consent, each no is recorded as declined.
     for (const q of typed) await save({ type: q.consent_type, ...(answers.get(q.key) === q.yes ? signed : { declined: true, declined_on: signedOn, signed_on: null }) });
   }
@@ -228,6 +231,7 @@ export async function tellTeam(ctx: Ctx, about: { member_id: string | null; epis
 }
 
 onRequestCompleted(recordSigned);
+onRequestCompleted((ctx, request) => consentFromSignedRequest(ctx, request as unknown as RecordRow));
 onRequestDeclined(recordDeclined);
 
 /** Opens a waiting consent for the person beside staff. */

@@ -127,7 +127,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
         <Form layout="vertical" className="clc-wizard-form">
           {step === 0 && (
             <>
-              {member ? <Form.Item label="Member"><Typography.Text strong>{member.name}</Typography.Text></Form.Item> : (
+              {member ? <Form.Item required label="Member"><Typography.Text strong>{member.name}</Typography.Text></Form.Item> : (
                 <Form.Item label="Member" required htmlFor="clc-ref-member"><LookupInput id="clc-ref-member" object="member" value={draft.member_id ?? undefined} onPick={(name) => setMemberName(name ?? '')} onChange={(v) => set({ member_id: v, episode_id: null })} /></Form.Item>
               )}
               {(episodes.data?.length ?? 0) > 1 && (

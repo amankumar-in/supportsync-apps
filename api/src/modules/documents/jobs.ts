@@ -5,6 +5,9 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { DEFAULT_SETTINGS, signatureSweep, type DocumentSettings } from './esign.js';
 import { todayIn } from './files.js';
+import { readNextScan } from './preview.js';
+import { sweepUploads } from './uploads.js';
+import { rehashVault } from './vault.js';
 
 export async function expiryReminders(): Promise<number> {
   const agencies = await query<{ id: string; timezone: string; settings: { documents?: Partial<DocumentSettings> } }>(`select id, timezone, settings from agency where ${moduleOpen('id', 'documents')}`);
@@ -32,17 +35,28 @@ export async function expiryReminders(): Promise<number> {
 }
 
 let timer: NodeJS.Timeout | null = null;
+let scans: NodeJS.Timeout | null = null;
 
 export function startDocumentJobs(log: { info: (o: object, m: string) => void; warn: (o: object, m: string) => void }) {
   const tick = async () => {
     try {
       const sweep = await signatureSweep();
       const reminders = await expiryReminders();
-      if (sweep.expired || sweep.reminded || reminders) log.info({ ...sweep, expiryReminders: reminders }, 'Document jobs ran');
+      await sweepUploads();
+      const vault = await rehashVault();
+      if (sweep.expired || sweep.reminded || reminders || vault.failed) log.info({ ...sweep, expiryReminders: reminders, integrityFailures: vault.failed }, 'Document jobs ran');
     } catch (error) { log.warn({ err: String(error) }, 'Document jobs failed'); }
   };
   timer = setInterval(() => void tick(), 60 * 60 * 1000);
   timer.unref();
+  // Text recognition: one scan at a time, and the next only when that one is done.
+  let reading = false;
+  scans = setInterval(() => {
+    if (reading) return;
+    reading = true;
+    void (async () => { try { while (await readNextScan()); } catch (error) { log.warn({ err: String(error) }, 'Text recognition failed'); } finally { reading = false; } })();
+  }, 30_000);
+  scans.unref();
   setTimeout(() => void tick(), 20_000).unref();
 }
-export function stopDocumentJobs() { if (timer) clearInterval(timer); timer = null; }
+export function stopDocumentJobs() { if (timer) clearInterval(timer); if (scans) clearInterval(scans); timer = null; scans = null; }

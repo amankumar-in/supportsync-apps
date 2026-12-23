@@ -12,11 +12,11 @@ import { audit } from '../../platform/audit.js';
 import { getRecord, listRecords, relativeRange } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import type { Filter } from '../../platform/types.js';
-import { executeActions, privateMergeFields, type ActionEnv, type ActionResult } from './actions.js';
+import { executeActions, type ActionEnv, type ActionResult } from './actions.js';
 import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './calendar.js';
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
 import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from './store.js';
-import { ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
+import { messageProblems, ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
 
 export interface RuleRow {
   id: string; agency_id: string; name: string; description: string | null; object: string; category: string; enabled: boolean; version: number; body: RuleBody; seed_key: string | null;
@@ -58,11 +58,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
     const field = def.fields.find((f) => f.key === trigger.field) ?? (['created_at', 'updated_at'].includes(trigger.field) ? { type: 'datetime' } : null);
     if (!field || !['date', 'datetime'].includes(field.type)) throw badRequest('Choose a date field for the trigger.');
   }
-  for (const a of body.actions) {
-    if (a.type !== 'queue_message') continue;
-    const fields = privateMergeFields(object, `${a.subject ?? ''} ${a.body ?? ''}`);
-    if (fields.length) throw badRequest(`Take these fields out of the message: ${fields.join(', ')}. Health and identity details do not leave in a text or email.`);
-  }
+  const missing = messageProblems(body.actions)[0]; if (missing) throw badRequest(missing);
   if (body.actions.filter((a) => a.type === 'wait').length > 5) throw badRequest('A rule can wait at most five times.');
   return body;
 }
@@ -144,7 +140,7 @@ async function logRun(rule: RuleRow, recordId: string | null, input: RunInput, s
   return rows[0]?.id ?? null;
 }
 
-const statusOf = (results: ActionResult[]) => (results.some((r) => r.status === 'failed') ? (results.some((r) => r.status === 'done') ? 'partial' : 'failed') : 'success');
+const statusOf = (results: ActionResult[]) => (results.some((r) => r.status === 'failed') ? (results.some((r) => r.status === 'done') ? 'partial' : 'failed') : results.length > 0 && results.every((r) => r.status === 'skipped') ? 'no_action' : 'success');
 
 /** Runs one rule on one record: conditions, then actions in order. Returns what happened; also written to the run log. */
 export async function runRule(rule: RuleRow, record: Record<string, unknown>, input: RunInput): Promise<RunOutcome> {
@@ -438,14 +434,6 @@ async function resumeWaiting(agencyId?: string): Promise<number> {
 interface SeedRule { seedKey: string; name: string; description: string; object: string; category: string; enabled: boolean; body: RuleBody }
 
 export const starterRules: SeedRule[] = [
-  {
-    seedKey: 'lead_acknowledge', name: 'New website lead: acknowledge by email', object: 'lead', category: 'automation', enabled: false,
-    description: 'Off until you turn it on. Someone who agreed to be contacted gets an email that says their message arrived.',
-    body: {
-      trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'source', op: 'eq', value: 'website_form' }, { field: 'email', op: 'is_not_empty' }] },
-      actions: [{ type: 'queue_message', channel: 'email', to: 'record', subject: 'We received your message', body: 'Hello {{first_name}},\n\nThank you for writing to {{vars.agency.name}}. Someone from our team will contact you.' }],
-    },
-  },
   {
     seedKey: 'lead_website_round_robin', name: 'New website lead: share out to intake and call within 1 business day', object: 'lead', category: 'assignment', enabled: true,
     description: 'Each new lead from the website goes to the next intake coordinator in turn, with a task to call within one business day.',

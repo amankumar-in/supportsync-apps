@@ -1,53 +1,74 @@
-// The file browser, modelled on Google Drive's list: folders first, then files, with search and filters above, a row
-// menu, a bar of actions for whatever is ticked, drag and drop to upload, and a full-screen preview. The same browser
-// shows the Documents workspace and the files of one record (a member, a referral, a case), so files behave the same
-// everywhere.
-import { DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined, FolderAddOutlined, FolderOpenOutlined, InfoCircleOutlined, LinkOutlined, LockOutlined, MoreOutlined, RollbackOutlined, SafetyOutlined, StarFilled, StarOutlined, TagOutlined, UploadOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Empty, Form, Input, Modal, Select, Space, Tag, Tooltip, Typography, type MenuProps } from 'antd';
+// The file browser, modelled on Google Drive: folders first, then files, as a list or a grid with thumbnails, with search
+// and filters, one menu for each row (also on right-click), drag onto folders, and multi-select. The same browser shows
+// the Documents workspace and the files of one record (a member, a referral, a case).
+import { App, Button, Checkbox, Dropdown, Form, Input, Modal, Popover, Segmented, Select, Tag, type MenuProps } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type DragEvent, type HTMLAttributes, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { LookupInput } from '../../../platform/FieldInput';
-import { bulkDocuments, downloadDocument, downloadZip, errorText, formatBytes, patchDocument, type DocumentRow, type Folder } from '../api';
-import { fileTypeLabel, needsReason, useDocumentList, useOverview, useRefreshDocuments, type BrowserRow, type FileItem, type Filters, type FolderItem, type Scope, type Sort } from './data';
+import { Icon } from '../../../ui/Icon';
+import { Nothing, Status } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
+import { DateInput, LookupInput, UserInput } from '../../../platform/FieldInput';
+import { act, bulkDocuments, downloadDocument, downloadZip, errorText, formatBytes, patchDocument, type DocumentRow, type Folder } from '../api';
+import { count, fileTypeLabel, isSearch, needsReason, useDocumentList, useOverview, useRefreshDocuments, type BrowserRow, type FileItem, type Filters, type FolderItem, type Scope, type Sort } from './data';
+import { CreateDocument } from './CreateDocument';
 import { Details } from './Details';
 import { FileIcon, FolderIcon } from './FileIcon';
 import { FolderDialog } from './FolderDialog';
 import { MoveDialog } from './MoveDialog';
 import { Preview } from './Preview';
 import { useReasonPrompt } from './reason';
+import { ScanDialog } from './Scan';
+import { ShareDialog, type ShareTarget } from './Share';
+import { Thumb } from './Thumb';
 import { useUploads, type UploadTarget } from './uploads';
 import { DataTable } from '../../../platform/DataTable';
 
 const TYPES = [{ value: 'pdf', label: 'PDFs' }, { value: 'image', label: 'Images' }, { value: 'office', label: 'Word, Excel, PowerPoint' }, { value: 'text', label: 'Text' }, { value: 'media', label: 'Audio and video' }];
-const EMPTY: Record<Scope['view'], string> = {
-  folder: 'No documents',
-  all: 'No documents found',
-  recent: 'No recent documents',
-  starred: 'No starred documents',
-  mine: 'No documents',
-  expiring: 'No documents expiring in 60 days',
-  trash: 'Trash is empty',
-};
+const SIGNATURES = [{ value: 'sent', label: 'Out for signature' }, { value: 'completed', label: 'Signed' }, { value: 'declined', label: 'Declined' }, { value: 'expired', label: 'Expired' }];
+const EMPTY: Record<Scope['view'], string> = { folder: 'No documents', all: 'No documents', recent: 'No recent documents', starred: 'No starred documents', mine: 'No documents', shared: 'No shared documents', expiring: 'No documents expiring in 60 days', trash: 'Trash is empty' };
+export const DRAG_TYPE = 'application/x-supportsync-documents';
+const VIEW_KEY = 'ss.documents.view';
+
+/** Where a document of a case stands, for the case's own list. */
+function state(doc: DocumentRow): { tone: 'good' | 'info' | 'none' | 'warn'; label: string } | null {
+  if (doc.superseded_by_id) return { tone: 'none', label: 'Superseded' };
+  if (doc.signature_status === 'voided') return { tone: 'none', label: 'Void' };
+  if (doc.kind === 'form_draft') return { tone: 'warn', label: 'Draft' };
+  if (doc.kind === 'signed') return { tone: 'good', label: 'Sealed' };
+  if (doc.kind === 'form_final' || doc.kind === 'record_copy') return { tone: 'good', label: 'Final' };
+  return null;
+}
+
+/** A table row that opens its menu on right-click, with the same items as its "..." button. */
+const RowMenus = createContext<(key: string) => MenuProps['items'] | null>(() => null);
+function MenuRow(props: HTMLAttributes<HTMLTableRowElement> & { 'data-row-key'?: string }) {
+  const items = useContext(RowMenus)(String(props['data-row-key'] ?? ''));
+  const row = <tr {...props} />;
+  return items ? <Dropdown trigger={['contextMenu']} menu={{ items }}>{row}</Dropdown> : row;
+}
 
 export interface BrowserProps {
   scope: Scope;
   /** Where an upload from here goes, and what it is called in the upload list. */
   target: UploadTarget;
   onOpenFolder?: (folderId: string | null) => void;
-  /** A record's files: fewer columns, no folders. */
+  /** A record's files: the columns of a case, no folders. */
   compact?: boolean;
   emptyText?: ReactNode;
   toolbarExtra?: ReactNode;
+  /** Only these categories, chosen from a record's folders. */
+  categories?: string[];
 }
 
-export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra }: BrowserProps) {
+export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolbarExtra, categories }: BrowserProps) {
   const { message, modal } = App.useApp();
   const { can, option, picklist, personName } = useMeta();
+  const phone = useSize() === 'phone';
   const uploads = useUploads();
   const refresh = useRefreshDocuments();
   const overview = useOverview();
@@ -55,15 +76,21 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const [filters, setFilters] = useState<Filters>({});
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>({ key: scope.view === 'folder' && !scope.record ? 'name' : 'updated_at', dir: scope.view === 'folder' && !scope.record ? 'asc' : 'desc' });
+  const [layout, setLayout] = useState<'list' | 'grid'>(() => (localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list'));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(compact ? 20 : 50);
   const [selected, setSelected] = useState<string[]>([]);
+  const last = useRef<string | null>(null);
   const [preview, setPreview] = useState<number | null>(null);
-  const [details, setDetails] = useState<string | null>(null);
-  const [moving, setMoving] = useState<string[] | null>(null);
+  const [details, setDetails] = useState<{ id: string; tab?: string } | null>(null);
+  const [moving, setMoving] = useState<{ ids: string[]; as: 'move' | 'copy' | 'shortcut' } | null>(null);
   const [folderEdit, setFolderEdit] = useState<{ folder?: Folder; parentId: string | null } | null>(null);
+  const [sharing, setSharing] = useState<ShareTarget | null>(null);
   const [renaming, setRenaming] = useState<DocumentRow | null>(null);
   const [tagging, setTagging] = useState<string[] | null>(null);
+  const [combining, setCombining] = useState<string[] | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const [creating, setCreating] = useState(false);
   const [attach, setAttach] = useState(false);
   const [attachId, setAttachId] = useState<string | null>(null);
   const [over, setOver] = useState(false);
@@ -72,120 +99,175 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const folderInput = useRef<HTMLInputElement | null>(null);
   const [form] = Form.useForm<{ name: string; tag: string }>();
 
-  const list = useDocumentList(scope, filters, sort, page, pageSize);
+  const list = useDocumentList(scope, categories?.length ? { ...filters, category: categories.join(',') } : filters, sort, page, pageSize);
   const docs = useMemo(() => list.data?.documents ?? [], [list.data]);
-  const searching = Boolean(filters.q || filters.category || filters.type);
+  const searching = isSearch(filters);
   const trash = scope.view === 'trash';
   const canUpload = can('document.create') && !trash;
   const canEdit = can('document.edit');
   const canDelete = can('document.delete');
+  const tagColor = (tag: string) => overview.data?.tag_colors.find((t) => t.tag === tag)?.color;
 
-  // Folders show above the files while browsing a folder, as they do in Drive.
+  // Files can be pasted from the clipboard into the folder or record that is open.
+  useEffect(() => {
+    if (!canUpload) return undefined;
+    const paste = (e: ClipboardEvent) => { const files = e.clipboardData?.files; if (files?.length) { e.preventDefault(); uploads.add(files, target); } };
+    window.addEventListener('paste', paste);
+    return () => window.removeEventListener('paste', paste);
+  }, [canUpload, uploads, target]);
+
   const folders = useMemo<FolderItem[]>(() => {
     if (scope.record || scope.view !== 'folder' || searching) return [];
-    return (overview.data?.folders ?? []).filter((f) => (f.parent_id ?? null) === (scope.folderId ?? null)).sort((a, b) => a.name.localeCompare(b.name))
-      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.allowed_roles?.length || f.allowed_users?.length) }));
+    return (overview.data?.folders ?? []).filter((f) => (f.parent_id ?? null) === (scope.folderId ?? null)).sort((a, b) => Number(b.starred) - Number(a.starred) || a.name.localeCompare(b.name))
+      .map((f) => ({ rowType: 'folder' as const, id: f.id, name: f.name, color: f.color, count: f.count, parent_id: f.parent_id, restricted: Boolean(f.restricted), shared: f.shared }));
   }, [overview.data, scope.record, scope.view, scope.folderId, searching]);
   const rows: BrowserRow[] = useMemo(() => [...(page === 1 ? folders : []), ...docs.map((d) => ({ ...d, rowType: 'file' as const }))], [folders, docs, page]);
   const picked = docs.filter((d) => selected.includes(d.id));
 
-  const act = async (work: () => Promise<unknown>, done?: string) => {
+  const run = async (work: () => Promise<unknown>, done?: string) => {
     setBusy(true);
     try { await work(); if (done) void message.success(done); await refresh(); return true; }
     catch (error) { void message.error(errorText(error)); return false; }
     finally { setBusy(false); }
   };
-  const bulk = (ids: string[], body: Record<string, unknown>, done: (n: number) => string) => act(async () => {
+  const bulk = (ids: string[], body: Record<string, unknown>, done: string) => run(async () => {
     const { results } = await bulkDocuments({ ids, ...body });
     const failed = results.filter((r) => !r.ok);
-    if (failed.length) void message.warning(`${failed.length} of ${results.length} couldn't be changed: ${failed[0]!.message ?? 'not allowed'}`);
-    const ok = results.length - failed.length;
-    if (ok) void message.success(done(ok));
+    if (failed.length) void message.warning(`${failed.length} of ${results.length} couldn’t be changed: ${failed[0]!.message ?? 'not allowed'}`);
+    else void message.success(done);
     setSelected([]);
   });
-  const many = (n: number, one: string, more: string) => (n === 1 ? one : more.replace('{n}', String(n)));
   const download = async (ids: string[]) => {
-    const run = async (reason?: string) => (ids.length === 1 ? downloadDocument(ids[0]!, { reason }) : downloadZip(ids, reason));
-    try { await run(); }
+    const go = async (reason?: string) => (ids.length === 1 ? downloadDocument(ids[0]!, { reason }) : downloadZip(ids, reason));
+    try { await go(); }
     catch (error) {
       if (!needsReason(error)) { void message.error(errorText(error)); return; }
       const reason = await ask(ids.length === 1 ? `“${docs.find((d) => d.id === ids[0])?.name ?? 'This document'}”` : 'At least one of these documents');
-      if (reason) await run(reason).catch((e: unknown) => void message.error(errorText(e)));
+      if (reason) await go(reason).catch((e: unknown) => void message.error(errorText(e)));
     }
   };
   const toTrash = (ids: string[]) => modal.confirm({
-    title: many(ids.length, 'Move this document to trash?', 'Move {n} documents to trash?'), content: 'Locked, signed, and held documents are not moved.', okText: 'Move to trash', okButtonProps: { danger: true },
-    onOk: () => bulk(ids, { action: 'trash' }, (n) => many(n, 'Moved to trash.', '{n} documents moved to trash.')),
+    title: ids.length === 1 ? 'Move this document to trash?' : `Move ${ids.length} documents to trash?`, content: 'Locked, signed, and held documents are not moved.', okText: 'Move to trash', okButtonProps: { danger: true },
+    onOk: () => bulk(ids, { action: 'trash' }, 'Moved to trash'),
   });
+  const purge = (ids: string[]) => modal.confirm({
+    title: ids.length === 1 ? 'Delete this document permanently?' : `Delete ${ids.length} documents permanently?`, content: 'They are removed for good and cannot be restored.', okText: 'Delete permanently', okButtonProps: { danger: true },
+    onOk: () => run(async () => { for (const id of ids) await act('delete_document_permanently', { document_id: id }); setSelected([]); }, 'Deleted permanently'),
+  });
+  const moveTo = (ids: string[], folderId: string | null) => bulk(ids, { action: 'move', folder_id: folderId }, ids.length === 1 ? 'Moved' : `${ids.length} documents moved`);
   const openRow = (row: BrowserRow) => {
     if (row.rowType === 'folder') { onOpenFolder?.(row.id); setPage(1); setSelected([]); return; }
     setPreview(docs.findIndex((d) => d.id === row.id));
   };
-  const drop = (event: DragEvent) => {
-    event.preventDefault(); setOver(false);
-    if (!canUpload) return;
-    if (event.dataTransfer.items?.length) void uploads.addEntries(event.dataTransfer.items, target);
-    else if (event.dataTransfer.files?.length) uploads.add(event.dataTransfer.files, target);
-  };
 
   const fileMenu = (doc: DocumentRow): MenuProps['items'] => (trash ? [
-    { key: 'restore', icon: <RollbackOutlined />, label: 'Restore', disabled: !canDelete && !can('data.restore'), onClick: () => void bulk([doc.id], { action: 'restore' }, () => 'Restored.') },
-    { key: 'details', icon: <InfoCircleOutlined />, label: 'Details', onClick: () => setDetails(doc.id) },
+    { key: 'restore', label: 'Restore', disabled: !canDelete && !can('data.restore'), onClick: () => void bulk([doc.id], { action: 'restore' }, 'Restored') },
+    { key: 'details', label: 'Details', onClick: () => setDetails({ id: doc.id }) },
+    ...(can('document.purge') ? [{ type: 'divider' as const }, { key: 'purge', label: 'Delete permanently', danger: true, onClick: () => purge([doc.id]) }] : []),
   ] : [
-    { key: 'open', icon: <EyeOutlined />, label: 'Open', onClick: () => setPreview(docs.findIndex((d) => d.id === doc.id)) },
-    { key: 'download', icon: <DownloadOutlined />, label: 'Download', onClick: () => void download([doc.id]) },
-    { key: 'details', icon: <InfoCircleOutlined />, label: 'Details', onClick: () => setDetails(doc.id) },
+    { key: 'open', label: 'Open', onClick: () => setPreview(docs.findIndex((d) => d.id === doc.id)) },
+    { key: 'download', label: 'Download', onClick: () => void download([doc.id]) },
+    ...(canEdit ? [{ key: 'share', label: 'Share', onClick: () => setSharing({ type: 'file', id: doc.id, name: doc.name }) }] : []),
+    { key: 'details', label: 'Details', onClick: () => setDetails({ id: doc.id }) },
+    { key: 'comments', label: 'Comments', onClick: () => setDetails({ id: doc.id, tab: 'comments' }) },
     { type: 'divider' as const },
-    { key: 'rename', icon: <EditOutlined />, label: 'Rename', disabled: !canEdit || Boolean(doc.locked), onClick: () => { form.setFieldsValue({ name: doc.name }); setRenaming(doc); } },
-    ...(scope.record ? [] : [{ key: 'move', icon: <FolderOpenOutlined />, label: 'Move', disabled: !canEdit, onClick: () => setMoving([doc.id]) }]),
-    { key: 'star', icon: doc.starred ? <StarFilled /> : <StarOutlined />, label: doc.starred ? 'Remove star' : 'Add star', disabled: !canEdit, onClick: () => void act(() => patchDocument(doc.id, { starred: !doc.starred })) },
-    { key: 'tag', icon: <TagOutlined />, label: 'Add tag', disabled: !canEdit, onClick: () => { form.setFieldsValue({ tag: '' }); setTagging([doc.id]); } },
-    { type: 'divider' as const },
-    { key: 'trash', icon: <DeleteOutlined />, label: 'Move to trash', danger: true, disabled: !canDelete || Boolean(doc.locked), onClick: () => toTrash([doc.id]) },
+    ...(canEdit ? [
+      { key: 'rename', label: 'Rename', disabled: Boolean(doc.locked), onClick: () => { form.setFieldsValue({ name: doc.name }); setRenaming(doc); } },
+      ...(scope.record ? [] : [{ key: 'move', label: 'Move', onClick: () => setMoving({ ids: [doc.id], as: 'move' }) }, { key: 'shortcut', label: 'Add shortcut', onClick: () => setMoving({ ids: [doc.id], as: 'shortcut' }) }]),
+      ...(scope.view === 'folder' && scope.folderId && doc.folder_id !== scope.folderId ? [{ key: 'unshortcut', label: 'Remove shortcut', onClick: () => void run(() => act('set_document_shortcut', { document_id: doc.id, folder_id: scope.folderId, on: false }), 'Shortcut removed') }] : []),
+      { key: 'star', label: doc.starred ? 'Remove star' : 'Add star', onClick: () => void run(() => patchDocument(doc.id, { starred: !doc.starred })) },
+      { key: 'tag', label: 'Add tag', onClick: () => { form.setFieldsValue({ tag: '' }); setTagging([doc.id]); } },
+    ] : []),
+    ...(can('document.create') ? [{ key: 'copy', label: 'Make a copy', onClick: () => void run(() => act('copy_document', { document_id: doc.id }), 'Copy made') }] : []),
+    ...(canDelete ? [{ type: 'divider' as const }, { key: 'trash', label: 'Move to trash', danger: true, disabled: Boolean(doc.locked), onClick: () => toTrash([doc.id]) }] : []),
   ]);
   const folderMenu = (row: FolderItem): MenuProps['items'] => {
     const folder = overview.data?.folders.find((f) => f.id === row.id);
+    const mayEdit = can('document_folder.edit') && (folder?.level === 'editor' || folder?.level === 'manager');
     return [
-      { key: 'open', icon: <FolderOpenOutlined />, label: 'Open', onClick: () => openRow(row) },
-      { key: 'edit', icon: <EditOutlined />, label: 'Edit folder', disabled: !can('document_folder.edit') || !folder, onClick: () => setFolderEdit({ folder, parentId: row.parent_id }) },
-      { key: 'delete', icon: <DeleteOutlined />, label: 'Delete folder', danger: true, disabled: !can('document_folder.delete'), onClick: () => modal.confirm({
+      { key: 'open', label: 'Open', onClick: () => openRow(row) },
+      ...(mayEdit ? [
+        { key: 'share', label: 'Share', onClick: () => setSharing({ type: 'folder', id: row.id, name: row.name }) },
+        { key: 'edit', label: 'Edit folder', onClick: () => setFolderEdit({ folder, parentId: row.parent_id }) },
+        { key: 'star', label: folder?.starred ? 'Remove star' : 'Add star', onClick: () => void run(() => api(`/api/documents/folders/${row.id}`, { method: 'PATCH', json: { starred: !folder?.starred } })) },
+      ] : []),
+      ...(mayEdit && can('document_folder.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete folder', danger: true, onClick: () => modal.confirm({
         title: `Delete folder “${row.name}”?`, content: 'Only empty folders can be deleted.', okText: 'Delete folder', okButtonProps: { danger: true },
-        onOk: () => act(() => api(`/api/documents/folders/${row.id}`, { method: 'DELETE' }), 'Folder deleted.'),
-      }) },
+        onOk: () => run(() => api(`/api/documents/folders/${row.id}`, { method: 'DELETE' }), 'Folder deleted'),
+      }) }] : []),
     ];
   };
+  const menuOf = (row: BrowserRow) => (row.rowType === 'folder' ? folderMenu(row) : fileMenu(row));
+  const more = (row: BrowserRow) => <Dropdown trigger={['click']} menu={{ items: menuOf(row), className: 'dx-menu' }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`Actions for ${row.name}`} /></Dropdown>;
 
+  // Dragging a file, or the whole selection, onto a folder moves it.
+  const dragStart = (row: BrowserRow) => (e: DragEvent) => { e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(selected.includes(row.id) ? selected : [row.id])); e.dataTransfer.effectAllowed = 'move'; };
+  const folderDrop = (id: string) => ({
+    onDragOver: (e: DragEvent) => { if (e.dataTransfer.types.includes(DRAG_TYPE)) { e.preventDefault(); e.stopPropagation(); } },
+    onDrop: (e: DragEvent) => { const data = e.dataTransfer.getData(DRAG_TYPE); if (data) { e.preventDefault(); e.stopPropagation(); void moveTo(JSON.parse(data) as string[], id); } },
+  });
+  const drag = (row: BrowserRow) => (row.rowType === 'folder' ? folderDrop(row.id) : canEdit && !scope.record && !trash ? { draggable: true, onDragStart: dragStart(row) } : {});
+
+  /** Ctrl or Command adds one; Shift takes everything from the last one picked. */
+  const pick = (row: BrowserRow, e: MouseEvent) => {
+    if (row.rowType === 'folder' || !(e.metaKey || e.ctrlKey || e.shiftKey)) return false;
+    e.preventDefault(); e.stopPropagation();
+    const ids = docs.map((d) => d.id);
+    if (e.shiftKey && last.current && ids.includes(last.current)) {
+      const [a, b] = [ids.indexOf(last.current), ids.indexOf(row.id)].sort((x, y) => x - y);
+      setSelected((s) => [...new Set([...s, ...ids.slice(a, b! + 1)])]);
+    } else setSelected((s) => (s.includes(row.id) ? s.filter((x) => x !== row.id) : [...s, row.id]));
+    last.current = row.id;
+    return true;
+  };
+
+  const marks = (row: FileItem) => (
+    <>
+      {row.starred && <Icon name="star" size={12} on label="Starred" className="dx-star" />}
+      {row.sensitive && <Icon name="shield" size={12} label="Sensitive" className="dx-sensitive" />}
+      {(row.locked || row.locked_by) && <Icon name="lock" size={12} label={row.locked ? 'Kept as it was' : 'Locked by a user'} className="dx-mark" />}
+      {row.mismatch && <Icon name="warning" size={12} label="Does not match its hash" className="dx-bad" />}
+    </>
+  );
+  const snippet = (row: FileItem) => (
+    <>
+      {row.snippet && <small className="dx-snippet">{row.snippet.split(/\[\[|\]\]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</small>}
+      {!scope.record && searching && row.folder_path && <small className="dx-snippet">In {row.folder_path}</small>}
+      {(row.tags?.length ?? 0) > 0 && <span className="dx-tags">{row.tags!.map((t) => <Tag key={t} color={tagColor(t)}>{t}</Tag>)}</span>}
+    </>
+  );
   const name = (row: BrowserRow) => (row.rowType === 'folder' ? (
     <button type="button" className="dx-name" onClick={() => openRow(row)}>
       <FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span>
-      {row.restricted && <Tooltip title="Restricted to some roles or users"><LockOutlined className="dx-mark" /></Tooltip>}
+      {row.restricted ? <Icon name="lock" size={12} label="Limited" className="dx-mark" /> : row.shared ? <Icon name="group" size={12} label="Shared" className="dx-mark" /> : null}
+      <small className="dx-count">{count(row.count, 'document')}</small>
     </button>
   ) : (
     <div className="dx-name-cell">
-      <button type="button" className="dx-name" onClick={() => openRow(row)}>
-        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>
-        {row.starred && <StarFilled className="dx-mark dx-star" aria-label="Starred" />}
-        {row.sensitive && <Tooltip title="Sensitive: a reason is required to open and is recorded"><SafetyOutlined className="dx-mark dx-sensitive" /></Tooltip>}
-        {row.locked && <Tooltip title={row.lock_reason ?? 'Locked'}><LockOutlined className="dx-mark" /></Tooltip>}
-        {row.version > 1 && <span className="dx-version">v{row.version}</span>}
+      <button type="button" className="dx-name" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
+        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}
       </button>
-      {row.snippet && <Typography.Text type="secondary" className="dx-snippet">{row.snippet.split(/\[\[|\]\]/).map((part, i) => (i % 2 ? <mark key={i}>{part}</mark> : part))}</Typography.Text>}
-      {!scope.record && searching && row.folder_path && <Typography.Text type="secondary" className="dx-snippet">In {row.folder_path}</Typography.Text>}
+      {snippet(row)}
     </div>
   ));
 
+  const sorted = (key: string) => ({ key, sorter: true, sortOrder: sort.key === key ? (sort.dir === 'asc' ? 'ascend' as const : 'descend' as const) : null });
+  const file = (draw: (d: FileItem) => ReactNode) => (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? draw(row) : null);
   const columns: ColumnsType<BrowserRow> = [
-    { title: 'Name', key: 'name', sorter: true, sortOrder: sort.key === 'name' ? (sort.dir === 'asc' ? 'ascend' : 'descend') : null, render: (_, row) => name(row) },
-    { title: 'Category', key: 'category', width: 170, sorter: true, sortOrder: sort.key === 'category' ? (sort.dir === 'asc' ? 'ascend' : 'descend') : null, responsive: ['md'],
-      render: (_, row) => (row.rowType === 'file' && row.category ? <Tag color={option('document_category', row.category)?.color ?? 'default'} variant="filled">{option('document_category', row.category)?.label ?? row.category}</Tag> : row.rowType === 'folder' ? <Typography.Text type="secondary">{row.count} {row.count === 1 ? 'document' : 'documents'}</Typography.Text> : null) },
-    ...(compact || scope.record?.object === 'member' ? [] : [{ title: 'Member', key: 'member', width: 190, responsive: ['lg' as const], render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' && row.member_id ? <Link to={`/o/member/${row.member_id}`}>{row.member_name ?? 'Member'}</Link> : null) }]),
-    ...(compact ? [] : [{ title: 'Owner', key: 'owner_id', width: 160, responsive: ['xl' as const], render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? personName(row.owner_id ?? row.created_by) : null) }]),
-    { title: trash ? 'Date deleted' : 'Date modified', key: 'updated_at', width: 150, sorter: !trash, sortOrder: sort.key === 'updated_at' ? (sort.dir === 'asc' ? 'ascend' : 'descend') : null, responsive: ['sm'],
-      render: (_, row) => (row.rowType === 'file' ? <Tooltip title={formatDateTime(trash ? row.deleted_at : row.updated_at)}>{formatDate(trash ? row.deleted_at : row.updated_at)}</Tooltip> : null) },
-    { title: 'Size', key: 'size', width: 100, align: 'right', sorter: true, sortOrder: sort.key === 'size' ? (sort.dir === 'asc' ? 'ascend' : 'descend') : null, responsive: ['md'],
-      render: (_, row) => (row.rowType === 'file' ? <Tooltip title={fileTypeLabel(row)}>{formatBytes(row.size)}</Tooltip> : null) },
-    { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right',
-      render: (_, row) => <Dropdown trigger={['click']} menu={{ items: row.rowType === 'folder' ? folderMenu(row) : fileMenu(row) }}><Button type="text" size="small" icon={<MoreOutlined />} aria-label={`Actions for ${row.name}`} /></Dropdown> },
+    { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
+    ...(compact ? [
+      { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
+      { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
+    ] : []),
+    { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
+    ...(compact ? [{ title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }, { title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
+      { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
+      { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
+      { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
+    ]),
+    ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
+    { title: 'Size', ...sorted('size'), width: 90, responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
+    { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 
   const onTable = (pagination: TablePaginationConfig, _f: unknown, sorter: SorterResult<BrowserRow> | SorterResult<BrowserRow>[]) => {
@@ -194,75 +276,144 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     else if (s && !s.order) setSort({ key: 'updated_at', dir: 'desc' });
     setPage(pagination.current ?? 1); setPageSize(pagination.pageSize ?? pageSize);
   };
-  const applySearch = (value: string) => { setFilters((f) => ({ ...f, q: value.trim() || undefined })); setPage(1); };
-  const empty = EMPTY[scope.view];
+  const set = (patch: Filters) => { setFilters((f) => ({ ...f, ...patch })); setPage(1); setSelected([]); };
+  const categoryOptions = (picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  const chips: Array<[keyof Filters, string]> = [
+    ...(filters.type ? [['type', TYPES.find((t) => t.value === filters.type)!.label] as [keyof Filters, string]] : []),
+    ...(filters.category ? [['category', option('document_category', filters.category)?.label ?? filters.category] as [keyof Filters, string]] : []),
+    ...(filters.owner ? [['owner', `Owner: ${personName(filters.owner)}`] as [keyof Filters, string]] : []),
+    ...(filters.member ? [['member', 'One member'] as [keyof Filters, string]] : []),
+    ...(filters.kind ? [['kind', option('document_kind', filters.kind)?.label ?? filters.kind] as [keyof Filters, string]] : []),
+    ...(filters.signature ? [['signature', SIGNATURES.find((s) => s.value === filters.signature)!.label] as [keyof Filters, string]] : []),
+    ...(filters.from ? [['from', `From ${formatDate(filters.from)}`] as [keyof Filters, string]] : []),
+    ...(filters.to ? [['to', `To ${formatDate(filters.to)}`] as [keyof Filters, string]] : []),
+  ];
+  const filterForm = (
+    <div className="dx-filters">
+      <label>Type<Select allowClear value={filters.type} onChange={(type) => set({ type })} options={TYPES} placeholder="Any" /></label>
+      <label>Category<Select allowClear value={filters.category} onChange={(category) => set({ category })} options={categoryOptions} placeholder="Any" showSearch={{ optionFilterProp: 'label' }} /></label>
+      <label>Owner<UserInput value={filters.owner} onChange={(v) => set({ owner: (v as string | null) ?? undefined })} placeholder="Anyone" /></label>
+      {!scope.record && can('member.view') && <label>Member<LookupInput object="member" value={filters.member} onChange={(v) => set({ member: v ?? undefined })} placeholder="Search members" /></label>}
+      {compact && <label>Kind<Select allowClear value={filters.kind} onChange={(kind) => set({ kind })} options={(picklist('document_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} placeholder="Any" /></label>}
+      <label>Signature<Select allowClear value={filters.signature} onChange={(signature) => set({ signature })} options={SIGNATURES} placeholder="Any" /></label>
+      <label>Modified from<DateInput value={filters.from} onChange={(v) => set({ from: v || undefined })} /></label>
+      <label>Modified to<DateInput value={filters.to} onChange={(v) => set({ to: v || undefined })} /></label>
+    </div>
+  );
+  const empty = list.error ? <Nothing title={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Try again</Button>} /> : <Nothing title={emptyText ?? (searching ? 'No documents found' : EMPTY[scope.view])} />;
+  const total = list.data?.total ?? 0;
+  const newItems: MenuProps['items'] = [
+    ...(!scope.record && scope.view === 'folder' && can('document_folder.create') ? [{ key: 'folder', label: 'New folder', onClick: () => setFolderEdit({ parentId: scope.folderId ?? null }) }] : []),
+    ...(!scope.record ? [{ key: 'updir', label: 'Upload folder', onClick: () => folderInput.current?.click() }] : []),
+    { key: 'scan', label: 'Scan with camera', onClick: () => setScanning(true) },
+    ...(scope.record && can('document_template.view') ? [{ key: 'template', label: 'Create from template', onClick: () => setCreating(true) }] : []),
+    ...(scope.record && canEdit ? [{ key: 'attach', label: 'Link existing document', onClick: () => { setAttachId(null); setAttach(true); } }] : []),
+  ];
 
   return (
-    <div className={`dx-browser${over ? ' is-over' : ''}${compact ? ' is-compact' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }} onDrop={drop}>
+    <div className={`dx-browser${over ? ' is-over' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
+      onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
       <div className="dx-toolbar">
-        <Input.Search className="dx-search" allowClear placeholder="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) applySearch(''); }} onSearch={applySearch} aria-label="Search documents" />
-        {!compact && (
-          <>
-            <Select className="dx-filter" allowClear placeholder="Category" value={filters.category} onChange={(category) => { setFilters((f) => ({ ...f, category })); setPage(1); }} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Category" />
-            <Select className="dx-filter" allowClear placeholder="File type" value={filters.type} onChange={(type) => { setFilters((f) => ({ ...f, type })); setPage(1); }} options={TYPES} aria-label="File type" />
-          </>
-        )}
+        <Input.Search className="dx-search" allowClear placeholder="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onSearch={(v) => set({ q: v.trim() || undefined })} aria-label="Search documents" />
+        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button icon={<Icon name="filter" />}>Filter</Button></Popover>
         <span className="dx-toolbar-end">
           {toolbarExtra}
-          {scope.record && canEdit && <Button icon={<LinkOutlined />} onClick={() => { setAttachId(null); setAttach(true); }}>Link existing document</Button>}
-          {!scope.record && scope.view === 'folder' && can('document_folder.create') && <Button icon={<FolderAddOutlined />} onClick={() => setFolderEdit({ parentId: scope.folderId ?? null })}>New folder</Button>}
+          <Segmented aria-label="View" value={layout} onChange={(v) => { setLayout(v as 'list' | 'grid'); localStorage.setItem(VIEW_KEY, String(v)); }} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />
           {canUpload && (
-            <Space.Compact>
-              <Button type="primary" icon={<UploadOutlined />} onClick={() => fileInput.current?.click()}>Upload document</Button>
-              {!scope.record && <Dropdown trigger={['click']} menu={{ items: [{ key: 'files', label: 'Upload documents', onClick: () => fileInput.current?.click() }, { key: 'folder', label: 'Upload folder', onClick: () => folderInput.current?.click() }] }}><Button type="primary" icon={<MoreOutlined />} aria-label="More upload options" /></Dropdown>}
-            </Space.Compact>
+            <>
+              <Dropdown trigger={['click']} menu={{ items: newItems }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
+              <Button type="primary" icon={<Icon name="upload" />} onClick={() => fileInput.current?.click()}>Upload</Button>
+            </>
           )}
         </span>
         <input ref={fileInput} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
         <input ref={folderInput} type="file" multiple hidden aria-hidden tabIndex={-1} {...{ webkitdirectory: '' }} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
       </div>
+      {chips.length > 0 && <div className="dx-chips">{chips.map(([key, label]) => <Tag key={key} closable onClose={() => set({ [key]: undefined })}>{label}</Tag>)}<Button type="link" size="small" onClick={() => set({ type: undefined, kind: undefined, category: undefined, owner: undefined, member: undefined, signature: undefined, from: undefined, to: undefined })}>Clear</Button></div>}
 
       {selected.length > 0 && (
         <div className="dx-bulk" role="toolbar" aria-label="Actions for selected documents">
-          <Typography.Text strong>{selected.length} selected</Typography.Text>
-          {trash ? <Button size="small" icon={<RollbackOutlined />} loading={busy} onClick={() => void bulk(selected, { action: 'restore' }, (n) => many(n, 'Restored.', '{n} documents restored.'))}>Restore</Button> : (
+          <b>{selected.length} selected</b>
+          {trash ? (
             <>
-              <Button size="small" icon={<DownloadOutlined />} onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>
-              {!scope.record && canEdit && <Button size="small" icon={<FolderOpenOutlined />} onClick={() => setMoving(selected)}>Move</Button>}
-              {canEdit && <Button size="small" icon={<TagOutlined />} onClick={() => { form.setFieldsValue({ tag: '' }); setTagging(selected); }}>Add tag</Button>}
-              {canEdit && <Select size="small" className="dx-bulk-category" placeholder="Set category" value={null} onChange={(category: string | null) => void bulk(selected, { action: 'category', category }, (n) => many(n, 'Category set.', 'Category set on {n} documents.'))} options={(picklist('document_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Set category" />}
-              {canEdit && <Button size="small" icon={<StarOutlined />} onClick={() => void bulk(selected, { action: picked.every((d) => d.starred) ? 'unstar' : 'star' }, () => 'Stars updated.')}>{picked.every((d) => d.starred) ? 'Remove star' : 'Star'}</Button>}
-              {canDelete && <Button size="small" danger icon={<DeleteOutlined />} onClick={() => toTrash(selected)}>Move to trash</Button>}
+              <Button size="small" loading={busy} onClick={() => void bulk(selected, { action: 'restore' }, 'Restored')}>Restore</Button>
+              {can('document.purge') && <Button size="small" danger onClick={() => purge(selected)}>Delete permanently</Button>}
+            </>
+          ) : (
+            <>
+              <Button size="small" onClick={() => void download(selected)}>Download{selected.length > 1 ? ' as zip' : ''}</Button>
+              {!scope.record && canEdit && <Button size="small" onClick={() => setMoving({ ids: selected, as: 'move' })}>Move</Button>}
+              {canEdit && selected.length === 1 && picked[0] && <Button size="small" onClick={() => setSharing({ type: 'file', id: picked[0]!.id, name: picked[0]!.name })}>Share</Button>}
+              {canEdit && <Button size="small" onClick={() => { form.setFieldsValue({ tag: '' }); setTagging(selected); }}>Add tag</Button>}
+              {can('document.create') && selected.length > 1 && <Button size="small" onClick={() => { form.setFieldsValue({ name: 'Combined' }); setCombining(selected); }}>Combine into PDF</Button>}
+              {canEdit && <Button size="small" onClick={() => void bulk(selected, { action: picked.every((d) => d.starred) ? 'unstar' : 'star' }, 'Stars updated')}>{picked.every((d) => d.starred) ? 'Remove star' : 'Add star'}</Button>}
+              {canDelete && <Button size="small" danger onClick={() => toTrash(selected)}>Move to trash</Button>}
             </>
           )}
-          <Button size="small" type="link" onClick={() => setSelected([])}>Clear</Button>
+          <Button size="small" type="link" onClick={() => setSelected([])}>Clear selection</Button>
         </div>
       )}
 
-      <DataTable<BrowserRow> opens={{ run: openRow }}
-        className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading || (list.isFetching && !rows.length)}
-        onChange={onTable} showSorterTooltip={false}
-        rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
-        pagination={(list.data?.total ?? 0) > pageSize || page > 1 ? { current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (total) => `${total} ${total === 1 ? 'document' : 'documents'} · ${formatBytes(list.data?.totalSize)}` } : false}
-        locale={{ emptyText: list.error ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={errorText(list.error)} /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={emptyText ?? (searching ? EMPTY.all : empty)} /> }}
-      />
-      {over && <div className="dx-drop" aria-hidden><UploadOutlined /> Drop to upload to {target.label}</div>}
+      {layout === 'list' ? (
+        <RowMenus.Provider value={(key) => { const row = rows.find((r) => r.id === key); return row ? menuOf(row) ?? null : null; }}>
+          <DataTable<BrowserRow> opens={{ run: openRow }} cards={['Category', trash ? 'Date deleted' : 'Date modified']}
+            className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading}
+            components={{ body: { row: MenuRow } }} onRow={(row) => drag(row)}
+            onChange={onTable} showSorterTooltip={false}
+            rowSelection={phone ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}
+            pagination={total > pageSize || page > 1 ? { current: page, pageSize, total, showSizeChanger: !compact, pageSizeOptions: [20, 50, 100, 200], showTotal: (n) => `${count(n, 'document')} · ${formatBytes(list.data?.totalSize)}` } : false}
+            locale={{ emptyText: empty }}
+          />
+        </RowMenus.Provider>
+      ) : !rows.length ? (list.isLoading ? <ul className="dx-grid is-loading" aria-hidden><li /><li /><li /></ul> : empty) : (
+        <>
+          <ul className="dx-grid">
+            {rows.map((row) => (
+              <Dropdown key={row.id} trigger={['contextMenu']} menu={{ items: menuOf(row) }}>
+                <li className={`${row.rowType === 'folder' ? 'is-folder' : ''}${selected.includes(row.id) ? ' is-picked' : ''}`} {...drag(row)}>
+                  <button type="button" className="dx-card" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
+                    {row.rowType === 'folder' ? <><FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span></> : <><Thumb doc={row} /><span className="dx-name-text">{row.name}</span></>}
+                  </button>
+                  <span className="dx-card-foot">
+                    {row.rowType === 'file' ? <><Checkbox checked={selected.includes(row.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, row.id] : s.filter((x) => x !== row.id)))} aria-label={`Select ${row.name}`} />{marks(row)}<small>{formatDate(row.updated_at)}</small></> : <small>{count(row.count, 'document')}</small>}
+                    {more(row)}
+                  </span>
+                </li>
+              </Dropdown>
+            ))}
+          </ul>
+          {total > pageSize && <div className="dx-row-end"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)}>Next</Button></div>}
+        </>
+      )}
+      {over && <div className="dx-drop" aria-hidden><Icon name="upload" /> Drop to upload to {target.label}</div>}
 
-      {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails(doc.id); }} />}
-      {details && <Details id={details} onClose={() => setDetails(null)} folders={overview.data?.folders ?? []} recordScope={scope.record} />}
-      {moving && <MoveDialog folders={overview.data?.folders ?? []} count={moving.length} current={scope.folderId ?? null} onCancel={() => setMoving(null)} onMove={async (folderId) => { if (await bulk(moving, { action: 'move', folder_id: folderId }, (n) => many(n, 'Moved.', '{n} documents moved.'))) setMoving(null); }} />}
-      {folderEdit && <FolderDialog folder={folderEdit.folder} parentId={folderEdit.parentId} roles={overview.data?.roles ?? []} onClose={() => setFolderEdit(null)} onSaved={() => { setFolderEdit(null); void refresh(); }} />}
+      {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails({ id: doc.id }); }} />}
+      {details && <Details key={details.id} id={details.id} initialTab={details.tab} onClose={() => setDetails(null)} onMade={(made) => setDetails({ id: made })} folders={overview.data?.folders ?? []} recordScope={scope.record} />}
+      {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} />}
+      {creating && scope.record && <CreateDocument record={scope.record} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
+      {scanning && <ScanDialog target={target} onClose={() => setScanning(false)} />}
+      {moving && <MoveDialog folders={overview.data?.folders ?? []} count={moving.ids.length} current={scope.folderId ?? null} title={moving.as === 'shortcut' ? 'Add shortcut' : undefined} ok={moving.as === 'shortcut' ? 'Add shortcut' : 'Move'} onCancel={() => setMoving(null)}
+        onMove={async (folderId) => {
+          if (moving.as === 'move') { if (await moveTo(moving.ids, folderId)) setMoving(null); return; }
+          if (!folderId) { void message.error('Choose a folder.'); return; }
+          if (await run(() => act('set_document_shortcut', { document_id: moving.ids[0], folder_id: folderId, on: true }), 'Shortcut added')) setMoving(null);
+        }} />}
+      {folderEdit && <FolderDialog folder={folderEdit.folder} parentId={folderEdit.parentId} onClose={() => setFolderEdit(null)} onSaved={() => { setFolderEdit(null); void refresh(); }} />}
 
-      <Modal open={Boolean(renaming)} title="Rename" okText="Rename" confirmLoading={busy} onCancel={() => setRenaming(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await act(() => patchDocument(renaming!.id, { name: next.trim() }), 'Renamed.')) setRenaming(null); })}>
+      <Modal open={Boolean(renaming)} title="Rename" okText="Rename" confirmLoading={busy} onCancel={() => setRenaming(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => patchDocument(renaming!.id, { name: next.trim() }), 'Renamed')) setRenaming(null); })}>
         <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={200} autoFocus /></Form.Item></Form>
       </Modal>
-      <Modal open={Boolean(tagging)} title={many(tagging?.length ?? 1, 'Add tag', 'Add tag to {n} documents')} okText="Add tag" confirmLoading={busy} onCancel={() => setTagging(null)} destroyOnHidden onOk={() => void form.validateFields(['tag']).then(async ({ tag }) => { if (await bulk(tagging!, { action: 'tag', tag: tag.trim() }, (n) => many(n, 'Tag added.', 'Tag added to {n} documents.'))) setTagging(null); })}>
+      <Modal open={Boolean(combining)} title="Combine into PDF" okText="Combine" confirmLoading={busy} onCancel={() => setCombining(null)} destroyOnHidden onOk={() => void form.validateFields(['name']).then(async ({ name: next }) => { if (await run(() => act('combine_documents', { document_ids: combining, name: next.trim() }), 'Combined')) { setCombining(null); setSelected([]); } })}>
+        <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} autoFocus /></Form.Item></Form>
+        <ol className="dx-order">{(combining ?? []).map((id) => <li key={id}>{docs.find((d) => d.id === id)?.name}</li>)}</ol>
+      </Modal>
+      <Modal open={Boolean(tagging)} title={(tagging?.length ?? 1) === 1 ? 'Add tag' : `Add tag to ${tagging!.length} documents`} okText="Add tag" confirmLoading={busy} onCancel={() => setTagging(null)} destroyOnHidden onOk={() => void form.validateFields(['tag']).then(async ({ tag }) => { if (await bulk(tagging!, { action: 'tag', tag: tag.trim() }, 'Tag added')) setTagging(null); })}>
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="tag" label="Tag" rules={[{ required: true, whitespace: true, message: 'Tag is required.' }]} extra={overview.data?.tags.length ? `Existing tags: ${overview.data.tags.slice(0, 12).map((t) => t.tag).join(', ')}` : undefined}><Input maxLength={40} autoFocus /></Form.Item>
         </Form>
       </Modal>
       <Modal open={attach} title="Link existing document" okText="Link" okButtonProps={{ disabled: !attachId }} confirmLoading={busy} onCancel={() => setAttach(false)} destroyOnHidden
-        onOk={() => void act(() => api(`/api/documents/${attachId}/links`, { json: { object: scope.record!.object, record_id: scope.record!.id } }), 'Linked.').then((ok) => { if (ok) setAttach(false); })}>
+        onOk={() => void run(() => api(`/api/documents/${attachId}/links`, { json: { object: scope.record!.object, record_id: scope.record!.id } }), 'Linked').then((ok) => { if (ok) setAttach(false); })}>
         <LookupInput object="document" value={attachId ?? undefined} onChange={(value) => setAttachId(value ?? null)} placeholder="Search documents" />
       </Modal>
       {reasonDialog}

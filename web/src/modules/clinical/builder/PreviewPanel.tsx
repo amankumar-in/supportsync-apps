@@ -1,7 +1,7 @@
 // Live preview of the working copy at phone, tablet and desktop widths, and test mode: fill it in and watch
 // what shows, the scores, the alerts and the tasks that would be created.
-import { DesktopOutlined, MobileOutlined, ReloadOutlined, TabletOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, InputNumber, Progress, Segmented, Select, Steps, Switch, Tag, Typography } from 'antd';
+import { Nothing, Notice, Section, Status } from '../../../ui/Page';
+import { App, Button, InputNumber, Progress, Segmented, Select, Switch, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { LookupInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useToday } from '../api';
@@ -46,26 +46,26 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
     <div className="clb-preview">
       <div className="clb-preview-main">
         <div className="cl-toolbar">
-          <Segmented aria-label="Screen size" value={width} onChange={(v) => setWidth(v as Width)} options={[{ value: 'phone', icon: <MobileOutlined />, label: 'Phone' }, { value: 'tablet', icon: <TabletOutlined />, label: 'Tablet' }, { value: 'desktop', icon: <DesktopOutlined />, label: 'Desktop' }]} />
+          <Segmented aria-label="Screen size" value={width} onChange={(v) => setWidth(v as Width)} options={[{ value: 'phone', label: 'Phone' }, { value: 'tablet', label: 'Tablet' }, { value: 'desktop', label: 'Desktop' }]} />
           {hasSpanish(def) && <Segmented aria-label="Language" value={lang} onChange={(v) => { setLang(v as Lang); setServer(null); }} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} />}
           <label className="clb-switch"><Switch size="small" checked={paged} onChange={setPaged} /> One page at a time</label>
-          <Button icon={<ReloadOutlined />} onClick={reset}>Start over</Button>
+          <Button onClick={reset}>Start over</Button>
         </div>
         <div className={`clb-device clb-device-${width}`}>
           <div className="clb-device-screen">
-            {fieldCount === 0 ? <Typography.Text type="secondary">No questions</Typography.Text> : (
+            {fieldCount === 0 ? <Nothing title="No questions" /> : (
               <>
                 <Typography.Title level={4} className="clb-device-title">{tr(def.title, lang)}</Typography.Title>
                 {def.instructions && <Typography.Paragraph type="secondary">{tr(def.instructions, lang)}</Typography.Paragraph>}
                 {paged && reachable.length > 1 && <Progress percent={Math.round(((Math.min(pageIndex, reachable.length - 1) + 1) / reachable.length) * 100)} showInfo={false} size="small" aria-label="Page progress" />}
                 {evaluation?.stop
-                  ? <Alert type="error" showIcon title="Form stopped" description={evaluation.stop.message} />
+                  ? <Notice of={[{ tone: 'bad', title: 'Form stopped', why: evaluation.stop.message }]} />
                   : <FormRenderer def={def} answers={answers} onChange={change} evaluation={evaluation} lang={lang} showErrors={showErrors} pageKey={paged ? page?.key : undefined} touch={width !== 'desktop'} idPrefix="clbprev" staffNotes />}
                 {paged && reachable.length > 1 && !evaluation?.stop && (
                   <div className="clb-device-nav">
                     <Button disabled={pageIndex === 0} onClick={() => setPageIndex((i) => Math.max(0, i - 1))}>Back</Button>
                     <span className="cl-muted">Page {Math.min(pageIndex, reachable.length - 1) + 1} of {reachable.length}</span>
-                    <Button type="primary" disabled={pageIndex >= reachable.length - 1} onClick={() => setPageIndex((i) => i + 1)}>Next</Button>
+                    <Button disabled={pageIndex >= reachable.length - 1} onClick={() => setPageIndex((i) => i + 1)}>Next</Button>
                   </div>
                 )}
               </>
@@ -74,7 +74,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
         </div>
       </div>
       <aside className="clb-preview-side" aria-label="Test results">
-        <Card size="small" className="cl-card" title="Test results" extra={<Tag color={evaluation?.complete ? 'green' : 'default'} variant="outlined">{evaluation?.complete ? 'Complete' : 'Incomplete'}</Tag>}>
+        <Section title="Test results" extra={<Status tone={evaluation?.complete ? 'good' : 'none'}>{evaluation?.complete ? 'Complete' : 'Incomplete'}</Status>}>
           <div className="cl-stack-sm">
             <div><Typography.Text type="secondary">Answered</Typography.Text><Progress percent={evaluation?.progress.percent ?? 0} size="small" format={() => `${evaluation?.progress.answered ?? 0} of ${evaluation?.progress.total ?? 0}`} /></div>
             {Object.keys(evaluation?.scores ?? {}).length > 0 && (
@@ -83,7 +83,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
                 {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="cl-small">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} lang={lang} /></div>)}
               </div>
             )}
-            {evaluation?.stop && <Alert type="error" showIcon title={`Stopped early (${evaluation.stop.outcome})`} description={evaluation.stop.task ? `Task: ${text(evaluation.stop.task.subject)}` : 'No score'} />}
+            {evaluation?.stop && <p>Stopped early ({evaluation.stop.outcome}). {evaluation.stop.task ? `Task: ${text(evaluation.stop.task.subject)}` : 'No score'}</p>}
             <div className="cl-stack-sm">
               <Typography.Text strong>Alerts</Typography.Text>
               {(evaluation?.alerts ?? []).length === 0 && <Typography.Text type="secondary">No alerts</Typography.Text>}
@@ -104,11 +104,11 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
                   {errors.length > 12 && <li className="cl-muted">{errors.length - 12} more</li>}
                 </ul>
               )}
-              {(evaluation?.warnings ?? []).map((w, i) => <Alert key={i} type="warning" showIcon title={w.message} />)}
+              {(evaluation?.warnings ?? []).map((w, i) => <p key={i} className="cl-ff-warn">{w.message}</p>)}
             </div>
           </div>
-        </Card>
-        <Card size="small" className="cl-card" title="Test member facts">
+        </Section>
+        <Section title="Test member facts">
           <div className="cl-stack-sm">
             <div className="clb-grid2">
               <label className="clb-row"><span className="clb-row-label">Age</span><InputNumber className="clb-points" min={0} max={120} value={age} onChange={(v) => { setAge(v); setServer(null); }} /></label>
@@ -118,16 +118,11 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
               <>
                 <LookupInput object="member" value={memberId ?? undefined} onChange={(v) => { setMemberId(v); setServer(null); }} placeholder="Member" />
                 <Button loading={checking} onClick={() => void askServer()}>Run server check</Button>
-                {server && <Tag color="blue" variant="outlined">Server result</Tag>}
+                {server && <Status tone="info">Server result</Status>}
               </>
             )}
           </div>
-        </Card>
-        {reachable.length > 1 && (
-          <Card size="small" className="cl-card" title="Pages">
-            <Steps orientation="vertical" size="small" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} items={def.pages.map((p, i) => { const state = evaluation?.pages.find((x) => x.key === p.key); return { title: text(p.title) || `Page ${i + 1}`, content: state?.reachable === false ? 'Skipped' : undefined, disabled: state?.reachable === false }; }).filter((s) => !s.disabled)} />
-          </Card>
-        )}
+        </Section>
       </aside>
     </div>
   );

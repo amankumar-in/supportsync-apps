@@ -113,7 +113,7 @@ export function StepsSent({ work, canEdit, today, onAck, onDecision }: { work: F
               {waiting && canEdit && (
                 <div className="bl-row">
                   {!s.acknowledged_on && <Button size="small" onClick={() => onAck(s)}>Record acknowledgment</Button>}
-                  <Button size="small" type="primary" onClick={() => onDecision(s)}>Record decision</Button>
+                  <Button size="small" onClick={() => onDecision(s)}>Record decision</Button>
                 </div>
               )}
             </div>

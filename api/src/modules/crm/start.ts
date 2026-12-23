@@ -9,7 +9,7 @@ export async function prepareCrm(): Promise<void> {
   // The result of leads and opportunities from before it was kept. Agencies could not add closing stages then.
   await query(`update o_lead set result = case when status = 'converted' then 'won' when status in ('unqualified', 'lost') then 'lost' else 'open' end where result is null`);
   await query(`update o_opportunity set result = case when stage in ('won', 'lost') then stage else 'open' end where result is null`);
-  await query(`update o_lead set closed_on = updated_at::date where closed_on is null and result = 'lost'`);
+  await query(`update o_lead set closed_on = agency_day(agency_id, updated_at) where closed_on is null and result = 'lost'`);
   // Contacts from before contact types: everyone the CRM kept until then was there for work.
   await query(`update o_contact set type = 'professional' where type is null`);
   // Opportunities from before a stage had a probability and a forecast category: what their stage says, the agency's own list first.
@@ -21,6 +21,4 @@ export async function prepareCrm(): Promise<void> {
   for (const l of await query<{ id: string; agency_id: string; type: string; settings: Record<string, unknown> }>(`select l.id, l.agency_id, l.type, a.settings from o_lead l join agency a on a.id = l.agency_id where l.score is null and l.result = 'open' and l.deleted_at is null`)) if (scoringOf(l.settings)[l.type === 'partner' ? 'partner' : 'member'].on) await refreshScore(l.agency_id, l.id);
   // The first starter rule put the person's name in a task, and a task's subject goes into notifications.
   await query(`update auto_rule set body = replace(body::text, 'Call {{first_name}} {{last_name}}', 'Call lead {{number}}')::jsonb where seed_key = 'lead_website_round_robin' and body::text like '%Call {{first_name}} {{last_name}}%'`);
-  // Messages of rules from before rules could send. They are old news by now.
-  await query(`update wf_message_queue set status = 'cancelled', hold_reason = 'Prepared before rules could send. It was never sent.' where status = 'queued' and outbox_id is null`);
 }

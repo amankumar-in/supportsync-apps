@@ -15,6 +15,8 @@ import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
+import { useMemberHistory } from '../eligibility/data';
+import { coverageIsCurrent } from '../eligibility/shared';
 import { CareGaps } from '../quality/CareGaps';
 import { AuthorizationCard } from './AuthorizationCard';
 import { useCase, type Overview } from './case';
@@ -37,6 +39,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false);
   const q = useCase(member.id);
+  const history = useMemberHistory(member.id);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
@@ -49,6 +52,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.'); } finally { setBusy(false); }
   };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
+  // A fact stands once: the task that leads the page is not listed again, and a coverage that the notice over the page already reports is not repeated as a hold.
+  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
+  const banner = (history.data?.coverage ?? []).some((c) => coverageIsCurrent(c, d.today)) || (history.data !== undefined && member.status === 'active');
+  const holds = d.holds.filter((h) => !(banner && !d.coverage && h.kind === 'Coverage'));
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
   const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title));
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
@@ -74,17 +81,17 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', due(ep.care_plan_due)],
       ]} />
       <Section title="Upcoming" extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
-        {steps.length + d.tasks.rows.length === 0 ? <p className="dy-none">No open tasks</p> : (
+        {steps.length + tasks.length === 0 ? <p className="dy-none">{d.tasks.rows.length ? 'No other open tasks' : 'No open tasks'}</p> : (
           <ul className="dy-list">
             {steps.map((s) => <li key={s.title} className="dy-line dy-task"><span className="dy-what"><span>{s.title}</span><small>Workflow step{s.owner_id ? `, ${personName(s.owner_id)}` : ''}</small></span><span className="dy-end">{s.due_date && <span className="dy-date">{day(s.due_date)}</span>}</span></li>)}
-            {d.tasks.rows.map((t) => <li key={t.id} className="dy-line dy-task"><span className="dy-what"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><small>{t.assignee_id ? personName(t.assignee_id) : 'Unassigned'}</small></span><span className="dy-end">{!t.due_date ? <span className="dy-date">No due date</span> : t.due_date < d.today ? <Status tone="bad">Due {day(t.due_date)}</Status> : <span className="dy-date">{t.due_date === d.today ? 'Today' : day(t.due_date)}</span>}</span></li>)}
+            {tasks.map((t) => <li key={t.id} className="dy-line dy-task"><span className="dy-what"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><small>{t.assignee_id ? personName(t.assignee_id) : 'Unassigned'}</small></span><span className="dy-end">{!t.due_date ? <span className="dy-date">No due date</span> : t.due_date < d.today ? <Status tone="bad">Due {day(t.due_date)}</Status> : <span className="dy-date">{t.due_date === d.today ? 'Today' : day(t.due_date)}</span>}</span></li>)}
           </ul>
         )}
         {d.tasks.total > 3 && <Link className="dy-more" to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
       </Section>
-      {d.holds.length > 0 && (
-        <Section title="Holds" count={d.holds.length}>
-          <ul className="dy-list">{d.holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
+      {holds.length > 0 && (
+        <Section title="Holds" count={holds.length}>
+          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap"><span>{h.reason}</span><small>{h.kind}</small></span><span className="dy-end">{h.link && <Link to={h.link}><Button size="small">Open</Button></Link>}</span></li>)}</ul>
         </Section>
       )}
       <Section title="Recent contacts">
@@ -97,15 +104,13 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Section>
       <CareGaps memberId={String(member.id)} />
       <Folds>
-        <Fold title="Coverage" summary={d.coverage ? `${d.coverage.payer ?? 'Coverage'}, ${d.coverage.active ? 'active' : 'not active'}, checked ${formatDate(d.coverage.run_at)}` : 'Not checked'}>
-          {d.coverage && <p><Status tone={d.coverage.active ? 'good' : 'bad'}>{d.coverage.active ? 'Active' : 'Not active'}</Status> Checked {formatDate(d.coverage.run_at)}{d.coverage.payer ? ` with ${d.coverage.payer}` : ''}</p>}
-          <Link to={`/o/member/${member.id}?tab=coverage`}>Open coverage</Link>
-        </Fold>
+        {(!can('authorization.view') || (!service && !outreach)) && (
         <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}` : ''}` : 'No ECM services authorization'}>
           {service && <p><Link to={`/o/authorization/${service.id}`}>ECM services</Link> <Status tone={authTone(service.status)}>{label('auth_status', service.status)}</Status> {service.start_date ? `${formatDate(service.start_date)} to ${formatDate(service.end_date)}` : 'No dates'}{service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}{service.plan_reference ? `, ${service.plan_reference}` : ''}</p>}
           {outreach && <p><Link to={`/o/authorization/${outreach.id}`}>Outreach</Link> <Status tone={authTone(outreach.status)}>{label('auth_status', outreach.status)}</Status> Until {formatDate(outreach.end_date)}{outreach.plan_reference ? `, ${outreach.plan_reference}` : ''}</p>}
           {!service && !outreach && <p>No authorization on file.</p>}
         </Fold>
+        )}
         <Fold title="Consent" summary={`${ascmi ? `ASCMI ${label('consent_status', ascmi.status).toLowerCase()}` : 'No ASCMI consent on file'}, ${d.consent.releases} ${d.consent.releases === 1 ? 'release' : 'releases'} of information`}>
           {ascmi && <p>ASCMI <Status tone={['active', 'expiring'].includes(ascmi.status) ? 'good' : ascmi.status === 'declined' ? 'warn' : 'none'}>{label('consent_status', ascmi.status)}</Status>{ascmi.signed_on ? ` Signed ${formatDate(ascmi.signed_on)}` : ''}{ascmi.expires_on ? `, expires ${formatDate(ascmi.expires_on)}` : ''}</p>}
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>

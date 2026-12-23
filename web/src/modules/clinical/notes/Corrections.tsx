@@ -1,18 +1,18 @@
 // Correct a signed note, or take one out of the chart that should not be there. Precedent: Epic's note revision and "entered in error".
 import { Alert, App, Button, Dropdown, Form, Input, Modal } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDateTime } from '../../../lib/format';
 import { act } from '../../cards/data';
 import type { NoteRow } from './data';
 
 type Kind = 'correct' | 'error' | 'close';
 export function CorrectionMenu({ note, onDone }: { note: NoteRow; onDone: () => void }) {
-  const { message } = App.useApp(); const navigate = useNavigate(); const [open, setOpen] = useState<Kind | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
+  const { message } = App.useApp(); const navigate = useNavigate(); const field = useSearchParams()[0].get('field'); const [open, setOpen] = useState<Kind | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
   const save = async ({ reason }: { reason: string }) => {
     setBusy(true); setProblem(null);
     try {
-      if (open === 'correct') { const r = await act<{ id: string; number: string }>('correct_signed_note', { note_id: note.id, reason }); setOpen(null); navigate(`/notes/${r.id}`); }
+      if (open === 'correct') { const r = await act<{ id: string; number: string }>('correct_signed_note', { note_id: note.id, reason }); setOpen(null); navigate(`/notes/${r.id}${field ? `?field=${field}` : ''}`); }
       else if (open === 'close') { await act('close_unsigned_note', { note_id: note.id, reason }); setOpen(null); void message.success('Note closed'); onDone(); }
       else { await act('mark_note_entered_in_error', { note_id: note.id, reason }); setOpen(null); void message.success('Note marked as entered in error'); onDone(); }
     } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }

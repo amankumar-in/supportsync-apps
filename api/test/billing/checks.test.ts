@@ -87,12 +87,15 @@ describe('charge checks and holds', () => {
     ['missing diagnosis', (f: LineFacts) => { f.line.diagnoses = []; }, 'missing_diagnosis', 'missing_diagnosis'],
     ['missing staff classification', (f: LineFacts) => { f.line.staff_classification = null; }, 'missing_staff_classification', 'missing_staff_classification'],
     ['duplicate', (f: LineFacts) => { f.duplicates = ['CHG-000009']; }, 'possible_duplicate', 'possible_duplicate'],
-    ['overlap with another program', (f: LineFacts) => { f.overlaps = ['CHG-000010']; }, 'possible_overlap', 'possible_overlap_with_another_program'],
+    ['overlap with another program', (f: LineFacts) => { f.overlaps = [{ number: 'CHG-000010', kind: 'part', otherProgram: true }]; }, 'possible_overlap', 'possible_overlap_with_another_program'],
+    ['overlap in the same program', (f: LineFacts) => { f.overlaps = [{ number: 'CHG-000010', kind: 'full', otherProgram: false }]; }, 'possible_overlap', 'possible_overlap_with_another_program'],
+    ['another source pays', (f: LineFacts) => { f.fundedElsewhere = 'County grant'; }, 'funding_conflict', 'funding_source_conflict'],
+    ['code edition not in force', (f: LineFacts) => { f.edition = { from: '2026-12-01', to: null, source: 'HCPCS Coding Options' }; }, 'edition_review', 'edition_review'],
     ['rate not set', (f: LineFacts) => { f.rate.amountSet = false; }, 'rate_not_set', 'rate_not_set'],
     ['no rate at all', (f: LineFacts) => { f.rate.found = false; f.rate.amountSet = false; }, 'rate_not_set', 'rate_not_set'],
     ['daily maximum', (f: LineFacts) => { f.rate.max_units_per_day = 4; f.otherUnitsSameDay = 2; }, 'daily_maximum', 'other'],
     ['monthly maximum', (f: LineFacts) => { f.rate.max_units_per_month = 20; f.otherUnitsSameMonth = 18; }, 'monthly_maximum', 'other'],
-    ['minutes missing', (f: LineFacts) => { f.units.needsMinutes = true; }, 'minutes_missing', 'other'],
+    ['minutes missing', (f: LineFacts) => { f.units.needsMinutes = true; }, 'minutes_missing', 'duration_missing'],
   ])('holds a charge: %s', (_name, change, code, reason) => {
     const result = run(change);
     expect(result.status).toBe('held');

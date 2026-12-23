@@ -6,7 +6,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '../../db/client.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
-import { formSets, type FormDef, type FormSet } from './maps.js';
+import { templateBytes } from './library/store.js';
+import { type FormDef, type FormSet } from './maps.js';
 import './tables.js';
 
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
@@ -45,9 +46,12 @@ async function fromFolders(dirs: string, form: FormDef): Promise<Buffer> {
 
 /** The blank PDF for a form, exactly as the plan published the edition the map was made for. */
 export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
-  const key = `${set.key}/${form.id}`;
+  const key = form.sha256;
   const held = memory.get(key);
   if (held) return held;
+  // Kept in the form library, for every edition that was ever put in use.
+  const library = await templateBytes(form.sha256);
+  if (library && sha(library) === form.sha256) { memory.set(key, library); return library; }
   const [row] = await query<{ bytes: Buffer; sha256: string }>(`select bytes, sha256 from plan_form_blank where form_set = $1 and form_id = $2`, [set.key, form.id]);
   if (row && row.sha256 === form.sha256) { memory.set(key, row.bytes); return row.bytes; }
   let bytes: Buffer; let source: string;
@@ -73,9 +77,9 @@ export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
   return bytes;
 }
 
-/** Blanks already kept, by "set/form". */
+/** The fingerprints of the blanks already kept. */
 export async function storedBlanks(): Promise<Set<string>> {
-  return new Set((await query<{ form_set: string; form_id: string }>(`select form_set, form_id from plan_form_blank where agency_id is null`)).map((r) => `${r.form_set}/${r.form_id}`));
+  return new Set((await query<{ sha256: string }>(`select sha256 from plan_form_blank where agency_id is null union select sha256 from pf_template where bytes is not null`)).map((r) => r.sha256));
 }
 
 /** Keeps a blank a person downloaded from the publisher, only if it is the edition the map was made for. */
@@ -89,26 +93,7 @@ export async function storeBlank(set: FormSet, form: FormDef, bytes: Buffer, by:
   await query(
     `insert into plan_form_edition_check (form_set, form_id, matches, found_sha256) values ($1,$2,true,$3)
      on conflict (form_set, form_id) do update set checked_at = now(), matches = true, found_sha256 = excluded.found_sha256, message = null`, [set.key, form.id, found]);
-  memory.set(`${set.key}/${form.id}`, bytes);
-}
-
-/** Looks at the plan's links again and records whether each still serves the mapped edition. Run daily. */
-export async function checkEditions(): Promise<{ checked: number; changed: string[] }> {
-  const changed: string[] = [];
-  let checked = 0;
-  for (const set of formSets()) for (const form of set.forms) {
-    let found: string | null = null; let message: string | null = null;
-    try { found = sha(await fromPublisher(form)); } catch (e) { message = (e as Error).message; }
-    const matches = found === form.sha256;
-    if (found && !matches) { message = 'The plan’s current file is not the edition this form was mapped from.'; changed.push(`${set.key}/${form.id}`); }
-    // A site that could not be reached says nothing about the edition, so the last known answer is kept.
-    if (found) await query(
-      `insert into plan_form_edition_check (form_set, form_id, matches, found_sha256, message) values ($1,$2,$3,$4,$5)
-       on conflict (form_set, form_id) do update set checked_at = now(), matches = excluded.matches, found_sha256 = excluded.found_sha256, message = excluded.message`,
-      [set.key, form.id, matches, found, message]);
-    checked++;
-  }
-  return { checked, changed };
+  memory.set(form.sha256, bytes);
 }
 
 export const editionChecks = () => query<{ form_set: string; form_id: string; checked_at: Date; matches: boolean; message: string | null }>(`select form_set, form_id, checked_at, matches, message from plan_form_edition_check`);

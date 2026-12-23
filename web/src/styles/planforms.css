@@ -1,16 +1,15 @@
-/* Plan forms: the plan's own PDF with its controls laid over each page. Control boxes are sized in the page's own
-   points (the overlay's coordinate system), so text sizes here are in points of the printed form. */
-.pf-back { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; margin-bottom: 4px; }
-.pf-save { font-size: 12px; }
-.pf-alert { margin-bottom: 12px; }
-.pf-columns { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
-.pf-doc { min-width: 0; }
-.pf-tools { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
-.pf-scroll { overflow: auto; max-height: calc(100vh - 210px); background: var(--ant-color-fill-quaternary); padding: 12px; border-radius: var(--ant-border-radius-lg); }
-.pf-scroll .pf-pages { align-items: flex-start; max-width: 1000px; margin: 0 auto; }
-.pf-scroll .pf-pages.ss-pdf-zoom-125, .pf-scroll .pf-pages.ss-pdf-zoom-150, .pf-scroll .pf-pages.ss-pdf-zoom-200 { max-width: none; margin: 0; }
+/* Plan forms: the plan's own PDF with its boxes laid over each page, or the boxes as a list. A box on a page is sized in the page's own points (the overlay's coordinates), and the
+   page is always white paper, so sizes and colors there are those of the printed form. */
+.pf-saved { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
+.pf-saved.is-failed { color: var(--ss-bad); }
+.pf-stages { margin-top: var(--ss-16); }
+.pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-12); }
+.pf-scroll { position: relative; overflow: auto; background: var(--ss-surface-sunken); padding: var(--ss-12); border-radius: var(--ss-radius); }
+.pf-scroll .pf-pages { align-items: flex-start; margin: 0 auto; }
+.pf-scroll .pf-pages.ss-pdf-zoom-150, .pf-scroll .pf-pages.ss-pdf-zoom-200 { max-width: none; margin: 0; }
 .pf-pages .ss-pdf-overlay { touch-action: auto; }
 .pf-pages .ss-pdf-page-number { pointer-events: none; }
+.pf-draft { position: sticky; top: var(--ss-8); left: var(--ss-8); z-index: 2; display: inline-block; padding: 0 var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; pointer-events: none; }
 
 .pf-box { box-sizing: border-box; display: block; width: 100%; height: 100%; margin: 0; padding: 0 2px; border: 0.6px solid transparent; border-radius: 1px; font: 400 9px/1.25 Helvetica, Arial, sans-serif; color: #111; overflow: hidden; }
 .pf-input { background: #fff; border-color: var(--ant-color-primary-border); outline: none; resize: none; }
@@ -29,52 +28,31 @@ input.pf-input { white-space: nowrap; }
 .pf-never { display: flex; align-items: center; justify-content: center; background: repeating-linear-gradient(135deg, #f5f5f5 0 3px, #e6e6e6 3px 6px); border-color: #bfbfbf; color: #595959; font-size: 7px; cursor: default; }
 .pf-box.is-focus { box-shadow: 0 0 0 2px #fa8c16; }
 
-.pf-side { display: grid; gap: 12px; position: sticky; top: 72px; max-height: calc(100vh - 88px); overflow: auto; }
-.pf-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px; min-width: 0; }
-.pf-card h5.ant-typography { margin: 0 0 10px; display: flex; align-items: center; gap: 8px; }
-.pf-card .ant-alert { margin-bottom: 10px; }
-.pf-hash { margin: 8px 0 0 !important; font-size: 12px; word-break: break-all; }
-.pf-ok { color: var(--ant-color-success); }
-.pf-todo, .pf-attested, .pf-versions, .pf-options { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.pf-todo li { display: grid; gap: 2px; padding-left: 10px; border-left: 3px solid var(--ant-color-warning); font-size: 13px; }
-.pf-todo li.is-conflict { border-left-color: var(--ant-color-error); }
-.pf-todo-items { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
-.pf-todo-items > .anticon { color: var(--ant-color-warning); }
-.pf-todo li.is-conflict .pf-todo-items > .anticon { color: var(--ant-color-error); }
-.pf-todo-go { display: inline-flex; align-items: baseline; gap: 5px; padding: 0; border: 0; background: none; text-align: left; font: inherit; color: var(--ant-color-text); cursor: pointer; }
-.pf-todo-go:hover strong { text-decoration: underline; }
-.pf-todo-go span { font-size: 12px; color: var(--ant-color-text-secondary); }
-.pf-attested li { display: grid; gap: 2px; font-size: 13px; }
-.pf-versions li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-
-.pf-unanswered { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; font-size: 13px; }
-.pf-unanswered li { display: flex; justify-content: space-between; gap: 8px; }
-.pf-reason.pf-reason { margin: 8px 0 0; font-size: 13px; }
-.pf-history { margin-top: 4px; }
-.pf-history .ant-timeline-item { padding-bottom: 12px; }
-.pf-wide { width: 100%; }
-
-.pf-option { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.pf-option:last-child { border-bottom: 0; padding-bottom: 0; }
-.pf-option-main { display: grid; gap: 2px; min-width: 0; }
-.pf-option-title { font-weight: 600; }
-.pf-option-meta { font-size: 12px; }
-.pf-option-act { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; flex-shrink: 0; }
-.pf-options.is-muted { margin-top: 10px; opacity: 0.85; }
-.pf-more { padding-left: 0; margin-top: 6px; }
-.pf-for .pf-card { max-width: 880px; }
-
-@media (max-width: 1199px) { .pf-columns { grid-template-columns: 1fr; } .pf-side { position: static; max-height: none; } .pf-scroll { max-height: 75vh; } }
-@media (max-width: 767px) { .pf-scroll { padding: 6px; } .pf-option { flex-direction: column; } .pf-option-act { justify-content: flex-start; } }
-.pf-blank { display: grid; gap: 4px; justify-items: start; }
-
-/* Form holds on a case. */
-.pf-holds { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
-.pf-hold { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
-.pf-hold:first-child { border-top: 0; padding-top: 0; }
-.pf-hold-main { display: grid; gap: 2px; min-width: 0; }
-.pf-holds-past .ant-collapse-header { padding-inline: 0 !important; }
-.pf-holds-past .ant-collapse-content-box { padding-inline: 0 !important; }
-
 .pf-box.is-assistant { border: 1.4px dotted var(--ant-color-warning); }
-.pf-hand { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-top: var(--ss-16); }
+
+/* The form is long: the next step stays beside it. */
+@media (min-width: 901px) { .pf-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; } }
+/* The same boxes as a list. */
+.pf-list { display: grid; gap: var(--ss-24); }
+.pf-list h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: 600; }
+.pf-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: var(--ss-4) var(--ss-16); align-items: start; padding: var(--ss-8) 0; border-top: 1px solid var(--ss-line); }
+.pf-row > .ant-checkbox-wrapper { grid-column: 1 / -1; }
+.pf-row > label { padding-top: var(--ss-4); }
+.pf-row.is-focus { background: var(--ss-warn-bg); }
+.pf-row.is-assistant { border-inline-start: 2px dotted var(--ss-coral); padding-inline-start: var(--ss-8); }
+.pf-value { min-width: 0; white-space: pre-wrap; padding-top: var(--ss-4); }
+.pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
+.pf-radios { display: grid; gap: var(--ss-4); }
+
+.pf-next { margin: 0 0 var(--ss-8); font-weight: 600; }
+.pf-todo { list-style: none; margin: 0 0 var(--ss-16); padding: 0; display: grid; gap: var(--ss-12); }
+.pf-todo li { display: grid; gap: var(--ss-4); justify-items: start; }
+.pf-todo button { padding: 0; border: 0; background: none; font: inherit; text-align: start; color: var(--ant-color-primary); cursor: pointer; }
+.pf-todo button:hover { text-decoration: underline; }
+.pf-todo small { color: var(--ant-color-text-secondary); }
+
+@media (max-width: 600px) {
+  .pf-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .pf-row > label { grid-column: 1 / -1; }
+  .pf-todo button, .pf-row > .ant-checkbox-wrapper { min-height: 44px; }
+}

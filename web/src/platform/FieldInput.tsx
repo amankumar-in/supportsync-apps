@@ -1,3 +1,5 @@
+import { cinNote } from '../lib/cin';
+import { formatPhone } from '../lib/format';
 import { Button, Input, InputNumber, Radio, Select, Switch } from 'antd';
 import { DatePicker, TimePicker } from './pickers';
 import { useQuery } from '@tanstack/react-query';
@@ -15,7 +17,7 @@ import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
-export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, 'aria-label': label }: InputProps<string> & { showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
+export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
   const { meta } = useMeta();
   const tz = meta.agency.timezone;
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
@@ -24,7 +26,7 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
   return (
     <DatePicker
       id={id}
-      disabled={disabled}
+      disabled={disabled} autoFocus={open} defaultOpen={open}
       className={className} disabledDate={disabledDate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
@@ -111,6 +113,12 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
   );
 }
 
+/** A list the agency keeps, for a field that stores the words themselves. Words from before the list was changed stay as they are. */
+export function ListWords({ value, onChange, id, disabled, picklist }: InputProps<string> & { picklist: string }) {
+  const { picklist: getPicklist } = useMeta(); const words = (getPicklist(picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => o.label); if (value && !words.includes(value)) words.unshift(value);
+  return <Select id={id} disabled={disabled} allowClear className="ss-full" placeholder="Select" showSearch={searchBox(words.length)} value={value || undefined} onChange={(v) => onChange?.(v ?? null)} options={words.map((w) => ({ value: w, label: w }))} />;
+}
+
 function AnswerInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Radio.Group id={id} disabled={disabled} optionType="button" value={value === true ? 'yes' : value === false ? 'no' : undefined} onChange={(e) => onChange?.(e.target.value === 'yes')}
     options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />;
@@ -124,6 +132,7 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
 export function FieldInput({ field, initialLabel, pipeline, ...props }: InputProps & { field: FieldDef; initialLabel?: string; pipeline?: string | null }) {
   const p = props as InputProps<never>;
   if (field.listOf) return <ListInput {...(p as object)} listOf={field.listOf} value={props.value as string[] | null} onChange={(v) => props.onChange?.(v)} />;
+  if (field.format === 'cin') return <><Input {...(p as object)} maxLength={20} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />{cinNote(props.value) ? <div className="ss-field-note" role="status">{cinNote(props.value)}</div> : null}</>;
   switch (field.type) {
     case 'textarea':
     case 'richtext':
@@ -146,7 +155,7 @@ export function FieldInput({ field, initialLabel, pipeline, ...props }: InputPro
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
-    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format)} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

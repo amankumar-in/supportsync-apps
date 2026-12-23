@@ -11,7 +11,7 @@ import { getSettings, saveSettings } from './store.js';
 import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 6;
+export const LIBRARY_VERSION = 7;
 
 /** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
 const SENT = ['submitted', 'accepted', 'adjudicated'];
@@ -71,6 +71,18 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     buckets: [{ id: 'window', label: 'Ends in', source: 'calc:days_left', other: 'Later', ranges: [{ label: '0–30 days', from: 0, to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }] }],
     rows: [g('bucket:window')], measures: [count('Authorizations')], chart: chart('column'), columns: cols('number', 'member_id', 'payer_id', 'end_date', 'calc:days_left', 'units_authorized', 'units_used', 'renewal_due'),
     detailSort: [{ field: 'end_date', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none' },
+  }),
+  report('plan_forms_by_status', 'Plan forms by plan and status', 'Care management', 'Every form of a health plan and where it stands.', {
+    object: 'plan_form', filters: [f('status', 'not_in', ['superseded', 'cancelled'])], rows: [g('payer_id')], cols: [g('status')], measures: [count('Forms')], chart: chart('stacked_bar'),
+    columns: cols('number', 'form_title', 'member_id', 'version', 'status', 'finalized_at', 'sent_at', 'acknowledged_at', 'answer'), showDetails: true, dashboardFields: { date: 'created_at' },
+  }),
+  report('plan_forms_waiting', 'Plan forms waiting for the plan', 'Care management', 'Forms that were sent and have no receipt or no answer yet.', {
+    object: 'plan_form', filters: [f('status', 'in', ['sent', 'acknowledged']), f('answer', 'is_empty')], calcs: [{ id: 'days_waiting', label: 'Days since sent', formula: 'DATEDIFF([sent_at], TODAY())', format: 'days' }], rows: [g('payer_id')], measures: [count('Forms'), { id: 'avg_wait', fn: 'avg', field: 'calc:days_waiting', label: 'Average days since sent' }], chart: chart('bar', 'count'),
+    columns: cols('number', 'form_title', 'member_id', 'sent_at', 'acknowledge_by', 'answer_by', 'calc:days_waiting'), detailSort: [{ field: 'sent_at', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'sent_at' },
+  }),
+  report('plan_forms_rejected', 'Plan forms the plan rejected', 'Care management', 'How many answers were rejections, by form, and why.', {
+    object: 'plan_form', filters: [f('answer', 'in', ['accepted', 'rejected'])], rows: [g('form_title')], measures: [count('Answers'), count('Rejected', [f('answer', 'eq', 'rejected')], 'rejected'), rate('rejected_rate', 'Rejected', 'rejected', 'count')], chart: chart('bar', 'rejected_rate'),
+    columns: cols('number', 'form_title', 'payer_id', 'answered_on', 'answer', 'answer_note'), showDetails: true, dashboardFields: { date: 'answered_on' },
   }),
   report('closure_reasons', 'Closure reasons', 'Care management', 'Why services ended, by DHCS reason.', {
     object: 'episode', filters: [f('stage', 'in', ['closed'])], rows: [g('closure_reason')], measures: [count('Episodes closed'), { id: 'share', fn: 'count', label: 'Share', show: 'pct_total' }], chart: chart('donut'), dashboardFields: { date: 'closed_on' },

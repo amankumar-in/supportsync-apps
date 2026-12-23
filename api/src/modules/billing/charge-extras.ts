@@ -16,7 +16,7 @@ const open = (l: Record<string, unknown>) => ['ready', 'held', 'encounter_only']
 const chargeId = z.uuid('Charge is required.').describe('The charge.');
 
 defineAction({
-  name: 'set_charge_drug', title: 'Set the drug on a charge', effect: 'draft', permission: ['service_line.edit'], description: 'Sets the National Drug Code, quantity and unit of a drug given during the service. It goes on the claim with the procedure code. Leave ndc empty to remove it.',
+  name: 'set_charge_drug', title: 'Set the drug on a charge', effect: 'final', permission: ['service_line.edit'], description: 'Sets the National Drug Code, quantity and unit of a drug given during the service. It goes on the claim with the procedure code. Leave ndc empty to remove it.',
   input: z.object({ charge_id: chargeId, ndc: z.string().trim().nullable().describe('National Drug Code from the package: 11 digits, hyphens allowed.'), quantity: z.number().positive('Quantity must be more than 0.').max(9_999_999).nullable().optional().describe('Drug quantity, in the drug unit.'), unit: z.enum(['F2', 'GR', 'ME', 'ML', 'UN']).nullable().optional().describe('F2: international unit. GR: gram. ME: milligram. ML: milliliter. UN: unit (each).') }),
   run: async (ctx, i) => {
     const line = await get(ctx, 'service_line', i.charge_id); if (!open(line)) throw badRequest('This charge is on a claim. Correct it with a replacement claim instead of editing it.');
@@ -29,7 +29,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'hold_charge', title: 'Put a charge on hold', effect: 'change', permission: ['service_line.edit'], description: 'Keeps a charge off claims until a person releases it. The reasons are the agency’s Hold reason list.',
+  name: 'hold_charge', title: 'Put a charge on hold', effect: 'final', permission: ['service_line.edit'], description: 'Keeps a charge off claims until a person releases it. The reasons are the agency’s Hold reason list.',
   input: z.object({ charge_id: chargeId, reason: z.string().min(1, 'Reason is required.').describe('A value of the Hold reason list.'), note: z.string().trim().max(200).nullable().optional().describe('What it is waiting for.') }),
   run: async (ctx, i) => {
     const line = await get(ctx, 'service_line', i.charge_id); if (!open(line)) throw badRequest('Only a charge that is not on a claim can be put on hold.');
@@ -39,7 +39,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'release_charge', title: 'Release a charge from hold', effect: 'change', permission: ['service_line.edit'], description: 'Ends a hold that a person put on a charge. The charge is checked again and stays held if a check still fails.', input: z.object({ charge_id: chargeId }),
+  name: 'release_charge', title: 'Release a charge from hold', effect: 'final', permission: ['service_line.edit'], description: 'Ends a hold that a person put on a charge. The charge is checked again and stays held if a check still fails.', input: z.object({ charge_id: chargeId }),
   run: async (ctx, i) => { const line = await get(ctx, 'service_line', i.charge_id); if (!line.manual_hold) throw badRequest('Nobody put this charge on hold. Fix what its checks name.'); await update(ctx, 'service_line', line.id, { manual_hold: null }, 'Released from hold'); return { charge: await recheckLine(ctx, line.id) }; },
 });
 defineAction({

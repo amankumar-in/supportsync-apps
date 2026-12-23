@@ -1,3 +1,5 @@
+import { cinNote } from '../lib/cin';
+import { phoneNotes } from '../lib/phone-note';
 import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
@@ -46,7 +48,11 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'percent': return <span className="ss-num">{formatNumber(value)}%</span>;
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
-    case 'phone': return <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+    case 'phone': {
+      const link = <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+      const notes = phoneNotes(record, field.key);
+      return notes.length ? <span>{link} <span className="ss-phone-note">{notes.join(', ')}</span></span> : link;
+    }
     case 'url': return <a href={String(value)} target="_blank" rel="noreferrer noopener" onClick={(e) => e.stopPropagation()}>{String(value).replace(/^https?:\/\//, '')}</a>;
     case 'textarea':
     case 'richtext':
@@ -56,6 +62,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.
+      if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
       if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)+$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }

@@ -1,0 +1,48 @@
+// Contact details a member sent and staff have not verified yet. One waits per member; a later change is added to it.
+// Precedent: MyChart, where a demographic change goes to registration staff to accept before the chart carries it.
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, notFound } from '../../lib/errors.js';
+import { updateRecord } from '../../platform/engine.js';
+import { closeTask } from '../clinical/common.js';
+import { logEvent, type View } from './service.js';
+
+export const CHANGE_WORDS: Record<string, string> = { phone: 'Phone', email: 'Email', street: 'Street', unit: 'Unit', city: 'City', state: 'State', zip: 'ZIP code', mailing_street: 'Mailing street', mailing_unit: 'Mailing unit', mailing_city: 'Mailing city', mailing_state: 'Mailing state', mailing_zip: 'Mailing ZIP code' };
+export interface PendingChange { id: string; fields: Array<{ field: string; label: string; now: string | null; sent: string | null }>; at: Date }
+
+const waiting = async (agencyId: string, memberId: string) => (await query<{ id: string; patch: Record<string, string | null>; updated_at: Date }>(`select id, patch, updated_at from portal_change where agency_id = $1 and member_id = $2 and status = 'pending'`, [agencyId, memberId]))[0] ?? null;
+
+/** What the member sees: what is being checked, and why the last one was not made (for a month). */
+export async function checking(agencyId: string, memberId: string): Promise<{ patch: Record<string, string | null>; declined: string | null }> {
+  const [last] = await query<{ status: string; reason: string | null }>(`select status, reason from portal_change where agency_id = $1 and member_id = $2 and updated_at > $3 order by updated_at desc limit 1`, [agencyId, memberId, new Date(now().getTime() - 30 * 86_400_000)]);
+  return { patch: (await waiting(agencyId, memberId))?.patch ?? {}, declined: last?.status === 'declined' ? last.reason : null };
+}
+
+export async function holdChange(view: View, patch: Record<string, string | null>): Promise<string> {
+  const [row] = await query<{ id: string }>(`insert into portal_change (agency_id, member_id, account_id, patch, created_at, updated_at) values ($1, $2, $3, $4, $5, $5)
+    on conflict (agency_id, member_id) where status = 'pending' do update set patch = portal_change.patch || excluded.patch, updated_at = excluded.updated_at returning id`, [view.agency.id, view.member.id, view.account?.id ?? null, JSON.stringify(patch), now()]);
+  return row!.id;
+}
+
+export const shown = (field: string, value: string | null) => (field === 'phone' && value ? value.replace(/^(\+1)?(\d{3})(\d{3})(\d{4})$/, '($2) $3-$4') : value);
+
+/** For staff: each new value beside what the record says now. */
+export async function pendingChange(agencyId: string, memberId: string): Promise<PendingChange | null> {
+  const change = await waiting(agencyId, memberId);
+  if (!change) return null;
+  const [record] = await query<Record<string, string | null>>(`select ${Object.keys(CHANGE_WORDS).join(', ')} from o_member where agency_id = $1 and id = $2`, [agencyId, memberId]);
+  return { id: change.id, at: change.updated_at, fields: Object.entries(change.patch).filter(([field]) => field in CHANGE_WORDS).map(([field, sent]) => ({ field, label: CHANGE_WORDS[field]!, now: shown(field, record?.[field] ?? null), sent: shown(field, sent) })) };
+}
+
+export async function decideChange(ctx: Ctx, memberId: string, changeId: string, action: 'verify' | 'decline', reason: string | null) {
+  const change = await waiting(ctx.agency.id, memberId);
+  if (!change || change.id !== changeId) throw notFound('Change');
+  const why = (reason ?? '').trim().slice(0, 500);
+  if (action === 'decline' && !why) throw badRequest('Write the reason. The member will see it.');
+  if (action === 'verify') await updateRecord(ctx, 'member', memberId, change.patch, { reason: 'Sent by the member in the member website and verified' });
+  await query(`update portal_change set status = $3, reason = $4, decided_by_name = $5, decided_at = $6, updated_at = $6 where id = $1 and agency_id = $2`, [change.id, ctx.agency.id, action === 'verify' ? 'verified' : 'declined', why || null, ctx.user.name, now()]);
+  await closeTask(ctx, `portal_change:${change.id}`);
+  await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: `change_${action}`, detail: { id: change.id } });
+  return { ok: true };
+}

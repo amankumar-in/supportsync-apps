@@ -12,8 +12,6 @@ import { createRecord, picklistOptions, updateRecord } from '../../platform/engi
 import { tableOf } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { agencyToday } from '../../lib/agency-date.js';
-import { sendAutomatic } from '../messaging/automatic.js';
-import { PERSON_OBJECTS } from '../messaging/people.js';
 import { isAway, type OutOfOffice } from '../messaging/rules.js';
 import type { BusinessCalendar } from './calendar.js';
 import { evaluate, leastLoaded, nextInRotation, readPath, render, renderValues, type EvalOptions, type Scope } from './conditions.js';
@@ -170,42 +168,6 @@ export function signPayload(secret: string, body: string, at: Date): string {
 /** The rule that decided who works on a record is named on it, where the record type keeps that. */
 const ruleNamed = (object: string, env: ActionEnv): Record<string, unknown> => (env.source.kind === 'automation' && getObject(object)?.fields.some((f) => f.key === 'assigned_by') ? { assigned_by: (env.source.label.match(/“(.+)”/)?.[1] ?? env.source.label).slice(0, 200) } : {});
 
-/** What a text or email may say about a record that can hold health information: who it is for, its number, and who writes. */
-const OPEN_FIELDS = /^(first_name|last_name|preferred_name|name|company|number|owner\.\w+|agency\.\w+|vars\.\w+(\.\w+)?|today)$/;
-export function privateMergeFields(object: string, text: string): string[] {
-  const def = getObject(object); const used = [...new Set([...text.matchAll(/\{\{\s*([a-z0-9_.]+)/gi)].map((m) => m[1]!))];
-  const label = (key: string) => def?.fields.find((f) => f.key === key.split('.').at(-1))?.label ?? key;
-  return used.filter((key) => { const related = def?.fields.find((f) => f.type === 'lookup' && f.key === `${key.split('.')[0]}_id`); const at = related?.ref ? getObject(related.ref) : def; const own = related ? key.split('.').slice(1).join('.') : key;
-    return (at?.phi === true && !OPEN_FIELDS.test(own)) || at?.fields.find((f) => f.key === own)?.sensitive === true; }).map(label);
-}
-
-interface Target { address: string | null; memberId: string | null; userId: string | null; person: { object: string; id: string } | null; hold: string | null }
-async function messageAddress(to: string, channel: 'email' | 'sms', actionEnv: ActionEnv): Promise<Target> {
-  const { scope, object, record } = actionEnv;
-  const field = channel === 'email' ? 'email' : 'phone';
-  if (to.includes('@') || /^\+?\d[\d\s().-]{6,}$/.test(to)) return { address: to, memberId: null, userId: null, person: null, hold: null };
-  if (to === 'owner') {
-    const owner = stringOrNull(record.owner_id);
-    if (!owner) return { address: null, memberId: null, userId: null, person: null, hold: 'The record has no owner.' };
-    const [row] = await query<{ email: string; phone: string | null }>(`select u.email, m.phone from "user" u join staff_account m on m.user_id = u.id where u.id = $1 and m.agency_id = $2`, [owner, actionEnv.ctx.agency.id]);
-    const address = (channel === 'email' ? row?.email : row?.phone) ?? null;
-    return { address, memberId: null, userId: owner, person: null, hold: address ? null : `The owner has no ${channel === 'email' ? 'email address' : 'phone number'} on file.` };
-  }
-  // "member", "record" or an alias: a person on file. Their own contact permissions decide whether the message may go.
-  const target = to === 'record' ? record : to === 'member' ? (object === 'member' ? record : scope.related?.member) : scope.related?.[to];
-  if (!target) {
-    const direct = stringOrNull(readPath(scope, to));
-    return direct ? { address: direct, memberId: null, userId: null, person: null, hold: null } : { address: null, memberId: null, userId: null, person: null, hold: `There is no "${to}" to send to.` };
-  }
-  const address = stringOrNull(target[field]);
-  const kind = to === 'record' ? object : to === 'member' ? 'member' : getObject(object)?.fields.find((f) => f.key === `${to}_id`)?.ref ?? null;
-  const memberId = kind === 'member' ? stringOrNull(target.id) : null;
-  // Someone on file: what they agreed to decides whether the message may go (`decide` in the messaging module).
-  if (kind && (PERSON_OBJECTS as string[]).includes(kind) && typeof target.id === 'string') return { address, memberId, userId: null, person: { object: kind, id: target.id }, hold: null };
-  // An organization has a general address and no person who can agree.
-  return { address, memberId, userId: null, person: null, hold: address ? null : channel === 'email' ? 'No email address on file.' : 'No phone number on file.' };
-}
-
 async function runOne(action: Action, index: number, actionEnv: ActionEnv): Promise<ActionResult> {
   const { ctx, object, record, scope, options, dryRun } = actionEnv;
   const agencyId = ctx.agency.id;
@@ -283,36 +245,10 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
     }
     case 'queue_message': {
-      let subject = action.subject ?? null;
-      let body = action.body ?? null;
-      if (action.templateKey) {
-        const [template] = await query<{ subject: string | null; body: string; channel: string }>(`select subject, body, channel from wf_message_template where agency_id = $1 and key = $2 and active`, [agencyId, action.templateKey]);
-        if (!template) return { ...base, status: 'failed', detail: `The message template "${action.templateKey}" does not exist or is turned off.`, error: 'template_missing' };
-        subject = template.subject; body = template.body;
-      }
-      if (!body) return { ...base, status: 'failed', detail: 'The message has no text.', error: 'empty_message' };
-      const private_ = privateMergeFields(object, `${subject ?? ''} ${body}`);
-      if (private_.length) return { ...base, status: 'failed', detail: `Take these fields out of the message: ${private_.join(', ')}. Health and identity details do not leave in a text or email.`, error: 'private_fields' };
-      const target = await messageAddress(action.to, action.channel, actionEnv);
-      const rendered = { subject: subject ? render(subject, scope, options) : null, body: render(body, scope, options) };
-      const what = action.channel === 'email' ? 'an email' : 'a text message';
-      let hold = target.hold; let outboxId: string | null = null;
-      if (!hold && target.userId && dryRun !== true) {
-        // To a colleague: no consent is needed, and nothing in it is private (checked above).
-        const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, user_id, kind, meta, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,'automation','{"staff": true}'::jsonb,$9) returning id`,
-          [agencyId, action.channel, target.address, rendered.subject ?? 'Notification', rendered.body, object, record.id, target.userId, now()]);
-        outboxId = row!.id;
-      } else if (!hold && !target.userId) {
-        // Texts need wording that was approved: a message template here is written by the people who may change the setup.
-        const sent = await sendAutomatic(agencyId, { person: target.person, address: target.address, channel: action.channel, subject: rendered.subject, body: rendered.body, approved: Boolean(action.templateKey), about: { object, id: String(record.id) }, dryRun });
-        hold = sent.reason; outboxId = sent.outboxId;
-      }
-      if (dryRun) return done(hold ? `Would hold the message: ${hold}` : `Would send ${what}.`, { ...rendered, held: Boolean(hold) });
-      await query(
-        `insert into wf_message_queue (agency_id, channel, to_address, to_user_id, to_member_id, subject, body, template_key, object, record_id, status, hold_reason, source, created_at, outbox_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-        [agencyId, action.channel, target.address, target.userId, target.memberId, rendered.subject, rendered.body, action.templateKey ?? null, object, record.id, hold ? 'held' : 'queued', hold, JSON.stringify(actionEnv.source), now(), outboxId],
-      );
-      return done(hold ? `Held the message: ${hold}` : `Queued ${what}.`, { held: Boolean(hold) });
+      // A message to a colleague is a notification: it reaches them the way they chose, and no address is needed.
+      if (action.to === 'owner') return { ...base, status: 'failed', detail: 'Use a notification to tell a colleague.', error: 'use_notify' };
+      const { sendWorkflowMessage } = await import('./messages.js'); const answer = await sendWorkflowMessage(action, actionEnv);
+      return { ...base, ...answer, ...(answer.status === 'done' && dryRun ? { status: 'would_do' as const } : {}) };
     }
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: `There is no record type "${action.object}".`, error: 'unknown_object' };

@@ -16,7 +16,7 @@ export interface Person {
   phone: string | null; email: string | null; language: string | null; okText: boolean | null; okEmail: boolean | null;
   quietStart: string | null; quietEnd: string | null; timeZone: string | null; appAccess: boolean;
   /** The member this is about: the member themself, or the member a helper acts for. */
-  memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; careManagerId: string | null;
+  memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; /** The only number for a “Please call us” text. */ safePhone?: string | null; unsafeToText?: boolean; careManagerId: string | null;
   helper: SendInput['helper'];
   /** Nobody may write to or call this person. */
   doNotContact?: boolean;
@@ -30,7 +30,7 @@ const clock = (value: unknown) => (value ? String(value).slice(0, 5) : null);
 export async function loadPerson(agencyId: string, object: string, id: string): Promise<Person | null> {
   if (object === 'member') {
     const [m] = await query<Record<string, unknown>>(
-      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, (date_of_death is not null or status = 'deceased') as deceased
+      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, safe_phone, unsafe_to_text, (date_of_death is not null or status = 'deceased') as deceased
          from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!m) return null;
     const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim();
@@ -38,7 +38,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       object: 'member', id, kind: 'member', name, firstName: String(m.first_name ?? ''), lastName: String(m.last_name ?? ''), preferredName: (m.preferred_name as string | null) ?? null,
       phone: memberReach(m, 'screen').phone, email: (m.email as string | null) ?? null, language: (m.written_language as string | null) ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
       quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
-      memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
+      memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: (m.safe_phone as string | null) ?? null, unsafeToText: m.unsafe_to_text === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
   }
   if (object === 'member_contact') {
@@ -61,7 +61,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     if (!c) return null;
     return {
       object: 'contact', id, kind: 'contact', name: `${c.first_name ?? ''} ${c.last_name ?? ''}`.trim(), firstName: String(c.first_name ?? ''), lastName: String(c.last_name ?? ''), preferredName: null,
-      phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null, 
+      phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null,
       // Texting needs a yes. A business email address may be written to unless the person said no; someone who came as a lead without agreeing has not said yes.
       okText: c.sms_ok === true, okEmail: c.email_opt_out !== true && c.consent_to_contact !== false,
       quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null, doNotContact: c.do_not_contact === true,
@@ -108,13 +108,13 @@ export async function peopleOnAddress(agencyId: string, channel: 'sms' | 'email'
     [agencyId, address]);
 }
 
-/** Texts already sent or waiting for a number: last 24 hours and last 7 days (opt-out confirmations do not count). */
+/** Texts already sent or waiting for a number: last 24 hours and last 7 days. Answers to what the person just did or asked for do not count, nor do opt-out confirmations. */
 export async function recentCount(agencyId: string, channel: string, address: string | null, at: Date, excludeOutboxId?: string | null): Promise<{ day: number; week: number }> {
   if (!address) return { day: 0, week: 0 };
   const [row] = await query<{ day: number; week: number }>(
     `select count(*) filter (where coalesce(sent_at, created_at) > $4)::int as day, count(*)::int as week from outbox_message
       where agency_id = $1 and channel = $2 and coalesce(to_address, "to") = $3 and status in ('queued','sent','delivered') and coalesce(sent_at, created_at) > $5
-        and coalesce(kind, '') not in ('optout_confirmation', 'help_reply') and ($6::uuid is null or id <> $6)`,
+        and coalesce(kind, '') not in ('optout_confirmation', 'help_reply') and coalesce(meta->>'answer', '') <> 'true' and ($6::uuid is null or id <> $6)`,
     [agencyId, channel, address, new Date(at.getTime() - 86400_000), new Date(at.getTime() - 7 * 86400_000), excludeOutboxId ?? null]);
   return { day: row?.day ?? 0, week: row?.week ?? 0 };
 }

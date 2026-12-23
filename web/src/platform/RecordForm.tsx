@@ -23,6 +23,8 @@ interface Props {
   title?: string;
   /** Said above the fields, such as what still has to be checked. */
   notice?: ReactNode;
+  /** The field a link asked for: shown and focused when the form opens. */
+  focus?: string | null;
 }
 
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
@@ -37,7 +39,7 @@ function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef
   return map;
 }
 
-export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice }: Props) {
+export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice, focus }: Props) {
   const { object: getObject, meta, option } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
@@ -71,6 +73,12 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     setDirty(false);
     setAllFields(false);
   }, [open, record, defaults, fields, form, meta.user.id]);
+
+  useEffect(() => {
+    if (!open || !focus) return undefined;
+    const t = setTimeout(() => { form.scrollToField(focus, { behavior: 'smooth', block: 'center' }); (form.getFieldInstance(focus) as { focus?: () => void } | undefined)?.focus?.(); }, 350);
+    return () => clearTimeout(t);
+  }, [open, focus, form]);
 
   const close = () => {
     if (!dirty) return onClose();

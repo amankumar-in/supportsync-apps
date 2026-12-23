@@ -3,14 +3,15 @@
 // sign, attest, verify a member's answer, clear a hold or release a claim, because the server offers no such action.
 import { ArrowDownOutlined, ArrowUpOutlined, CopyOutlined, DeleteOutlined, DownOutlined, PlusOutlined, RightOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Dropdown, Form, Input, InputNumber, Radio, Segmented, Select, Skeleton, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Dropdown, Form, Input, InputNumber, Segmented, Select, Skeleton, Switch, Tag, Tooltip, Typography } from 'antd';
 import { useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import type { FieldDef, ObjectDef } from '../../../lib/types';
 import { FieldInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import type { Action, AssigneeRule, BuilderOptions, ConditionGroup, DefinitionRow, MessageTemplate, Pool } from '../types';
-import { searchBox } from '../../../ui/Choose';
+import { Choose, searchBox } from '../../../ui/Choose';
 import { cleanConditions, ConditionEditor, describeConditions, humanize } from './ConditionEditor';
 import { useBuilderOptions } from './options';
 
@@ -27,7 +28,7 @@ const unitWords = (d: Duration) => `${d.amount} ${(DURATION_UNITS.find((u) => u.
 
 const FALLBACK_TYPES: Array<{ key: string; label: string }> = [
   { key: 'create_task', label: 'Create task' }, { key: 'update_fields', label: 'Update fields' }, { key: 'change_stage', label: 'Change stage' }, { key: 'assign_owner', label: 'Assign owner' }, { key: 'assign_queue', label: 'Put in a queue' },
-  { key: 'notify', label: 'Send notification' }, { key: 'queue_message', label: 'Send email or text' }, { key: 'create_record', label: 'Create record' }, { key: 'start_workflow', label: 'Start workflow' },
+  { key: 'notify', label: 'Send notification' }, { key: 'queue_message', label: 'Send message' }, { key: 'create_record', label: 'Create record' }, { key: 'start_workflow', label: 'Start workflow' },
   { key: 'generate_document', label: 'Generate document' }, { key: 'webhook', label: 'Call webhook' }, { key: 'wait', label: 'Wait' },
 ];
 
@@ -65,6 +66,9 @@ export function describeAssignee(rule: AssigneeRule | undefined, options?: Build
 const str = (value: unknown): string => (typeof value === 'string' ? value : '');
 const short = (text: string, max = 60) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
+/** The template of an action: by its ID, or by its name when the rule came with a setup pack. */
+const templateFor = (a: Record<string, unknown>, options?: BuilderOptions) => options?.messageTemplates.find((t) => t.id === a.templateId) ?? options?.messageTemplates.find((t) => t.name === a.templateName);
+
 /** One line describing an action in plain words. */
 export function describeAction(action: Action, options?: BuilderOptions): string {
   const a = action as Record<string, unknown>;
@@ -83,8 +87,8 @@ export function describeAction(action: Action, options?: BuilderOptions): string
     case 'notify': return `Notify ${describeAssignee(a.to as AssigneeRule | undefined, options)}: “${short(str(a.title) || '…')}”`;
     case 'queue_message': {
       const to = str(a.to);
-      const who = to === 'member' ? 'member' : to === 'owner' ? 'record owner' : to === 'record' ? 'person on record' : to || '…';
-      return `Send ${a.channel === 'sms' ? 'text' : 'email'} to ${who}${a.templateKey ? ` using template “${options?.messageTemplates.find((t) => t.key === a.templateKey)?.name ?? str(a.templateKey)}”` : a.subject ? `: “${short(str(a.subject))}”` : ''}`;
+      const who = to === 'member' ? 'member' : to === 'record' ? 'person on record' : to ? (/[@\d]/.test(to) ? to : humanize(to)) : '…';
+      return `Send ${a.channel === 'sms' ? 'text' : 'email'} to ${who}: “${templateFor(a, options)?.name ?? (str(a.templateName) || '…')}”`;
     }
     case 'create_record': return `Create ${options?.objects.find((o) => o.key === a.object)?.label.toLowerCase() ? `${options.objects.find((o) => o.key === a.object)!.label.toLowerCase()}` : 'record'}`;
     case 'start_workflow': return `Start workflow “${humanize(str(a.definitionKey)) || '…'}”`;
@@ -115,7 +119,7 @@ export function actionProblem(action: Action): string | null {
     case 'assign_owner': return ruleProblem(a.rule as AssigneeRule | undefined, 'Owner');
     case 'assign_queue': return a.queueId ? null : 'Queue is required.';
     case 'notify': return ruleProblem(a.to as AssigneeRule | undefined, 'Recipient') ?? (str(a.title).trim() ? null : 'Title is required.');
-    case 'queue_message': return !str(a.to).trim() ? 'Recipient is required.' : a.templateKey || str(a.body).trim() ? null : 'Select a template or enter a message.';
+    case 'queue_message': return !str(a.to).trim() ? 'Recipient is required.' : a.templateId ? null : 'Template is required.';
     case 'create_record': return str(a.object) ? null : 'Record type is required.';
     case 'start_workflow': return str(a.definitionKey) ? null : 'Workflow is required.';
     case 'generate_document': return str(a.templateKey).trim() ? null : 'Document template is required.';
@@ -146,7 +150,7 @@ function blank(type: string, object: string, def: ObjectDef | undefined): Action
     case 'assign_owner': return { type, rule: { type: 'round_robin', pool: {} } };
     case 'assign_queue': return { type, queueId: '' };
     case 'notify': return { type, to: { type: 'record_owner' }, title: '' };
-    case 'queue_message': return { type, channel: 'email', to: object === 'member' ? 'record' : def?.fields.some((f) => f.key === 'member_id') ? 'member' : 'owner', subject: '', body: '' };
+    case 'queue_message': return { type, channel: 'email', to: object === 'member' ? 'record' : def?.fields.some((f) => f.key === 'member_id') ? 'member' : 'record' };
     case 'create_record': return { type, object: '', values: {} };
     case 'start_workflow': return { type, definitionKey: '' };
     case 'generate_document': return { type, templateKey: '' };
@@ -159,26 +163,23 @@ function blank(type: string, object: string, def: ObjectDef | undefined): Action
 // ---------- Small inputs ----------
 
 interface MergeGroup { label: string; items: Array<{ token: string; label: string }> }
-function useMergeGroups(object: string, extra?: string[], outside?: boolean): MergeGroup[] {
-  const may = useBuilderOptions().data?.objects;
+function useMergeGroups(object: string, extra?: string[]): MergeGroup[] {
   const { object: getObject } = useMeta();
   const def = getObject(object);
   if (!def) return [];
-  // What leaves in a text or email never says anything about a person's health: the server names the fields that may.
-  const open = (key: string, f: string) => !outside || (may?.find((o) => o.key === key)?.fields.find((x) => x.key === f)?.outside ?? false);
   const usable = (f: FieldDef) => f.type !== 'json' && !f.sensitive;
-  const groups: MergeGroup[] = [{ label: def.label, items: def.fields.filter((f) => usable(f) && open(object, f.key)).slice(0, 80).map((f) => ({ token: `{{${f.key}}}`, label: f.label })) }];
+  const groups: MergeGroup[] = [{ label: def.label, items: def.fields.filter((f) => usable(f)).slice(0, 80).map((f) => ({ token: `{{${f.key}}}`, label: f.label })) }];
   for (const lookup of def.fields.filter((f) => f.type === 'lookup' && f.ref).slice(0, 8)) {
     const other = getObject(lookup.ref!);
-    if (other) groups.push({ label: lookup.label, items: other.fields.filter((f) => usable(f) && open(lookup.ref!, f.key)).slice(0, 40).map((f) => ({ token: `{{${lookup.key.replace(/_id$/, '')}.${f.key}}}`, label: f.label })) });
+    if (other) groups.push({ label: lookup.label, items: other.fields.filter((f) => usable(f)).slice(0, 40).map((f) => ({ token: `{{${lookup.key.replace(/_id$/, '')}.${f.key}}}`, label: f.label })) });
   }
   groups.push({ label: 'Other', items: [{ token: '{{owner.name}}', label: 'Owner’s name' }, { token: '{{today}}', label: 'Today’s date' }, ...(extra ?? []).map((token) => ({ token, label: humanize(token.replace(/[{}]/g, '').replace(/^vars\./, '')) }))] });
   return groups;
 }
 
 /** A text box with an "Insert a field" button: the chosen field is filled in from the record when the action runs. */
-export function MergeInput({ object, value, onChange, multiline, placeholder, maxLength, extra, disabled, outside, ...rest }: { object: string; /** The text leaves in a text or email. */ outside?: boolean; value?: string; onChange?: (value: string) => void; multiline?: boolean; placeholder?: string; maxLength?: number; extra?: string[]; disabled?: boolean; id?: string; 'aria-label'?: string }) {
-  const groups = useMergeGroups(object, extra, outside);
+export function MergeInput({ object, value, onChange, multiline, placeholder, maxLength, extra, disabled, ...rest }: { object: string; value?: string; onChange?: (value: string) => void; multiline?: boolean; placeholder?: string; maxLength?: number; extra?: string[]; disabled?: boolean; id?: string; 'aria-label'?: string }) {
+  const groups = useMergeGroups(object, extra);
   const caret = useRef<number | null>(null);
   const remember = (event: { target: EventTarget | null }) => { const el = event.target as HTMLInputElement | HTMLTextAreaElement | null; caret.current = el?.selectionStart ?? null; };
   const insert = (token: string) => {
@@ -328,7 +329,7 @@ const Row = ({ label, help, children }: { label: string; help?: ReactNode; child
 // ---------- One action ----------
 
 function ActionForm({ action, onChange, object, options, context, responsibilities, aliases }: { action: Action; onChange: (action: Action) => void; object: string; options: BuilderOptions; context: ActionsEditorProps['context']; responsibilities?: ActionsEditorProps['responsibilities']; aliases?: ActionsEditorProps['aliases'] }) {
-  const { object: getObject, picklist } = useMeta();
+  const { object: getObject, picklist, can } = useMeta();
   const def = getObject(object);
   const a = action as Record<string, unknown>;
   const set = (patch: Record<string, unknown>) => onChange({ ...action, ...patch });
@@ -397,31 +398,25 @@ function ActionForm({ action, onChange, object, options, context, responsibiliti
         </>
       );
     case 'queue_message': {
-      const to = str(a.to);
-      const preset = ['member', 'owner', 'record'].includes(to) ? to : (aliases ?? []).some((al) => al.alias === to) ? to : 'address';
-      const templates = options.messageTemplates.filter((t: MessageTemplate) => t.channel === a.channel && t.active !== false);
-      const useTemplate = a.templateKey !== undefined;
+      const to = str(a.to); const people = ['member', 'member_contact', 'contact', 'lead'];
+      const known = [...(object !== 'member' && def?.fields.some((f) => f.key === 'member_id') ? [{ value: 'member', label: 'Member' }] : []), ...(people.includes(object) ? [{ value: 'record', label: `This ${(def?.label ?? 'person').toLowerCase()}` }] : []),
+        ...(def?.fields ?? []).filter((f) => f.type === 'lookup' && f.key !== 'member_id' && f.key.endsWith('_id') && people.includes(f.ref ?? '')).map((f) => ({ value: f.key.slice(0, -3), label: f.label })),
+        ...(aliases ?? []).filter((al) => al.alias !== 'member').map((al) => ({ value: al.alias, label: humanize(al.alias) }))].filter((x, i, all) => all.findIndex((y) => y.value === x.value) === i);
+      const preset = known.some((x) => x.value === to) ? to : 'address';
+      const templates = options.messageTemplates.filter((t: MessageTemplate) => t.channel === a.channel || t.channel === 'any'); const chosen = templateFor(a, options);
       return (
         <>
-          <Row label="Channel"><Radio.Group value={a.channel ?? 'email'} onChange={(e) => set({ channel: e.target.value, templateKey: useTemplate ? '' : undefined })} options={[{ value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }]} /></Row>
+          <Row label="Channel"><Choose label="Channel" value={str(a.channel) || 'email'} onChange={(channel) => set({ channel, ...(chosen && chosen.channel !== 'any' && chosen.channel !== channel ? { templateId: undefined, templateName: undefined } : {}) })} options={[{ value: 'email', label: 'Email' }, { value: 'sms', label: 'Text' }]} /></Row>
           <Row label="Recipient">
-            <Select className="ss-full" value={preset} onChange={(next) => set({ to: next === 'address' ? '' : next })} options={[
-              ...(object === 'member' ? [] : [{ value: 'member', label: 'Member' }]), { value: 'record', label: 'Person on record' }, { value: 'owner', label: 'Record owner' },
-              ...(aliases ?? []).map((al) => ({ value: al.alias, label: humanize(al.alias) })), { value: 'address', label: 'Address or field' },
-            ]} />
+            <Select className="ss-full" value={preset} aria-label="Recipient" onChange={(next) => set({ to: next === 'address' ? '' : next })} options={[...known, { value: 'address', label: 'Address or field' }]} />
             {preset === 'address' && <MergeInput object={object} value={to} onChange={(next) => set({ to: next.replace(/^\{\{(.+)\}\}$/, '$1') })} placeholder={a.channel === 'sms' ? 'Phone number or field' : 'Email address or field'} aria-label="Address" />}
           </Row>
-          <Row label="Content"><Segmented value={useTemplate ? 'template' : 'own'} onChange={(mode) => set(mode === 'template' ? { templateKey: '', subject: undefined, body: undefined } : { templateKey: undefined, subject: '', body: '' })} options={[{ value: 'template', label: 'Template' }, { value: 'own', label: 'Custom' }]} /></Row>
-          {useTemplate ? (
-            <Row label="Template" help={templates.length ? undefined : `No ${a.channel === 'sms' ? 'SMS' : 'email'} templates`}>
-              <Select className="ss-full" placeholder="Select template" value={str(a.templateKey) || undefined} onChange={(templateKey) => set({ templateKey })} options={templates.map((t) => ({ value: t.key, label: t.name }))} showSearch={{ optionFilterProp: 'label' }} />
-            </Row>
-          ) : (
-            <>
-              {a.channel !== 'sms' && <Row label="Subject"><MergeInput outside object={object} value={str(a.subject)} onChange={(subject) => set({ subject })} maxLength={300} extra={extraMerge} aria-label="Subject" /></Row>}
-              <Row label="Message"><MergeInput outside object={object} multiline value={str(a.body)} onChange={(body) => set({ body })} maxLength={10000} extra={extraMerge} aria-label="Message" /></Row>
-            </>
-          )}
+          <Row label="Template" help={templates.length ? undefined : `No ${a.channel === 'sms' ? 'text' : 'email'} templates`}>
+            <Select className="ss-full" placeholder="Select template" aria-label="Template" value={chosen?.id} onChange={(id) => set({ templateId: id, templateName: templates.find((t) => t.id === id)?.name })} options={templates.map((t) => ({ value: t.id, label: t.approved ? t.name : `${t.name} (not approved)` }))} showSearch={{ optionFilterProp: 'label' }} />
+            {chosen && <div className="au-template-text">{chosen.subject && a.channel !== 'sms' && <strong>{chosen.subject}</strong>}<span>{chosen.body}</span></div>}
+            {chosen && !chosen.approved && <div className="ss-gap-bottom"><Typography.Text type="warning">Not sent until the template is approved.</Typography.Text></div>}
+            {can('message_template.view') && <Link to="/messages/templates" target="_blank">Message templates</Link>}
+          </Row>
         </>
       );
     }
