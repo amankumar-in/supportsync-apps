@@ -13,6 +13,7 @@ import { SEAT_OUT } from '../modules/platform-console/usage.js';
 import { now } from './clock.js';
 import { forbidden, HttpError, unauthenticated } from './errors.js';
 
+declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
 export interface AgencyRow {
@@ -71,7 +72,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   if (!row) {
     throw agencyId ? forbidden('You are not a member of this agency.') : new HttpError(403, 'no_agency', 'Your account is not linked to an agency yet.');
   }
-  const agency = row.agency as AgencyRow;
+  const agency = row.agency as AgencyRow; request.ownAgency = agency.id;
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.

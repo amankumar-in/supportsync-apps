@@ -2,6 +2,7 @@
 // per kind of event, whether it shows in the app, arrives by email (at once or in a daily or weekly
 // summary) and as a browser notification. Email and browser notifications never carry details:
 // they say that something is waiting and link back to SupportSync.
+import { inOwnWords } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
 import { createPrivateKey, createSign } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -56,6 +57,7 @@ export async function notify(agencyId: string, userId: string | null | undefined
     const member = await query<{ email: string; timezone: string; agency: string }>(
       `select u.email, a.timezone, a.name as agency from membership m join "user" u on u.id = m.user_id join agency a on a.id = m.agency_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
     if (!member[0]) return nothing;
+    input = { ...input, title: await inOwnWords(agencyId, input.title), ...(input.body ? { body: await inOwnWords(agencyId, input.body) } : {}) };
     const setting = await userSetting(agencyId, userId);
     const event = input.event ?? 'general';
     const pref = prefFor(setting.notify.events, event);

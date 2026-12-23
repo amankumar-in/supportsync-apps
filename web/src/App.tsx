@@ -8,6 +8,7 @@ import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
+import { startWords } from './lib/own-words';
 import { BrandContext } from './lib/brand';
 import { buildTheme } from './theme';
 import { useSize } from './ui/size';
@@ -80,7 +81,7 @@ function SignedIn({ appearance, setAppearance, compact, setCompact, onBrand }: {
   useEffect(() => {
     if (data) { activeAgency.set(data.agency.id); onBrand(data.agency.branding.primaryColor); }
   }, [data, onBrand]);
-  if (isLoading) return <Loading />;
+  if (isLoading || (data && startWords(data.words))) return <Loading />;
   if (error instanceof ApiError && error.status === 401) return <Navigate to={`/sign-in?next=${encodeURIComponent(location.pathname + location.search)}`} replace />;
   if (error instanceof ApiError && error.code === 'forbidden' && activeAgency.get()) {
     activeAgency.clear();

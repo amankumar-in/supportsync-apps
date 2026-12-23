@@ -1,5 +1,6 @@
 // What people see of an agency outside the app: its logo, its color, the head of its paper and the head of its emails. The page is Admin > Agency profile.
 // Precedent: Docusign and Salesforce letterheads (logo, address block and footer once for every document) and the contrast check of theme builders.
+import { agencyWords } from '../../platform/engine.js';
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { query } from '../../db/client.js';
@@ -59,5 +60,5 @@ type Named = Pick<AgencyRow, 'id' | 'name' | 'phone' | 'address' | 'branding' | 
 export const headLine = (a: Named): string => { const c = contactOf(a); const own = (a.branding as Branding).printHeader?.trim(); return own || [addressLine(c.mailing?.street ? c.mailing : a.address), a.phone && `Phone ${a.phone}`, c.fax && `Fax ${c.fax}`].filter(Boolean).join(' · '); };
 /** What stands at the head and the foot of every letter, statement and copy the agency makes. */
 export async function letterheadOf(a: Named): Promise<Letterhead> {
-  const b = (a.branding ?? {}) as Branding; return { name: a.name, line: headLine(a), footer: b.printFooter?.trim() || null, color: b.primaryColor ?? null, logo: b.printLogo === false ? null : await logoOf(a.id, b.logoUrl), named: b.logoNamed === true };
+  const b = (a.branding ?? {}) as Branding; return { name: a.name, line: headLine(a), footer: b.printFooter?.trim() || null, color: b.primaryColor ?? null, logo: b.printLogo === false ? null : await logoOf(a.id, b.logoUrl), named: b.logoNamed === true, words: await agencyWords(a.id) };
 }

@@ -1,6 +1,7 @@
 // The one way to text or email a member, helper, lead or partner contact from any part of the product. The caller says who, what for and the words; every sending rule is checked here (permission, opt-out,
 // safety hold, a member who died, a closed case, confirmed number, wording, private details, length, limits, quiet hours) and once more at the moment the message leaves (sender.ts).
 // Either it is queued, or the answer says in words why not. Nothing else queues a message to a member: queueOutbox is for staff and for people outside.
+import { inOwnWords } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -51,6 +52,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
 
   async function one(channel: 'sms' | 'email', ask: boolean): Promise<SendAnswer> {
     const lang = langOf(person!.language); const es = lang === 'es'; let body = pick(input.words, es) ?? ''; let subject = pick(input.subject, es) ?? null; let approved = input.approved !== false; let templateId: string | null = null;
+    if (!es && input.words) { body = await inOwnWords(agency!.id, body); subject = subject && await inOwnWords(agency!.id, subject); }
     if (rule.neutral) { const w = itemWords(memberLink(agency!), lang, input.count); body = channel === 'sms' ? w.sms : w.email; subject = w.subject; }
     if (input.templateId) {
       const all = await templatesFor(agency!.id, input.userId); if (!all.some((t) => t.id === input.templateId)) return no('The message template no longer exists.'); const r = await renderFor(agency!, all, input.templateId, person, null, input.data);

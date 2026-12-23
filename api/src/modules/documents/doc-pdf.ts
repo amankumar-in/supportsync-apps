@@ -1,6 +1,7 @@
 // The fixed copy of a document as a PDF that reads like its page on screen: the letterhead, who it is about, the sections in the same order, the rows of
 // a table, and the signatures with who, how and when. Precedent: the signed note of Epic, which prints as it was read. Letters made from a template
 // are pdf.ts. A signature is written out from the record and never drawn as handwriting.
+import { withOwnWords, type OwnWords } from '../../lib/nouns.js';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { DocNode } from './signed-doc.js';
 import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
@@ -22,7 +23,11 @@ type Style = 'regular' | 'bold' | 'italic' | 'both'; interface Run { text: strin
 /** Plain words as paragraphs. */
 export const plainBlocks = (text: unknown): DocNode[] => String(text ?? '').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim()).map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l }] }));
 
-export async function documentToPdf(d: DocumentPdf): Promise<Uint8Array> {
+/** The headings and labels in the agency's own words. What people wrote stays as they wrote it. */
+const worded = (d: DocumentPdf, words: OwnWords): DocumentPdf => { const own = (t: string) => withOwnWords(words, t, true); return { ...d, facts: d.facts.map(([k, v]) => [own(k), v]), blocks: d.blocks.map((b): Block => (b.kind === 'heading' ? { ...b, text: own(b.text) } : b.kind === 'table' ? { ...b, head: b.head.map(own) } : b.kind === 'signatures' ? { ...b, people: b.people.map((p) => ({ ...p, role: own(p.role) })) } : b.kind === 'words' && b.lead ? { ...b, lead: own(b.lead) } : b)) }; };
+
+export async function documentToPdf(given: DocumentPdf): Promise<Uint8Array> {
+  const d = given.letterhead?.words ? worded(given, given.letterhead.words) : given;
   const doc = await PDFDocument.create(); doc.setTitle(d.title); doc.setProducer('SupportSync'); doc.setCreator('SupportSync'); doc.setLanguage('en-US');
   const fonts: Record<Style, PDFFont> = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.HelveticaOblique), both: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
   const known = new Set(fonts.regular.getCharacterSet());

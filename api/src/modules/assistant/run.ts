@@ -1,6 +1,8 @@
 // One turn of the assistant: ask the model, do what it asks through the app, tell it what happened, until it answers, asks the
 // person something, or reaches a step that needs their click. A step that cannot be undone is stored with its exact input
 // and runs only from the person's own click (decide). The model has no way to click.
+import { NOUNS, type NounKey } from '../../lib/nouns.js';
+import { agencyWords } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { HttpError, conflict, notFound } from '../../lib/errors.js';
@@ -17,6 +19,9 @@ import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, runToo
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
 export const CONFIG_VERSION = '2026-12-23.13';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
+
+/** The agency's own nouns. Tools and record types keep their keys. */
+const ownWordsLine = async (agencyId: string) => { const list = Object.entries((await agencyWords(agencyId))?.nouns ?? {}).map(([k, n]) => `${NOUNS[k as NounKey].one}: “${n.one}”, more than one: “${n.many}”`); return list.length ? `\nThis agency uses its own words. Use them in everything you write: ${list.join('; ')}. The keys of tools, record types and fields stay as they are.` : ''; };
 
 const INSTRUCTIONS = `You are the assistant inside SupportSync, a health record and billing system for California community care agencies. You work for one signed-in staff member and do in the app what they could do by clicking, with their permissions. You are a colleague who does the work, not a guide who explains it.
 
@@ -118,7 +123,7 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
   const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let reworded = 0; let searches = 0;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
-    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.` };
+    const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.${await ownWordsLine(ctx.agency.id)}` };
     for (let turn = 0; ; turn++) {
       if (turn >= MAX_CALLS) { error = 'This took too many steps, so I stopped. Tell me to go on, or ask for a smaller part.'; status = 'stopped'; await addMessage(conversationId, null, [{ kind: 'error', text: error }]); emit({ type: 'shown', item: { kind: 'error', text: error } }); break; }
       const past = trim(await history(conversationId)); const reply = await complete({ agencyId: ctx.agency.id, messages: [system, ...past], tools: TOOLS, userKey: ctx.membership.id, signal: abort.signal, onText: (delta) => { if (!rules) emit({ type: 'text', delta }); } });

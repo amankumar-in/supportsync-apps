@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
@@ -810,7 +811,7 @@ defineObject({
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
-      if (!existing && next.source_key) plainWords('A task', next.subject as string, next.description as string);
+      if (!existing && next.source_key) { plainWords('A task', next.subject as string, next.description as string); for (const k of ['subject', 'description'] as const) if (typeof next[k] === 'string') next[k] = await inOwnWords(ctx.agencyId, next[k]); }
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
       await taskDefaults(ctx, next, existing);

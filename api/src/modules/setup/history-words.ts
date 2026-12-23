@@ -89,6 +89,7 @@ export async function changeWords(ctx: Ctx, kind: string, item: string, before: 
   if (['field', 'record_layout', 'record_type'].includes(kind) && !getObject(kind === 'field' ? item.slice(0, item.indexOf('.')) : item)) return plainLines(before, after);
   if (kind === 'field') return fieldLines(ctx, item, before, after); if (kind === 'record_layout') return layoutLines(ctx, item, before, after); if (kind === 'record_type') return typeLines(ctx, item, before, after); if (kind === 'picklist') return listLines(item, before, after); if (kind === 'role') return roleLines(before, after);
   if (kind === 'team') { const ids = [before?.lead_user_id, after?.lead_user_id].filter(Boolean); const who = new Map((ids.length ? await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [ids]) : []).map((u) => [u.id, u.name])); const out = plainLines(before, after); return out.map((l) => (l.field === 'lead_user_id' ? { ...l, label: 'Lead', from: who.get(String(before?.lead_user_id)) ?? null, to: who.get(String(after?.lead_user_id)) ?? null } : l)); }
+  if (kind === 'names') return plainLines(before, after, (k) => (k === 'one' ? 'Singular name' : 'Plural name'));
   if (kind === 'agency') return plainLines(flatAgency(before), flatAgency(after), (k) => AGENCY[k] ?? wordsOf(k)).map((l) => (l.field === 'logoUrl' ? { ...l, from: l.from ? 'Earlier logo' : null, to: l.to ? 'New logo' : null } : l));
   return plainLines(before, after);
 }

@@ -8,18 +8,23 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldError, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { invalidateAgencySetup, placeRest, resolveObject, type ObjectConfig } from '../../platform/engine.js';
+import { agencyObjects, invalidateAgencySetup, placeRest, resolveObject, type ObjectConfig } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import { discardDraftOf, draftOf, latestNumber, publishDraftOf, recordSetupChange, refuseStale, registerSetupItem, saveDraftOf, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 
 const PARTS = { record_type: ['label', 'plural', 'listColumns'], record_layout: ['sections', 'offPage'] } as const; type Kind = keyof typeof PARTS;
 type Look = Pick<ObjectConfig, 'label' | 'plural' | 'sections' | 'offPage' | 'listColumns'>;
-const configOf = async (agencyId: string, object: string): Promise<ObjectConfig> => (await query<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2`, [agencyId, object]))[0]?.config ?? {};
-const lookOf = (c: ObjectConfig, kind: Kind): Look => Object.fromEntries((PARTS[kind] as readonly (keyof Look)[]).filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
+export const configOf = async (agencyId: string, object: string): Promise<ObjectConfig> => (await query<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2`, [agencyId, object]))[0]?.config ?? {};
+export const lookOf = (c: ObjectConfig, kind: Kind): Look => Object.fromEntries((PARTS[kind] as readonly (keyof Look)[]).filter((k) => c[k] !== undefined).map((k) => [k, c[k]]));
 const SYSTEM_COLUMNS = ['owner_id', 'created_at', 'updated_at'];
 
+/** One word for one thing: two record types with the same name could not be told apart in a menu. */
+export async function freeName(ctx: Ctx, self: string, label: string, plural: string): Promise<void> {
+  const taken = new Set([label, plural].map((x) => x.toLowerCase())); const other = (await agencyObjects(ctx.agency.id)).find((o) => o.key !== self && (taken.has(o.label.toLowerCase()) || taken.has(o.plural.toLowerCase()))); if (other) throw fieldError(taken.has(other.label.toLowerCase()) && label.toLowerCase() === other.label.toLowerCase() ? 'label' : 'plural', `“${other.plural}” is already the name of another record type.`);
+}
+
 /** Puts the names and columns, or the page, in place. What is left out is the standard. */
-async function applyLook(kind: Kind, ctx: Ctx, object: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
+export async function applyLook(kind: Kind, ctx: Ctx, object: string, state: SetupState, how: { source: SetupSource; note?: string | null }): Promise<void> {
   const base = getObject(object); if (!base) throw notFound('Record type'); const s = lookOf((state ?? {}) as ObjectConfig, kind); const live = await resolveObject(ctx.agency.id, object); const known = new Set(live.fields.map((f) => f.key)); for (const f of base.fields) known.add(f.key);
   for (const k of ['label', 'plural'] as const) { const words = s[k]?.trim(); if (!words || words === base[k]) delete s[k]; else s[k] = words; }
   if (s.sections) {
@@ -33,7 +38,7 @@ async function applyLook(kind: Kind, ctx: Ctx, object: string, state: SetupState
   if (s.listColumns) { s.listColumns = [...new Set(s.listColumns)].filter((k) => known.has(k) || SYSTEM_COLUMNS.includes(k)); if (!s.listColumns.length) throw fieldError('listColumns', 'A list needs at least one column.'); }
   await transaction(async (q) => {
     const [row] = await q<{ config: ObjectConfig }>(`select config from object_override where agency_id = $1 and object = $2 for update`, [ctx.agency.id, object]); const config: ObjectConfig = { ...(row?.config ?? {}) }; const before = lookOf(config, kind);
-    for (const k of PARTS[kind]) delete config[k]; Object.assign(config, s);
+    for (const k of PARTS[kind]) delete config[k]; Object.assign(config, s); if (kind === 'record_type' && (s.label !== before.label || s.plural !== before.plural)) await freeName(ctx, object, s.label ?? base.label, s.plural ?? base.plural);
     await q(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, object, JSON.stringify(config), now()]);
     await recordSetupChange(ctx, { kind, item: object, label: base.plural, before: before as SetupState, after: lookOf(config, kind) as SetupState, ...how }, q);
   });

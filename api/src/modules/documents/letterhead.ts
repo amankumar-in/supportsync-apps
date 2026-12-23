@@ -1,7 +1,8 @@
 // The head and the foot of the agency's paper, drawn the same way on letters and on copies of records. What stands in them is chosen under Admin > Agency profile (modules/setup/brand.ts).
+import type { OwnWords } from '../../lib/nouns.js';
 import { rgb, type PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib';
 
-export interface Letterhead { name: string; /** Address, phone and fax, or the agency's own words. */ line: string; footer: string | null; color: string | null; logo: Buffer | null; /** The logo holds the name, so the name is not printed beside it. */ named?: boolean }
+export interface Letterhead { name: string; /** Address, phone and fax, or the agency's own words. */ line: string; footer: string | null; color: string | null; logo: Buffer | null; /** The logo holds the name, so the name is not printed beside it. */ named?: boolean; /** The agency's own words for the headings and labels of a copy. */ words?: OwnWords | null }
 interface Pen { regular: PDFFont; bold: PDFFont; safe: (text: string) => string; edge: number; width: number }
 const INK = rgb(0.04, 0.12, 0.23); const QUIET = rgb(0.36, 0.42, 0.5); const SMALL = 8.5;
 const fit = (text: string, font: PDFFont, size: number, width: number): string[] => { const out: string[] = []; let line = ''; for (const word of text.split(/\s+/).filter(Boolean)) { const next = line ? `${line} ${word}` : word; if (line && font.widthOfTextAtSize(next, size) > width) { out.push(line); line = word; } else line = next; } return line ? [...out, line] : out; };

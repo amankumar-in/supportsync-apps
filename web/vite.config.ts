@@ -1,6 +1,7 @@
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
+import { ownWords } from './own-words.vite';
 
 // The release shown to support and sent with error reports: the commit when the host gives one, else the build time.
 const release = (process.env.SOURCE_COMMIT ?? process.env.COOLIFY_COMMIT ?? '').slice(0, 9) || new Date().toISOString().slice(0, 16);
@@ -35,7 +36,7 @@ export const oneForm = (): Plugin => ({
 });
 
 export default defineConfig({
-  plugins: [oneIconFamily(), oneForm(), react()],
+  plugins: [oneIconFamily(), oneForm(), ownWords(), react()],
   optimizeDeps: { rolldownOptions: { plugins: [oneIconFamily()] } },
   define: { __RELEASE__: JSON.stringify(release) },
   // Each checkout keeps its own pre-bundled dependencies. Worktrees share node_modules through a link, and a shared
