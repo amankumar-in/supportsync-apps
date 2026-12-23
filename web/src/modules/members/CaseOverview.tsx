@@ -5,7 +5,7 @@ import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
+import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
@@ -14,6 +14,7 @@ import { Facts, Fold, Folds, Lead, Nothing, Section, Stages, Status, type Tone }
 import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
+import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { useMemberHistory } from '../eligibility/data';
 import { coverageIsCurrent } from '../eligibility/shared';
@@ -49,7 +50,7 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false);
+  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
   const history = useMemberHistory(member.id);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
@@ -75,7 +76,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const team: Array<[ReactNode, string]> = [
     [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Lead care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
     ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
-    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone].filter(Boolean).join(', ')] as [ReactNode, string]),
+    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
   ];
   const named = team.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
@@ -128,12 +129,17 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>
         </Fold>
         {ep.program_type === 'ecm' && can('note.view') && <CoreServicesFold episodeId={String(ep.id)} today={d.today} />}
-        <Fold title="Care team" summary={named.length ? named.join(', ') : 'Nobody assigned'}><Facts items={team.map(([name, role]) => [role || 'Care team', name])} /></Fold>
+        <Fold title="Care team" summary={named.length ? named.join(', ') : 'Nobody assigned'}>
+          <Facts items={team.map(([name, role]) => [role || 'Care team', name])} />
+          <div className="cs-team-actions">{can('episode.edit') && <Button size="small" onClick={() => setAssigning('assign')}>Change care manager</Button>}<Button size="small" type="link" onClick={() => setAssigning('request')}>Member asked for a change</Button></div>
+        </Fold>
       </Folds>
       <BenefitCard memberId={member.id} />
       {can('authorization.view') && <AuthorizationCard memberId={member.id} onChanged={() => void refresh()} />}
       {can('plan_form.view') && <div id="plan-forms" className="cs-anchor"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
       {can('plan_form.view') && <FormHoldsCard episodeId={String(ep.id)} />}
+      {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}
+      {assigning === 'request' && <ChangeRequestDialog episodeId={String(ep.id)} onClose={() => setAssigning(null)} />}
       {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
     </div>
   );

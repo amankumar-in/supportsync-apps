@@ -9,6 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { useClinical } from '../api';
 import { Blank, Loadable, MemberLink, PickTag, StatLine } from '../shared';
 import { DataTable } from '../../../platform/DataTable';
+import { AssignDialog } from '../../members/AssignDialog';
 
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
@@ -55,7 +56,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
 }
 
 export function Caseload() {
-  const { option } = useMeta();
+  const { option, can } = useMeta(); const [assigning, setAssigning] = useState<CaseRow | null>(null);
   const query = useClinical<CaseloadView>(['caseload'], '/caseload?detail=1');
   const [drill, setDrill] = useState<{ managerId: string | null; metric: CaseMetric } | null>(null);
   const stageLabel = (stage: string) => option('episode_stage', stage)?.label ?? stage;
@@ -91,9 +92,11 @@ export function Caseload() {
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },
     { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : noDate(c, 'care_plan')) },
     { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
+    ...(can('episode.edit') ? [{ title: '', key: 'assign', render: (_: unknown, c: CaseRow) => <Button size="small" onClick={() => setAssigning(c)}>Reassign</Button> }] : []),
   ];
 
   return (
+    <>
     <Loadable query={query} isEmpty={(d) => d.managers.length === 0} empty={<Blank>No open cases</Blank>}>
       {() => (
         <div className="cl-stack">
@@ -137,5 +140,7 @@ export function Caseload() {
         </div>
       )}
     </Loadable>
+    {assigning && <AssignDialog episodeId={assigning.episode_id} member={[assigning.first_name, assigning.last_name].filter(Boolean).join(' ')} onClose={(changed) => { setAssigning(null); if (changed) void query.refetch(); }} />}
+    </>
   );
 }
