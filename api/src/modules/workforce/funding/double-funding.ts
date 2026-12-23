@@ -9,6 +9,7 @@ import { fieldError } from '../../../platform/actions.js';
 import { audit } from '../../../platform/audit.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../../platform/engine.js';
 import type { RecordRow } from '../../../platform/types.js';
+import { needSecond } from '../../billing/second-person.js';
 import { create as createBilling, twoPeopleRequired } from '../../billing/store.js';
 import { closeTask, createTask, notify } from '../../clinical/common.js';
 import { sys } from './objects.js';
@@ -115,6 +116,7 @@ const load = async (ctx: Ctx, id: string) => { if (!ctx.can('grants.flag_review'
 export async function proposeOutcome(ctx: Ctx, flagId: string, input: { resolution: FlagResolution; note: string; counsel?: string | null; clause?: string | null }): Promise<RecordRow> {
   const flag = await load(ctx, flagId); if (!['open', 'proposed'].includes(String(flag.status))) throw badRequest('This flag is already decided.');
   const problem = resolutionProblem({ ...input, hasClaim: Boolean(flag.claim_id) }); if (problem) throw fieldError(problem.field, problem.message);
+  await needSecond(ctx, 'funding_flag');
   const saved = await sysUpdate(ctx, 'funding_flag', flagId, { status: 'proposed', proposed_resolution: input.resolution, proposed_note: input.note.trim(), proposed_by: ctx.user.id, proposed_at: now().toISOString(), counsel_reference: input.counsel?.trim() || null, clause: input.clause?.trim() || null, history: stamp(ctx, flag.history, { action: 'proposed', resolution: input.resolution, note: input.note.trim() }) }, input.note);
   await closeTask(ctx, reviewKey(flagId)); await log(ctx, saved, 'propose', `Outcome proposed: ${RESOLUTION_WORDS[input.resolution]}`, input.note);
   for (const p of await reviewers(ctx)) await notify(ctx, p.user_id, 'Duplicate funding needs a second decision', 'An outcome was proposed. Someone else decides.', `/funding/flags?flag=${flagId}`);

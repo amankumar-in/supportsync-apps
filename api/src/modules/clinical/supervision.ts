@@ -109,7 +109,7 @@ export async function caseloadSummary(ctx: Ctx, options: { userId?: string; deta
     perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and $2::date is not null group by author_id`),
     query<{ user_id: string; count: number }>(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and sign_due_at < $2 group by author_id`, [ctx.agency.id, now()]).then((r) => new Map(r.map((x) => [x.user_id, x.count]))),
     perUser(`select author_id as user_id, count(*)::int as count from o_note where agency_id = $1 and deleted_at is null and status = 'pending_cosign' and $2::date is not null group by author_id`),
-    perUser(`select follow_up_owner_id as user_id, count(*)::int as count from o_referral_out where agency_id = $1 and deleted_at is null and loop_status <> 'loop_closed' and outcome is null and follow_up_date < $2::date and follow_up_owner_id is not null group by follow_up_owner_id`),
+    perUser(`select follow_up_owner_id as user_id, count(*)::int as count from o_referral_out where agency_id = $1 and deleted_at is null and closed_on is null and sent_on is not null and follow_up_date < $2::date and follow_up_owner_id is not null group by follow_up_owner_id`),
     perUser(`select owner_user_id as user_id, count(*)::int as count from o_transition_event where agency_id = $1 and deleted_at is null and coalesce(status, 'open') = 'open' and discharge_date is not null and follow_up_done_on is null and follow_up_due < $2::date and owner_user_id is not null group by owner_user_id`),
   ]);
   const consentRows = await query<{ member_id: string }>(`select distinct member_id from o_consent where agency_id = $1 and deleted_at is null and signed_on is not null and expires_on between $2::date and $3::date and revocation_effective_on is null and superseded_on is null`, [ctx.agency.id, today, horizon]);
@@ -184,7 +184,7 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   const today = todayOf(ctx);
   if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
   lastRun.set(ctx.agency.id, today);
-  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]);
+  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx);
   const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
   return { ran: true, today, consents, referrals, cosigns, planReviews };
 }

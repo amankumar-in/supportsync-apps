@@ -108,7 +108,6 @@ export interface Dashboard {
   topDenialReasons: Array<{ code: string; meaning: string; lines: number; amount: number }>; ediMode: 'test' | 'production' | string;
 }
 export interface ActivityRow { period?: string; services: number; charges: number; expected: number; payments: number; memberPayments: number; adjustments: number; writeOffs: number; interest: number; providerAdjustments: number }
-export interface PeriodClose { period: string; from: string; to: string; status: 'open' | 'closed' | string; closedAt: string | null; closedBy: string | null; acceptedExceptions: string | null; ready: boolean; items: Array<{ key: string; label: string; count: number; done: boolean }>; totals: ActivityRow }
 export interface FilingInfo { terms: { rule: string | null; days?: number | null; months?: number | null; tiers: Array<{ through: number; reduce_percent: number }>; source?: string; confirmed?: boolean }; status: { deadline: string | null; finalDeadline: string | null; daysLeft: number | null; reducePercent: number; state: string; message: string }; submittedAt: string | null }
 export interface EdiImportResult { file: RecordRow & { number: string; kind: string; result: string | null; exception_count: number | null }; kind: 'ta1' | '999' | '277ca' | '835' | string; summary: EdiSummary }
 export interface EdiSummary {

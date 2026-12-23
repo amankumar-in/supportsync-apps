@@ -19,6 +19,7 @@ import type { Adjustment } from './edi837.js';
 import { allocate, planLine, type PostingPlan } from './posting-rules.js';
 import { postingActions } from './posting-setup.js';
 import { CLP_STATUS, PLB_REASON, carcText } from './reference.js';
+import { needSecond } from './second-person.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, sha256, today, twoPeopleRequired, update, type Row } from './store.js';
 import { remittanceDay } from './remittance-dates.js';
 
@@ -30,8 +31,9 @@ export async function safePick(ctx: Ctx, list: string, value: string | null, fal
 }
 
 /** Postings cannot be dated inside a month that has been closed. */
+/** Closing a month closes every month before it, also those of the time before the agency started closing. */
 export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
-  const closed = await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
+  const closed = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
   if (closed[0]) throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 
@@ -508,6 +510,7 @@ export async function requestWriteOff(ctx: Ctx, input: { claimId?: string; servi
   if (input.serviceLineId) { const l = await get(ctx, 'service_line', input.serviceLineId); lines = [l]; claimId = (l.claim_id as string) ?? claimId; }
   else if (claimId) lines = (await loadClaimLines(ctx, await get(ctx, 'claim', claimId))).filter((l) => n(l.balance) > 0.005);
   if (!lines.length) throw badRequest('There is no balance to write off.');
+  await needSecond(ctx, 'write_off');
   const balance = round2(lines.reduce((s, l) => s + n(l.balance), 0));
   const amount = input.amount ?? balance;
   if (!(amount > 0) || amount > balance + 0.005) throw badRequest(`The write-off must be more than zero and no more than the balance (${balance.toFixed(2)}).`);

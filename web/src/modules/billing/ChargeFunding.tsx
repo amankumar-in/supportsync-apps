@@ -5,7 +5,9 @@ import { useState } from 'react';
 import { listRecords } from '../../lib/records';
 import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
-import { useBillingRefresh } from './data';
+import { useAlone, useBillingRefresh } from './data';
+import { Notice } from '../../ui/Page';
+import { useSecondPerson } from './SecondPerson';
 import { errorText, FormDialog, ReasonField } from './shared';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -16,7 +18,7 @@ interface Source { id: string; name: string; type: string; payer_id: string | nu
 const words = (s: Share[]) => s.map((x) => (s.length === 1 ? x.name : `${x.name} ${x.percent}%`)).join(', ');
 
 export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: boolean }) {
-  const { message } = App.useApp(); const { meta } = useMeta(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'change' | 'return' | null>(null); const [busy, setBusy] = useState(false);
+  const { message } = App.useApp(); const { meta } = useMeta(); const alone = useAlone(); const nobody = useSecondPerson('service_funding', canEdit && charge.funding_request?.by === meta.user.id && !alone); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'change' | 'return' | null>(null); const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ['billing', 'funding-sources'], queryFn: () => listRecords('funding_source', { pageSize: 200 }) as unknown as Promise<{ records: Source[] }>, enabled: ask === 'change' }); const list = (q.data?.records ?? []).filter((s) => s.active !== false && (s.type !== 'medi_cal_plan' || s.payer_id === charge.payer_id));
   const run = async (name: string, input: Record<string, unknown>, done: (r: { applied?: boolean }) => string) => { const r = await act<{ applied?: boolean }>(name, { charge_id: charge.id, ...input }); message.success(done(r)); refresh(); };
   const approve = async () => { setBusy(true); try { await run('decide_service_funding', { approve: true }, () => 'Funding changed'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
@@ -25,7 +27,8 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
     <div className="bl-stack-tight">
       <span className="bl-row">{charge.funding?.length ? words(charge.funding) : 'Health plan'}{canEdit && !locked && !asked && <Button size="small" onClick={() => setAsk('change')}>Change</Button>}</span>
       {asked && <span>{asked.by_name} asks for {words(asked.shares)}. {asked.reason}</span>}
-      {asked && canEdit && asked.by !== meta.user.id && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}
+      {asked && canEdit && (asked.by !== meta.user.id || alone) && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}
+      <Notice of={[nobody]} />
       {ask === 'change' && (
         <FormDialog<{ shares: Array<{ source_id: string; percent: number }>; reason: string }> wide title="Change what pays for this service" ok="Save funding" initial={{ shares: charge.funding?.length ? charge.funding.map((s) => ({ source_id: s.source_id, percent: s.percent })) : [{ source_id: undefined as unknown as string, percent: 100 }] }} onClose={() => setAsk(null)} onSave={(v) => run('set_service_funding', { ...v, reason: v.reason.trim() }, (r) => (r.applied ? 'Funding saved' : 'Sent to a second person for approval'))}>
           <Form.List name="shares" rules={[{ validator: async (_, v: Array<{ percent?: number }> = []) => { const total = Math.round(v.reduce((n, s) => n + (Number(s?.percent) || 0), 0) * 100) / 100; if (total !== 100) throw new Error(`The shares add up to ${total}%. They must add up to 100%.`); } }]}>{(fields, { add, remove }, { errors }) => (

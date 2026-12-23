@@ -1,8 +1,6 @@
 // Billing workbench: charges, claims, batches and payer files, remittances, denials and follow-up, reports and setup.
-import { FileDoneOutlined } from '@ant-design/icons';
-import { Button } from 'antd';
 import { lazy } from 'react';
-import { Link, Navigate, useParams } from 'react-router';
+import { Navigate, useParams } from 'react-router';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/billing.css';
 import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
@@ -14,15 +12,10 @@ registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'B
 registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
 registerRecordExtras('authorization', (record) => ({ actions: <AuthRequestButton authorization={record} />, tabs: [{ key: 'billing-use', label: 'Requests to the plan', children: <AuthRequestHistory authorization={record} /> }] }));
 registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'billing-contracts', label: 'Contracts and rates', children: <PayerContractsTab payer={record} /> }] }));
-// The general record pages of claims and remittances link to the billing screens that do the work.
-registerRecordExtras('claim', (record) => ({ actions: <Link to={`/billing/claims/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
-registerRecordExtras('remittance', (record) => ({ actions: <Link to={`/billing/remittances/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
-registerRecordExtras('work_item', (record) => ({ actions: <Link to={`/billing/follow-up/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
-registerRecordExtras('overpayment_case', (record) => ({ actions: <Link to={`/billing/overpayments/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
-registerRecordExtras('billing_batch', (record) => ({ actions: <Link to={`/billing/batches/${record.id}`}><Button icon={<FileDoneOutlined />}>Open in billing</Button></Link> }));
 
-/** A record of billing setup has one page: tasks, search and links that name the record lead there. */
-const toSetup = (area: string) => function ToSetup() { return <Navigate replace to={`/billing/setup/${area}/${useParams().id ?? ''}`} />; };
+/** A billing record has one page: tasks, search and links that name the record lead there. */
+const toPage = (at: string) => function ToPage() { return <Navigate replace to={`${at}${useParams().id ?? ''}`} />; };
+const toSetup = (area: string) => toPage(`/billing/setup/${area}/`);
 
 registerModule({
   // Leading slashes match the routes named on the billing record types, so the menu shows one entry for each.
@@ -59,6 +52,12 @@ registerModule({
     { path: '/billing/expected-charges', element: page(() => import('./ExpectedCharges'), 'ExpectedChargesPage') },
     { path: '/billing/member-accounts/:id', element: page(() => import('./MemberAccountPage'), 'MemberAccountPage') },
     { path: '/billing/member-accounts', element: page(() => import('./MemberAccountsPage'), 'MemberAccountsPage') },
+    { path: '/o/service_line/:id', element: toPage('/billing/charges?tab=all&charge=') },
+    { path: '/o/claim/:id', element: toPage('/billing/claims/') },
+    { path: '/o/remittance/:id', element: toPage('/billing/remittances/') },
+    { path: '/o/work_item/:id', element: toPage('/billing/follow-up/') },
+    { path: '/o/overpayment_case/:id', element: toPage('/billing/overpayments/') },
+    { path: '/o/billing_batch/:id', element: toPage('/billing/batches/') },
     { path: '/o/payer_contract/:id', element: toSetup('contracts') },
     { path: '/o/billing_route/:id', element: toSetup('routes') },
     { path: '/o/billing_change/:id', element: toSetup('changes') },

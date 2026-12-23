@@ -35,12 +35,13 @@
 .ri-list { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .ri-conflicts { margin-top: 10px; display: grid; gap: 8px; }
 .ri-conflict-label { font-size: 12px; color: var(--ant-color-text-secondary); }
-.ri-conflict-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.ri-conflict-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .ri-conflict-pair > div { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .ri-raw .ant-descriptions-item-label { width: 45%; font-size: 12px; }
-@media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
-@media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }
+@media (max-width: 991px) { .ri-layout { grid-template-columns: minmax(0, 1fr); } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
+@media (max-width: 767px) { .ri-grid { grid-template-columns: minmax(0, 1fr); } .ri-search, .ri-program { width: 100%; } }
 .ri-left { min-width: 0; }
+.ri-left > .pg-section { margin-bottom: var(--ss-24); }
 .ri-files { padding-bottom: 14px; }
 .ri-match { display: grid; gap: 12px; }
 .ri-match h5.ant-typography { margin: 4px 0 0; }
@@ -48,7 +49,7 @@
 .ri-match-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
 .ri-match-new { display: grid; gap: 8px; justify-items: start; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
 .ri-match-new .ant-input { width: 100%; }
-@media (max-width: 767px) { .ri-match-row { grid-template-columns: 1fr; } }
+@media (max-width: 767px) { .ri-match-row { grid-template-columns: minmax(0, 1fr); } }
 .ri-nowrap { white-space: nowrap; }
 
 .ri-history .ant-collapse-header { padding-inline: 0 !important; }

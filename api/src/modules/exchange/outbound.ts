@@ -86,22 +86,25 @@ interface LoopIds { status: string; date: string; reason: string }
 const STATUS_NAME: Record<string, string> = { pending: 'Pending', accepted: 'Accepted', declined: 'Declined', outreach_initiated: 'Outreach Initiated', loop_closed: 'Referral Loop Closed' };
 const loopValues = (b: BuildContext, ids: LoopIds, e: StatusEntry): Row => ({ [ids.status]: (b.settings.crosswalks.referralStatus as Record<string, string>)[e.status] ?? '', [ids.date]: isoToStatewide(e.on_date), [ids.reason]: ['loop_closed', 'declined'].includes(e.status) ? e.closure_reason ?? '' : '' });
 
+/** Declined may go without a reason, but the plan expects one: the check says so before the file leaves (EXCH-139). */
+const reasonNotes = (ids: LoopIds, e: StatusEntry, referral: unknown): OutProblem[] => (e.status === 'declined' && !e.closure_reason ? [{ row: 0, column: ids.reason, label: null, level: 'warning', code: 'declined_without_reason', message: 'The referral was declined without a closure reason. Add the reason, or send it without one.', fix: { object: 'referral', id: String(referral), label: 'Open the referral' } }] : []);
+
 /** The referral statuses staff recorded and the plan has not been told of. Nothing is assumed: with no entry the cells stay empty and say why. */
-async function referralColumns(b: BuildContext, ids: LoopIds, e: Record<string, unknown>, entries: Map<string, StatusEntry[]>, episodeLink: Link, hints: Record<string, Hint>): Promise<{ values: Row; used: string[]; more: StatusEntry[] }> {
+async function referralColumns(b: BuildContext, ids: LoopIds, e: Record<string, unknown>, entries: Map<string, StatusEntry[]>, episodeLink: Link, hints: Record<string, Hint>): Promise<{ values: Row; used: string[]; more: StatusEntry[]; notes: OutProblem[] }> {
   const empty = { [ids.status]: '', [ids.date]: '', [ids.reason]: '' }; const say = (hint: Hint) => { hints[ids.status] = hint; hints[ids.date] = hint; };
-  if (!e.referral_id) { say({ level: 'warning', message: 'No referral is linked to this episode, so there is no referral status to report.', fix: episodeLink }); return { values: empty, used: [], more: [] }; }
+  if (!e.referral_id) { say({ level: 'warning', message: 'No referral is linked to this episode, so there is no referral status to report.', fix: episodeLink }); return { values: empty, used: [], more: [], notes: [] }; }
   const fix: Link = { object: 'referral', id: String(e.referral_id), label: 'Open the referral' }; const [first, ...more] = entries.get(String(e.referral_id)) ?? [];
-  if (first) return { values: loopValues(b, ids, first), used: [first.id], more };
+  if (first) return { values: loopValues(b, ids, first), used: [first.id], more, notes: reasonNotes(ids, first, e.referral_id) };
   const past = (await entriesOf(b.ctx.agency.id, String(e.referral_id))).filter((x) => !x.replaced); const last = past.at(-1);
   if (last?.source === 'plan') say({ level: 'warning', message: 'The plan closed this referral when it denied the service. Its own decision is not reported back.', fix });
-  else if (last && b.settings.repeatReferralStatus[String(b.payer.id)]) return { values: loopValues(b, ids, last), used: [], more: [] };
+  else if (last && b.settings.repeatReferralStatus[String(b.payer.id)]) return { values: loopValues(b, ids, last), used: [], more: [], notes: reasonNotes(ids, last, e.referral_id) };
   else if (last) say({ level: 'warning', message: `No new referral status in this period. The last one, ${STATUS_NAME[last.status]} on ${last.on_date}, was already reported.`, fix });
   else say({ message: 'No referral status is recorded (Accepted, Declined, Pending, Outreach Initiated or Referral Loop Closed).', fix });
-  return { values: empty, used: [], more: [] };
+  return { values: empty, used: [], more: [], notes: [] };
 }
 /** Each further status of the period is a row of its own (guidance p. 32, Table 13). Contacts are counted on the first row only. */
-const furtherRows = (b: BuildContext, ids: LoopIds, base: Built, more: StatusEntry[], counts: string[]): Built[] => more.map((e) => ({
-  ...base, held: undefined, key: `${base.key}:status:${e.id}`, entries: [e.id], hints: {}, notes: [], values: { ...base.values, ...loopValues(b, ids, e), ...Object.fromEntries(counts.map((c) => [c, '0'])) },
+const furtherRows = (b: BuildContext, ids: LoopIds, base: Built, more: StatusEntry[], counts: string[], referral: unknown): Built[] => more.map((e) => ({
+  ...base, held: undefined, key: `${base.key}:status:${e.id}`, entries: [e.id], hints: Object.fromEntries(Object.entries(base.hints).filter(([c]) => c !== ids.status && c !== ids.date && c !== ids.reason)), notes: reasonNotes(ids, e, referral), values: { ...base.values, ...loopValues(b, ids, e), ...Object.fromEntries(counts.map((c) => [c, '0'])) },
 }));
 
 async function extrasFor(b: BuildContext, kind: OutboundKind, e: Record<string, unknown>): Promise<Record<string, string>> {
@@ -293,10 +296,10 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
 
     Object.assign(values, agencyColumns(b, { name: R('ECM Provider Name'), npi: R('ECM Provider National Provider Identifier (NPI)'), phone: R('ECM Provider Phone Number'), produced: R('Member Information Return Transmission File Production Date (MM/DD/YYYY)'), period: R('Member Information Return Transmission File Reporting Period') }, hints));
     const loopIds = { status: R('Referral Status'), date: R('Date of Referral Status (MM/DD/YYYY)'), reason: R('Reason for Referral Loop Closure') };
-    const loop = await referralColumns(b, loopIds, e, statuses, episodeLink, hints); Object.assign(values, loop.values);
+    const loop = await referralColumns(b, loopIds, e, statuses, episodeLink, hints); Object.assign(values, loop.values); extraNotes.push(...loop.notes);
 
     out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'ECM_RTF', e), links: [episodeLink, memberLink], hints, notes: extraNotes, entries: loop.used, held });
-    out.push(...furtherRows(b, loopIds, out.at(-1)!, loop.more, columnsOf('ECM_RTF').filter((c) => c.label.startsWith('Number of ECM interactions')).map((c) => c.id)));
+    out.push(...furtherRows(b, loopIds, out.at(-1)!, loop.more, columnsOf('ECM_RTF').filter((c) => c.label.startsWith('Number of ECM interactions')).map((c) => c.id), e.referral_id));
   }
   return out;
 }
@@ -384,8 +387,8 @@ async function buildCsRtf(b: BuildContext): Promise<Built[]> {
       if (!values[C('Transitional Rent Population of Focus (POF)')]) hints[C('Transitional Rent Population of Focus (POF)')] = { message: 'Transitional Rent needs the population of focus. Choose it on the episode.', fix: episodeLink };
     }
     Object.assign(values, agencyColumns(b, { name: C('Community Supports Provider Name'), npi: C('Community Supports Provider National Provider Identifier (NPI)'), phone: C('Community Supports Provider Phone Number'), produced: C('Community Supports Provider Return Transmission File Production Date (MM/DD/YYYY)'), period: C('Community Supports Provider Return Transmission File Reporting Period') }, hints));
-    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'CS_RTF', e), links: [episodeLink, memberLink], hints, notes: [], entries: loop.used });
-    out.push(...furtherRows(b, loopIds, out.at(-1)!, loop.more, []));
+    out.push({ key: e.id ? `episode:${String(e.id)}` : `member:${String(e.member_id)}`, memberId: String(e.member_id), memberLabel: `${String(e.last_name)}, ${String(e.first_name)}`, values, extras: await extrasFor(b, 'CS_RTF', e), links: [episodeLink, memberLink], hints, notes: loop.notes, entries: loop.used });
+    out.push(...furtherRows(b, loopIds, out.at(-1)!, loop.more, [], e.referral_id));
   }
   return out;
 }

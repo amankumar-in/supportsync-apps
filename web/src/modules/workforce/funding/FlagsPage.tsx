@@ -13,6 +13,7 @@ import { Icon } from '../../../ui/Icon';
 import { Count, Facts, Head, Nothing, Notice, Page, Section, Status } from '../../../ui/Page';
 import { PeriodSelect, usePeriod } from '../../billing/Period';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagList, type FlagRow, type Overview, type OverlapRow } from './data';
+import { useSecondPerson } from '../../billing/SecondPerson';
 import { count, errorText, FormDialog, LoadError, Money, NoAccess, PickTag, ReasonField, required, text, usePickLabel } from './shared';
 
 const BACK = { to: fundingPaths.home, label: 'Grants' };
@@ -23,13 +24,14 @@ export function FlagsPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = can('funding_flag.view'); const timeAllowed = can('staff_time.view') && can('grant.view'); const [q, setQ] = useState('');
   const asked = params.get('tab'); const time = asked === 'time' && timeAllowed; const tab = (TABS as readonly string[]).includes(asked ?? '') ? asked as Tab : 'open'; const grant = params.get('grant') ?? undefined; const openId = params.get('flag');
   const list = useFunding<FlagList>(['flags', tab, grant ?? ''], `/flags?status=${tab}${grant ? `&grant=${grant}` : ''}`, allowed); const one = useFunding<FlagList>(['flag', openId], `/flags?status=all&flag=${openId}`, allowed && Boolean(openId)); const grants = useFunding<Overview>(['overview'], '/overview', can('grant.view')).data?.grants ?? [];
+  const nobody = useSecondPerson('funding_flag', Boolean(list.data?.can_review));
   if (!allowed) return <Page><NoAccess what="see duplicate funding" /></Page>;
   const set = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k); return next; }, { replace: true });
   const d = list.data; const words = q.trim().toLowerCase(); const rows = (d?.flags ?? []).filter((f) => !words || `${f.number} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''}`.toLowerCase().includes(words)); const label = (w: string, n?: number) => <>{w}{n ? <Count n={n} /> : null}</>;
   return (
     <Page className="ss-list">
       <Head title="Duplicate funding" back={BACK} />
-      <Notice of={[d?.can_review && d.two_people && d.others === 0 && { tone: 'warn', title: 'Nobody else can decide', why: 'You can propose an outcome, and someone else has to approve it. Give a second person the permission “Resolve possible duplicate funding flags”.', action: can('setup.roles') && <Link className="ant-btn ant-btn-default ant-btn-sm" to="/admin/roles">Roles</Link> }]} />
+      <Notice of={[nobody]} />
       <Tabs className="ss-view-tabs" activeKey={time ? 'time' : tab} onChange={(t) => set({ tab: t === 'open' ? null : t, flag: null })} items={[
         { key: 'open', label: label('To review', d?.counts.open) }, { key: 'proposed', label: label('Second person', d?.counts.proposed) }, { key: 'approved', label: label('Claim to void', d?.counts.approved) }, { key: 'closed', label: 'Decided' }, ...(timeAllowed ? [{ key: 'time', label: 'Staff time' }] : []),
       ]} />

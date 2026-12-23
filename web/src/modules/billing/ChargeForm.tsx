@@ -14,7 +14,7 @@ import { act } from '../cards/data';
 import { cGet } from '../clinical/api';
 import { FavoriteStar, lineWords, TemplatePicker, useFavorites, type ChargeTemplate } from './chargeTemplates';
 import { billingPatch, billingPost, useBillingRefresh } from './data';
-import { count, FormError, label, paths, placeError, ReasonField } from './shared';
+import { count, FormError, label, paths, placeError, ReasonField, required } from './shared';
 import type { Charge } from './types';
 
 export interface DiagnosisChoice { code: string; description: string; source: string; from_plan: boolean; to: string | null; social: boolean }
@@ -218,7 +218,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         <Form.Item name="coverage" label="Coverage" extra={member && d && !d.coverages.length ? 'No active coverage on this date.' : undefined}>
           <Choose placeholder={member ? 'Select' : 'Choose the member first'} disabled={!member} options={[...(d?.coverages ?? []).map((c) => ({ value: c.id, label: c.payer, note: [['', 'Primary', 'Secondary', 'Tertiary'][c.rank ?? 1], c.member_number].filter(Boolean).join(', ') })), { value: OTHER, label: 'Another payer', note: 'Without coverage on file' }]} />
         </Form.Item>
-        {w?.coverage === OTHER && <Form.Item name="payer_id" label="Payer"><LookupInput object="payer" /></Form.Item>}
+        {w?.coverage === OTHER && <Form.Item name="payer_id" label="Payer" rules={[required('Payer')]}><LookupInput object="payer" /></Form.Item>}
         <Form.Item name="authorization_id" label="Authorization"><Select allowClear placeholder={auths.length ? 'Select' : 'None covers this date'} disabled={!auths.length} showSearch={searchBox(auths.length)} options={auths.map((a) => ({ value: a.id, label: `${a.number}${a.units_authorized ? `, ${a.units_used ?? 0} of ${a.units_authorized} units used` : ''}${a.end_date ? `, to ${formatDate(a.end_date)}` : ''}` }))} /></Form.Item>
         <div className="bl-form-row">
           <Form.Item name="program_id" label="Program"><LookupInput object="program" initialLabel={d?.names.program ?? undefined} /></Form.Item>

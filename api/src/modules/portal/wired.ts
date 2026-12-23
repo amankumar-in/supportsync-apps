@@ -441,13 +441,13 @@ const PRIVATE_SERVICES = new Set(['substance_use_treatment', 'mental_health_serv
 
 /** The referrals made for the member and where each one stands, in the four words a person needs (PORT-218). Only what was sent. */
 async function referralsFor(view: View) {
-  const rows = await query<{ id: string; episode_id: string | null; service: string; organization_name: string | null; sent_on: string; loop_status: string | null; outcome: string | null }>(
-    `select id, episode_id, service, organization_name, sent_on::text as sent_on, loop_status, outcome from o_referral_out
+  const rows = await query<{ id: string; episode_id: string | null; service: string; organization_name: string | null; sent_on: string; loop_status: string | null; closed_on: string | null; outcome: string | null }>(
+    `select id, episode_id, service, organization_name, sent_on::text as sent_on, coalesce(loop_status, status) as loop_status, closed_on::text as closed_on, outcome from o_referral_out
       where agency_id = $1 and member_id = $2 and deleted_at is null and sent_on is not null order by sent_on desc, id limit 20`, [view.agency.id, view.member.id]);
   const rules = await episodeRules(view);
   return rows.filter((r) => rules.see('care_plan', r.episode_id) && (view.self || !PRIVATE_SERVICES.has(r.service))).map((r) => ({
     id: r.id, service: r.service, organization: r.organization_name, sent_on: r.sent_on,
-    status: r.loop_status === 'loop_closed' ? (r.outcome === 'connected' ? 'completed' : 'closed') : r.loop_status === 'accepted' || r.loop_status === 'declined' ? r.loop_status : 'sent',
+    status: r.closed_on ? (r.outcome === 'connected' ? 'completed' : 'closed') : r.loop_status === 'accepted' || r.loop_status === 'declined' ? r.loop_status : 'sent',
   }));
 }
 

@@ -1,4 +1,5 @@
 // The questions of a closing, one dialog each. Every one shows what is already recorded and names what its button does.
+import { useMeta } from '../../../lib/meta';
 import { Button, Form, Input, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
@@ -83,10 +84,10 @@ export function TaskDialog({ d, task, action, onClose }: P & { task: Task; actio
   );
 }
 export function ReferralDialog({ d, referral, action, onClose }: P & { referral: OutReferral; action: 'close' | 'hand_over' }) {
-  const end = action === 'close';
+  const end = action === 'close'; const { picklist } = useMeta(); const reasons = referral.plan_tracked ? d.reasons.loop.map((r) => ({ value: r.code, label: coded(r) })) : (picklist('referral_out_outcome')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
-    <Ask title={end ? `Close the loop on ${referral.number}` : `Hand over ${referral.number}`} ok={end ? 'Close loop' : 'Hand over'} done={end ? 'Loop closed' : 'Handed over'} onClose={onClose} run={(v) => at(d, `referrals/${referral.id}`, { action, reason: v.reason ?? null, note: v.note || null })}>
-      {end && <Form.Item name="reason" label="Reason" rules={need('Reason')}><Select placeholder="Select" options={d.reasons.loop.map((r) => ({ value: r.code, label: coded(r) }))} /></Form.Item>}
+    <Ask title={end ? `Close ${referral.number}` : `Hand over ${referral.number}`} ok={end ? 'Close referral' : 'Hand over'} done={end ? 'Referral closed' : 'Handed over'} onClose={onClose} run={(v) => at(d, `referrals/${referral.id}`, { action, reason: v.reason ?? null, note: v.note || null })}>
+      {end && <Form.Item name="reason" label={referral.plan_tracked ? 'Reason' : 'Outcome'} rules={need(referral.plan_tracked ? 'Reason' : 'Outcome')}><Select placeholder="Select" options={reasons} /></Form.Item>}
       <Form.Item name="note" label={end ? 'Note' : 'Who follows it up, and how'} rules={end ? [] : words('Who follows it up')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
     </Ask>
   );

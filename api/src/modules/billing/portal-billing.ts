@@ -123,7 +123,7 @@ export async function portalPlanCheck(view: View, ask: PlanAsk) {
 export async function portalAddCard(view: View, consented: boolean) { const read = await whole(view); if (!memberBillingSettings(read).memberPlans) throw notFound('That page'); const m = await addMethod(await posterFor(view), { memberId: view.member.id, consented, consentHow: who(view) }); return { id: m.id, label: m.label }; }
 export async function portalStartPlan(view: View, ask: PlanAsk & { method_id: string; consented: boolean }) {
   const read = await whole(view); if (!memberBillingSettings(read).memberPlans) throw notFound('That page'); const total = Math.max(0, (await memberAccount(read, view.member.id)).balance);
-  const plan = await createPlan(await posterFor(view), { memberId: view.member.id, methodId: ask.method_id, total, installment: Math.min(ask.installment, total), frequency: ask.frequency, startDate: ask.start_date, consented: ask.consented, consentHow: who(view) }); return { id: plan.id, number: plan.number };
+  const plan = await createPlan(await posterFor(view), { memberId: view.member.id, methodId: ask.method_id, total, installment: Math.min(ask.installment, total), frequency: ask.frequency, startDate: ask.start_date, consented: ask.consented, consentHow: who(view), online: true }); return { id: plan.id, number: plan.number };
 }
 /** The member can stop at any time, also when the agency no longer offers plans on the website. Billing is told. */
 export async function portalStopPlan(view: View, id: string) {

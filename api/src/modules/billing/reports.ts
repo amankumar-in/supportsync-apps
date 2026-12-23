@@ -1,4 +1,4 @@
-// Work queues, holds and the month-end checklist. Billing's reports are in the report library (modules/reports).
+// Work queues and holds. The month end is in month-checklist.ts and month-end.ts, and billing's reports are in the report library (modules/reports).
 import { openOn } from './figures.js';
 import { mine } from './access.js';
 import { count } from '../../lib/words.js';
@@ -20,50 +20,6 @@ export async function holdsByReason(ctx: Ctx) {
   const list = await q(ctx, `select coalesce(hold_reason, 'other') as reason, count(*)::int as charges, coalesce(sum(charge), 0)::float as amount, min(service_date) as oldest_service, min(updated_at) as held_since from o_service_line l where agency_id = $1 and deleted_at is null and status = 'held' and ${open} group by 1 order by charges desc`, params);
   const all = await q(ctx, `select r as reason, count(*)::int as charges from o_service_line l, unnest(coalesce(l.hold_reasons, '{}')) r where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and ${open} group by 1 order by charges desc`, params);
   return { asOf: day, total: list.reduce((s, r) => s + r.charges, 0), amount: round2(list.reduce((s, r) => s + r.amount, 0)), byFirstReason: list.map((r): Row => ({ ...r, amount: round2(r.amount), oldestDays: r.oldest_service ? daysBetween(String(r.oldest_service), day) : null })), byAnyReason: all };
-}
-
-/** The month-end checklist: everything that should be worked or knowingly accepted before the month is closed. */
-export async function periodChecklist(ctx: Ctx, period: string) {
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) throw badRequest('Give the month as YYYY-MM, for example 2026-12.');
-  const from = `${period}-01`;
-  const d = new Date(`${from}T00:00:00Z`);
-  const to = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
-  const settings = billingSettings(ctx);
-  const one = async (sql: string, params: unknown[] = [from, to]) => (await openTags('billing', () => q<{ count: number }>(ctx, sql, params)))[0]!.count;
-  const items = [
-    { key: 'notes_without_charge', label: 'Signed billable notes with no charge', count: await one(`select count(*)::int as count from o_note n where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.service_date between $2 and $3 and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null)`) },
-    { key: 'held_charges', label: 'Charges on hold', count: await one(`select count(*)::int as count from o_service_line where agency_id = $1 and deleted_at is null and status = 'held' and service_date between $2 and $3`) },
-    { key: 'ready_charges', label: 'Charges ready but not on a claim', count: await one(`select count(*)::int as count from o_service_line where agency_id = $1 and deleted_at is null and status in ('ready', 'encounter_only') and claim_id is null and service_date between $2 and $3`) },
-    { key: 'draft_claims', label: 'Draft claims', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'draft' and service_from between $2 and $3`) },
-    { key: 'approved_not_sent', label: 'Approved claims not sent', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'approved' and service_from between $2 and $3`) },
-    { key: 'rejected_claims', label: 'Rejected claims not corrected', count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status = 'rejected' and service_from between $2 and $3`) },
-    { key: 'no_response', label: `Sent claims with no answer after ${count(settings.noResponseDays, 'day')}`, count: await one(`select count(*)::int as count from o_claim where agency_id = $1 and deleted_at is null and status in ('submitted', 'accepted') and submitted_at < $2::timestamptz`, [new Date(now().getTime() - settings.noResponseDays * 86400000).toISOString()]) },
-    { key: 'unposted_remittance_lines', label: 'Remittance lines not posted or not matched', count: await one(`select count(*)::int as count from o_remittance_line rl join o_remittance r on r.id = rl.remittance_id where rl.agency_id = $1 and rl.deleted_at is null and not coalesce(rl.posted, false) and r.payment_date between $2 and $3`) },
-    { key: 'unreconciled_remittances', label: 'Remittances not matched to a bank deposit', count: await one(`select count(*)::int as count from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and payment_date between $2 and $3`) },
-    { key: 'open_follow_up', label: 'Open rejections, denials and underpayments', count: await one(`select count(*)::int as count from o_work_item where agency_id = $1 and deleted_at is null and status not in ('resolved', 'written_off') and received_on <= $2`, [to]) },
-    { key: 'open_overpayments', label: 'Open overpayments', count: await one(`select count(*)::int as count from o_overpayment_case where agency_id = $1 and deleted_at is null and status in ('open', 'confirmed', 'notice_sent') and identified_on <= $2`, [to]) },
-    { key: 'open_payment_batches', label: 'Payment batches not posted', count: await one(`select count(*)::int as count from o_payment_batch where agency_id = $1 and deleted_at is null and status = 'open' and deposit_date <= $2`, [to]) },
-    { key: 'pending_write_offs', label: 'Write-offs waiting for approval', count: await one(`select count(*)::int as count from o_billing_transaction where agency_id = $1 and deleted_at is null and type = 'write_off' and status = 'pending_approval' and posted_on <= $2`, [to]) },
-  ].map((item) => ({ ...item, done: item.count === 0 }));
-  const record = (await rows(ctx, 'billing_period', 't.period = $2', [period], 'limit 1'))[0] ?? null;
-  return { period, from, to, status: record?.status ?? 'open', closedAt: record?.closed_at ?? null, closedBy: record?.closed_by ?? null, acceptedExceptions: record?.accepted_exceptions ?? null, ready: items.every((i) => i.done), items };
-}
-
-export async function closePeriod(ctx: Ctx, period: string, acceptedExceptions?: string | null) {
-  const checklist = await periodChecklist(ctx, period);
-  if (checklist.status === 'closed') throw badRequest(`${period} is already closed.`);
-  if (checklist.to >= today(ctx)) throw badRequest('A month can be closed after it has ended.');
-  if (!checklist.ready && !acceptedExceptions?.trim()) throw badRequest(`Some items are still open: ${checklist.items.filter((i) => !i.done).map((i) => `${i.label} (${i.count})`).join(', ')}. Work them, or say why they are accepted as they are.`);
-  const data = { status: 'closed', checklist: checklist.items, accepted_exceptions: acceptedExceptions?.trim() || null, closed_by: ctx.user.id, closed_at: now().toISOString() };
-  const existing = (await rows(ctx, 'billing_period', 't.period = $2', [period], 'limit 1'))[0];
-  return existing ? update(ctx, 'billing_period', existing.id, data, 'Month closed') : create(ctx, 'billing_period', { period, ...data });
-}
-
-export async function reopenPeriod(ctx: Ctx, period: string, reason: string) {
-  const existing = (await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [period], 'limit 1'))[0];
-  if (!existing) throw badRequest(`${period} is not closed.`);
-  if (twoPeopleRequired(ctx) && existing.closed_by === ctx.user.id) throw forbidden('You closed this month, so someone else must reopen it.');
-  return update(ctx, 'billing_period', existing.id, { status: 'open', reopened_by: ctx.user.id, reopened_at: now().toISOString(), reopen_reason: reason }, reason);
 }
 
 // ---------- Work queues ----------

@@ -1,5 +1,6 @@
 // Where a charge stands on its way to being paid, once for the revenue table and for the list a number opens. Every charge stands in exactly one place;
 // "still open" lies across them, because a payer can owe money on a claim that was sent, denied or paid in part. `l` is the charge, `c` its claim.
+import { programIdSql } from '../../platform/program-name.js';
 import { registerListFilter } from '../../platform/engine.js';
 import { WITH_PAYER } from './open-balance.js';
 
@@ -40,4 +41,4 @@ registerListFilter('position', {
   sql: (keys, agency) => `t.id in (select l.id from o_service_line l left join o_claim c on c.id = l.claim_id where l.agency_id = ${agency} and l.deleted_at is null and (${POSITION} = any(${keys}) or ('outstanding' = any(${keys}) and ${WITH_PAYER})))`,
 });
 // Claims with a charge of a program: a claim to a second payer or a correction has the charges of the first one.
-registerListFilter('claim_program', { objects: ['claim'], sql: (ids, agency) => `exists (select 1 from o_service_line l where l.agency_id = ${agency} and l.deleted_at is null and l.claim_id = coalesce(t.primary_claim_id, t.id) and l.program_id = any(${ids}))` });
+registerListFilter('claim_program', { objects: ['claim'], sql: (ids, agency) => `exists (select 1 from o_service_line l where l.agency_id = ${agency} and l.deleted_at is null and l.claim_id = coalesce(t.primary_claim_id, t.id) and ${programIdSql('l.program_id', 'l.member_id')} = any(${ids}))` });

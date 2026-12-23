@@ -53,7 +53,7 @@ import '../modules/billing/claim-extra.js';
 import '../modules/billing/rejection-work.js';
 import '../modules/billing/charge-templates.js';
 import '../modules/billing/charge-extras.js';
-import '../modules/billing/month-end.js';
+import { monthFile } from '../modules/billing/month-end.js';
 import '../modules/billing/positions.js';
 import '../modules/billing/revenue.js';
 import '../modules/billing/plan-contacts.js';
@@ -942,5 +942,8 @@ export async function billingRoutes(app: FastifyInstance) {
     const file = await listFile(await member(request, 'data.export'), z.enum(Object.keys(LIST_FILES) as [string, ...string[]]).parse(request.params.list), request.body);
     return reply.header('content-type', file.contentType).header('content-disposition', `attachment; filename="${file.fileName}"`).send(file.buffer);
   });
-  app.get('/api/billing/reports/period-close', async (request) => reports.periodChecklist(await report(request), z.object({ period: z.string() }).parse(request.query).period));
+  app.post<{ Params: { period: string } }>('/api/billing/months/:period/file', async (request, reply) => {
+    const file = await monthFile(await member(request, 'reports.view', 'data.export'), request.params.period, request.body);
+    return reply.header('content-type', file.contentType).header('content-disposition', `attachment; filename="${file.fileName}"`).send(file.buffer);
+  });
 }
