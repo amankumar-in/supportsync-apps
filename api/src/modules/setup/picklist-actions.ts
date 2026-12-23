@@ -27,6 +27,11 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 /** Two values with one name cannot be told apart in a list, an import or a report. */
 const free = (options: PicklistOption[], label: string, path: string, except?: string) => { const hit = options.find((o) => o.value !== except && same(o.label, label)); if (hit) throw fieldError(path, hit.active === false ? `“${hit.label}” is an inactive value of this list. Activate it instead.` : `“${hit.label}” is already in this list.`); };
 
+/** Lists whose values rules and reports read: a value the agency adds says which built-in one it counts as (BILL-010). */
+export const COUNTED_AS = ['hold_reason', 'non_billable_reason', 'write_off_reason', 'claim_tag', 'work_item_outcome', 'denial_close_cause', 'payer_category'];
+const builtInOf = (key: string, countsAs: string | null | undefined): string | undefined => { if (!COUNTED_AS.includes(key)) return undefined; if (!countsAs) throw fieldError('counts_as', 'Counts as is required.'); if (!getPicklist(key)?.options.some((b) => b.value === countsAs)) throw fieldError('counts_as', 'Choose a standard value of this list.'); return countsAs; };
+const COUNTS = z.string().max(80).nullish().describe('Only for billing reasons, tags, actions and payer categories, and required there: the standard value the new one counts as in rules and reports.');
+
 defineAction({
   name: 'list_picklists', title: 'List picklists', effect: 'read', permission, description: 'Every picklist of the agency: how many values are active, the fields that offer it, whether its values are fixed and whether the agency changed it.',
   input: z.object({}),
@@ -43,7 +48,7 @@ defineAction({
     const list = await listOf(ctx, key); const base = getPicklist(key); const [fields, held, version] = await Promise.all([fieldsWith(ctx.agency.id, key), recordsWith(ctx.agency.id, key), latestNumber(ctx.agency.id, 'picklist', key)]);
     const [changed] = await query(`select 1 from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, key]); const place = LIST_PLACES[key];
     return {
-      key, label: list.label, locked: list.locked ? lockReason(key) : null, own: !base, changed: Boolean(base && changed), version: version.number, stages: STAGE_LISTS[key] ?? null, counted: !place, reverse: key === 'crm_relationship_role',
+      key, label: list.label, locked: list.locked ? lockReason(key) : null, own: !base, changed: Boolean(base && changed), version: version.number, stages: STAGE_LISTS[key] ?? null, counted: !place, reverse: key === 'crm_relationship_role', counts_as: COUNTED_AS.includes(key) ? base!.options.map((b) => ({ value: b.value, label: list.options.find((o) => o.value === b.value)?.label ?? b.label })) : null,
       used_in: [...fields.map((f) => ({ name: `${f.object.label}: ${f.field.label}`, to: `/setup/objects/${f.object.key}?field=${f.field.key}` })), ...(place ? [{ name: place.name, to: place.to ?? null }] : [])],
       options: list.options.map((o) => ({ ...o, own: !base?.options.some((b) => b.value === o.value), records: held.filter((h) => h.value === o.value).reduce((n, h) => n + h.n, 0) })),
     };
@@ -56,21 +61,22 @@ defineAction({
 });
 defineAction({
   name: 'add_picklist_values', title: 'Add values to a picklist', effect: 'change', permission, description: 'Adds one or more values at the end of a picklist.',
-  input: z.object({ key: KEY, labels: z.array(z.string().max(120)).min(1).max(100).describe('Labels of the new values, in order.'), version: VERSION }),
-  run: async (ctx, { key, labels, version }) => {
+  input: z.object({ key: KEY, labels: z.array(z.string().max(120)).min(1).max(100).describe('Labels of the new values, in order.'), counts_as: COUNTS, version: VERSION }),
+  run: async (ctx, { key, labels, counts_as, version }) => { const countsAs = builtInOf(key, counts_as);
     if (STAGE_LISTS[key]) throw badRequest('Stages are added on the Pipelines page, with their rules.'); const options = await open(ctx, key, version); const words = labels.map((l) => l.trim()).filter(Boolean); if (!words.length) throw fieldError('labels', 'Values is required.');
-    for (const label of words) { free(options, label, 'labels'); const root = (slug(label) || 'value').slice(0, 70); let value = root; for (let n = 2; options.some((o) => o.value === value); n++) value = `${root}_${n}`; options.push({ value, label, active: true }); }
+    for (const label of words) { free(options, label, 'labels'); const root = (slug(label) || 'value').slice(0, 70); let value = root; for (let n = 2; options.some((o) => o.value === value); n++) value = `${root}_${n}`; options.push({ value, label, active: true, ...(countsAs ? { counts_as: countsAs } : {}) }); }
     if (options.length > 300) throw fieldError('labels', 'A picklist can have 300 values at most.'); return { ...(await save(ctx, key, options)), added: words.length };
   },
 });
 defineAction({
   name: 'change_picklist_value', title: 'Change a picklist value', effect: 'change', permission, description: 'Changes one value of a picklist: its label, color, the days on which it can be chosen, or whether it is active. Records keep their value, under its new label.',
-  input: z.object({ key: KEY, value: VALUE, label: z.string().max(120).nullish().describe('New label. The stored value stays the same.'), color: z.string().max(20).nullish().describe('Color name, or default for none.'), start_date: DAY.describe('First day on which the value can be chosen. Null for no limit.'), end_date: DAY.describe('Last day on which the value can be chosen. Null for no limit.'), active: z.boolean().nullish().describe('False: no longer offered. Records keep it.'), reverse: z.string().max(120).nullish().describe('For relationships: how the other record reads the link.'), version: VERSION }),
+  input: z.object({ key: KEY, value: VALUE, label: z.string().max(120).nullish().describe('New label. The stored value stays the same.'), color: z.string().max(20).nullish().describe('Color name, or default for none.'), start_date: DAY.describe('First day on which the value can be chosen. Null for no limit.'), end_date: DAY.describe('Last day on which the value can be chosen. Null for no limit.'), active: z.boolean().nullish().describe('False: no longer offered. Records keep it.'), reverse: z.string().max(120).nullish().describe('For relationships: how the other record reads the link.'), counts_as: COUNTS, version: VERSION }),
   run: async (ctx, i) => {
     const options = await open(ctx, i.key, i.version); const at = options.findIndex((o) => o.value === i.value); if (at < 0) throw notFound('Value'); const next = { ...options[at]! };
     if (i.label !== undefined && i.label !== null) { const label = i.label.trim(); if (!label) throw fieldError('label', 'Label is required.'); free(options, label, 'label', i.value); next.label = label; }
     if (i.color) next.color = i.color; if (i.active !== undefined && i.active !== null) next.active = i.active; if (i.reverse !== undefined) next.reverse = i.reverse?.trim() || undefined;
     for (const k of ['start_date', 'end_date'] as const) if (i[k] !== undefined) { if (i[k]) next[k] = i[k]; else delete next[k]; }
+    if (i.counts_as) { if (getPicklist(i.key)?.options.some((b) => b.value === i.value)) throw fieldError('counts_as', 'A standard value counts as itself.'); next.counts_as = builtInOf(i.key, i.counts_as); }
     options[at] = next; return save(ctx, i.key, options);
   },
 });

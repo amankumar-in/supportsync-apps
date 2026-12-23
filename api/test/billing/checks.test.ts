@@ -162,7 +162,7 @@ describe('charge checks and holds', () => {
 
   it('lists every reason when several things are wrong', () => {
     const result = run((f) => { f.noteStatus = 'draft'; f.line.diagnoses = []; f.rate.amountSet = false; });
-    expect(result.holdReasons).toEqual(['note_not_signed', 'missing_diagnosis', 'rate_not_set']);
+    expect(result.holdReasons).toEqual(['note_not_signed', 'missing_diagnosis', 'rate_not_set', 'setup_incomplete']);
     expect(result.holdReason).toBe('note_not_signed');
   });
 

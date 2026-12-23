@@ -27,7 +27,7 @@ export async function assertVisitBilling(ctx: Ctx, row: Row): Promise<void> {
   const { whyNotMemberBillable } = await import('../billing/member-billing.js');
   const start = row.start_at instanceof Date ? row.start_at : new Date(String(row.start_at));
   for (const payerId of row.self_pay && !payers.length ? [null] : payers.length ? payers : [null]) {
-    const why = await whyNotMemberBillable(ctx, { memberId: String(row.member_id), date: day(ctx.agency, start), payerId, programId: row.program_id ?? null, ...(row.self_pay && !payerId ? { financialClass: 'self_pay' as const } : {}) });
+    const why = await whyNotMemberBillable(ctx, { memberId: String(row.member_id), date: day(ctx.agency, start), payerId, programId: row.program_id ?? null, line: { service_code: row.service_code, modifier_1: null, episode_id: row.episode_id }, ...(row.self_pay && !payerId ? { financialClass: 'self_pay' as const } : {}) });
     if (why) throw fieldError(field, why.message);
   }
 }
@@ -116,7 +116,7 @@ export async function missedFee(ctx: Ctx, row: EventRow, what?: 'no_show' | 'lat
   const amount = kind === 'no_show' ? settings.no_show_fee : kind === 'late_cancel' ? settings.late_cancel_fee : null;
   if (!amount || !row.member_id || !ctx.can('billing.post')) return null;
   const { whyNotMemberBillable } = await import('../billing/member-billing.js');
-  if (await whyNotMemberBillable(ctx, { memberId: row.member_id, date: day(ctx.agency, row.start_at), payerId: (row.payer_id as string) ?? null, programId: row.program_id, financialClass: 'self_pay' })) return null;
+  if (await whyNotMemberBillable(ctx, { memberId: row.member_id, date: day(ctx.agency, row.start_at), payerId: (row.payer_id as string) ?? null, programId: row.program_id, financialClass: 'self_pay', line: { episode_id: row.episode_id } })) return null;
   const [charged] = await query(`select 1 from o_service_line where agency_id = $1 and deleted_at is null and calendar_event_id = $2 and voided_at is null limit 1`, [ctx.agency.id, row.id]);
   return charged ? null : { amount };
 }

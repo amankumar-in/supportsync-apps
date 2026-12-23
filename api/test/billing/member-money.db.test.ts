@@ -12,6 +12,7 @@ describe.skipIf(!url)('a member’s money', () => {
     t = await billingAgency(url!); mb = await import('../../src/modules/billing/member-billing.js'); pay = await import('../../src/modules/billing/processor.js'); portal = await import('../../src/modules/billing/portal-billing.js');
     await import('../../src/modules/billing/member-refunds.js'); await import('../../src/modules/billing/sliding-fee.js');
     boss = { ...t.approver, can: () => true } as Ctx; today = (await import('../../src/lib/agency-date.js')).agencyToday(t.ctx);
+    await t.make('service_code', { code: 'H0004', name: 'ZZTEST staff wording for counseling', member_name: 'Counseling visit', member_name_es: 'Visita de consejería', program_type: 'other', unit_rule: 'per_15_any', status: 'active' });
     await mb.saveMemberBillingSettings(t.ctx, { on: true, classes: ['self_pay', 'sliding_fee', 'commercial_cost_sharing'], processor: 'test', payLinks: true, payLinkName: 'ZZTEST Services' });
   }, 180_000);
   afterAll(async () => { await t?.end(); });
@@ -21,10 +22,11 @@ describe.skipIf(!url)('a member’s money', () => {
     serial += 1; const m = await t.make('member', { first_name: 'Bruno', last_name: `Zztest Money${serial}`, date_of_birth: '1970-05-02', sex_at_birth: 'M', status: 'active', street: '5 Sample Rd', city: 'Santa Maria', state: 'CA', zip: '93454', phone: `80555502${String(serial).padStart(2, '0')}`, ok_text: true });
     await t.make('coverage', { member_id: m.id, payer_id: t.payer2.id, member_number_text: `ZM${serial}`, effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
     const program = await t.make('program', { name: `ZZTEST Counseling M${serial}`, code: `CM${serial}`, type: 'other', status: 'active' });
-    const visit = async (date: string) => (await t.signedNote(m.id, { program_id: program.id, service_date: date, service_code: 'G9012', modifiers: 'U2', author_id: t.chwId, signed_by: t.chwId })).line!;
+    const visit = async (date: string) => (await t.signedNote(m.id, { program_id: program.id, service_date: date, service_code: 'H0004', modifiers: null, author_id: t.chwId, signed_by: t.chwId })).line!;
     return { m, visit };
   };
   const owing = async (amount: number, date = '2026-11-16') => { const p = await person(); const line = await p.visit(date); await mb.markSelfPay(t.ctx, line.id, { financialClass: 'self_pay', amount, reason: 'ZZTEST not covered' }); return { ...p, line }; };
+  const see = (member: { id: string }) => ({ agency: t.ctx.agency, member, viewer: { kind: 'member', memberId: member.id }, self: true, scopes: ['billing'], today, ip: '', actorName: 'ZZTEST', lang: 'en', preview: false }) as never;
   const account = (id: string) => mb.memberAccount(t.ctx, id);
 
   it('works out a sliding fee from income and household, keeps the proof, and ends it on its day', async () => {
@@ -114,10 +116,40 @@ describe.skipIf(!url)('a member’s money', () => {
   it('makes a receipt, a statement and a superbill as files, and shows the member only their own', async () => {
     const { m } = await owing(100); const receipt = await mb.createReceipt(t.ctx, { memberId: m.id, amount: 60, method: 'check', reference: 'ZZ77' }); const papers = await import('../../src/modules/billing/member-papers.js'); const stm = await import('../../src/modules/billing/statements.js');
     const isPdf = (p: { bytes: Buffer; name: string }) => { expect(p.bytes.subarray(0, 5).toString()).toBe('%PDF-'); return p.name; };
-    expect(isPdf(await papers.receiptPdf(t.ctx, receipt, 'es'))).toBe(`Recibo ${receipt.number}.pdf`); expect(isPdf(await papers.statementPdf(t.ctx, await stm.buildStatement(t.ctx, m.id), null))).toBe('Statement preview.pdf'); expect(isPdf(await papers.superbillPdf(t.ctx, await stm.superbill(t.ctx, m.id, { from: '2026-11-01', to: '2026-11-30' })))).toBe('Superbill 2026-11-01 to 2026-11-30.pdf');
-    const see = (member: { id: string }) => ({ agency: t.ctx.agency, member, viewer: { kind: 'member', memberId: member.id }, self: true, scopes: ['billing'], today, ip: '', actorName: 'ZZTEST', lang: 'en', preview: false }) as never; const view = see(m);
+    expect(isPdf(await papers.receiptPdf(t.ctx, receipt, 'es'))).toBe(`Recibo ${receipt.number}.pdf`); expect(isPdf(await papers.statementPdf(t.ctx, await stm.buildStatement(t.ctx, m.id), null))).toBe('Statement preview.pdf'); expect(isPdf(await papers.superbillPdf(t.ctx, await stm.superbill(t.ctx, m.id, { from: '2026-11-01', to: '2026-11-30' })))).toBe('Superbill Nov 1, 2026 to Nov 30, 2026.pdf');
+    const view = see(m);
     expect(await portal.portalBilling(view)).toMatchObject({ superbill: true, receipts: [{ id: receipt.id, amount: 60 }] }); isPdf(await portal.portalReceiptPdf(view, receipt.id)); isPdf(await portal.portalSuperbill(view, { from: '2026-11-01', to: '2026-11-30' }));
     await expect(portal.portalSuperbill(view, { from: '2020-01-01', to: '2026-11-30' })).rejects.toThrow('two years'); const other = await owing(10); await expect(portal.portalReceiptPdf(see(other.m), receipt.id)).rejects.toThrow();
     const run = await stm.statementRun(t.ctx, { memberIds: [m.id], make: true }); await stm.deliverStatement(t.ctx, run.due[0]!.statement_id!, 'portal'); isPdf(await portal.portalStatementPdf(view, run.due[0]!.statement_id!));
+  });
+
+  it('never lets a Medi-Cal service reach the member by any way, whatever program or payer it was entered under', async () => {
+    const { m } = await person(); const other = await t.make('program', { name: 'ZZTEST Private care', code: `PC${Date.now() % 100000}`, type: 'other', status: 'active' }); const sf = await import('../../src/modules/billing/sliding-fee.js'); void sf;
+    const ecm = async (over: Record<string, unknown> = {}) => (await t.signedNote(m.id, { program_id: other.id, service_date: '2026-11-17', service_code: 'G9012', modifiers: 'U2,GQ', author_id: t.chwId, signed_by: t.chwId, ...over })).line!;
+    const line = await ecm(); const no = async (run: () => Promise<unknown>) => expect(run()).rejects.toThrow('Medi-Cal benefit');
+    // Self-pay, sliding fee, copay and moving a payer's balance.
+    await no(() => mb.markSelfPay(t.ctx, line.id, { financialClass: 'self_pay', amount: 95, reason: 'ZZTEST' })); await no(() => mb.markSelfPay(t.ctx, line.id, { financialClass: 'sliding_fee', amount: 40, reason: 'ZZTEST' })); await no(() => mb.setCopay(t.ctx, line.id, 10));
+    await t.sql(`update o_service_line set charge = 95, balance = 95, claim_id = $2 where id = $1`, [line.id, (await t.make('claim', { member_id: m.id, payer_id: t.payer2.id, status: 'accepted' })).id]); await import('../../src/modules/billing/payer-credit.js'); await no(() => t.act(t.ctx, 'transfer_charge_balance', { charge_id: line.id, to: 'member', reason: 'ZZTEST' }));
+    // Marked before this rule, or left to the member by a remittance: it is on no balance, bill, statement, link, plan or receipt.
+    await t.sql(`update o_service_line set self_pay = true, financial_class = 'self_pay', status = 'member_bill', claim_id = null where id = $1`, [line.id]); const share = await ecm({ service_date: '2026-11-18', modifiers: null }); await t.sql(`update o_service_line set charge = 40, patient_responsibility = 40, balance = 40 where id = $1`, [share.id]);
+    const a = await account(m.id); expect(a.owes).toBe(0); expect(a.not_billable.map((x) => x.amount).sort()).toEqual([40, 95]); const view = see(m); expect(await portal.portalBilling(view)).toMatchObject({ owes: 0, charges: [], can_pay: false, superbill: false });
+    const stm = await import('../../src/modules/billing/statements.js'); expect(await stm.buildStatement(t.ctx, m.id)).toMatchObject({ charges: [], balance: 0 }); expect((await stm.superbill(t.ctx, m.id, { from: '2026-11-01', to: '2026-11-30' })).services).toEqual([]);
+    await expect(pay.textPayLink(t.ctx, m.id)).rejects.toThrow('owes nothing'); await expect(mb.createReceipt(t.ctx, { memberId: m.id, amount: 95, method: 'cash', receivedOn: today, apply: [{ lineId: line.id, amount: 95 }] })).rejects.toThrow();
+    await pay.addMethod(t.ctx, { memberId: m.id, consentHow: 'ZZTEST in person', consented: true }); const card = (await pay.memberPaymentSetup(t.ctx, m.id)).methods[0]!; await expect(pay.createPlan(t.ctx, { memberId: m.id, methodId: card.id, total: 95, installment: 40, frequency: 'monthly', startDate: today, consented: true })).rejects.toThrow();
+    // The case or note decides as well when the charge names no program and a code of its own.
+    const care = await ecm({ service_date: '2026-11-19', service_code: 'H0004', modifiers: null }); await t.sql(`update o_note set program_id = $2 where id = $1`, [care.note_id, t.program.id]); await no(() => mb.markSelfPay(t.ctx, care.id, { financialClass: 'self_pay', amount: 20, reason: 'ZZTEST' }));
+  });
+
+  it('closes a payment link once its balance is gone', async () => {
+    const { m, line } = await owing(70); const token = String((await pay.startPayment(t.ctx, { memberId: m.id, amount: 70, source: 'text_link' })).transaction.link_token); const { key } = await pay.provePayer(token, '1970-05-02') as { key: string };
+    expect((await pay.publicPayment(token, key)).status).toBe('pending'); await t.sql(`update o_service_line set program_id = $2 where id = $1`, [line.id, t.program.id]); expect((await pay.publicPayment(token, key)).status).toBe('expired');
+  });
+
+  it('calls each service by its name for members, in their language, and never by staff wording', async () => {
+    const { m } = await owing(25); const view = see(m); expect((await portal.portalBilling(view) as any).charges[0].what).toBe('Counseling visit'); expect((await portal.portalBilling({ ...(view as object), lang: 'es' } as never) as any).charges[0].what).toBe('Visita de consejería');
+    const stm = await import('../../src/modules/billing/statements.js'); expect((await stm.buildStatement(t.ctx, m.id)).charges[0]!.description).toBe('Counseling visit');
+    const { standardMemberName, memberServiceNames } = await import('../../src/modules/billing/member-names.js'); const { dhcsServiceCodes } = await import('../../src/modules/billing/reference.js');
+    for (const c of dhcsServiceCodes) { const name = standardMemberName(c as never); expect(name, `${c.code} ${c.modifier_1}`).toBeTruthy(); for (const w of name!) expect(w).not.toMatch(/ECM|clinical|staff/i); }
+    const called = await memberServiceNames(t.ctx, [{ id: '1', service_code: '99999' }]); expect([called('1'), called('1', 'es')]).toEqual(['Service', 'Servicio']);
   });
 });

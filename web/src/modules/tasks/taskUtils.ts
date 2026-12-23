@@ -81,6 +81,15 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'time_card') return `/workforce/time?period=${id}`;
   if (kind === 'staff_expense') return '/workforce/expenses?tab=approve';
   if (kind === 'foster_log') return '/foster-care?tab=reports';
+  if (kind === 'billing_change') return `/billing/setup/changes/${id}`;
+  if (kind === 'payer_contract') return id && id !== 'none' ? `/billing/setup/contracts/${id}` : '/billing/setup/contracts';
+  if (kind === 'icd10_release') return '/billing/setup/tables';
+  if (kind === 'billing_batch') return `/billing/batches/${id}`;
+  if (kind === 'credit') return `/billing/unapplied/${id}`;
+  if (kind === 'posting-rule') return '/billing/posting-rules';
+  if (kind === 'member_refund') return '/billing/member-accounts?tab=refunds';
+  if (kind === 'service_line' && (step === 'funding' || step === 'visit') || kind === 'visit_payment') return `/billing/charges?tab=all&charge=${id}`;
+  if (kind === 'amend' && step) return `/notes/${step}`;
   return kind && id && ITEM_PAGES[kind] ? `${ITEM_PAGES[kind]}/${id}` : null;
 }
 

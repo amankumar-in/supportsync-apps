@@ -69,7 +69,7 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Payer name', { required: true, searchable: true }), text('short_name', 'Short name'),
-    pick('type', 'Payer type', 'payer_type', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
+    pick('type', 'Payer type', 'payer_type', { required: true }), pick('category', 'Payer category', 'payer_category'), pick('status', 'Status', 'active_status', { default: 'active' }),
     ref('organization_id', 'Organization', 'organization'),
     text('payer_id', 'Payer ID (claims)', { }), text('eligibility_payer_id', 'Payer ID (eligibility)'),
     text('edi_receiver_id', 'Receiver ID (ISA08)'), text('dhcs_plan_code', 'Plan code'),
@@ -93,7 +93,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
+    { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'category', 'status', 'organization_id', 'counties'] },
     { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'eligibility', label: 'Eligibility rules', columns: 2, collapsed: true, fields: ['eligibility_test_mode', 'eligibility_transport_next', 'eligibility_transport_from', 'eligibility_fallback', 'eligibility_alert_after', 'eligibility_search', 'eligibility_provider_npi', 'eligibility_provider_number', 'eligibility_service_types', 'eligibility_days_back', 'eligibility_days_ahead', 'eligibility_no_dependents', 'eligibility_rules_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },

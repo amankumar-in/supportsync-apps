@@ -1,6 +1,7 @@
 // What a corrected claim changes against the claim it replaces, field by field, as the payer will see it (BILL-207).
 // Compares the original's frozen approval snapshot with the replacement's current document. Follows Waystar's
 // claim-edit history, which lists each changed field with its old and new value.
+import { usDay } from '../../lib/words.js';
 import type { ClaimDoc, ClaimLineDoc } from './edi837.js';
 
 export interface ClaimDifference {
@@ -40,7 +41,7 @@ const HEADER: Array<[string, string, (d: ClaimDoc) => string | null]> = [
   ['delayReason', 'Delay reason', (d) => text(d.delayReason)],
   ['note', 'Claim note', (d) => text(d.note)],
   ['facility.billType', 'Type of bill', (d) => text(d.facility ? `${d.facility.billType}${d.facility.billFrequency}` : null)],
-  ['facility.statement', 'Statement period', (d) => text(d.facility ? `${d.facility.statementFrom} to ${d.facility.statementTo}` : null)],
+  ['facility.statement', 'Statement period', (d) => text(d.facility ? `${usDay(d.facility.statementFrom)} to ${usDay(d.facility.statementTo)}` : null)],
   ['facility.admission', 'Admission', (d) => text([d.facility?.admissionDate, d.facility?.admissionHour].filter(Boolean).join(' '))],
   ['facility.admissionType', 'Admission type', (d) => text(d.facility?.admissionType)],
   ['facility.pointOfOrigin', 'Point of origin', (d) => text(d.facility?.pointOfOrigin)],
@@ -48,7 +49,7 @@ const HEADER: Array<[string, string, (d: ClaimDoc) => string | null]> = [
   ['facility.dischargeStatus', 'Patient discharge status', (d) => text(d.facility?.dischargeStatus)],
   ['facility.medicalRecordNumber', 'Medical record number', (d) => text(d.facility?.medicalRecordNumber)],
   ['facility.conditionCodes', 'Condition codes', (d) => text(d.facility?.conditionCodes)],
-  ['facility.occurrences', 'Occurrence codes', (d) => text(d.facility?.occurrences.map((o) => `${o.code} ${o.date}`))],
+  ['facility.occurrences', 'Occurrence codes', (d) => text(d.facility?.occurrences.map((o) => `${o.code} ${usDay(o.date)}`))],
   ['facility.occurrenceSpans', 'Occurrence span codes', (d) => text(d.facility?.occurrenceSpans.map((o) => `${o.code} ${o.from} to ${o.to}`))],
   ['facility.values', 'Value codes', (d) => text(d.facility?.values.map((v) => `${v.code} ${money(v.amount)}`))],
   ['facility.accidentState', 'Accident state', (d) => text(d.facility?.accidentState)],
@@ -57,7 +58,7 @@ const HEADER: Array<[string, string, (d: ClaimDoc) => string | null]> = [
   ['facility.externalCauses', 'External causes', (d) => text(d.facility?.externalCauses)],
   ['facility.presentOnAdmission', 'Present on admission', (d) => text(Object.entries(d.facility?.presentOnAdmission ?? {}).sort().map(([c, v]) => `${c} ${v}`))],
   ['facility.drg', 'DRG', (d) => text(d.facility?.drg)],
-  ['facility.procedures', 'Procedures', (d) => text([d.facility?.principalProcedure, ...(d.facility?.otherProcedures ?? [])].filter(Boolean).map((p) => `${p!.code} ${p!.date}`))],
+  ['facility.procedures', 'Procedures', (d) => text([d.facility?.principalProcedure, ...(d.facility?.otherProcedures ?? [])].filter(Boolean).map((p) => `${p!.code} ${usDay(p!.date)}`))],
   ['facility.attending', 'Attending provider', (d) => person(d.facility?.attending)],
   ['facility.operating', 'Operating provider', (d) => person(d.facility?.operating)],
   ['facility.otherOperating', 'Other operating provider', (d) => person(d.facility?.otherOperating)],
@@ -79,7 +80,7 @@ const LINE: Array<[string, string, (l: ClaimLineDoc) => string | null]> = [
 ];
 
 const lineKey = (l: ClaimLineDoc) => l.serviceLineId ?? l.controlNumber;
-const describe = (l: ClaimLineDoc) => `${l.serviceDate} ${l.code || l.revenueCode || ''}${l.modifiers.length ? ` ${l.modifiers.join(' ')}` : ''} × ${l.units}, ${money(l.charge)}`;
+const describe = (l: ClaimLineDoc) => `${usDay(l.serviceDate)} ${l.code || l.revenueCode || ''}${l.modifiers.length ? ` ${l.modifiers.join(' ')}` : ''} × ${l.units}, ${money(l.charge)}`;
 
 export function diffClaimDocs(before: ClaimDoc, after: ClaimDoc): ClaimDifference[] {
   const out: ClaimDifference[] = [];

@@ -1,12 +1,15 @@
-// Charge templates and favorite codes: the setup tab, and the pieces the Add charge form uses.
-import { MinusCircleOutlined, PlusOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+// Charge templates and favorite codes: the page in Billing setup, and the pieces the Add charge form uses.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Switch, Tag } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Select } from 'antd';
 import { useState } from 'react';
 import { DataTable } from '../../platform/DataTable';
 import { LookupInput, PicklistInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
-import { errorText } from './shared';
+import { Icon } from '../../ui/Icon';
+import { Nothing, Notice, Status } from '../../ui/Page';
+import { useDone } from './memberShared';
+import { None, PanelForm, SetupPage } from './setupShared';
+import { errorText, LoadError, required } from './shared';
 
 export interface TemplateLine { service_code: string; modifiers: string[]; units: number | null; place_of_service: string | null; telehealth: boolean }
 export interface ChargeTemplate { id: string; name: string; program_id: string | null; program: string | null; lines: TemplateLine[]; active: boolean; shared: boolean }
@@ -18,51 +21,52 @@ export const lineWords = (l: TemplateLine) => [l.service_code, ...l.modifiers].j
 export function FavoriteStar({ kind, code, modifiers = '', label, on }: { kind: Favorite['kind']; code: string; modifiers?: string; label?: string; on: boolean }) {
   const client = useQueryClient(); const { message } = App.useApp();
   const toggle = () => void act('set_favorite_code', { kind, code, modifiers, on: !on, ...(label ? { label } : {}) }).then(() => client.invalidateQueries({ queryKey: ['billing', 'favorite-codes'] }), (e: unknown) => message.error(errorText(e)));
-  return <Button type="text" size="small" className="bl-star" icon={on ? <StarFilled /> : <StarOutlined />} aria-label={on ? `Remove ${code} from favorites` : `Add ${code} to favorites`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); toggle(); }} />;
+  return <Button type="text" size="small" className="bl-star" icon={<Icon name="star" on={on} />} aria-label={on ? `Remove ${code} from favorites` : `Add ${code} to favorites`} onMouseDown={(e) => e.preventDefault()} onClick={(e) => { e.stopPropagation(); toggle(); }} />;
 }
 
-export function SetupChargeTemplates({ readOnly }: { readOnly: boolean }) {
-  const { data, isLoading } = useChargeTemplates(true); const [editing, setEditing] = useState<ChargeTemplate | 'new' | null>(null);
+export function SetupChargeTemplates() {
+  const { data, isLoading, error, refetch } = useChargeTemplates(true); const [editing, setEditing] = useState<ChargeTemplate | 'new' | null>(null);
   return (
-    <>
-      <div className="bl-row-spread ss-gap-bottom"><span />{!readOnly && <Button type="primary" icon={<PlusOutlined />} onClick={() => setEditing('new')}>New template</Button>}</div>
-      <DataTable<ChargeTemplate> rowKey="id" loading={isLoading} dataSource={data?.templates ?? []} opens={readOnly ? null : { run: (t) => setEditing(t) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No charge templates' }} columns={[
-        { title: 'Name', render: (_, t) => <strong>{t.name}</strong> }, { title: 'Services', render: (_, t) => <span className="bl-code">{t.lines.map(lineWords).join(', ')}</span> }, { title: 'Program', dataIndex: 'program' }, { title: 'Shared', render: (_, t) => (t.shared ? 'All staff' : 'Only you') }, { title: 'Status', render: (_, t) => (t.active ? <Tag color="green">Active</Tag> : <Tag>Off</Tag>) },
-      ]} />
-      {editing && <TemplateDialog template={editing === 'new' ? null : editing} canShare={Boolean(data?.can_share)} onClose={() => setEditing(null)} />}
-    </>
+    <SetupPage title="Charge templates" actions={<Button type="primary" onClick={() => setEditing('new')}>Add template</Button>}>
+      {error ? <LoadError error={error} onRetry={() => void refetch()} title="Could not load charge templates" /> : (
+        <DataTable<ChargeTemplate> rowKey="id" loading={isLoading} dataSource={data?.templates ?? []} opens={{ run: (t) => setEditing(t) }} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Program', 'Used by']} locale={{ emptyText: <Nothing title="No charge templates">A template adds services that are often charged together.</Nothing> }} columns={[
+          { title: 'Template', key: 'n', render: (_, t) => <span className="bl-row"><b>{t.name}</b>{!t.active && <Status tone="none">Off</Status>}</span> }, { title: 'Services', key: 's', render: (_, t) => <span className="bl-needs bl-code">{t.lines.map(lineWords).join(', ')}</span> }, { title: 'Program', key: 'p', render: (_, t) => t.program ?? <None>Any</None> }, { title: 'Used by', key: 'u', render: (_, t) => (t.shared ? 'All staff' : 'Only you') },
+        ]} />
+      )}
+      {editing && <TemplatePanel template={editing === 'new' ? null : editing} canShare={Boolean(data?.can_share)} onClose={() => setEditing(null)} />}
+    </SetupPage>
   );
 }
 
-function TemplateDialog({ template, canShare, onClose }: { template: ChargeTemplate | null; canShare: boolean; onClose: () => void }) {
-  const [form] = Form.useForm(); const { message, modal } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const locked = Boolean(template?.shared && !canShare); const done = () => { void client.invalidateQueries({ queryKey: ['billing', 'charge-templates'] }); onClose(); };
-  const save = async () => {
-    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true);
-    try { await act('save_charge_template', { ...(template ? { template_id: template.id } : {}), name: v.name, program_id: v.program_id ?? null, shared: v.shared === true, active: v.active !== false, lines: (v.lines as Array<{ service_code: string; modifiers?: string; units?: number | null; place_of_service?: string | null; telehealth?: boolean }>).map((l) => ({ service_code: l.service_code, modifiers: (l.modifiers ?? '').split(/[\s,]+/).filter(Boolean), units: l.units ?? null, place_of_service: l.place_of_service ?? null, telehealth: l.telehealth === true })) }); done(); }
-    catch (e) { void message.error(errorText(e)); setBusy(false); }
-  };
-  const remove = () => modal.confirm({ title: `Delete ${template!.name}?`, content: 'Charges made from it stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await act('delete_charge_template', { template_id: template!.id }); done(); } });
+interface TemplateValues { name: string; program_id?: string | null; shared?: boolean; active?: boolean; lines: Array<{ service_code: string; modifiers?: string; units?: number | null; place_of_service?: string | null; telehealth?: boolean }> }
+function TemplatePanel({ template, canShare, onClose }: { template: ChargeTemplate | null; canShare: boolean; onClose: () => void }) {
+  const { modal } = App.useApp(); const done = useDone(); const locked = Boolean(template?.shared && !canShare);
+  const remove = () => modal.confirm({ title: `Delete ${template!.name}?`, content: 'Charges made from it stay.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await done(act('delete_charge_template', { template_id: template!.id }), 'Template deleted'); onClose(); } });
   return (
-    <Modal open title={template ? 'Edit charge template' : 'New charge template'} width={820} onCancel={onClose} destroyOnHidden footer={<div className="bl-row-spread">{template && !locked ? <Button danger type="text" onClick={remove}>Delete</Button> : <span />}<span><Button onClick={onClose}>Cancel</Button> {!locked && <Button type="primary" loading={busy} onClick={() => void save()}>Save</Button>}</span></div>}>
-      <Form form={form} layout="vertical" requiredMark={false} disabled={locked} initialValues={template ? { ...template, lines: template.lines.map((l) => ({ ...l, modifiers: l.modifiers.join(' ') })) } : { active: true, lines: [{}] }}>
-        <div className="bl-tpl-head"><Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item><Form.Item name="program_id" label="Program"><LookupInput object="program" /></Form.Item></div>
-        <Form.List name="lines">{(fields, { add, remove: drop }) => (
-          <div className="bl-tpl-lines">
-            {fields.map((f) => (
-              <div key={f.key} className="bl-tpl-line">
-                <Form.Item name={[f.name, 'service_code']} label="Procedure code" rules={[{ required: true, message: 'Procedure code is required.' }, { pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter a 5-character procedure code.' }]}><Input maxLength={5} className="bl-mono" /></Form.Item>
-                <Form.Item name={[f.name, 'modifiers']} label="Modifiers" rules={[{ pattern: /^\s*([A-Za-z0-9]{2}[\s,]*){0,4}$/, message: 'Enter up to 4 modifiers.' }]}><Input className="bl-mono" placeholder="U1 GQ" /></Form.Item>
-                <Form.Item name={[f.name, 'units']} label="Units"><InputNumber min={0} max={999} className="ss-full" /></Form.Item><Form.Item name={[f.name, 'place_of_service']} label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>
-                <Form.Item name={[f.name, 'telehealth']} label="Telehealth" valuePropName="checked"><Checkbox /></Form.Item>
-                {fields.length > 1 && !locked && <Button type="text" icon={<MinusCircleOutlined />} aria-label="Remove service" onClick={() => drop(f.name)} />}
-              </div>
-            ))}
-            {!locked && <Button icon={<PlusOutlined />} onClick={() => add({})}>Add service</Button>}
-          </div>)}
-        </Form.List>
-        <div className="bl-tpl-foot">{canShare && <Form.Item name="shared" label="Shared with all staff" valuePropName="checked"><Switch /></Form.Item>}<Form.Item name="active" label="Active" valuePropName="checked"><Switch /></Form.Item></div>
-      </Form>
-    </Modal>
+    <PanelForm<TemplateValues> wide title={template ? 'Change template' : 'Add template'} ok="Save template" disabled={locked} extra={template && !locked ? <Button type="text" danger onClick={remove}>Delete</Button> : undefined} onClose={onClose}
+      initial={template ? { ...template, lines: template.lines.map((l) => ({ ...l, modifiers: l.modifiers.join(' ') })) } : { active: true, lines: [{ service_code: '' }] }}
+      onSave={(v) => done(act('save_charge_template', { ...(template ? { template_id: template.id } : {}), name: v.name, program_id: v.program_id ?? null, shared: v.shared ?? template?.shared ?? false, active: v.active !== false, lines: v.lines.map((l) => ({ service_code: l.service_code.trim().toUpperCase(), modifiers: (l.modifiers ?? '').toUpperCase().split(/[\s,]+/).filter(Boolean), units: l.units ?? null, place_of_service: l.place_of_service ?? null, telehealth: l.telehealth === true })) }), 'Template saved')}>
+      {locked && <Notice of={[{ tone: 'info', title: 'This template is shared', why: 'Someone who may change billing setup keeps it.' }]} />}
+      <div className="bl-form-row"><Form.Item name="name" label="Name" rules={[required('Name')]}><Input maxLength={120} disabled={locked} /></Form.Item><Form.Item name="program_id" label="Program"><LookupInput object="program" initialLabel={template?.program ?? undefined} disabled={locked} /></Form.Item></div>
+      <h3>Services</h3>
+      <Form.List name="lines">{(fields, { add, remove: drop }) => (
+        <div className="bl-tpl-lines">
+          {fields.map((f, i) => (
+            <fieldset key={f.key} className="bl-tpl-line" aria-label={`Service ${i + 1}`} disabled={locked}>
+              <Form.Item name={[f.name, 'service_code']} label="Code" rules={[required('Code'), { pattern: /^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/, message: 'Enter 5 characters, such as H0004.' }]}><Input maxLength={5} className="bl-code" /></Form.Item>
+              <Form.Item name={[f.name, 'modifiers']} label="Modifiers" rules={[{ pattern: /^\s*([A-Za-z0-9]{2}[\s,]*){0,4}$/, message: 'Enter up to 4 modifiers.' }]}><Input className="bl-code" placeholder="U1 GQ" /></Form.Item>
+              <Form.Item name={[f.name, 'units']} label="Units"><InputNumber min={0} max={999} className="ss-full" /></Form.Item>
+              <Form.Item name={[f.name, 'place_of_service']} label="Place of service"><PicklistInput picklist="place_of_service" disabled={locked} /></Form.Item>
+              <Form.Item name={[f.name, 'telehealth']} valuePropName="checked"><Checkbox>Telehealth</Checkbox></Form.Item>
+              {fields.length > 1 && !locked && <Button type="text" icon={<Icon name="close" />} aria-label={`Remove service ${i + 1}`} onClick={() => drop(f.name)} />}
+            </fieldset>
+          ))}
+          {!locked && <Button icon={<Icon name="plus" />} onClick={() => add({})}>Add service</Button>}
+        </div>)}
+      </Form.List>
+      {canShare && <Form.Item name="shared" valuePropName="checked"><Checkbox>All staff can use it</Checkbox></Form.Item>}
+      {template && <Form.Item name="active" valuePropName="checked"><Checkbox disabled={locked}>Offered when a charge is added</Checkbox></Form.Item>}
+    </PanelForm>
   );
 }
 

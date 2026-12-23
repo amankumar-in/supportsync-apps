@@ -14,6 +14,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
 import { AGING_BUCKETS, memberAccount, memberAccounts, memberBillingSettings, type AgingBucket } from './member-billing.js';
+import { memberServiceNames } from './member-names.js';
 import { carcText } from './reference.js';
 import { create, find, get, isoDate, n, round2, rows, today, update, type Row } from './store.js';
 
@@ -28,7 +29,7 @@ export interface StatementContent {
   /** Where a printed statement goes. Null when the member's address is confidential and no other mailing address is on file. */
   mail_to: { lines: string[] } | null; mail_note: string | null;
   statement_date: string; activity_from: string | null; previous_balance: number | null;
-  charges: Array<{ number: string; service_date: string; description: string; charge: number; plan_paid: number; adjusted: number; your_share: number; you_paid: number; you_owe: number; reasons: string[] }>;
+  charges: Array<{ number: string; service_date: string; description: string; description_es?: string; charge: number; plan_paid: number; adjusted: number; your_share: number; you_paid: number; you_owe: number; reasons: string[] }>;
   payments: Array<{ date: string; description: string; amount: number }>;
   aging: Record<AgingBucket, number>; aging_words: Record<AgingBucket, string>;
   owes: number; credit: number; balance: number; message: string; payment_options: string;
@@ -56,7 +57,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const paidNow = new Set([...net].filter(([, total]) => Math.abs(total) > 0.005).map(([id]) => id));
   const owing = account.lines.filter((l) => l.owes > 0.005 || paidNow.has(l.id) || (from !== null && l.service_date >= from));
   const lineRows = owing.length ? await rows(ctx, 'service_line', 't.id = any($2::uuid[])', [owing.map((l) => l.id)]) : [];
-  const codeNames = await query<{ code: string; name: string }>(`select distinct on (code) code, name from o_service_code where agency_id = $1 and deleted_at is null order by code, standard desc nulls last`, [ctx.agency.id]);
+  const called = await memberServiceNames(ctx, lineRows);
   const reasons = options.withReasons && owing.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted' and t.type in ('patient_responsibility', 'adjustment', 'other_adjustment', 'denial') and t.reason_code is not null`, [owing.map((l) => l.id)]) : [];
   // Money in from the member, one line per receipt or movement; credit moved between a charge and the account nets to nothing and is left out.
   const byRef = new Map<string, { date: string; description: string; amount: number }>();
@@ -81,7 +82,7 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     statement_date: day, activity_from: from, previous_balance: last ? n(last.balance) : null,
     charges: owing.map((l) => {
       const row = lineRows.find((r) => r.id === l.id);
-      return { number: l.number, service_date: l.service_date, description: codeNames.find((c) => c.code === l.code)?.name ?? (l.code ? `Service ${l.code}` : 'Service'), charge: l.charge, plan_paid: round2(n(row?.paid) - l.paid_by_member), adjusted: n(row?.adjusted), your_share: l.share, you_paid: l.paid_by_member, you_owe: l.owes,
+      return { number: l.number, service_date: l.service_date, description: called(l.id), description_es: called(l.id, 'es'), charge: l.charge, plan_paid: round2(n(row?.paid) - l.paid_by_member), adjusted: n(row?.adjusted), your_share: l.share, you_paid: l.paid_by_member, you_owe: l.owes,
         reasons: [...new Set(reasons.filter((r) => r.service_line_id === l.id).map((r) => carcText(String(r.reason_code))))] };
     }),
     payments: [...byRef.values()].filter((p) => Math.abs(p.amount) > 0.005),

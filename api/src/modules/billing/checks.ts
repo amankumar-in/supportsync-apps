@@ -136,9 +136,13 @@ export interface LineFacts {
   /** The charge names the drug given (NDC). */
   hasDrug?: boolean;
   payerFound: boolean;
+  /** The contract's or the agency's billing provider is not in effect on the date of service. */
+  providerProblem?: string | null;
+  /** What the payer's recorded rules ask of this charge (payer-rules.ts). */
+  payerRules?: { npi: 'no_npi_rule' | 'no_npi_hold' | 'supervisor_missing' | 'supervisor_no_npi' | null; supervisor: string | null; supervised: boolean; missingModifiers: string[]; codeOption: string | null } | null;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
-  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
+  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The day's units stand on an earlier charge, because the contract adds up the day. */ countedIn?: string | null; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean; /** Typed units that differ from the rule. */ changed?: string | null };
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; /** Another health plan that pays before Medi-Cal on this date. */ otherFirst?: string | null; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
@@ -200,6 +204,9 @@ export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
 export const codeProgramOf = (type: string | null | undefined): string | null => (isEcmType(type) ? 'ecm' : type ?? null);
 /** Findings a person clears through a step of their own, never by accepting the check. */
 const CLEARED_ELSEWHERE = ['sensitive_disclosure'];
+
+/** Holds that mean the payer's setup is not finished: the charge waits as “Setup incomplete”, beside the reason that names what is missing (BILL-035). */
+export const SETUP_FINDINGS: readonly string[] = ['no_contract', 'rate_not_set', 'unit_rule_missing', 'terms_not_confirmed', 'no_npi_rule', 'billing_provider_not_in_effect', 'medicare_agency_enrollment', 'incident_to_rule_missing', 'telehealth_rule_missing'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
@@ -273,7 +280,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (L.has_note && !['signed', 'amended'].includes(f.noteStatus ?? '')) add('note_not_signed', 'hold', 'note_not_signed', 'The note for this service is not signed yet.', 'Staff member who wrote the note');
   if (f.chargeSource === 'fee_schedule_missing') add('fee_schedule_missing', 'warning', 'other', `The agency bills its own fee schedule, but it has no charge for ${L.service_code ?? 'this code'} on ${L.service_date}. The contract’s charge was used. Add the code to the fee schedule in Billing setup.`, 'Billing specialist');
   // A trainee's service waits until a billing specialist applies the agency's approved trainee rule, recorded as an override with its reason.
-  if (f.staff?.trainee) add('trainee_review', 'hold', 'trainee_review', 'The service was given by a trainee. Apply the agency’s trainee rule (for example a co-signed note billed under the supervisor) and release it with the rule as the reason.', 'Billing specialist');
+  if (f.staff?.trainee && !f.payerRules?.supervised) add('trainee_review', 'hold', 'trainee_review', 'The service was given by a trainee. Apply the agency’s trainee rule (for example a co-signed note billed under the supervisor) and release it with the rule as the reason.', 'Billing specialist');
   if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license under Staff > Credentials.`, 'Supervisor');
   else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
@@ -294,6 +301,16 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (f.coverage.otherFirst) add('other_coverage', 'warning', 'other', `The member also has ${f.coverage.otherFirst} on ${L.service_date}. Medi-Cal pays after it, so bill ${f.coverage.otherFirst} first.`, 'Billing specialist');
     else if (f.coverage.otherCoverage) add('other_coverage', 'warning', 'other', 'The member has other health coverage. Check whether it must be billed first.', 'Billing specialist');
   }
+
+  // How the payer wants the provider, the modifiers and the code reported (BILL-005, 007, 020, 041). Without a recorded rule the charge waits.
+  const pr = f.payerRules ?? null;
+  if (pr?.npi === 'no_npi_rule') add('no_npi_rule', 'hold', 'payer_rule_missing', 'The staff member has no NPI, and nothing is on file about how this payer wants such a service reported. Add the NPI under Staff, or the payer’s rule “Staff without an NPI” in Billing setup.', 'Agency administrator');
+  else if (pr?.npi === 'no_npi_hold') add('no_npi', 'hold', 'payer_rule_missing', 'This payer takes no service from a staff member without an NPI. Add the NPI under Staff.', 'Credentialing');
+  else if (pr?.npi === 'supervisor_missing') add('supervisor_missing', 'hold', 'supervising_provider', 'This payer wants the service reported with the supervising practitioner, and none is on the charge or on the staff member’s supervision record.', 'Supervisor');
+  else if (pr?.npi === 'supervisor_no_npi') add('supervisor_no_npi', 'hold', 'supervising_provider', `${pr.supervisor ?? 'The supervising practitioner'} has no NPI on their staff record, and this payer wants them on the claim.`, 'Credentialing');
+  if (pr?.missingModifiers.length) add('payer_modifier_missing', 'hold', 'payer_rule_missing', `This payer’s rule needs modifier ${pr.missingModifiers.join(', ')}, and the charge already carries four modifiers.`, 'Billing specialist');
+  if (pr?.codeOption) add('payer_code_option', 'hold', 'payer_rule_missing', pr.codeOption, 'Billing specialist');
+  if (f.providerProblem) add('billing_provider_not_in_effect', 'hold', 'setup_incomplete', f.providerProblem, 'Agency administrator');
 
   if (f.notEnrolled) add('member_not_enrolled', 'hold', 'member_not_enrolled', 'The member is not enrolled yet. This charge waits until the case moves to Enrolled.', 'Lead care manager');
   if (!f.contract.found) add('no_contract', 'hold', 'setup_incomplete', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
@@ -347,7 +364,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   else if (f.filing.state === 'no_rule') add('no_filing_rule', 'warning', 'other', f.filing.message, 'Agency administrator');
 
   if (f.units.notReportable && !f.units.needsMinutes) {
-    return { verdict: 'refused', status: 'non_billable', holdReason: null, holdReasons: [], holdDetail: 'The time is too short to report under the contract’s unit rule.', findings: out, authCounted: false };
+    return { verdict: 'refused', status: 'non_billable', holdReason: null, holdReasons: [], holdDetail: f.units.countedIn ? `The contract adds up the day’s minutes, and the units of the day are on ${f.units.countedIn}.` : 'The time is too short to report under the contract’s unit rule.', findings: out, authCounted: false };
   }
   const refusals = out.filter((x) => x.level === 'refuse');
   const holds = out.filter((x) => x.level === 'hold');
@@ -357,7 +374,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     verdict,
     status: blocking.length ? 'held' : 'ready',
     holdReason: blocking[0]?.reason ?? null,
-    holdReasons: [...new Set(blocking.map((x) => x.reason))],
+    holdReasons: [...new Set([...blocking.map((x) => x.reason), ...(blocking.some((x) => SETUP_FINDINGS.includes(x.code)) ? ['setup_incomplete'] : [])])],
     holdDetail: blocking.length ? blocking.map((x) => x.message).join(' ') : null,
     findings: out,
     authCounted: authCounted && !blocking.some((x) => x.code === 'unknown_code' || x.code === 'unlisted_modifiers'),

@@ -67,5 +67,5 @@ export async function superbillPdf(ctx: Ctx, b: Awaited<ReturnType<typeof superb
   else blocks.push({ kind: 'about', text: 'No self-pay services in these dates.' });
   const span = `${onDay(b.from)} to ${onDay(b.to)}`;
   const bytes = await make(ctx, { title: 'Superbill', about: span, footer: `Superbill ${span}`, blocks, facts: [['Member', b.member.name], ['Date of birth', onDay(b.member.date_of_birth)], ['Made on', onDay(b.made_on)], ['Provider', b.agency.name], ['NPI', b.agency.npi ?? 'Not on file'], ['Tax ID', b.agency.tax_id ?? 'Not on file'], ['Total charges', dollars(b.total_charges)], ['Total you paid', dollars(b.total_paid)]] });
-  return { bytes, name: `Superbill ${b.from} to ${b.to}.pdf` };
+  return { bytes, name: `Superbill ${span}.pdf` };
 }

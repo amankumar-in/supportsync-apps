@@ -17,7 +17,7 @@ import { audit } from './audit.js';
 import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
 import {
-  readsStaffPrivate, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
@@ -224,7 +224,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object)]);
+    const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object), ...(getObject(request.params.object)?.fields ?? []).filter((f) => f.seenWith && !f.sensitive && !seesField(ctx, f)).map((f) => f.key)]);
     const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
     const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, changes: e.changes })));
     return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };

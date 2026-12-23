@@ -129,6 +129,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await engine.createRecord({ ...ctx }, 'staff_credential', { subject: 'staff', user_id: chwId, type: 'certification', name: 'Community health worker certificate', issue_date: '2020-01-01', expiry_date: '2030-12-31', verification_status: 'verified' }, { system: true });
     payer = await make('payer', { name: 'ZZTEST Health Plan', short_name: 'ZZPlan', type: 'medi_cal_mcp', status: 'active', payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', correction_method: 'electronic_replacement' });
     payer2 = await make('payer', { name: 'ZZTEST Second Plan', type: 'commercial', status: 'active', payer_id: 'ZZ002', claim_route: 'edi_837p' });
+    // Neither payer wants a rendering provider for staff without an NPI (BILL-005); without this rule their charges wait.
+    for (const p of [payer, payer2]) await make('payer_coding_rule', { payer_id: p.id, kind: 'no_npi', report_as: 'billing_only', effective_from: '2020-01-01', status: 'agency_policy', source: 'ZZTEST billing policy 1' });
     program = await make('program', { name: 'Enhanced Care Management', code: `ECM${Date.now() % 100000}`, type: 'ecm', status: 'active' });
     provider = await make('billing_provider', { legal_name: 'ZZTEST Community Care Services', npi: '1234567893', tax_id: '123456789', taxonomy: '251B00000X', street: '100 Test Street', city: 'Santa Maria', state: 'CA', zip: '93454-1234', phone: '8055550100', is_default: true });
     contract = await make('payer_contract', {
@@ -1296,7 +1298,8 @@ describe.skipIf(!url)('billing with a database', () => {
     const m = await make('member', { first_name: 'Bruno', last_name: `Zztest${serial}`, date_of_birth: '1970-05-02', sex_at_birth: 'M', status: 'active', street: '5 Sample Rd', city: 'Santa Maria', state: 'CA', zip: '93454', phone: '8055550142', ok_text: true });
     await make('coverage', { member_id: m.id, payer_id: payer2.id, member_number_text: `ZZ${serial}`, effective_date: '2026-01-01', rank: 1, status: 'active', last_verified_on: '2026-11-01', last_verified_result: 'Active' });
     const other = await make('program', { name: `ZZTEST Counseling ${serial}`, code: `CN${serial}${Date.now() % 10000}`, type: 'other', status: 'active' });
-    const visit = async (dateOf: string) => (await signedNote(m.id, { program_id: other.id, service_date: dateOf, service_code: 'G9012', modifiers: 'U2', author_id: chwId, signed_by: chwId })).line!;
+    const visit = async (dateOf: string) => (await signedNote(m.id, { program_id: other.id, service_date: dateOf, service_code: 'H0004', modifiers: null, author_id: chwId, signed_by: chwId })).line!;
+    await make('service_code', { code: 'H0004', name: 'ZZTEST counseling', member_name: 'Counseling visit', program_type: 'other', unit_rule: 'per_15_any', status: 'active' });
     const a = await visit('2026-11-16');
     // Off: nothing can be billed to the member and no payment taken.
     await expect(mb.markSelfPay(ctx, a.id, { financialClass: 'self_pay', amount: 80, reason: 'ZZTEST no coverage for this service' })).rejects.toThrow(/Member billing is off/);

@@ -15,6 +15,8 @@ import { fieldError } from '../../platform/actions.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notSent, sendToPerson } from '../messaging/send.js';
 import { recomputeClaim } from './claims.js';
+import { codeLibrary, codeRows } from './member-names.js';
+import { dhcsServiceCodes } from './reference.js';
 import { assertPeriodOpen, recomputeLine } from './posting.js';
 import { billingSettings, create, find, get, isoDate, n, round2, rows, saveBillingSettings, today, twoPeopleRequired, update, type Row } from './store.js';
 
@@ -86,15 +88,28 @@ const MEDI_CAL_PAYERS = ['medi_cal_mcp', 'medi_cal_ffs'];
 /** Programs that are a Medi-Cal benefit whatever the coverage on file says: ECM (also after a release from custody), Community Supports, the preventive services, care before a release, and the plan's own transitional and complex care management. */
 const MEDI_CAL_PROGRAMS = [...ECM_TYPES, 'prerelease', 'cs', 'chw', 'doula', 'asthma', 'tcs', 'ccm'];
 
+/** A Medi-Cal benefit by what the charge itself says, whatever program or payer somebody chose for it: the program of its case or note, or its code. A code
+ *  counts with the modifiers the state gave it (G9012 U2), and an ECM code without them as well, unless the agency's library also has it for something else. */
+async function mediCalService(ctx: Ctx, line: Row): Promise<string | null> {
+  const [through] = await query<{ name: string }>(
+    `select p.name from o_program p where p.agency_id = $1 and p.type = any($4::text[]) and p.id in (select e.program_id from o_episode e where e.agency_id = $1 and e.id = $2::uuid union select x.program_id from o_note x where x.agency_id = $1 and x.id = $3::uuid) limit 1`, [ctx.agency.id, line.episode_id ?? null, line.note_id ?? null, MEDI_CAL_PROGRAMS]);
+  if (through) return through.name; if (!line.service_code) return null;
+  const own = await codeLibrary(ctx, [line.service_code]); const { exact, all } = codeRows(own.length ? own : (dhcsServiceCodes as unknown as Row[]), line); const code = [line.service_code, line.modifier_1, line.modifier_2].filter(Boolean).join(' ');
+  if (exact?.modifier_1 && MEDI_CAL_PROGRAMS.includes(String(exact.program_type))) return code;
+  return all.length && all.every((r) => ECM_TYPES.includes(String(r.program_type) as never)) ? code : null;
+}
+
 /** Why this service cannot be billed to the member, or null when it can. Medi-Cal comes first and cannot be overridden. */
-export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; date: string; payerId?: string | null; programId?: string | null; financialClass?: FinancialClass | null }): Promise<{ code: 'medi_cal' | 'off' | 'class_off'; message: string } | null> {
+export async function whyNotMemberBillable(ctx: Ctx, input: { memberId: string; date: string; payerId?: string | null; programId?: string | null; financialClass?: FinancialClass | null; /** The charge itself, or what is planned: its code, case and note may say more than its program. */ line?: Row | null }): Promise<{ code: 'medi_cal' | 'off' | 'class_off'; message: string } | null> {
   const payer = await find(ctx, 'payer', input.payerId);
   const program = await find(ctx, 'program', input.programId);
+  const benefit = input.line ? await mediCalService(ctx, input.line) : null;
   const coverage = await query<{ name: string }>(
     `select p.name from o_coverage c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.deleted_at is null and c.member_id = $2 and p.type = any($4::text[])
        and coalesce(c.status, 'active') <> 'inactive' and (c.effective_date is null or c.effective_date <= $3) and (c.end_date is null or c.end_date >= $3) limit 1`, [ctx.agency.id, input.memberId, input.date, MEDI_CAL_PAYERS]);
   if (payer && MEDI_CAL_PAYERS.includes(String(payer.type))) return { code: 'medi_cal', message: `${payer.name} is a Medi-Cal payer. A Medi-Cal member cannot be billed for a covered service: no balance, copay, fee or collection.` };
   if (program && MEDI_CAL_PROGRAMS.includes(String(program.type))) return { code: 'medi_cal', message: `${program.name} is a Medi-Cal benefit. A member cannot be billed for it: no balance, copay, fee or collection.` };
+  if (benefit) return { code: 'medi_cal', message: `${benefit} is a Medi-Cal benefit. A member cannot be billed for it: no balance, copay, fee or collection.` };
   if (coverage[0]) return { code: 'medi_cal', message: `The member had Medi-Cal (${coverage[0].name}) on ${onDay(input.date, 'en-US')}. A Medi-Cal member cannot be billed for a covered service, and a member who also has Medicare cannot be billed Medicare cost sharing.` };
   const settings = memberBillingSettings(ctx);
   if (!settings.on) return { code: 'off', message: 'Member billing is off for this agency. An administrator switches it on in Billing setup, under Member billing.' };
@@ -106,7 +121,7 @@ const CLASS_LABEL: Record<FinancialClass, string> = { medicare_cost_sharing: 'Me
 const classOfPayer = (payer: Row | null): FinancialClass | null => (!payer ? 'self_pay' : ['medicare_b', 'medicare_advantage'].includes(String(payer.type)) ? 'medicare_cost_sharing' : payer.type === 'self_pay' ? 'self_pay' : 'commercial_cost_sharing');
 
 async function assertLineBillable(ctx: Ctx, line: Row, financialClass?: FinancialClass | null): Promise<void> {
-  const why = await whyNotMemberBillable(ctx, { memberId: String(line.member_id), date: String(isoDate(line.service_date)), payerId: line.self_pay && !financialClass ? null : (line.payer_id as string) ?? null, programId: (line.program_id as string) ?? null, financialClass: financialClass ?? (line.self_pay ? (line.financial_class as FinancialClass) ?? 'self_pay' : null) });
+  const why = await whyNotMemberBillable(ctx, { memberId: String(line.member_id), date: String(isoDate(line.service_date)), payerId: line.self_pay && !financialClass ? null : (line.payer_id as string) ?? null, programId: (line.program_id as string) ?? null, financialClass: financialClass ?? (line.self_pay ? (line.financial_class as FinancialClass) ?? 'self_pay' : null), line });
   // A self-pay charge keeps its payer link for history, so the Medi-Cal payer test is made on the real payer as well.
   if (!why && line.self_pay && line.payer_id) { const real = await find(ctx, 'payer', line.payer_id); if (real && MEDI_CAL_PAYERS.includes(String(real.type))) throw badRequest(`${real.name} is a Medi-Cal payer. A Medi-Cal member cannot be billed for a covered service.`); }
   if (why) throw badRequest(why.message);
@@ -133,7 +148,7 @@ export async function memberAccount(ctx: Ctx, memberId: string) {
   for (const l of lines) {
     const share = shareOf(l);
     const paidByMember = round2(paid.find((p) => p.service_line_id === l.id)?.total ?? 0);
-    const why = await whyNotMemberBillable(ctx, { memberId, date: String(isoDate(l.service_date)), payerId: (l.payer_id as string) ?? null, programId: (l.program_id as string) ?? null, financialClass: l.self_pay ? ((l.financial_class as FinancialClass) ?? 'self_pay') : null });
+    const why = await whyNotMemberBillable(ctx, { memberId, date: String(isoDate(l.service_date)), payerId: (l.payer_id as string) ?? null, programId: (l.program_id as string) ?? null, financialClass: l.self_pay ? ((l.financial_class as FinancialClass) ?? 'self_pay') : null, line: l });
     const age = Math.max(0, daysBetween(String(isoDate(l.service_date)), day));
     owed.push({ id: l.id, number: String(l.number), service_date: String(isoDate(l.service_date)), code: (l.service_code as string) ?? (l.charge_label as string) ?? null, charge: n(l.charge), share, paid_by_member: paidByMember, owes: why ? 0 : round2(share - paidByMember), self_pay: Boolean(l.self_pay), financial_class: (l.financial_class as string) ?? null, age_days: age, bucket: bucketOf(age), blocked: why?.message ?? null });
   }

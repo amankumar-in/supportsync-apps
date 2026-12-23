@@ -6,7 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { ifMissing, badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
 import { addDays } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError, mine } from './access.js';
@@ -186,7 +186,7 @@ defineAction({
        where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.billable, false) and n.superseded_by_id is null and n.error_at is null and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date
          and not exists (select 1 from o_service_line l where l.note_id = n.id and l.deleted_at is null) and n.service_line_id is null and ${openNotes} order by n.service_date limit 500`, forNotes);
     const late = await query<Row>(`select t.id, t.number, t.service_date::text as date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member, p.name as payer, t.charge::float as charge, ($4::date - t.service_date)::int as days from o_service_line t join o_member m on m.id = t.member_id left join o_payer p on p.id = t.payer_id
-       where t.agency_id = $1 and t.deleted_at is null and t.claim_id is null and t.status in ('ready', 'encounter_only') and t.service_date between $2::date and $3::date and ($4::date - t.service_date) > $5 and ${openLate} order by t.service_date limit 500`, forLate);
+       where t.agency_id = $1 and t.deleted_at is null and t.claim_id is null and t.status in ('ready', 'encounter_only') and t.service_date between $2::date and $3::date and ($4::date - t.service_date) > coalesce((select k.filing_target_days from o_payer_contract k where k.id = t.contract_id), $5) and ${openLate} order by t.service_date limit 500`, forLate);
     const { classes, classes_hidden } = await classesWithoutCharge(ctx, from, to);
     return { from, to, target_days: target, visits, notes, late, classes, classes_hidden };
   },
@@ -293,7 +293,19 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); }
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); }
+
+/** Once a year, from August 1: the diagnosis code release of October 1 has to be in place, and codes in use that end need another one (BILL-037). */
+export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
+  const day = today(ctx); const year = day.slice(0, 4); if (day < `${year}-08-01` || day > `${year}-09-30`) return false; const key = `icd10_release:${year}`;
+  if ((await rows(ctx, 'task', 't.source_key = $2', [key], 'limit 1')).length) return false;
+  const { codeOn, RELEASE } = await import('../clinical/icd10.js'); const next = `${year}-10-01`;
+  const used = await query<{ code: string }>(`select distinct unnest(array[diagnosis_1, diagnosis_2, diagnosis_3, diagnosis_4]) as code from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2::date`, [ctx.agency.id, addDays(day, -180)]);
+  const ending: string[] = []; for (const { code } of used) if (code) { const known = await codeOn(code, next); if (known?.valid_to && known.valid_to < next) ending.push(known.code); }
+  const [admin] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'agency_admin' order by m.created_at limit 1`, [ctx.agency.id]);
+  await createTask(ctx, { subject: `Prepare for the new diagnosis codes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. In place now: ${RELEASE}. ${ending.length ? `Codes in use that end: ${ending.sort().join(', ')}. Choose the code that follows for each.` : 'No code used in the last 180 days ends in the release in place.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
+  return true;
+}
 
 // ---------- What a code means ----------
 
