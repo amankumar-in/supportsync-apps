@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Collapse, Descriptions, Result, Skeleton, Tabs, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Result, Select, Skeleton, Tabs } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -8,17 +8,22 @@ import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
+import { usePreference } from '../lib/preference';
+import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
+import { useSize } from '../ui/size';
 import { Columns, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
+import { ChangeOwner } from './ChangeOwner';
 import { Changes, type HistoryEntry } from './Changes';
 import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
+import { isFilled, RecordDetails } from './RecordDetails';
 import { RecordForm } from './RecordForm';
 
 
@@ -49,42 +54,6 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   );
 }
 
-/** `said`: this page shows filled fields only, without those its head already says. The others come with a button. */
-function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; said?: string[] }) {
-  const { can } = useMeta(); const [all, setAll] = useState(false);
-  // A link the software made to a record this person's role cannot open is left out.
-  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
-  const filled = (f: FieldDef) => { const v = def.kept && record[f.key] === false ? null : record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
-  const whole = def.sections
-    .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
-    .filter((s) => s.fields.length);
-  const left = said ? whole.map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) })) : whole; const empty = said ? left.reduce((n, s) => n + s.fields.filter((f) => !filled(f)).length, 0) : 0;
-  // Elsewhere a section with nothing in it stands folded, so the page is not a list of dashes.
-  const sections = (said && !all ? left.map((s) => ({ ...s, fields: s.fields.filter(filled) })) : left).filter((s) => s.fields.length);
-  return (
-    <><Collapse
-      ghost className="ss-details"
-      defaultActiveKey={sections.filter((s, i) => !s.collapsed && (i === 0 || s.fields.some(filled))).map((s) => s.key)}
-      items={sections.map((section) => ({
-        key: section.key,
-        label: <Typography.Text strong>{section.label}</Typography.Text>,
-        children: (
-          <Descriptions
-            size="small" layout="vertical" colon={false}
-            column={{ xs: 1, sm: section.columns === 1 ? 1 : 2, lg: section.columns ?? 2, xl: section.columns ?? 2 }}
-            items={section.fields.map((field) => ({
-              key: field.key,
-              label: field.help ? <Tooltip title={field.help}><span className="ss-help-label">{field.label}</span></Tooltip> : field.label,
-              span: (field.type === 'textarea' || field.type === 'richtext' || field.type === 'json') ? 'filled' : 1,
-              children: <FieldValue field={field} record={record} />,
-            }))}
-          />
-        ),
-      }))}
-    />{empty > 0 && !def.kept && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
-  );
-}
-
 export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; side?: ReactNode }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
@@ -110,19 +79,21 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const object = objectProp ?? params.object!;
   const id = params.id!;
   const [searchParams, setSearchParams] = useSearchParams();
-  const tabKey = searchParams.get('tab');
+  // Without a tab in the address the page opens on the one this person used last for this kind of record.
+  const [kept, keep] = usePreference<string>(`tab:${object}`); const asked = searchParams.get('tab'); const [lastTab, lastSub] = asked ? [] : (kept ?? '').split('|');
+  const tabKey = asked ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
   const def = getObject(object);
-  const { data: record, isLoading, error } = useRecord(object, id);
+  const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
   const remove = useDeleteRecord(object);
   // ?edit=1 opens the form straight away (workflow steps link here to record what the step needs).
   // The address decides: a link to ?edit=1 opens the form even when the page is already showing, and closing or saving
   // takes edit=1 out of the address, so a reload does not open it again.
   const editOpen = searchParams.get('edit') === '1';
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
-  const [cloneOpen, setCloneOpen] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
@@ -137,7 +108,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         status={status === 403 ? '403' : status === 404 ? '404' : 'warning'}
         title={status === 403 ? `No access to this ${def.label.toLowerCase()}` : status === 404 ? `${def.label} not found` : 'Could not load record'}
         subTitle={status === 404 ? undefined : error instanceof Error ? error.message : undefined}
-        extra={<Link to={listPath(def)}><Button type="primary">Back to {def.plural.toLowerCase()}</Button></Link>}
+        extra={<>{status !== 403 && status !== 404 && <Button type="primary" onClick={() => void refetch()}>Try again</Button>}<Link to={listPath(def)}><Button type={status === 403 || status === 404 ? 'primary' : 'default'}>Back to {def.plural.toLowerCase()}</Button></Link></>}
       />
     );
   }
@@ -153,7 +124,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     head: parts.find((p) => p.head)?.head,
   };
   const own = extra.head;
-  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status', ...(own.shown ?? [])].includes(f!.key))).slice(0, 5);
+  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status', ...(own.shown ?? [])].includes(f!.key)) && isFilled(record, f!)).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
   // A record known only by its number is headed by the member it is about; the program and the number stand under the name.
@@ -204,6 +175,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
                 ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
+                ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
+                ...(can('data.export') ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
@@ -225,10 +198,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
         <GroupedTabs
-          object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
-          onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
+          object={object} tabKey={tabKey} subKey={sub}
+          onChange={(tab, sub) => { keep(`${tab ?? ''}|${sub ?? ''}`); const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly || def.kept ? own?.shown ?? [] : undefined} /> },
+            { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
@@ -236,6 +209,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           ]}
         />
       </Columns>
+      <ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
@@ -246,6 +220,12 @@ type TabItem = { key: string; label: ReactNode; children: ReactNode };
 
 /** Plain tabs, or (when the record type has a layout) a few top-level groups with their own sub-tabs. Old links that
  *  name a single tab (?tab=chart-notes) open the group that holds it. */
+/** A second row of tabs: all of them in sight, on as many lines as they need. A phone has them in one list. */
+function SubTabs({ items, at, onChange }: { items: TabItem[]; at: string; onChange: (key: string) => void }) {
+  if (useSize() === 'phone') return <><Select className="ss-full rd-sub" value={at} onChange={onChange} options={items.map((i) => ({ value: i.key, label: i.label }))} aria-label="Section" />{items.find((i) => i.key === at)?.children}</>;
+  return <Tabs size="small" type="card" className="ss-subtabs" activeKey={at} onChange={onChange} items={items} destroyOnHidden />;
+}
+
 function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
   const groups = layoutFor(object);
   if (!groups) return <Tabs activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items} />;
@@ -262,7 +242,7 @@ function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: stri
         // A group that is one tab keeps that tab's own label, with its count.
         key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
         children: g.items.length === 1 ? g.items[0]!.children : (
-          <Tabs size="small" type="card" className="ss-subtabs" activeKey={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} destroyOnHidden />
+          <SubTabs at={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} />
         ),
       }))}
     />

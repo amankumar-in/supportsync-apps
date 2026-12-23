@@ -29,7 +29,10 @@ interface Props {
 
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
 
-function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
+/** Whether a field has to be filled, given the others. */
+export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined): boolean => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
+
+export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
   for (const field of def.fields) {
     if (field.type === 'autonumber' || (field.type === 'json' && !field.listOf) || field.readOnly || (field.ownControl && !creating)) continue;
@@ -136,7 +139,6 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const stage = def.stageField ? fields.get(def.stageField) : undefined;
   const valueOf = (key: string) => (key === 'result' && stage?.picklist ? resultOf(option(stage.picklist, values?.[stage.key])) : values?.[key] ?? null);
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(valueOf(field.visibleWhen.field));
-  const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
   // A list whose choices go with another answer: it waits for that answer, and a choice that no longer fits is taken out.
   const goesWith = (field: FieldDef): { among?: string[] | null; first?: string } => {
     const parent = field.dependsOn && fields.get(field.dependsOn.field); if (!parent) return {};
@@ -149,6 +151,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       const left = Array.isArray(had) ? had.filter((v) => fits.includes(v)) : fits.includes(had) ? had : undefined; if (JSON.stringify(left) !== JSON.stringify(had)) form.setFieldValue(field.key, left);
     }
   };
+  const needed = (field: FieldDef) => isNeeded(field, values);
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))

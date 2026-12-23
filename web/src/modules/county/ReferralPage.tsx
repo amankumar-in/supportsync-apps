@@ -5,6 +5,7 @@ import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import type { RecordRow } from '../../lib/types';
+import { useSeen } from '../../lib/recent';
 import { belongsTo } from '../../lib/belongs';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -28,7 +29,7 @@ type Dialog = 'safety' | 'contact' | 'extend' | 'answer' | 'close' | 'version' |
 export function ReferralPage() {
   const { id = '' } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const { can, option, personName } = useMeta(); const { modal } = App.useApp(); const [dialog, setDialog] = useState<Dialog>(null);
   const q = useQuery({ queryKey: ['county', 'referral', id], queryFn: () => act<Detail>('show_county_referral', { id }) }); const d = q.data; const r = d?.record; const live = r?.status === 'active';
-  const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
+  useSeen('county_authorization', r?.id); const safety = useSafety(id, Boolean(d?.dv && r?.member_id && r.status !== 'superseded')).data; const services = useQuery({ queryKey: ['county', 'services'], queryFn: () => act<Queue>('list_county_referrals', { tab: 'verify' }), enabled: r?.status === 'received' }).data?.services ?? [];
   const back = belongsTo(r as RecordRow | undefined, can) ?? { to: '/county-referrals', label: 'County referrals' };
   if (q.isLoading) return <Page><Head title="County referral" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (!d || !r) return <Page><Head title="County referral" back={back} /><Nothing title="This county referral could not be opened." action={<Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>;

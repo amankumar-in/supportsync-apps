@@ -117,9 +117,8 @@ export function CampaignResults({ campaign }: { campaign: RecordRow }) {
     <>
       <Section title="Outreach" className="crm-tab"><Facts items={[['People', n(r.people)], ['Reached', r.people ? `${n(r.reached)} (${Math.round((r.reached / r.people) * 100)}%)` : '0'], ['Responses', r.response_rate === null ? n(r.responses) : `${n(r.responses)} (${r.response_rate}%)`], r.leads !== null && ['Leads', n(r.leads)], r.converted !== null && ['Converted leads', n(r.converted)]]} /></Section>
       <Section title="Partners and referrals"><Facts items={[['New partners', n(r.partners)], ['Referrals', r.referrals.count === undefined ? option('referral_volume', r.referrals.band)?.label ?? r.referrals.band : n(r.referrals.count)]]} /></Section>
-      {o && <Section title="Opportunities"><Facts items={[['From this campaign', n(o.started)], ['Influenced', n(o.influenced)], ['Open', n(o.open)], ['Closed won', n(o.won)], ['Closed won amount', formatDollars(o.won_amount)]]} /></Section>}
+      {o && <Section title="Opportunities"><Facts items={[['From this campaign', n(o.started)], ['Open', n(o.open)], ['Closed won', n(o.won)], ['Closed won amount', formatDollars(o.won_amount)]]} /></Section>}
       {can('broadcast.view') && <Broadcasts campaign={campaign.id} />}
-      <Section title="Cost"><Facts items={[['Budget', r.budget === null ? '—' : formatDollars(r.budget)], ['Actual cost', r.cost === null ? '—' : formatDollars(r.cost)], r.cost_per_response !== null && ['Cost per response', formatDollars(r.cost_per_response)], r.cost_per_lead !== null && ['Cost per lead', formatDollars(r.cost_per_lead)]]} /></Section>
     </>
   );
 }

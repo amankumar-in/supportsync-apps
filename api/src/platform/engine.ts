@@ -554,12 +554,12 @@ const mayLink = (ctx: Ctx, key: string): boolean => AGENCY_WIDE.has(key) && allO
 /** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
 export const visibleIds = async (ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> => new Set((await visibleNames(ctx, key, ids)).keys());
 /** The same, with the name of each record. */
-export async function visibleNames(ctx: Ctx, key: string, ids: string[]): Promise<Map<string, string>> {
+export async function visibleNames(ctx: Ctx, key: string, ids: string[], options: { deleted?: boolean } = {}): Promise<Map<string, string>> {
   if (!ids.length) return new Map();
   const object = await resolveObject(ctx.agency.id, key);
   if (!ctx.can(`${object.key}.view`)) return new Map();
   const sql = new Sql();
-  const where = whereSql(ctx, object, {}, sql);
+  const where = whereSql(ctx, object, options, sql);
   const rows = await query<{ id: string; _name: string | null }>(`select t.id, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
@@ -1049,11 +1049,17 @@ export async function deleteRecord(ctx: Ctx, key: string, id: string, options: W
   await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });
 }
 
+/** Since when a deleted record can still be brought back: the agency's own period, or no limit. */
+export function restorableSince(ctx: Ctx): Date | null {
+  const days = (ctx.agency.settings.records as { restore_days?: number | null } | undefined)?.restore_days;
+  return days ? new Date(now().getTime() - days * 86_400_000) : null;
+}
 export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!ctx.can('data.restore')) throw forbidden();
-  const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null returning id`, [id, ctx.agency.id, now(), ctx.user.id]);
-  if (!rows.length) throw notFound(object.label);
+  await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
+  if (!rows.length) throw since ? badRequest('The time to restore this record is over.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'restore', object: key, recordId: id, recordLabel: String(record._name ?? ''), ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'restored', ctx, object: key, record, previous: null, changes: {} });
