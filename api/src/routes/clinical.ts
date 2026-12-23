@@ -30,6 +30,7 @@ import * as transitions from '../modules/clinical/transitions.js';
 import * as tcs from '../modules/clinical/tcs.js';
 import { dhcsOverride } from '../modules/clinical/instruments.js';
 import * as notes from '../modules/clinical/notes.js';
+import { NotePart } from '../modules/clinical/note-document.js';
 import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
 import * as supervision from '../modules/clinical/supervision.js';
@@ -187,7 +188,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id', async (request) => notes.getNote(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/notes/:id/draft', async (request) => {
-    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional() }).parse(request.body);
+    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional(), parts: z.array(NotePart).max(80).optional() }).parse(request.body);
     const ctx = await requireMember(request); const noteId = id.parse(request.params).id; await requirePen(ctx, 'note', noteId, body.tab);
     return notes.saveDraft(ctx, noteId, body.patch, body);
   });

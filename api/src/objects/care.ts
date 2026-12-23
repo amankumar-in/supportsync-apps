@@ -587,7 +587,7 @@ defineObject({
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
     ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
-    { key: 'goal_links', label: 'Care plan goals', type: 'json' },
+    { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),
     text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     bool('cosign_requested', 'Co-signature requested'), bool('cosign_required', 'Co-signature required', { readOnly: true }), text('cosign_reason', 'Co-signature reason', { readOnly: true }),
     text('cosigner_name', 'Co-signer name', { readOnly: true }), text('cosigner_credentials', 'Co-signer credentials', { readOnly: true }), area('cosign_comment', 'Co-signer comment', { readOnly: true }),
