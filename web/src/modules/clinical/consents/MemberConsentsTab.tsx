@@ -15,6 +15,7 @@ import { SendConsents } from '../../consents/SendConsents';
 import { WithdrawElectronic } from '../../consents/WithdrawElectronic';
 import { WaitingConsents } from '../../consents/WaitingConsents';
 import { ConsentWizard } from './ConsentWizard';
+import { ConsentBasisPanel } from '../../consents/ConsentBasis';
 import { AB133_QUESTIONS, day, daysUntil, isAscmiType, PERMISSION_LABEL, useConsentPanel, useDisclosures, type ConsentPanel, type ConsentRow } from './data';
 import { DisclosureLog, DisclosureTable, NewDisclosureDrawer, type DisclosurePreset } from './DisclosureLog';
 import { ShareCheckTool } from './ShareCheck';
@@ -258,6 +259,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
               <span className="cl-row">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
             </div>
             <WaitingConsents memberId={panel.member.id} />
+            <ConsentBasisPanel memberId={panel.member.id} />
             <div className="cl-no-print"><AscmiCard panel={panel} today={today} canCreate={canCreate} canSend={canSend} onRecord={() => (canSend ? setSending({ type: 'ascmi_ab133' }) : setWizard({ type: 'ascmi_ab133' }))} onOpen={setOpenId} /></div>
 
             <Card className="cl-card cl-card-flush cl-no-print" title="Consent checklist">
@@ -287,7 +289,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                     { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
                     { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },
                     { title: 'Choices', key: 'choices', render: (_, c) => choiceSummary(c) },
-                    { title: 'Signer', key: 'signer', render: (_, c) => (c.signer_name ? <span>{c.signer_name}<div className="cl-muted cl-small">{c.signer_relationship ? label('relationship', c.signer_relationship) : (c.signers ?? []).map((s) => label('consent_signer', s)).join(', ')}</div></span> : <span className="ss-empty">—</span>) },
+                    { title: 'Signer', key: 'signer', render: (_, c) => <>{(c.consent_basis || (c.signed_on && c.signature_request_id && c.type !== 'electronic_records')) && <div className="cl-small">{c.consent_basis ?? 'Not recorded at the time'}</div>}{c.signer_name ? <span>{c.signer_name}<div className="cl-muted cl-small">{c.signer_relationship ? label('relationship', c.signer_relationship) : (c.signers ?? []).map((s) => label('consent_signer', s)).join(', ')}</div></span> : <span className="ss-empty">—</span>}</> },
                     { title: 'Signature method', dataIndex: 'method', render: (v: string | null) => label('consent_method', v) || <span className="ss-empty">—</span> },
                     { title: 'Date signed', dataIndex: 'signed_on', width: 120, render: (v: string | null, c) => (v ? <span className="ss-num">{formatDate(v)}</span> : c.declined_on ? <span className="cl-muted">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
                     { title: 'Expires', key: 'ends', render: (_, c) => (c.signed_on ? <EndsCell consent={c} today={today} /> : <span className="ss-empty">—</span>) },

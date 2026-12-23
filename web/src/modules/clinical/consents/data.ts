@@ -10,7 +10,7 @@ export interface ConsentRow {
   signed_on: string | null; received_on: string | null; expires_on: string | null; expiry_event: string | null; guardianship_changed_on: string | null;
   revocation_signed_on: string | null; revocation_received_on: string | null; revocation_effective_on: string | null; revocation_method: string | null; revocation_form: string | null;
   superseded_on: string | null; superseded_by_id: string | null; ended_on: string | null; ended_reason: string | null; document_ref: string | null; recording_ref: string | null; witness: string | null;
-  collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
+  signature_request_id?: string | null; consent_basis?: string | null; collected_by: string | null; reminder_on: string | null; notes: string | null; created_at: string; created_by: string | null;
 }
 export interface AscmiPanel {
   id?: string; type?: string; formNumber?: string | null; status: string; signedOn?: string | null; expiresOn?: string | null; choices?: Record<string, string>; contactChoice?: string | null;

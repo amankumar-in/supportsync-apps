@@ -88,6 +88,8 @@
 .cl-age { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
 .cl-ff-pdf { display: flex; flex-direction: column; gap: var(--ss-8); }
 .cl-ff-pdf .ss-pdf-pages { max-height: 70vh; overflow: auto; }
+/* One page needs no page number, and the number would lie over what the page says. */
+.cl-ff-pdf .ss-pdf-page:only-child .ss-pdf-page-number { display: none; }
 .cl-ff-pdf-head { display: flex; justify-content: space-between; gap: var(--ss-8); flex-wrap: wrap; }
 /* A side panel's buttons: at the right of its footer, sharing the width of a phone. */
 .cl-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); flex-wrap: wrap; }

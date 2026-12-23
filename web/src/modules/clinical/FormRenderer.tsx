@@ -535,12 +535,13 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'divider') return <hr key={field.key} className="cl-ff-divider cl-span-4" />;
     if (field.type === 'pdf') {
       if (!field.document) return null;
-      if (readOnly && assets) return <div key={field.key} className="cl-ff-pdf cl-span-4">{label}</div>;
+      // The member's check of their own answers, and their copy: a page to read is not an answer, and its name alone would look like an empty one.
+      if (readOnly && assets) return null;
       const href = assets ? assets.pdf(field.key) : `${API_URL}/api/forms/documents/${field.document.id}`;
       return (
         <div key={field.key} className="cl-ff-pdf cl-span-4">
           <div className="cl-ff-pdf-head"><span>{label}</span><a href={href} target="_blank" rel="noreferrer">{lang === 'es' ? 'Abrir el PDF' : 'Open the PDF'}</a></div>
-          <Suspense fallback={null}><FormPdf href={href} label={label} /></Suspense>
+          <Suspense fallback={null}><FormPdf href={href} label={label} lang={lang} /></Suspense>
         </div>
       );
     }
