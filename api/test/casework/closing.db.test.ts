@@ -16,7 +16,7 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js');
+    await import('../../src/objects/index.js'); await (await (await import('../../src/app.js')).buildApp()).close(); // loads every module, so that an empty database gets every table
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
     clock = await import('../../src/lib/clock.js');

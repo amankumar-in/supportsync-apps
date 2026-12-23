@@ -13,7 +13,7 @@ describe.skipIf(!url)('case engine', () => {
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js');
+    await import('../../src/objects/index.js'); await (await (await import('../../src/app.js')).buildApp()).close(); // loads every module, so that an empty database gets every table
     db = await import('../../src/db/client.js');
     engine = await import('../../src/platform/engine.js');
     clock = await import('../../src/lib/clock.js');
@@ -114,7 +114,7 @@ describe.skipIf(!url)('case engine', () => {
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
     expect((await confirm()).map((t) => t.status)).toEqual(['done']);
     expect(await get('episode', episodeId)).toMatchObject({ stage: 'enrolled', enrolled_on: '2027-03-05', benefit_start: '2027-03-05', last_contact_on: '2027-03-05', next_contact_due: '2027-04-04' });
-    expect((await get('member', member.id)).status).toBe('active');
+    await expect.poll(async () => (await get('member', member.id)).status).toBe('active'); // a listener, after the save
     // The member page's case overview (CM-S06) shows the stage, the consent choice and the authorization.
     const { caseOverview } = await import('../../src/modules/casework/overview.js');
     const overview = await caseOverview(admin, member.id);

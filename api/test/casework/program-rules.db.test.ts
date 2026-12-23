@@ -13,7 +13,8 @@ describe.skipIf(!url)('rules by program', () => {
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
-    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    await import('../../src/objects/index.js'); await (await (await import('../../src/app.js')).buildApp()).close(); // loads every module, so that an empty database gets every table
+    db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     gates = await import('../../src/modules/casework/gates.js'); closing = await import('../../src/modules/casework/closing.js'); await (await import('../../src/platform/ddl.js')).syncObjectTables();
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-prog-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Programs', slug, timezone: 'America/Los_Angeles' });
     const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Avery Admin', email: `avery@${slug}.test`, password: 'violet-Harbor-lamp-1!' }); ctx = (await (await import('../../src/modules/reports/store.js')).ctxForUser(agency.id, id))!;
