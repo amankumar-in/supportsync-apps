@@ -38,3 +38,5 @@
 .tm-row-name:hover strong { color: var(--ant-color-link); }
 .tm-day-tab { display: grid; line-height: 18px; padding: 4px 0; }
 @media (max-width: 767px) { .tm-filter { width: 100%; } .tm-row-name { min-width: 0; } }
+.ss-card-cell .tm-entries { display: inline; }
+.ss-card-cell .tm-entries > span + span::before { content: ', '; }

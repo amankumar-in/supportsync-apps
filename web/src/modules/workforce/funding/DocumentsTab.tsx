@@ -51,7 +51,7 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
       <Loaded query={records} rows={3}>
         {(data) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-            size="small" rowKey="id" dataSource={data.records} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+            size="small" rowKey="id" dataSource={data.records} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No documents" /> }}
             columns={[
               { title: 'Document', dataIndex: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)) },

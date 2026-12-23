@@ -49,7 +49,7 @@ export function FlagsPage() {
           const rows = data.flags.filter((f) => (!level || f.level === level) && (!q || `${f.number ?? ''} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''} ${f.service_code ?? ''}`.toLowerCase().includes(q)));
           return (
             <DataTable<FlagRow> opens={null}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={status === 'open' ? 'No open flags' : 'No flags'} /> }}
               expandable={{
                 expandedRowRender: (f) => (

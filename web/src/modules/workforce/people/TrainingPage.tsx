@@ -104,7 +104,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>
                 <Typography.Title level={5}>{g.title} ({g.rows.length})</Typography.Title>
-                <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} scroll={{ x: 'max-content' }} />
+                <DataTable<Item> opens={null} rowKey="assignment_id" size="small" columns={itemColumns} dataSource={g.rows} pagination={false} cards={[]} scroll={{ x: 'max-content' }} />
               </section>
             ))}
             <section aria-label="Transcript">
@@ -112,7 +112,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
                 <Typography.Title level={5}>Transcript</Typography.Title>
                 <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
               </div>
-              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} scroll={{ x: 'max-content' }} />
+              <DataTable<TranscriptRow> opens={null} rowKey="id" size="small" columns={transcriptColumns} dataSource={d.transcript} pagination={d.transcript.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={[]} scroll={{ x: 'max-content' }} />
             </section>
             {recording && <CompletionDialog userId={userId} self={self} manage={manage} items={d.items} initial={recording} onClose={() => setRecording(null)} onDone={refresh} />}
             {correcting && <CorrectDialog row={correcting} onClose={() => setCorrecting(null)} onDone={refresh} />}
@@ -261,7 +261,7 @@ function TeamTab({ manage }: { manage: boolean }) {
                 {totals.map(([status, n]) => <div key={status} className={`wf-figure${status === 'overdue' ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{n}</span><span className="wf-figure-label">{labelOf.get(status) ?? status}</span></div>)}
               </section>
             )}
-            <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} />
+            <DataTable opens={{ to: (r) => `/workforce/training?person=${r.user_id}` }} rowKey="user_id" size="small" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} />
             {d.courses.length === 0 && <Typography.Text type="secondary">No courses</Typography.Text>}
           </div>
         );
@@ -311,7 +311,7 @@ function CoursesTab() {
       <RecordsCard object="training_course" title="Courses" columns={['title', 'issuer', 'category', 'format', 'hours', 'recurrence_months', 'version', 'status']} empty="No courses" addText="Add course" />
       <Card size="small" title="Requirements" extra={can('training_requirement.create') && <Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add requirement</Button>}>
         <Loading query={requirements} rows={3}>
-          {(d) => <DataTable<RecordRow> opens={{ run: (r) => setEditing(r) }} rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} scroll={{ x: 'max-content' }} />}
+          {(d) => <DataTable<RecordRow> opens={{ run: (r) => setEditing(r) }} rowKey="id" size="small" columns={columns} dataSource={d.records} pagination={d.records.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No requirements' }} cards={[]} scroll={{ x: 'max-content' }} />}
         </Loading>
       </Card>
       <Card size="small" title="Starter packs">
@@ -361,7 +361,7 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
   ];
   return (
     <div className="wf-stack">
-      <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} scroll={{ x: 'max-content' }} />
+      <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} cards={[]} scroll={{ x: 'max-content' }} />
       <Modal open={Boolean(rejecting)} title="Reject completion" okText="Reject" okButtonProps={{ danger: true }} onCancel={() => setRejecting(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(rejecting!, false, v.note)) setRejecting(null); }).catch(() => null)}>
         <Typography.Paragraph>{rejecting?._labels?.user_id} · {String(rejecting?.course_title ?? '')}</Typography.Paragraph>

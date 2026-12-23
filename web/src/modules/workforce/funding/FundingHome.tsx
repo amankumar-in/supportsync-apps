@@ -63,7 +63,7 @@ export function FundingHome() {
                 {(status || funder || search) && <Button type="link" onClick={() => { setStatus(undefined); setFunder(undefined); setSearch(''); }}>Clear filters</Button>}
               </div>
               <DataTable<OverviewGrant> opens={{ to: (g) => fundingPaths.grant(g.id) }}
-                size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} rowClassName="wf-fund-row"
+                size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }} rowClassName="wf-fund-row"
                 locale={{ emptyText: <NothingHere text={data.grants.length ? 'No grants' : 'No grants'}>{data.can.create && !data.grants.length && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>}</NothingHere> }}
                 columns={[
                   { title: 'Grant', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, g) => <div className="wf-fund-grant"><Link to={fundingPaths.grant(g.id)} className="ss-row-link">{g.name}</Link>{g.number && <Typography.Text type="secondary"> {g.number}</Typography.Text>}</div>, fixed: phone ? undefined : 'left' },
@@ -100,7 +100,7 @@ export function FundingHome() {
               />
               <Typography.Title level={5} className="wf-fund-section-title">Upcoming deliverables</Typography.Title>
               <DataTable opens={{ to: (d) => fundingPaths.grantTab(d.grant_id, 'deliverables') }}
-                size="small" rowKey="id" dataSource={data.upcoming} pagination={false} scroll={{ x: 'max-content' }}
+                size="small" rowKey="id" dataSource={data.upcoming} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
                 locale={{ emptyText: <NothingHere text="No open deliverables" /> }}
                 columns={[
                   { title: 'Deliverable', key: 'title', render: (_, d) => <Link to={fundingPaths.grantTab(d.grant_id, 'deliverables')} className="ss-row-link">{d.title}</Link> },

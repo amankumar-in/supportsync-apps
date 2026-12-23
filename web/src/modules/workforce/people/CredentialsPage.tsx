@@ -95,11 +95,11 @@ function CredentialList({ manage }: { manage: boolean }) {
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
         <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>
       </div>
-      <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} scroll={{ x: 'max-content' }} />
+      <DataTable<Credential> opens={{ to: (c) => `/o/staff_credential/${c.id}` }} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: state === 'attention' ? 'No credentials need action' : 'No credentials' }} cards={[]} scroll={{ x: 'max-content' }} />
       {(d.caqh.length > 0 || d.recredential.length > 0) && (
         <section aria-label="CAQH attestation and recredentialing">
           <Typography.Title level={5}>CAQH attestation and recredentialing</Typography.Title>
-          <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} size="small" rowKey={(r) => `${r.kind}${r.user_id}`} pagination={false} scroll={{ x: 'max-content' }}
+          <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} size="small" rowKey={(r) => `${r.kind}${r.user_id}`} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
             dataSource={[...d.caqh.map((c) => ({ ...c, kind: 'CAQH attestation' })), ...d.recredential.map((c) => ({ ...c, kind: 'Recredentialing' }))]}
             columns={[
               { title: 'Staff member', key: 'n', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`} className="ss-row-link">{r.name}</Link> },
@@ -149,7 +149,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
       {d.openMatches.length > 0 && (
         <section aria-label="Possible matches">
           <Typography.Title level={5}>Possible matches to review</Typography.Title>
-          <DataTable opens={{ run: (r) => setReview(r), when: () => manage }} size="small" rowKey="id" pagination={false} dataSource={d.openMatches} scroll={{ x: 'max-content' }}
+          <DataTable opens={{ run: (r) => setReview(r), when: () => manage }} size="small" rowKey="id" pagination={false} dataSource={d.openMatches} cards={[]} scroll={{ x: 'max-content' }}
             columns={[
               { title: 'Staff member', key: 'p', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person}</Link> },
               { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
@@ -164,7 +164,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
         {manage && <Button disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
         {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
       </div>
-      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}
         rowSelection={manage ? { selectedRowKeys: picked, onChange: (keys) => setPicked(keys as string[]) } : undefined}
         columns={[
           { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}?tab=credentials`} className="ss-row-link">{r.name}</Link> },
@@ -232,7 +232,7 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
         <Checkbox checked={onlyOverdue} onChange={(e) => setOnlyOverdue(e.target.checked)}>Follow-up overdue</Checkbox>
         {manage && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add enrollment</Button>}
       </div>
-      <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (e) => `/o/payer_enrollment/${e.id}` }} size="middle" rowKey="id" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No payer enrollments' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Enrollment', key: 'n', render: (_, e) => <Link to={`/o/payer_enrollment/${e.id}`} className="ss-row-link">{e.number ?? 'Open'}</Link> },
           { title: 'Provider', key: 'p', sorter: (a, b) => String(a.person ?? '').localeCompare(String(b.person ?? '')), render: (_, e) => (e.user_id ? <Link to={`/workforce/staff/${e.user_id}?tab=credentials`}>{e.person}</Link> : 'Agency') },

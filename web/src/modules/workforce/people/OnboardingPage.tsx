@@ -71,9 +71,9 @@ function RunsTable({ runs }: { runs: Run[] }) {
         <Select allowClear placeholder="Type" aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }]} />
         <Select aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'in_progress', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Canceled' }, { value: 'all', label: 'All' }]} />
       </div>
-      <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} scroll={{ x: 'max-content' }}
+      <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} cards={[]} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.tasks.length > 0, expandedRowRender: (r) => (
-          <DataTable<Task> opens={{ to: (t) => `/o/task/${t.id}` }} rowKey="id" size="small" pagination={false} dataSource={r.tasks} scroll={{ x: 'max-content' }} columns={[
+          <DataTable<Task> opens={{ to: (t) => `/o/task/${t.id}` }} rowKey="id" size="small" pagination={false} dataSource={r.tasks} cards={[]} scroll={{ x: 'max-content' }} columns={[
             { title: 'Item', key: 'i', render: (_, t) => <span><Link to={`/o/task/${t.id}`} className="ss-row-link">{t.subject}</Link>{t.access_removal ? <span className="wf-tag-gap"><Status tone="bad">Access removal</Status></span> : null}</span> },
             { title: 'Owner', dataIndex: 'assignee' },
             { title: 'Due date', key: 'd', sorter: (a, b) => String(a.due_date ?? '').localeCompare(String(b.due_date ?? '')), render: (_, t) => (t.due_date && t.due_date < agencyToday() && t.status !== 'done' && t.status !== 'cancelled' ? <span className="wf-late">{formatDate(t.due_date)}</span> : formatDate(t.due_date)) },
@@ -140,7 +140,7 @@ function Templates() {
     <Card size="small" title="Checklist templates" extra={can('staff_checklist_template.create') && <Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add template</Button>}>
       <Loading query={list} rows={3}>
         {(d) => (
-          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => can('staff_checklist_template.edit') }} rowKey="id" size="small" dataSource={d.records} pagination={false} locale={{ emptyText: 'No templates' }} scroll={{ x: 'max-content' }} columns={[
+          <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => can('staff_checklist_template.edit') }} rowKey="id" size="small" dataSource={d.records} pagination={false} locale={{ emptyText: 'No templates' }} cards={[]} scroll={{ x: 'max-content' }} columns={[
             { title: 'Template', dataIndex: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)) },
             { title: 'Type', key: 'k', render: (_, r) => pick('wf_checklist_kind', r.kind) },
             { title: 'Items', key: 'i', align: 'right', render: (_, r) => (Array.isArray(r.items) ? r.items.length : 0) },

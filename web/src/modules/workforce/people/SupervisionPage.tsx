@@ -123,10 +123,10 @@ function HoursLog({ userId, overview, self }: { userId: string; overview: Overvi
               {[...byCategory.entries()].map(([cat, hours]) => <div className="wf-figure" key={cat}><span className="wf-figure-value">{hours}</span><span className="wf-figure-label">{pick('wf_hours_category', cat)}</span></div>)}
             </section>
             {minimum != null && <Progress percent={Math.min(100, Math.round((supervision / (minimum || 1)) * 100))} size="small" status={supervision >= minimum ? 'success' : 'normal'} format={() => `${supervision} of ${minimum}`} />}
-            <DataTable<Entry> opens={{ run: (e) => void api<RecordRow>(`/api/o/supervision_hours/${e.id}`).then(setEditing).catch((x) => act.fail(x)), when: editable }} rowKey="id" size="small" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} scroll={{ x: 'max-content' }} />
+            <DataTable<Entry> opens={{ run: (e) => void api<RecordRow>(`/api/o/supervision_hours/${e.id}`).then(setEditing).catch((x) => act.fail(x)), when: editable }} rowKey="id" size="small" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} cards={[]} scroll={{ x: 'max-content' }} />
             <section aria-label="All weeks">
               <Typography.Title level={5}>All weeks</Typography.Title>
-              <DataTable opens={{ run: (w) => setWeek(w.week) }} size="small" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours logged' }} scroll={{ x: 'max-content' }}
+              <DataTable opens={{ run: (w) => setWeek(w.week) }} size="small" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours logged' }} cards={[]} scroll={{ x: 'max-content' }}
                 columns={[
                   { title: 'Week', key: 'w', render: (_, w) => weekLabel(w.week) }, { title: 'Total hours', dataIndex: 'total', align: 'right' }, { title: 'Supervision hours', dataIndex: 'supervision', align: 'right' },
                   { title: 'Status', key: 's', render: (_, w) => <Status tone={toneOf(STATUS_COLOR[w.status])}>{pick('wf_hours_status', w.status)}</Status> },
@@ -165,7 +165,7 @@ function ApproveTab({ rows, loading, error }: { rows: RecordRow[]; loading: bool
   if (error) return <Loading query={{ error }}>{() => null}</Loading>;
   return (
     <div className="wf-stack">
-      <DataTable opens={{ to: (w) => `/workforce/supervision?person=${w.userId}` }} rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No pending weeks' }} scroll={{ x: 'max-content' }}
+      <DataTable opens={{ to: (w) => `/workforce/supervision?person=${w.userId}` }} rowKey="key" size="middle" loading={loading} dataSource={weeks} pagination={false} locale={{ emptyText: 'No pending weeks' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
           { title: 'Supervisee', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, w) => <Link to={`/workforce/supervision?person=${w.userId}`} className="ss-row-link">{w.name}</Link> },
           { title: 'Week', key: 'w', defaultSortOrder: 'ascend', sorter: (a, b) => a.week.localeCompare(b.week), render: (_, w) => weekLabel(w.week) },
@@ -181,7 +181,7 @@ function ApproveTab({ rows, loading, error }: { rows: RecordRow[]; loading: bool
       <Modal open={Boolean(returning)} title="Return week" okText="Return" onCancel={() => setReturning(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(returning!.userId, returning!.week, false, v.note)) setReturning(null); }).catch(() => null)}>
         <Typography.Paragraph>{returning?.name} · {returning ? weekLabel(returning.week) : ''}</Typography.Paragraph>
-        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments is required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
+        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={[{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
       </Modal>
     </div>
   );
@@ -203,7 +203,7 @@ function SuperviseesTab({ cards }: { cards: Card[] }) {
     { title: 'Flags', key: 'f', render: (_, c) => (c.flags.length ? <Space size={4} wrap>{c.flags.map((f) => <Tooltip key={f.text} title={f.rule}><Status tone="warn">{f.text}</Status></Tooltip>)}</Space> : '') },
     { title: 'Hours', key: 'l', render: (_, c) => <Link to={`/workforce/supervision?person=${c.user_id}`}>Open log</Link> },
   ];
-  return <DataTable<Card> opens={{ to: (c) => `/workforce/staff/${c.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={cards} pagination={false} locale={{ emptyText: 'No supervisees' }} scroll={{ x: 'max-content' }} />;
+  return <DataTable<Card> opens={{ to: (c) => `/workforce/staff/${c.user_id}` }} rowKey="user_id" size="middle" columns={columns} dataSource={cards} pagination={false} locale={{ emptyText: 'No supervisees' }} cards={[]} scroll={{ x: 'max-content' }} />;
 }
 
 // ---------- Supervisors of record ----------

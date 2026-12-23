@@ -49,7 +49,7 @@ function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => 
     <Modal open title="Assign care manager" footer={null} onCancel={onClose} width={860} destroyOnHidden>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       {list.error ? <Notice of={[{ tone: 'bad', title: 'Could not load staff', why: (list.error as Error).message }]} /> : !list.data ? <Skeleton active /> : (
-        <DataTable<Assignable> opens={null} size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }}
+        <DataTable<Assignable> opens={null} size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={([
             { title: 'Staff member', key: 'n', render: (_, p) => <><Link to={`/workforce/staff/${p.user_id}`} target="_blank">{p.name}</Link>{p.user_id === episode.care_manager_id ? <span className="wf-tag-gap"><Status tone="none">Current</Status></span> : null}<br /><Typography.Text type="secondary">{p.title ?? p.role}</Typography.Text></> },
             { title: 'Caseload', key: 'c', align: 'right', sorter: (a, b) => a.caseload - b.caseload, render: (_, p) => <span className={p.over_capacity ? 'wf-late' : undefined}>{caseloadText(p.caseload, p.capacity)}</span> },

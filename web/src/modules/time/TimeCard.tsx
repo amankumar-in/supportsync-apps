@@ -66,7 +66,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
       <DataTable<Day> rowKey="day" size="middle" pagination={false} dataSource={card.days} opens={{ run: (d) => setDay(d.day), when: (d) => d.day <= view.today || has(d) }} cards={['Time', 'Regular', 'Notes']} rowClassName={(d) => (d.day === view.today ? 'tm-today' : '')}
         columns={[
           { title: 'Date', key: 'd', render: (_, d) => <strong>{dayjs(d.day).format('ddd, MMM D')}</strong> },
-          { title: 'Time', key: 'e', render: (_, d) => { const v = view.visits[d.day]; return has(d) || !v ? <Entries day={d} /> : <span className="tm-visits">{visitsText(v)}{change && <Button size="small" onClick={(e) => { e.stopPropagation(); setAdding(d); }}>Add hours</Button>}</span>; } },
+          { title: 'Time', key: 'e', render: (_, d) => { const v = view.visits[d.day]; return has(d) ? <Entries day={d} /> : !v ? null : <span className="tm-visits">{visitsText(v)}{change && <Button size="small" onClick={(e) => { e.stopPropagation(); setAdding(d); }}>Add hours</Button>}</span>; } },
           { title: 'Regular', key: 'r', align: 'right', render: (_, d) => (d.minutes ? hm(d.hours.regular) : '') },
           ...(t.overtime ? [{ title: 'Overtime', key: 'o', align: 'right' as const, render: (_: unknown, d: Day) => (d.hours.overtime ? hm(d.hours.overtime) : '') }] : []), ...(t.double ? [{ title: 'Double time', key: 'x', align: 'right' as const, render: (_: unknown, d: Day) => (d.hours.double ? hm(d.hours.double) : '') }] : []),
           { title: 'Notes', key: 'n', render: (_, d) => { const x = notes(d); return x.length ? <span className="tm-tags">{x}</span> : null; } },

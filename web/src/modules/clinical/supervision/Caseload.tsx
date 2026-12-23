@@ -73,6 +73,7 @@ export function Caseload() {
   const columns: ColumnsType<Manager> = [
     { title: 'Care manager', dataIndex: 'care_manager_name', fixed: 'left', sorter: (a, b) => a.care_manager_name.localeCompare(b.care_manager_name), render: (name: string, m) => <Button type="link" className="cls-name" onClick={() => setDrill({ managerId: m.care_manager_id, metric: 'total' })}>{name}</Button> },
     { title: 'Open cases', dataIndex: 'total', align: 'right', sorter: (a, b) => a.total - b.total, defaultSortOrder: 'descend', render: (v: number, m) => number(m, v, 'total') },
+    { title: 'Backup', dataIndex: 'backup', align: 'right', render: (v: number, m) => (m.care_manager_id ? v || '' : '') },
     ...stages.map((stage) => ({ title: stageLabel(stage), key: `stage-${stage}`, align: 'right' as const, sorter: (a: Manager, b: Manager) => (a.stages[stage] ?? 0) - (b.stages[stage] ?? 0), render: (_: unknown, m: Manager) => number(m, m.stages[stage] ?? 0, `stage:${stage}`) })),
     ...CASE_METRICS.map((metric) => ({ title: metric.short, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => a[metric.key] - b[metric.key], render: (_: unknown, m: Manager) => number(m, m[metric.key], metric.key, metric.key !== 'consents_expiring' && metric.key !== 'authorizations_ending') })),
     ...WORK_METRICS.map((metric) => ({ title: metric.label, key: metric.key, align: 'right' as const, sorter: (a: Manager, b: Manager) => Number(a[metric.key]) - Number(b[metric.key]), render: (_: unknown, m: Manager) => number(m, Number(m[metric.key]), null, metric.key !== 'unsigned_notes' && metric.key !== 'notes_waiting_cosign') })),
@@ -111,8 +112,9 @@ export function Caseload() {
                 <DataTable.Summary.Row className="cls-total-row">
                   <DataTable.Summary.Cell index={0}>All care managers</DataTable.Summary.Cell>
                   <DataTable.Summary.Cell index={1} align="right"><span className="ss-num">{sum('total')}</span></DataTable.Summary.Cell>
-                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={2 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
-                  {[...CASE_METRICS, ...WORK_METRICS].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={2 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
+                  <DataTable.Summary.Cell index={2} align="right"><span className="ss-num">{sum('backup')}</span></DataTable.Summary.Cell>
+                  {stages.map((stage, i) => <DataTable.Summary.Cell key={stage} index={3 + i} align="right"><span className="ss-num">{managers.reduce((n, m) => n + (m.stages[stage] ?? 0), 0)}</span></DataTable.Summary.Cell>)}
+                  {[...CASE_METRICS, ...WORK_METRICS].map((metric, i) => <DataTable.Summary.Cell key={metric.key} index={3 + stages.length + i} align="right"><span className="ss-num">{sum(metric.key as CountKey)}</span></DataTable.Summary.Cell>)}
                 </DataTable.Summary.Row>
               ) : undefined}
             />

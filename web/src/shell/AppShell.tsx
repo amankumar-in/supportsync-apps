@@ -198,7 +198,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       )}
       tools={(
         <>
-          {can('feature.time_clock') && <ClockButton />}
+          {can('feature.time_clock') && <ClockButton narrow={phone} />}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<Icon name="admin" size={20} />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}

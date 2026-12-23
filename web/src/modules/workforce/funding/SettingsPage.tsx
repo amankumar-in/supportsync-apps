@@ -83,7 +83,7 @@ function SourcesCard({ canEdit }: { canEdit: boolean }) {
       <Loaded query={query} rows={3}>
         {(data) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-            size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No funding sources" /> }}
+            size="small" rowKey="id" dataSource={data.records} pagination={false} cards={[]} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No funding sources" /> }}
             columns={[
               { title: 'Name', dataIndex: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)) },
               { title: 'Type', dataIndex: 'type', render: (v: string) => <PickTag list="funding_source_type" value={v} /> },

@@ -36,7 +36,7 @@ export function BudgetTab({ grantId, summary, closed }: { grantId: string; summa
       <Loaded query={records} rows={4}>
         {() => (
           <DataTable<BudgetLine> opens={{ run: (l) => setEditing(byId.get(l.id) ?? null), when: (l) => canEdit && byId.has(l.id) }}
-            size="small" rowKey="id" dataSource={figures.lines} pagination={false} scroll={{ x: 'max-content' }}
+            size="small" rowKey="id" dataSource={figures.lines} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No budget lines">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add budget line</Button>}</NothingHere> }}
             columns={[
               { title: 'Code', dataIndex: 'code', sorter: (a, b) => String(a.code ?? '').localeCompare(String(b.code ?? '')), render: (v: string | null) => v ?? '—' },

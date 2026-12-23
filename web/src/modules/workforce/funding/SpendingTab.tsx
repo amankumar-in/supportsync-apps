@@ -54,7 +54,7 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
           const total = rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
           return (
             <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={data.records.length ? 'No spending' : 'No spending'} /> }}
               columns={[
                 { title: 'Date', dataIndex: 'spent_on', sorter: (a, b) => String(a.spent_on ?? '').localeCompare(String(b.spent_on ?? '')), defaultSortOrder: 'descend', render: (v: string) => formatDate(v) },
@@ -146,7 +146,7 @@ function ImportModal({ grantId, open, onClose }: { grantId: string; open: boolea
           </Space>
           {bad.length > 0 && (
             <DataTable opens={null}
-              size="small" rowKey="row" dataSource={bad} pagination={{ pageSize: 8, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+              size="small" rowKey="row" dataSource={bad} pagination={{ pageSize: 8, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
               columns={[
                 { title: 'Row', dataIndex: 'row', width: 70 },
                 { title: 'Code', dataIndex: 'code' },

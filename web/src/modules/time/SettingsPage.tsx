@@ -48,12 +48,12 @@ function General({ s }: { s: Settings }) {
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form.Item name="on" valuePropName="checked"><Checkbox>Staff clock in and out</Checkbox></Form.Item>
       <div className="cp-two">
-        <Form.Item name="period" label="Pay period"><Select options={[{ value: 'weekly', label: 'Every week' }, { value: 'biweekly', label: 'Every 2 weeks' }, { value: 'semimonthly', label: '1st to 15th and 16th to month end' }, { value: 'monthly', label: 'Every month' }]} /></Form.Item>
+        <Form.Item name="period" required label="Pay period"><Select options={[{ value: 'weekly', label: 'Every week' }, { value: 'biweekly', label: 'Every 2 weeks' }, { value: 'semimonthly', label: '1st to 15th and 16th to month end' }, { value: 'monthly', label: 'Every month' }]} /></Form.Item>
         {counted && <Form.Item name="period_start" label="Start date of any pay period" dependencies={['on']} rules={[({ getFieldValue }) => ({ required: Boolean(getFieldValue('on')), message: 'Pay period start date is required.' })]}><DateInput /></Form.Item>}
-        <Form.Item name="week_start" label="Workweek starts on"><Select options={WEEK.map((d, i) => ({ value: i, label: d }))} /></Form.Item>
-        <Form.Item name="max_hours" label="A clock-out is missing after"><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
+        <Form.Item name="week_start" required label="Workweek starts on"><Select options={WEEK.map((d, i) => ({ value: i, label: d }))} /></Form.Item>
+        <Form.Item name="max_hours" required label="A clock-out is missing after"><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="late_minutes" label="A start is late after"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
-        <Form.Item name="day_hours" label="Hours in a day of time off"><InputNumber min={1} max={24} step={0.5} suffix="hours" className="ss-full" /></Form.Item>
+        <Form.Item name="day_hours" required label="Hours in a day of time off"><InputNumber min={1} max={24} step={0.5} suffix="hours" className="ss-full" /></Form.Item>
       </div>
       <Form.Item name="staff_edit" valuePropName="checked"><Checkbox>Staff correct their own time without asking an approver</Checkbox></Form.Item>
       <Form.Item name="holidays" valuePropName="checked"><Checkbox>Agency holidays are paid</Checkbox></Form.Item>
@@ -75,10 +75,10 @@ function Rules({ s }: { s: Settings }) {
   return (
     <Form form={form} layout="vertical" className="cp-settings" initialValues={s} onFinish={(v) => void save(v as Partial<Settings>)}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form.Item name="overtime" label="Overtime"><Radio.Group className="tm-choices" options={[
+      <Form.Item name="overtime" required label="Overtime"><Radio.Group className="tm-choices" options={[
         { value: 'california', label: 'California: over 8 hours a day, over 40 a week, and the first 8 on the seventh day in a row of a workweek. Double time over 12 a day and over 8 on that seventh day.' }, { value: 'federal', label: 'Federal: over 40 hours a week' }, { value: 'none', label: 'Do not work out overtime' }]} /></Form.Item>
       <Confirmation s={s} name="overtime" label="Overtime rule" />
-      <Form.Item name="meals" label="Meal periods" className="ss-gap-top"><Radio.Group className="tm-choices" options={[{ value: 'california', label: 'California: 30 minutes, started by the end of the fifth hour of work, and a second by the end of the tenth' }, { value: 'none', label: 'Do not check meal periods' }]} /></Form.Item>
+      <Form.Item name="meals" required label="Meal periods" className="ss-gap-top"><Radio.Group className="tm-choices" options={[{ value: 'california', label: 'California: 30 minutes, started by the end of the fifth hour of work, and a second by the end of the tenth' }, { value: 'none', label: 'Do not check meal periods' }]} /></Form.Item>
       <Confirmation s={s} name="meals" label="Meal period rule" />
       <Button type="primary" htmlType="submit" loading={busy} className="ss-gap-top">Save</Button>
     </Form>
@@ -90,7 +90,7 @@ function People({ rows }: { rows: Person[] }) {
   return (
     <div className="tm-stack">
       <div className="cp-bar"><Input.Search allowClear className="tm-filter" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} /><div className="tm-actions"><Button disabled={!chosen.length} onClick={() => turn(false)}>Turn clock off</Button><Button type="primary" disabled={!chosen.length} onClick={() => turn(true)}>Turn clock on</Button></div></div>
-      <DataTable<Person> rowKey="user_id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} opens={{ run: setEdit }} rowSelection={{ selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.name}` }) }} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }} columns={[
+      <DataTable<Person> rowKey="user_id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} opens={{ run: setEdit }} rowSelection={{ selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.name}` }) }} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} columns={[
         { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, p) => <strong>{p.name}</strong> }, { title: 'Job title', dataIndex: 'title' }, { title: 'Time clock', key: 'c', render: (_, p) => <Status tone={toneOf(p.clock ? 'green' : undefined)}>{p.clock ? 'On' : 'Off'}</Status> }, { title: 'Overtime', key: 'e', render: (_, p) => (p.exempt ? 'Exempt' : 'Nonexempt') },
         { title: 'Payroll ID', dataIndex: 'payroll_id' }, { title: 'Supervisor', key: 's', render: (_, p) => (p.supervisor_id ? personName(p.supervisor_id) : '') }, { title: 'Meal waivers', key: 'w', render: (_, p) => [p.waiver_first_on && 'First', p.waiver_second_on && 'Second'].filter(Boolean).join(', ') },
       ]} />
@@ -117,7 +117,7 @@ function Codes({ s, kinds }: { s: Settings; kinds: View['kinds'] }) {
   return (
     <Form form={form} layout="vertical" className="cp-settings" initialValues={{ export_layout: s.export_layout, codes: s.codes }} onFinish={(v: { export_layout: string; codes: Record<string, string | undefined> }) => void save({ export_layout: v.export_layout, codes: Object.fromEntries(Object.entries(v.codes ?? {}).filter(([, c]) => c?.trim())) })}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Form.Item name="export_layout" label="Payroll file"><Radio.Group className="tm-choices" options={[{ value: 'by_kind', label: 'A line for each person and kind of hours' }, { value: 'by_person', label: 'A line for each person, with a column for each kind of hours' }]} /></Form.Item>
+      <Form.Item name="export_layout" required label="Payroll file"><Radio.Group className="tm-choices" options={[{ value: 'by_kind', label: 'A line for each person and kind of hours' }, { value: 'by_person', label: 'A line for each person, with a column for each kind of hours' }]} /></Form.Item>
       <Typography.Title level={5}>Codes in your payroll system</Typography.Title>
       <div className="cp-two">{kinds.map((k) => <Form.Item key={k.key} name={['codes', k.key]} label={k.label}><Input maxLength={40} placeholder={k.label} /></Form.Item>)}</div>
       <Button type="primary" htmlType="submit" loading={busy}>Save</Button>

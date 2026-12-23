@@ -41,7 +41,7 @@ export function MeasuresTab({ grantId, closed, canManage }: { grantId: string; c
       <Loaded query={records} rows={3}>
         {(data) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
-            size="small" rowKey="id" dataSource={data.records} pagination={false} scroll={{ x: 'max-content' }}
+            size="small" rowKey="id" dataSource={data.records} pagination={false} cards={[]} scroll={{ x: 'max-content' }}
             locale={{ emptyText: <NothingHere text="No measures">{canEdit && <Button type="primary" onClick={() => setAdding(true)}>Add measure</Button>}</NothingHere> }}
             columns={[
               { title: 'Measure', key: 'name', sorter: (a, b) => String(a.name).localeCompare(String(b.name)), render: (_, r) => <div><strong>{String(r.name)}</strong>{r.definition ? <div><Typography.Text type="secondary">{String(r.definition)}</Typography.Text></div> : null}</div> },

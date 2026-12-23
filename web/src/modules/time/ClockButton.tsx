@@ -13,7 +13,7 @@ import { addDay, at, hm, type ClockState } from './types';
 import '../../styles/time.css';
 
 type Running = Extract<ClockState, { on: true }>;
-export function ClockButton() {
+export function ClockButton({ narrow }: { narrow?: boolean }) {
   const { message } = App.useApp(); const client = useQueryClient(); const [tick, setTick] = useState(() => Date.now()); const [busy, setBusy] = useState(false); const [ending, setEnding] = useState(false);
   const q = useQuery({ queryKey: ['time', 'clock'], queryFn: () => api<ClockState>('/api/time/clock'), refetchInterval: 5 * 60_000, refetchOnWindowFocus: true });
   useEffect(() => { const t = setInterval(() => setTick(Date.now()), 15_000); return () => clearInterval(t); }, []);
@@ -25,7 +25,7 @@ export function ClockButton() {
   };
   return (
     <>
-      <Button className={working ? 'tm-running' : undefined} loading={busy} icon={<Icon name="clock" />} onClick={() => void punch()} title={working && c.since ? `Working since ${formatClock(c.since)}` : undefined}>{working ? 'Clock out' : 'Clock in'}{working && !c.stale && <span className="tm-worked">{hm(minutes)}</span>}</Button>
+      <Button className={working ? 'tm-running' : undefined} loading={busy} icon={narrow ? undefined : <Icon name="clock" />} onClick={() => void punch()} title={working && c.since ? `Working since ${formatClock(c.since)}` : undefined}>{working ? 'Clock out' : 'Clock in'}{working && !c.stale && !narrow && minutes >= 1 && <span className="tm-worked">{hm(minutes)}</span>}</Button>
       {ending && <MissingClockOut clock={c} onClose={() => setEnding(false)} />}
     </>
   );

@@ -74,7 +74,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
           const rows = data.records.filter((r) => show === 'all' || (show === 'open' ? r.status === 'open' : r.status !== 'open'));
           return (
             <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: (r) => canEdit && r.status === 'open' }}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
+              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }}
               locale={{ emptyText: <NothingHere text={data.records.length ? 'No deliverables' : 'No deliverables'} /> }}
               expandable={{
                 expandedRowRender: (r) => (

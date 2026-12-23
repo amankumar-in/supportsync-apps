@@ -136,6 +136,7 @@ export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolea
   if (!c.reason.trim()) throw badRequest('Reason is required.');
   if (c.action !== 'void') await check(ctx, { user_id: c.user_id, entry: old, day: c.day, kind: c.kind ?? 'work', start_at: c.start_at ?? old?.start_at ?? '', end_at: c.end_at ?? old?.end_at ?? '' });
   if (c.entry_id && (await query(`select 1 from time_request where agency_id = $1 and entry_id = $2 and status = 'pending'`, [ctx.agency.id, c.entry_id])).length) throw conflict('A correction to this entry is already waiting for an approver.');
+  if (c.action === 'add' && (await query(`select 1 from time_request where agency_id = $1 and user_id = $2 and status = 'pending' and action = 'add' and start_at < $4 and end_at > $3`, [ctx.agency.id, c.user_id, c.start_at, c.end_at])).length) throw conflict('You have already asked for time at these hours. It is waiting for an approver.');
   const [r] = await query<{ id: string }>(`insert into time_request (agency_id, user_id, entry_id, action, day, kind, start_at, end_at, reason, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
     [ctx.agency.id, c.user_id, c.entry_id ?? null, c.action, c.day, c.kind ?? old?.kind ?? 'work', c.start_at ?? old?.start_at ?? null, c.end_at ?? old?.end_at ?? null, c.reason.trim(), now()]);
   const who = await approverFor(ctx.agency.id, c.user_id);

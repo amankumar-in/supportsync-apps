@@ -68,7 +68,7 @@ describe.skipIf(!url)('staff time', () => {
 
   it('sends a correction to the supervisor and keeps the old values', async () => {
     const day = '2026-12-09'; time(day, '18:00'); const add = { action: 'add' as const, user_id: worker.user.id, day, start_at: iso(day, '09:00'), end_at: iso(day, '13:00'), reason: 'Site had no internet' };
-    expect(await entries.changeTime(worker, add)).toEqual({ applied: false }); const [r] = (await cards.teamCards(boss)).requests as Array<{ id: string }>; expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ assignee_id: boss.user.id });
+    expect(await entries.changeTime(worker, add)).toEqual({ applied: false }); await expect(entries.changeTime(worker, add)).rejects.toThrow(/already asked/); const [r] = (await cards.teamCards(boss)).requests as Array<{ id: string }>; expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ assignee_id: boss.user.id });
     await expect(cards.submitCard(worker, day, true)).rejects.toThrow(/waiting/); await expect(entries.decideRequest(worker, r!.id, { approve: true })).rejects.toThrow(/supervisor/); await entries.decideRequest(boss, r!.id, { approve: true }); expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ status: 'done' });
     const entry = (await dayOf(day)).entries[0]!; await expect(entries.changeTime(boss, { ...add, start_at: iso(day, '10:00'), end_at: iso(day, '12:00'), reason: 'Overlap' })).rejects.toThrow(/overlaps/);
     expect(await entries.changeTime(boss, { action: 'change', entry_id: entry.id, user_id: worker.user.id, day, end_at: iso(day, '14:00'), reason: 'Worked another hour' })).toEqual({ applied: true });

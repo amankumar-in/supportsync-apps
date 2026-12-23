@@ -63,7 +63,7 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
           const rows = data.services.filter((s) => showRemoved || !s.removed_at);
           return (
             <DataTable<GrantService> opens={{ to: (s) => (can('service_line.view') ? `/o/service_line/${s.service_line_id}` : null) }}
-              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} rowClassName={(s) => (s.removed_at ? 'wf-fund-removed' : '')}
+              size="small" rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={[]} scroll={{ x: 'max-content' }} rowClassName={(s) => (s.removed_at ? 'wf-fund-removed' : '')}
               locale={{ emptyText: <NothingHere text="No services" /> }}
               columns={[
                 { title: 'Charge', key: 'charge', sorter: (a, b) => String(a.service_number ?? '').localeCompare(String(b.service_number ?? '')), render: (_, s) => (can('service_line.view') ? <Link to={`/o/service_line/${s.service_line_id}`} className="ss-row-link">{s.service_number ?? 'Charge'}</Link> : (s.service_number ?? '—')) },

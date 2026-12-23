@@ -19,8 +19,8 @@ const useBalances = (year?: number) => useQuery({ queryKey: ['time', 'balances',
 export function MyBalances() {
   const q = useBalances(); const pick = usePick();
   return (
-    <Loading query={q} rows={2}>{(v) => (
-      <DataTable<Balance> opens={null} rowKey="type" size="middle" pagination={false} dataSource={v.mine} locale={{ emptyText: `No time off in ${v.year}` }} scroll={{ x: 'max-content' }}
+    <Loading query={q} rows={2}>{(v) => (!v.mine.length ? null :
+      <DataTable<Balance> opens={null} rowKey="type" size="middle" pagination={false} dataSource={v.mine} locale={{ emptyText: `No time off in ${v.year}` }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[{ title: `Time off in ${v.year}`, key: 't', render: (_, b) => <strong>{pick('time_off_type', b.type)}</strong> }, { title: 'Allowance', key: 'a', align: 'right', render: (_, b) => (b.allowed === null ? '' : hours(b.allowed)) }, { title: 'Used', key: 'u', align: 'right', render: (_, b) => hours(b.used) }, { title: 'Scheduled', key: 's', align: 'right', render: (_, b) => hours(b.scheduled) }, { title: 'Available', key: 'l', align: 'right', render: (_, b) => (b.left === null ? '' : <strong>{hours(b.left)}</strong>) }]} />
     )}</Loading>
   );
@@ -32,7 +32,7 @@ export function TeamBalances() {
     <Loading query={q}>{(v) => (
       <div className="tm-stack">
         <div className="cp-bar"><Select aria-label="Year" value={year} onChange={setYear} options={[now - 1, now, now + 1].map((y) => ({ value: y, label: String(y) }))} />{v.can_edit && <Button type="primary" disabled={!chosen.length} onClick={() => setEdit({ ids: chosen })}>Set allowance</Button>}</div>
-        <DataTable<{ user_id: string; name: string; balances: Balance[] }> rowKey="user_id" size="middle" dataSource={v.team} pagination={v.team.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} opens={v.can_edit ? { run: (p) => setEdit({ ids: [p.user_id] }) } : null} rowSelection={v.can_edit ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.name}` }) } : undefined} scroll={{ x: 'max-content' }}
+        <DataTable<{ user_id: string; name: string; balances: Balance[] }> rowKey="user_id" size="middle" dataSource={v.team} pagination={v.team.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} opens={v.can_edit ? { run: (p) => setEdit({ ids: [p.user_id] }) } : null} rowSelection={v.can_edit ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.name}` }) } : undefined} cards={[]} scroll={{ x: 'max-content' }}
           columns={[{ title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, p) => <strong>{p.name}</strong> }, ...([['Type', (b: Balance) => pick('time_off_type', b.type)], ['Allowance', (b: Balance) => (b.allowed === null ? '' : hours(b.allowed))], ['Used', (b: Balance) => hours(b.used)], ['Scheduled', (b: Balance) => hours(b.scheduled)], ['Available', (b: Balance) => (b.left === null ? '' : hours(b.left))]] as Array<[string, (b: Balance) => string]>).map(([title, show], i) => ({ title, key: title, align: (i ? 'right' : 'left') as 'right' | 'left', render: (_: unknown, p: { balances: Balance[] }) => <span className="tm-entries">{p.balances.map((b) => <span key={b.type}>{show(b)}</span>)}</span> }))]} />
         {edit && <Allowance ids={edit.ids} year={year} names={v.team} onClose={() => { setEdit(null); setChosen([]); }} />}
       </div>
