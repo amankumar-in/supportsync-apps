@@ -21,7 +21,7 @@ defineAction({
       id: v.id, number: v.number, version: v.version, status: v.status, form: v.form.title, member: v.member, episode: v.episode, answers: v.answers, holds: v.holds.map((h) => ({ reason: h.reason, clears_when: h.clearsWhen })), missing: v.todo.map((t) => t.label),
       goal_rows: rows.map((r) => ({ area: r.area, goal: { box: r.goal, value: text(r.goal), max: max(r.goal) }, action: { box: r.action, value: text(r.action), max: max(r.action) }, date: { box: r.date, value: text(r.date) }, progress: { chosen: r.boxes.find((b) => chosen(b.name) === b.on)?.on ?? null, in_progress: r.boxes[0], declined: r.boxes[1], completed: r.boxes[2] } })),
       boxes: [...boxes.values()].map((b) => (b.choices?.length === 1 ? { box: b.box, page: b.page, tick_if: b.label || 'no label printed: leave empty', tick_value: b.choices[0]!.value, ...(b.value ? { ticked: true } : {}) } : b)),
-      only_a_person_may_tick: [...person.values()].filter(Boolean),
+      only_a_person_may_fill: [...person.values()].filter(Boolean),
       note: 'A box with no label has a meaning you cannot know: leave it empty.',
     };
   },

@@ -37,14 +37,14 @@ export function stateEntries(key: StateForm): Entry[] {
 /** Lines the software adds around the state's text. They are ours, so they are translated here. */
 export const FRAME = {
   english: {
-    member: 'Member', dob: 'Date of birth', mark: 'Mark one answer for each question. Nothing is marked for you.',
+    member: 'Member', dob: 'Date of birth', mark: 'Mark one answer for each question. Nothing is marked for you.', ownMark: 'Your care team will ask you only about this: the question about substance use information. Nothing is marked for you.',
     answered: 'These are the answers you gave when the form was explained to you. If any is not what you chose, do not sign: decline, and tell your care team.', your_answer: 'Your answer',
     closing: 'Signing is your choice. If you do not sign, the information above is not shared, and it does not change your care or your benefits. You can cancel this permission at any time.',
     signature: 'Signature', date: 'Date', page: (n: number, of: number) => `Page ${n} of ${of}`, version: 'version', phone: 'Phone number on file',
     roles: { member: 'Member', helper: 'Helper signing for the member', staff: 'Staff', outside: 'Outside party' } as Record<string, string>,
   },
   spanish: {
-    member: 'Miembro', dob: 'Fecha de nacimiento', mark: 'Marque una respuesta para cada pregunta. No hay nada marcado por usted.',
+    member: 'Miembro', dob: 'Fecha de nacimiento', mark: 'Marque una respuesta para cada pregunta. No hay nada marcado por usted.', ownMark: 'Su equipo de cuidado solo le preguntará sobre esto: la pregunta sobre información de uso de sustancias. No hay nada marcado por usted.',
     answered: 'Estas son las respuestas que usted dio cuando le explicaron el formulario. Si alguna no es lo que eligió, no firme: elija no firmar y avise a su equipo de cuidado.', your_answer: 'Su respuesta',
     closing: 'Firmar es su decisión. Si no firma, la información de arriba no se comparte, y eso no cambia su atención ni sus beneficios. Puede cancelar este permiso en cualquier momento.',
     signature: 'Firma', date: 'Fecha', page: (n: number, of: number) => `Página ${n} de ${of}`, version: 'versión', phone: 'Número de teléfono registrado',
@@ -74,7 +74,7 @@ export const STARTER_FORMS: StarterForm[] = [
       '## You can have paper instead', 'You do not have to read or sign on a screen. You can ask for paper copies to sign by hand.',
       '## You can change your mind', 'You can take back this agreement at any time. [FEES OR CONDITIONS, OR “THERE IS NO FEE”]. Documents you already signed stay signed.',
       '## What you are agreeing to', 'You agree to read and sign on a screen the documents {{agency.name}} sends you, until you take this back.',
-      '## How to take it back or update your details', 'Turn it off in the member app under Consents, or tell {{agency.name}}. Also tell us if your email address or phone number changes.',
+      '## How to take it back or update your details', 'Turn it off in the member website under Consents, or tell {{agency.name}}. Also tell us if your email address or phone number changes.',
       '## How to get a paper copy', 'Ask {{agency.name}} for a paper copy of anything you sign. [FEE FOR PAPER COPIES, OR “THERE IS NO FEE”].',
       '## What you need', 'A phone, tablet or computer with a current web browser and an internet connection. To keep a copy you need to be able to open or print a PDF file.',
     ].join('\n'),
@@ -84,7 +84,7 @@ export const STARTER_FORMS: StarterForm[] = [
         '## Puede usar papel', 'No tiene que leer ni firmar en una pantalla. Puede pedir copias en papel para firmar a mano.',
         '## Puede cambiar de opinión', 'Puede retirar este acuerdo en cualquier momento. [CARGOS O CONDICIONES, O “NO HAY NINGÚN CARGO”]. Los documentos que ya firmó siguen firmados.',
         '## Lo que usted acepta', 'Usted acepta leer y firmar en pantalla los documentos que le envíe {{agency.name}}, hasta que retire este acuerdo.',
-        '## Cómo retirarlo o actualizar sus datos', 'Desactívelo en la aplicación para miembros, en Consentimientos, o avise a {{agency.name}}. Avise también si cambia su correo electrónico o su número de teléfono.',
+        '## Cómo retirarlo o actualizar sus datos', 'Desactívelo en el sitio web para miembros, en Consentimientos, o avise a {{agency.name}}. Avise también si cambia su correo electrónico o su número de teléfono.',
         '## Cómo obtener una copia en papel', 'Pida a {{agency.name}} una copia en papel de lo que firme. [CARGO POR COPIAS EN PAPEL, O “NO HAY NINGÚN CARGO”].',
         '## Lo que necesita', 'Un teléfono, tableta o computadora con un navegador actualizado y conexión a internet. Para guardar una copia debe poder abrir o imprimir un archivo PDF.',
       ].join('\n'),

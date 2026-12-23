@@ -43,6 +43,9 @@ input.pf-input { white-space: nowrap; }
 .pf-row.is-focus { background: var(--ss-warn-bg); }
 .pf-row.is-assistant { border-inline-start: 2px dotted var(--ss-coral); padding-inline-start: var(--ss-8); }
 .pf-value { min-width: 0; white-space: pre-wrap; padding-top: var(--ss-4); }
+.pf-radios .ant-radio-wrapper { align-items: flex-start; }
+.pf-radios .ant-radio { align-self: flex-start; margin-top: 3px; }
+.pf-odd { display: block; margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
 .pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
 .pf-radios { display: grid; gap: var(--ss-4); }
 
@@ -57,4 +60,6 @@ input.pf-input { white-space: nowrap; }
   .pf-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pf-row > label { grid-column: 1 / -1; }
   .pf-todo button, .pf-row > .ant-checkbox-wrapper { min-height: 44px; }
+  .pf-row > .ant-checkbox-wrapper { align-items: center; }
+  .pf-radios .ant-radio-wrapper { padding: 10px 0; }
 }

@@ -1,5 +1,7 @@
 // Consents: the ledger, the ASCMI form choice, revocation, the may-share check used before any
 // disclosure, the disclosure log and reminders before a consent ends.
+import { rules as minorRules, sudHold, SUD_HOLD_WORDS, underOwnAge } from '../documents/minor-rules.js';
+import { keptBasis } from '../documents/basis.js';
 import { verbalAccepted } from '../consents/verbal.js';
 import { keepRefusal, needPart2Notice, writeDisclosure, type DisclosureFile } from '../compliance/disclosures.js';
 import { query } from '../../db/client.js';
@@ -19,8 +21,10 @@ import {
 type Row = Record<string, unknown>;
 type AscmiCriteria = { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown };
 
-function facts(row: Row): ConsentFacts {
+function facts(row: Row, dob: string | null): ConsentFacts {
+  const signed = toDay(row.signed_on); const gave = isAscmi(String(row.type)) ? (row.choices as Record<string, string> | null)?.SUD_PART2 === 'Yes' : ((row.categories ?? []) as string[]).includes('sud_part2');
   return {
+    sud_hold: (gave || isAscmi(String(row.type))) && dob && signed ? sudHold({ age: ageOn(dob, signed), signers: row.signers as string[] | null }) : null,
     id: String(row.id), type: String(row.type), signed_on: toDay(row.signed_on), expires_on: toDay(row.expires_on), declined: row.declined === true,
     choices: (row.choices ?? null) as Record<string, string> | null, signers: (row.signers ?? null) as string[] | null,
     revocation_signed_on: toDay(row.revocation_signed_on), revocation_received_on: toDay(row.revocation_received_on), superseded_on: toDay(row.superseded_on),
@@ -50,13 +54,13 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
   const settings = settingsOf(ctx);
   const today = todayOf(ctx);
   const rows = await memberConsents(ctx, memberId);
-  const consents = rows.map((row): Row & { status: ConsentStatus } => ({ ...row, status: consentStatus(facts(row), today, settings.consentReminderDays) }));
-  const ascmi = consents.find((c) => isAscmi(c.type) && ['active', 'expiring'].includes(c.status)) ?? consents.find((c) => isAscmi(c.type) && c.signed_on) ?? null;
   const dob = toDay(member.date_of_birth);
-  const turns18 = dob && ageOn(dob, today) < 18 ? addYears(dob, 18) : null;
+  const consents = rows.map((row): Row & { status: ConsentStatus } => ({ ...row, status: consentStatus(facts(row, dob), today, settings.consentReminderDays) }));
+  const ascmi = consents.find((c) => isAscmi(c.type) && ['active', 'expiring'].includes(c.status)) ?? consents.find((c) => isAscmi(c.type) && c.signed_on) ?? null;
+  const turns18 = dob && ageOn(dob, today) < minorRules.adultAge ? addYears(dob, minorRules.adultAge) : null;
   return {
     verbal: await verbalAccepted(ctx, memberId),
-    member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, minor: dob ? ageOn(dob, today) < 18 : null, turns18On: turns18 },
+    member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, minor: dob ? ageOn(dob, today) < minorRules.adultAge : null, turns18On: turns18, under_own_age: Boolean(dob) && underOwnAge(ageOn(dob!, today)), adult_age: minorRules.adultAge, own_age: minorRules.ownConsentAge },
     ascmi: ascmi
       ? { id: ascmi.id, type: ascmi.type, formNumber: ascmi.form_number, status: ascmi.status, signedOn: ascmi.signed_on, expiresOn: ascmi.expires_on, choices: ascmi.choices ?? {}, contactChoice: ascmi.contact_choice ?? null, signers: ascmi.signers ?? [], revocationEffectiveOn: ascmi.revocation_effective_on ?? null }
       : { status: 'not_signed', message: 'No ASCMI form is on file. Services are not held up; offer the form to the member.' },
@@ -65,7 +69,10 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
       const latest = consents.find((c) => c.type === type);
       return { type, status: latest?.status ?? 'not_signed', consentId: latest?.id ?? null, signedOn: latest?.signed_on ?? null, expiresOn: latest?.expires_on ?? null };
     }),
-    consents,
+    // Where a signed permission for substance use information is not in force, and why.
+    sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (r.choices as Record<string, string> | null)?.SUD_PART2 !== 'No / Does not apply to me' && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),
+    // What staff answered about treatment is read only by those who may see restricted records.
+    consents: ctx.can('phi.sensitive') ? consents : consents.map(({ child_treatment: _hidden, ...c }) => c as (typeof consents)[number]),
   };
 }
 
@@ -88,7 +95,7 @@ export async function carryCriteria(ctx: Ctx, memberId: string, criteria: unknow
 export async function recordConsent(ctx: Ctx, input: Row) {
   const consent = await createRecord(ctx, 'consent', input);
   if (typeof consent.member_id === 'string') await carryCriteria(ctx, consent.member_id, consent.criteria);
-  return { consent: { ...consent, status: consentStatus(facts(consent), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow };
+  return { consent: { ...consent, status: consentStatus(facts(consent, null), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow };
 }
 
 /** Records a revocation. It applies from the later of the date signed and the date received; earlier sharing is not affected. */
@@ -98,7 +105,7 @@ export async function revokeConsent(ctx: Ctx, id: string, input: { signedOn: str
   if (!consent.signed_on) throw badRequest('There is no signed consent to revoke.');
   if (consent.revocation_signed_on) throw badRequest('This consent was already revoked.');
   const saved = await updateRecord(ctx, 'consent', id, { revocation_signed_on: input.signedOn, revocation_received_on: input.receivedOn, revocation_method: input.method, ...(input.notes ? { notes: input.notes } : {}) }, { reason: 'Revocation recorded' });
-  return { consent: { ...saved, status: consentStatus(facts(saved), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow, effectiveOn: saved.revocation_effective_on, note: isAscmi(saved.type) ? 'Every “Yes” on the form now counts as “No / Does not apply to me” from that date. To change only some choices, record a new ASCMI form.' : null };
+  return { consent: { ...saved, status: consentStatus(facts(saved, null), todayOf(ctx), settingsOf(ctx).consentReminderDays) } as RecordRow, effectiveOn: saved.revocation_effective_on, note: isAscmi(saved.type) ? 'Every “Yes” on the form now counts as “No / Does not apply to me” from that date. To change only some choices, record a new ASCMI form.' : null };
 }
 
 /** Ends a consent for a reason other than revocation: guardianship changed, or the member no longer meets an AB 133 condition. */
@@ -122,10 +129,14 @@ export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<S
   if (!(disclosureCategories as readonly string[]).includes(request.category)) throw badRequest('Choose the kind of information.');
   const on = request.on ?? todayOf(ctx);
   const rows = (await memberConsents(ctx, request.memberId)).filter((c) => !request.consentId || c.id === request.consentId);
-  const decision = mayShare(rows.map(facts), {
+  const [who] = await query<{ date_of_birth: string | null }>(`select date_of_birth::text as date_of_birth from o_member where id = $1 and agency_id = $2`, [request.memberId, ctx.agency.id]);
+  const known = rows.map((r) => facts(r, who?.date_of_birth ?? null));
+  let decision = mayShare(known, {
     category: request.category, on, purpose: request.purpose, recipient_name: request.recipientName, recipient_organization_id: request.recipientOrganizationId,
     out_of_state: request.outOfState, housing_consent_required: settingsOf(ctx).housingConsentRequired,
   });
+  // Why a parent’s yes does not count is read only by staff who may see restricted records.
+  if (decision.reason === SUD_HOLD_WORDS.only_member && !ctx.can('phi.sensitive')) decision = { ...decision, reason: 'No signed permission on file covers this kind of information.' };
   return { ...decision, category: request.category, on };
 }
 
@@ -198,7 +209,7 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
   const rows = await query<Row>(`select c.*, m.date_of_birth from o_consent c join o_member m on m.id = c.member_id where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and c.status in ('active','expiring','not_signed')`, [ctx.agency.id]);
   let reminders = 0; let statusChanges = 0;
   for (const row of rows) {
-    const status = consentStatus(facts(row), today, settings.consentReminderDays);
+    const status = consentStatus(facts(row, null), today, settings.consentReminderDays);
     if (status !== row.status) { await query(`update o_consent set status = $3 where id = $1 and agency_id = $2`, [row.id, ctx.agency.id, status]); statusChanges++; }
     if (status !== 'expiring') continue;
     const channel = isAscmi(row.type) ? (row.contact_choice && row.contact_choice !== 'No' ? `The member chose: ${row.contact_choice}.` : 'The member did not agree to text or phone contact about consent: staff follow-up only.') : '';
@@ -222,7 +233,7 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
 /** Whether a consent of one type is in force for a member today. Used by video and phone visits before they start. */
 export async function consentInForce(agencyId: string, memberId: string, type: string, today: string, reminderDays = 30): Promise<{ id: string; signedOn: string | null; method: string | null } | null> {
   const rows = await query<Row>(`select * from o_consent where agency_id = $1 and member_id = $2 and type = $3 and deleted_at is null order by signed_on desc nulls last, created_at desc`, [agencyId, memberId, type]);
-  const live = rows.find((row) => ['active', 'expiring'].includes(consentStatus(facts(row), today, reminderDays)));
+  const live = rows.find((row) => ['active', 'expiring'].includes(consentStatus(facts(row, null), today, reminderDays)));
   return live ? { id: String(live.id), signedOn: toDay(live.signed_on), method: (live.method as string | null) ?? null } : null;
 }
 
@@ -235,5 +246,6 @@ export async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Pr
   if (has) return;
   // The day it was signed, in the agency's time zone (the moment itself is on the request and its certificate).
   const signedOn = todayOf(ctx);
-  await createRecord(ctx, 'consent', sys({ ...payload.consent, method: 'electronic', signature_request_id: request.id, signed_on: signedOn, received_on: signedOn, document_id: request.signed_document_id ?? null }), { system: true });
+  const basis = (await keptBasis(ctx.agency.id, request.id))?.words ?? null;
+  await createRecord(ctx, 'consent', sys({ ...payload.consent, consent_basis: basis, method: 'electronic', signature_request_id: request.id, signed_on: signedOn, received_on: signedOn, document_id: request.signed_document_id ?? null }), { system: true });
 }

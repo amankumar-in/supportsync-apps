@@ -3,6 +3,7 @@
 // signs or sends. It is a plan form like any other (form_set by_hand), so workflows, closings and authorizations read it the same way.
 // The order of the steps and what each needs are the rules of readiness/manual.ts. Precedents: CoverMyMeds' key and status for each
 // request, Asana's task with a due date; research FM-102, PK-R07. CONS-098 to CONS-106.
+import { isEcmSql } from '../casework/program-rules.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -166,7 +167,7 @@ export async function viewByHand(ctx: Ctx, id: string) {
 export async function requestRoute(agencyId: string, payerId: string, what: 'authorization' | 'plan_forms' = 'authorization'): Promise<string | null> { const { chosenRoutes } = await import('../billing/route-register.js'); const type = (await chosenRoutes(agencyId, payerId))[what]?.type; return type === 'paper' ? 'mail' : type ?? null; }
 /** A request form that went out and belongs to no authorization yet. */
 export async function sentRequestForm(agencyId: string, episodeId: string): Promise<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null } | null> { const [f] = await query<{ id: string; number: string; title: string; via: string | null; on: string | null; reference: string | null }>(`select id, number, form_title as title, sent_via as via, to_char(agency_day(agency_id, sent_at), 'YYYY-MM-DD') as "on", sent_reference as reference from o_plan_form where agency_id = $1 and episode_id = $2 and deleted_at is null and form_set = '${BY_HAND}' and form_kind = 'authorization' and authorization_id is null and status in ('sent', 'acknowledged') order by sent_at desc limit 1`, [agencyId, episodeId]); return f ?? null; }
-const isEcm = async (agencyId: string, episodeId: string): Promise<boolean> => Boolean((await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and e.agency_id = $2 and p.type = 'ecm'`, [episodeId, agencyId])).length);
+const isEcm = async (agencyId: string, episodeId: string): Promise<boolean> => Boolean((await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.id = $1 and e.agency_id = $2 and ${isEcmSql('p')}`, [episodeId, agencyId])).length);
 /** An ECM case has its own request with a checklist. Any other case takes the request from the form that carried it. */
 export async function authorizationFromForm(ctx: Ctx, id: string): Promise<{ authorization_id: string }> {
   if (!ctx.can('authorization.edit')) throw forbidden('Your role cannot work on authorizations.'); const r = await load(ctx, id, 'edit'); if (r.authorization_id) return { authorization_id: text(r.authorization_id) }; if (r.form_kind !== 'authorization' || !r.episode_id || !['sent', 'acknowledged'].includes(text(r.status)) || r.answer === 'no_answer') throw badRequest('Only a request form that was sent for a case makes an authorization request.');

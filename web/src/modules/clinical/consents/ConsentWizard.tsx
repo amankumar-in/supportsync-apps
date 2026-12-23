@@ -18,13 +18,13 @@ type Criteria = Partial<Record<'managed_care' | 'bh_services' | 'ji_prerelease',
 interface Draft {
   kind: 'ascmi' | 'other' | null; type: string | null; criteria: Criteria; explained: boolean; choices: Record<string, string>; contact_choice: string | null; contact_phone: string;
   categories: string[]; recipient_name: string; recipient_organization_id: string | null; purpose: string; expires_on: string | null; expiry_event: string; title: string;
-  signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
+  child_treatment: boolean | null; signers: string[]; signer_name: string; signer_relationship: string | null; legal_rep_authority: boolean; determined_by: string | null; method: string | null;
   signed_on: string | null; received_on: string | null; document_ref: string; witness: string; recording_ref: string; notes: string; episode_id: string | null; signature_request_id: string | null; document_id: string | null;
 }
 const blank = (today: string, type?: string | null): Draft => ({
   kind: type ? (isAscmiType(type) ? 'ascmi' : 'other') : null, type: type && !isAscmiType(type) ? type : null, criteria: {}, explained: false, choices: {}, contact_choice: null, contact_phone: '',
   categories: [], recipient_name: '', recipient_organization_id: null, purpose: '', expires_on: null, expiry_event: '', title: '',
-  signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
+  child_treatment: null, signers: [], signer_name: '', signer_relationship: null, legal_rep_authority: false, determined_by: null, method: null, signed_on: today, received_on: null,
   document_ref: '', witness: '', recording_ref: '', notes: '', episode_id: null, signature_request_id: null, document_id: null,
 });
 const STEPS = ['Form', 'Review with signer', 'Choices', 'Signature', 'Review'];
@@ -110,6 +110,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
     }
     if (at === 3) {
       if (!draft.signers.length) out.push('Signed by is required.');
+      if (ascmi && panel.member.under_own_age && draft.child_treatment === null) out.push('Say whether this child gets substance use treatment.');
       if (!draft.signer_name.trim()) out.push('Signer name is required.');
       if (draft.signers.includes('representative') && !draft.signer_relationship) out.push('Relationship to member is required.');
       if (ascmi && !draft.determined_by) out.push('Signer determined by is required.');
@@ -139,7 +140,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
         ...(ascmi ? { choices: draft.choices, contact_choice: draft.contact_choice, contact_phone: draft.contact_choice === 'No' ? null : draft.contact_phone.trim() } : {}),
         ...(release ? { categories: draft.categories, recipient_name: draft.recipient_name.trim() || null, recipient_organization_id: draft.recipient_organization_id, purpose: draft.purpose.trim() || null } : {}),
         ...(!ascmi ? { expires_on: draft.expires_on, expiry_event: draft.expiry_event.trim() || null } : {}),
-        signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
+        child_treatment: ascmi && panel.member.under_own_age ? draft.child_treatment : null, signers: draft.signers, signer_name: draft.signer_name.trim(), signer_relationship: draft.signers.includes('representative') ? draft.signer_relationship : null,
         legal_rep_authority: draft.legal_rep_authority, determined_by: draft.determined_by, method: draft.method, signed_on: draft.signed_on, received_on: draft.received_on,
         document_ref: draft.document_ref.trim() || null, document_id: draft.method === 'written' ? draft.document_id : null, signature_request_id: draft.method === 'electronic' ? draft.signature_request_id : null, witness: draft.witness.trim() || null, recording_ref: draft.method === 'verbal' ? draft.recording_ref.trim() || null : null, notes: draft.notes.trim() || null,
       });
@@ -244,7 +245,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
                 <ul className="clc-notes">
                   {(ascmi && form ? form.notes : ['Review the form with the member in their language.', 'Signing is voluntary.', 'Record each answer as the member gave it.']).map((n) => <li key={n}>{n}</li>)}
                 </ul>
-                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title="Member is under 18" description="Staff decide who signs and record who decided." />}
+                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Member is under ${panel.member.adult_age}`} description="Staff decide who signs and record who decided." />}
                 {ascmi && form && <Typography.Paragraph type="secondary">Form {form.formNumber} · Edition {form.edition} · Revocation form {form.revocationForm.number}</Typography.Paragraph>}
                 <Checkbox checked={draft.explained} onChange={(e) => set({ explained: e.target.checked })}>I reviewed this form with the signer and answered their questions.</Checkbox>
               </>
@@ -291,7 +292,14 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
             )}
             {step === 3 && (
               <>
-                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title="Member is under 18" description="For a child under 12, sharing 42 CFR Part 2 information requires both the child and the parent or guardian." />}
+                {panel.member.minor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Member is under ${panel.member.adult_age}`} description={panel.member.under_own_age
+                  ? `For a child under ${panel.member.own_age}, the parent or guardian signs. The child signs too only when in substance use treatment that is to be shared.`
+                  : `From age ${panel.member.own_age}, only the member can permit sharing substance use information.`} />}
+                {ascmi && panel.member.under_own_age && (
+                  <Form.Item label="Does this child get substance use treatment?" required>
+                    <Radio.Group aria-label="Does this child get substance use treatment?" value={draft.child_treatment} onChange={(e) => set({ child_treatment: e.target.value })} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />
+                  </Form.Item>
+                )}
                 <Form.Item label={'Signed by'} required>
                   <Checkbox.Group value={draft.signers} onChange={(v) => set({ signers: v as string[] })} options={(picklist('consent_signer')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
                 </Form.Item>

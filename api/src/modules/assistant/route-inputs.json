@@ -1189,6 +1189,7 @@
 {"method":"POST","path":"/api/public/files/:token/content"},
 {"method":"GET","path":"/api/public/forms/:token"},
 {"method":"POST","path":"/api/public/forms/:token"},
+{"method":"POST","path":"/api/public/forms/:token/end"},
 {"method":"POST","path":"/api/public/forms/:token/files/:field"},
 {"method":"POST","path":"/api/public/forms/:token/identity","body":{"type":"object","properties":{"date_of_birth":{"type":"string","maxLength":10},"code":{"type":"string","maxLength":12}}}},
 {"method":"GET","path":"/api/public/forms/:token/pdf/:field","query":{"type":"object","properties":{"proof":{"type":"string","maxLength":80}}}},

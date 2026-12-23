@@ -17,11 +17,13 @@
 .cn-forms { display: grid; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
 .cn-forms .ant-checkbox-wrapper { display: flex; align-items: flex-start; margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cn-forms .ant-checkbox-wrapper:last-child { border-bottom: 0; }
-.cn-forms .ant-checkbox { margin-top: 3px; }
+.cn-forms .ant-checkbox { align-self: flex-start; margin-top: 3px; }
 .cn-form-row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
-.cn-delivery.ant-radio-group { display: grid; gap: 8px; }
-.cn-delivery .ant-radio-wrapper { align-items: flex-start; }
-.cn-delivery .ant-radio { margin-top: 3px; }
+.cn-delivery.ant-radio-group, .cn-delivery.ant-checkbox-group { display: grid; gap: 8px; }
+.cn-basis { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; }
+.cn-basis-no { color: var(--ant-color-text-secondary); }
+.cn-delivery .ant-radio-wrapper, .cn-delivery .ant-checkbox-wrapper { align-items: flex-start; }
+.cn-delivery .ant-radio, .cn-delivery .ant-checkbox { align-self: flex-start; margin-top: 3px; }
 .cn-block { padding: 12px 12px 0; margin-bottom: 24px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
 .cn-link { display: grid; gap: 8px; }
 .cn-link code { word-break: break-all; font-size: 12px; }
