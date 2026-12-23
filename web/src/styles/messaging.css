@@ -391,3 +391,5 @@
 /* Inside the message, so it takes the message's own color. */
 .msg-secure-line { margin: 4px 0 0; font-size: var(--ant-font-size-sm); }
 .msg-secure-line .ant-btn-link { color: inherit; text-decoration: underline; }
+
+.msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }

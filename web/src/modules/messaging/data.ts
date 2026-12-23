@@ -48,7 +48,7 @@ export interface Settings {
 export interface MergeField { key: string; label: string; group: 'person' | 'sender' | 'agency' | 'appointment' }
 export interface Bootstrap {
   counts: Record<View | 'unread', number> & { queues: Record<string, number>; tags: Record<string, number> }; queues: Queue[]; templates: Template[]; tags: string[]; settings: Settings; connections: Connection[]; mergeFields: MergeField[]; /** What a list of members or leads may be chosen by. */ broadcastFields: Record<string, string[]>;
-  me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; devTools: boolean;
+  me: { signature: string | null; signatureDoc: JSONContent | null; undoSeconds: number; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }; chatUnread: number; roles: Array<{ key: string; name: string }>; devTools: boolean;
 }
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendResult {

@@ -66,19 +66,23 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
   const kept = memberContentSql(ctx, (value) => { params.push(value); return `$${params.length}`; });
-  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return kept ?? 'true';
+  // What the team inbox says about this person's role (COMM-276). "None" shuts the inbox to the role, also for those who otherwise see every conversation.
+  params.push(ctx.role.key, ctx.user.id);
+  const role = `$${params.length - 1}::text`; const who = `$${params.length}::text`;
+  const open = `not exists (select 1 from o_message_queue nq where nq.id = t.queue_id and nq.role_access ->> ${role} = 'none' and not coalesce(nq.member_ids ? ${who}, false) and t.assignee_id is distinct from ${who} and not exists (select 1 from msg_participant np where np.thread_id = t.id and np.user_id = ${who}))`;
+  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return kept ? `${kept} and ${open}` : open;
   params.push(ctx.user.id);
   const me = `$${params.length}`;
   // A role without members sees partners' conversations and its own, never a member's.
-  if (ctx.role.record_access === 'all') return `${kept ? `${kept} and ` : ''}(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
+  if (ctx.role.record_access === 'all') return `${kept ? `${kept} and ` : ''}${open} and (t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
-    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and vq.member_ids ? ${me}))`;
+    or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and (vq.member_ids ? ${me} or vq.role_access ->> ${role} in ('view','reply'))))`;
   if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
     params.push(ctx.membership.team_id);
-    return `${kept ? `${kept} and ` : ''}(${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
+    return `${kept ? `${kept} and ` : ''}${open} and (${mine} or t.assignee_id in (select user_id from membership where agency_id = t.agency_id and team_id = $${params.length}))`;
   }
-  return kept ? `${kept} and ${mine}` : mine;
+  return `${kept ? `${kept} and ` : ''}${open} and ${mine}`;
 }
 
 export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 'view'): Promise<ThreadRow> {
@@ -86,6 +90,10 @@ export async function threadFor(ctx: Ctx, id: string, action: 'view' | 'edit' = 
   const params: unknown[] = [ctx.agency.id, id];
   const rows = await query<ThreadRow>(`select t.* from ${T} t where t.agency_id = $1 and t.id = $2 and t.deleted_at is null and ${visibleSql(ctx, params)}`, params);
   if (!rows[0]) throw notFound('Conversation');
+  if (action === 'edit' && rows[0].queue_id && rows[0].assignee_id !== ctx.user.id) {
+    const [only] = await query(`select 1 from o_message_queue where id = $1 and role_access ->> $2 = 'view' and not coalesce(member_ids ? $3, false)`, [rows[0].queue_id, ctx.role.key, ctx.user.id]);
+    if (only) throw forbidden('Your role can read this team inbox but not reply in it.');
+  }
   return rows[0];
 }
 
@@ -436,8 +444,8 @@ export async function assignRules(agencyId: string): Promise<AssignRule[]> {
 }
 
 /** Runs the agency's rules on a conversation that has no owner yet. */
-export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; language?: string | null; careManagerId?: string | null }): Promise<void> {
-  const rule = matchAssignRule(await assignRules(agencyId), { channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
+export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; language?: string | null; careManagerId?: string | null; from?: string | null; person?: Person | null }): Promise<void> {
+  const rule = matchAssignRule(await assignRules(agencyId), { channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, from: facts.from, subject: thread.subject, officeOpen: await (await import('./rules-run.js')).officeOpenAt(agencyId, thread.queue_id), hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
   let assigneeId: string | null = null; let queueId: string | null = thread.queue_id;
   if (rule) {
     const then = rule.then;
@@ -447,6 +455,7 @@ export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { c
     if (then.queueId) queueId = then.queueId;
     if (then.priority || then.tags?.length) await query(`update ${T} set priority = coalesce($2, priority), tags = (select array(select distinct unnest(coalesce(tags, '{}') || $3::text[]))) where id = $1`, [thread.id, then.priority ?? null, then.tags ?? []]);
     await query(`update msg_rule set matched_count = matched_count + 1, last_matched_at = $2 where id = $1`, [rule.id, now()]);
+    if (then.replyTemplateId) await (await import('./rules-run.js')).applyRule(agencyId, thread, { ...rule, then: { replyTemplateId: then.replyTemplateId } }, { channel: facts.channel, person: facts.person ?? null }, 'new').catch(logFailure('Automatic reply by a rule'));
   }
   if (!queueId) {
     const byCategory = thread.category ? await query<{ id: string }>(`select id from o_message_queue where agency_id = $1 and active is not false and deleted_at is null and $2 = any(coalesce(categories, '{}')) limit 1`, [agencyId, thread.category]) : [];
@@ -459,7 +468,7 @@ export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { c
 /** Sets when the reply is due from the team inbox's target (or the agency's default target). */
 export async function refreshDue(agencyId: string, threadId: string): Promise<void> {
   const [row] = await query<{ waiting_since: Date | null; target: number | null; hours: unknown; id: string; timezone: string; settings: Record<string, unknown>; name: string; phone: string | null }>(
-    `select t.waiting_since, q.first_response_minutes as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
+    `select t.waiting_since, case when t.first_responded_at is null then q.first_response_minutes else coalesce(q.next_response_minutes, q.first_response_minutes) end as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
   if (!row) return;
   const target = row.target ? Number(row.target) : messagingSettings(row).responseTargetMinutes;
   // The target counts only while the office is open. Somebody who no longer waits is no longer escalated.
@@ -599,7 +608,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
   const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
   const outside: Decided['outside'] = discreet ? quiet ?? { subject: null, body: '' } : outsideChannel ? composeOutside(channel, purpose, input.body, {
-    agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl,
+    agencyName: settings.displayName, urgent: input.urgentReason != null, link: settings.secureLink, subject: input.subject, signature: input.signature, notice, lang, unsubscribeUrl,
   }) : null;
   if (outside && !discreet && channel === 'email' && (purpose === 'operational' || purpose === 'action_prompt') && ((input.doc && isFormatted(input.doc)) || (input.signatureDoc && isFormatted(input.signatureDoc))))
     outside.html = emailHtml(input.doc ?? textDoc(input.body), input.signatureDoc ?? (input.signature ? textDoc(input.signature) : null), emailFoot(settings.displayName, lang, unsubscribeUrl, notice));
@@ -833,7 +842,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     await addParticipant(ctx.agency.id, threadId, { userId: ctx.user.id });
     // Only the number of messages stands against something urgent: it does not wait for tomorrow, somebody calls today.
     const against = built.decision.checks.filter((c) => !c.passed && c.effect === 'block');
-    if (input.urgentReason && against.length && against.every((c) => c.code === 'frequency')) { await callAboutMessage(ctx, message.id, input.urgentReason); reasons.push('You have a task to call today instead.'); await query(`update msg_message set reasons = $2 where id = $1`, [message.id, JSON.stringify(reasons)]); message.reasons = reasons; }
+    // Something urgent that no rule lets out, to a member: it does not wait, somebody calls today (COMM-150).
+    if (input.urgentReason && against.length && (person?.kind === 'member' || against.every((c) => c.code === 'frequency'))) { await callAboutMessage(ctx, message.id, input.urgentReason); reasons.push('You have a task to call today instead.'); await query(`update msg_message set reasons = $2 where id = $1`, [message.id, JSON.stringify(reasons)]); message.reasons = reasons; }
     return { outcome: 'blocked', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt: null, simulated: false, missing, usedFallbackLanguage };
   }
   if (built.decision.outcome === 'hold') await logBlocked({ agencyId: ctx.agency.id, channel: input.channel, address: built.address, person, threadId, messageId: message.id, purpose, outcome: 'held', reasons, checks: built.decision.checks, userId: ctx.user.id });
@@ -1077,11 +1087,11 @@ export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: 
 }
 
 /** A text or email that did not arrive becomes a call: one task for each message, with what to know before dialing. */
-export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string | null): Promise<{ task_id: string }> {
-  const [m] = await query<MessageRow>(`select * from msg_message where id = $1 and agency_id = $2 and direction = 'out' and deleted_at is null`, [messageId, ctx.agency.id]); if (!m) throw notFound('Message'); if (!['failed', 'blocked'].includes(m.status)) throw badRequest('This message was not stopped. Nothing has to be done instead.');
+export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string | null, /** It went out, and nobody answered. */ sentToo = false): Promise<{ task_id: string }> {
+  const [m] = await query<MessageRow>(`select * from msg_message where id = $1 and agency_id = $2 and direction = 'out' and deleted_at is null`, [messageId, ctx.agency.id]); if (!m) throw notFound('Message'); if (!(sentToo ? ['failed', 'blocked', 'sent', 'delivered'] : ['failed', 'blocked']).includes(m.status)) throw badRequest('This message was not stopped. Nothing has to be done instead.');
   const thread = await threadFor(ctx, m.thread_id, 'edit'); const to = m.recipient_participant_id ? (await query<ParticipantRow>(`select * from msg_participant where id = $1`, [m.recipient_participant_id]))[0] ?? null : null;
   const member = to?.kind === 'member' ? to.ref_id : null; const facts = member ? await callFacts(ctx.agency.id, member) : `Phone: ${to?.phone ?? 'Not on file'}`; const key = `call_message:${m.id}`;
-  await createTask(ctx, { subject: member ? 'Call the member: a message did not arrive' : 'Call about a message that did not arrive', description: [why ? `Urgent: ${why}` : null, m.reasons?.length ? `Why it did not go: ${m.reasons.join(' ')}` : null, `Conversation: /inbox?c=${thread.id}`, '', facts].filter((x) => x !== null).join('\n'),
+  await createTask(ctx, { subject: sentToo && m.status !== 'failed' ? 'Call: no answer to an urgent message' : member ? 'Call the member: a message did not arrive' : 'Call about a message that did not arrive', description: [why ? `Urgent: ${why}` : null, m.reasons?.length ? `Why it did not go: ${m.reasons.join(' ')}` : null, `Conversation: /inbox?c=${thread.id}`, '', facts].filter((x) => x !== null).join('\n'),
     member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
   const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);
@@ -1226,7 +1236,7 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
   await refreshDue(agencyId, thread.id);
 
   const person = participant.ref_object && participant.ref_id ? await loadPerson(agencyId, participant.ref_object, participant.ref_id) : null;
-  if (!thread.assignee_id) await autoAssign(agencyId, thread, { channel: input.channel, body, language: person?.language, careManagerId: person?.careManagerId });
+  if (!thread.assignee_id) await autoAssign(agencyId, thread, { channel: input.channel, body, language: person?.language, careManagerId: person?.careManagerId, from: address, person });
   else {
     const away = isAway((await userSetting(agencyId, thread.assignee_id)).out_of_office, at);
     if (away) await awayReply(agencyId, thread, input.channel, person).catch(logFailure('Automatic reply while away'));
@@ -1236,6 +1246,7 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
   const followers = await query<{ user_id: string }>(`select user_id from msg_participant where thread_id = $1 and kind = 'staff' and follower = true and user_id is not null and user_id <> coalesce($2, '')`, [thread.id, thread.assignee_id]);
   await notifyMany(agencyId, followers.map((f) => f.user_id), { event: 'message.reply', kind: 'message', title: `New reply: ${thread.subject}`, link: `/inbox?c=${thread.id}` });
   await afterHours(agency, thread.id, { channel: input.channel, participantId: participant.id, person });
+  await (await import('./rules-run.js')).everyMessageRules(agencyId, thread, { channel: input.channel, body, from: address, person, messageId: message!.id }).catch(logFailure('Rules for a message that arrived'));
   // "1" or "2" in answer to an appointment reminder that went to this very number: confirm, or ask staff to change it. Only when one member has
   // one waiting there; with none, or with two people's on a shared phone, the text just stands in the inbox and nothing is changed.
   let reply: string | null = null;

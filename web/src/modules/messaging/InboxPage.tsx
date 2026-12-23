@@ -1,5 +1,6 @@
 // The shared inbox: views on the left, conversations in the middle, the open conversation on the
 // right. On a phone one pane shows at a time, with a back button.
+import { DateInput } from '../../platform/FieldInput';
 import {
   CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PaperClipOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
@@ -212,12 +213,20 @@ export function InboxPage() {
     </nav>
   );
 
+  // The advanced form writes the same words a person can type, and each shows as a chip (COMM-088).
+  const word = (key: string) => new RegExp(`(^|\\s)${key}:(\\S+)`).exec(q)?.[2] ?? '';
+  const setWord = (key: string, value: string) => { const rest = q.split(/\s+/).filter((w) => w && !w.startsWith(`${key}:`)); setQ([...rest, ...(value ? [`${key}:${value}`] : [])].join(' ')); setPage(1); };
+  const chips = q.split(/\s+/).filter((w) => /^(from|tag|is|assignee|channel|has|before|after):./.test(w));
   const filterMenu = (
     <div className="msg-filter-pop">
       <Checkbox checked={unreadOnly} onChange={(e) => { setUnreadOnly(e.target.checked); setPage(1); }}>Unread only</Checkbox>
       <Select allowClear placeholder="Any team inbox" value={queueId} onChange={(v) => { setQueueId(v); setPage(1); }} options={(boot?.queues ?? []).map((x) => ({ value: x.id, label: x.name }))} aria-label="Team inbox" />
       <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any tag" value={tag} onChange={(v) => { setTag(v); setPage(1); }} options={(boot?.tags ?? []).map((x) => ({ value: x, label: counts?.tags[x] ? `${x} (${counts.tags[x]} unread)` : x }))} aria-label="Tag" />
       <Select value={sort} onChange={setSort} options={SORTS} aria-label="Sort" />
+      <Input value={word('from')} onChange={(e) => setWord('from', e.target.value.trim())} placeholder="Sender" aria-label="Sender" />
+      <DateInput value={word('after') || undefined} onChange={(d) => setWord('after', d ?? '')} placeholder="On or after" aria-label="On or after" />
+      <DateInput value={word('before') || undefined} onChange={(d) => setWord('before', d ?? '')} placeholder="Before" aria-label="Before" />
+      <Checkbox checked={word('has') === 'attachment'} onChange={(e) => setWord('has', e.target.checked ? 'attachment' : '')}>Has a file</Checkbox>
       <Typography.Text type="secondary" className="msg-filter-tip">Search operators: from:name, tag:housing, is:unread, assignee:me, channel:text, has:attachment, before:2026-12-01.</Typography.Text>
     </div>
   );
@@ -242,6 +251,7 @@ export function InboxPage() {
               <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
               <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
             </div>
+            {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}
             {selected.length > 0 && canEdit && (
               <div className="msg-bulk" role="toolbar" aria-label="Actions for selected conversations">
                 <Checkbox checked={selected.length === threads.length} indeterminate={selected.length < threads.length} onChange={(e) => { setEverything(false); setSelected(e.target.checked ? threads.map((t) => t.id) : []); }} aria-label="Select all" />

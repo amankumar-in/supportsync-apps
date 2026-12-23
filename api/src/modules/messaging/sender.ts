@@ -21,6 +21,7 @@ import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { emailHtml } from './email-html.js';
+import { unansweredRules, urgentFollowUps } from './rules-run.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
 import { langOf, MAX_ATTEMPTS, type NoticeEvent, type Purpose, retryDelayMs, slaState } from './rules.js';
@@ -232,6 +233,9 @@ export async function housekeeping(): Promise<void> {
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
     if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
   });
+  await urgentFollowUps().catch(logFailure('Urgent messages without an answer'));
+  const ruled = await query<{ agency_id: string }>(`select distinct agency_id from msg_rule where active and "when"->>'trigger' = 'unanswered'`);
+  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for messages that wait'));
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
   for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);

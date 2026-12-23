@@ -173,4 +173,33 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(sent[0]!.body).toContain('I am away until Monday.');
     await settings.saveUserSetting(agencyId, people.agency_admin!, { out_of_office: { from: null, until: null } });
   });
+
+  it('runs a rule on a message that arrives and on one that waits without a reply', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const run = await import('../../src/modules/messaging/rules-run.js');
+    const admin = await ctxOf('agency_admin');
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Rules', date_of_birth: '1983-01-01', status: 'active', email: `zz.rules.${Date.now()}@example.test` });
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST ride' });
+    const add = (name: string, when: object, then: object) => db.query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_at) values ($1,$2,1,true,$3,$4,now())`, [agencyId, name, JSON.stringify(when), JSON.stringify(then)]);
+    await add('ZZTEST every', { trigger: 'every', subjectContains: ['ride'] }, { tags: ['zz-ride'] });
+    await add('ZZTEST waited', { trigger: 'unanswered', minutes: 5 }, { tags: ['zz-waited'] });
+    await svc.receiveInbound(agencyId, { channel: 'email', from: String((member as unknown as { email: string }).email), body: 'Can you help?', threadId: thread.id });
+    await db.query(`update o_conversation set waiting_since = now() - interval '1 hour' where id = $1`, [thread.id]);
+    await run.unansweredRules(agencyId);
+    const [after] = await db.query<{ tags: string[] }>(`select tags from o_conversation where id = $1`, [thread.id]);
+    expect(after!.tags).toEqual(expect.arrayContaining(['zz-ride', 'zz-waited']));
+    await db.query(`delete from msg_rule where agency_id = $1 and name like 'ZZTEST%'`, [agencyId]);
+  });
+
+  it('lets a role read a team inbox without replying, or keeps it out', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Role inbox', member_ids: [], role_access: { agency_admin: 'view' } });
+    const thread = await svc.createThread(admin, { subject: 'ZZTEST role access', queueId: queue.id });
+    await db.query(`update o_conversation set queue_id = $2, assignee_id = null where id = $1`, [thread.id, queue.id]);
+    await expect(svc.threadFor(admin, thread.id)).resolves.toBeTruthy();
+    await expect(svc.threadFor(admin, thread.id, 'edit')).rejects.toMatchObject({ statusCode: 403 });
+    await db.query(`update o_message_queue set role_access = '{"agency_admin":"none"}' where id = $1`, [queue.id]);
+    await db.query(`delete from msg_participant where thread_id = $1`, [thread.id]);
+    await expect(svc.threadFor(admin, thread.id)).rejects.toMatchObject({ statusCode: 404 });
+  });
 });
