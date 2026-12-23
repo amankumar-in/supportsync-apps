@@ -6,7 +6,7 @@ import { memberReach } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { agencyPicklists, getRecord, listRecords, resolveObject, type ResolvedObject } from '../../platform/engine.js';
+import { agencyPicklists, getRecord, listRecords, objectFor, type ResolvedObject } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { todayIn } from './files.js';
@@ -46,12 +46,12 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
 async function load(ctx: Ctx, object: string, id: string, lists: Lists): Promise<Record<string, unknown> | null> {
   if (!isUuid(id) || !getObject(object) || !ctx.can(`${object}.view`)) return null;
   const record = await getRecord(ctx, object, id).catch(ifMissing(null));
-  return record ? friendly(await resolveObject(ctx.agency.id, object), record, lists) : null;
+  return record ? friendly(await objectFor(ctx, object), record, lists) : null;
 }
 
 async function loadList(ctx: Ctx, object: string, field: string, id: string, lists: Lists, sort?: { field: string; dir: 'asc' | 'desc' }): Promise<Array<Record<string, unknown>>> {
   if (!getObject(object) || !ctx.can(`${object}.view`)) return [];
-  const resolved = await resolveObject(ctx.agency.id, object);
+  const resolved = await objectFor(ctx, object);
   const { records } = await listRecords(ctx, object, { filters: [{ field, op: 'eq', value: id }], pageSize: 50, sort: sort ? [sort] : undefined }).catch(ifMissing({ records: [] as RecordRow[] }));
   return records.map((record) => friendly(resolved, record, lists));
 }
@@ -131,7 +131,7 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
   ];
   const add = async (key: string, objectKey: string, label: string, prefix: string, list = false, extra: MergeField[] = []) => {
     if (!getObject(objectKey) || !ctx.can(`${objectKey}.view`)) return;
-    const resolved = await resolveObject(ctx.agency.id, objectKey);
+    const resolved = await objectFor(ctx, objectKey);
     groups.push({ key, label, list, fields: [...extra, ...pathsFor(prefix, resolved.fields.filter((f) => !f.sensitive))] });
   };
   await add('member', 'member', 'Member', 'member.', false, [{ path: 'member.full_name', label: 'Full name', type: 'text' }, { path: 'member.date_of_birth | age', label: 'Age', type: 'number' }]);

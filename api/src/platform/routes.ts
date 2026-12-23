@@ -12,8 +12,8 @@ import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
 import { audit } from './audit.js';
 import {
-  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
+  aggregate, agencyPicklists, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+  recordHistory, restoreRecord, updateRecord, type ListOptions,
 } from './engine.js';
 import { permissionCatalog } from './permissions.js';
 import { getObject } from './registry.js';
@@ -56,7 +56,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.get('/api/meta', async (request) => {
     const ctx = await requireMember(request);
     const [objects, picklists, people, teams, agencies] = await Promise.all([
-      agencyObjects(ctx.agency.id),
+      objectsFor(ctx),
       agencyPicklists(ctx.agency.id),
       query(
         `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
@@ -109,7 +109,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
-    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const object = await objectFor(ctx, request.params.object);
     const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
@@ -202,7 +202,7 @@ export async function platformRoutes(app: FastifyInstance) {
   /** Counts of related records, for the tabs on a record page. */
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/related-counts', async (request) => {
     const ctx = await requireMember(request);
-    const object = await resolveObject(ctx.agency.id, request.params.object);
+    const object = await objectFor(ctx, request.params.object);
     await getRecord(ctx, object.key, request.params.id);
     const counts: Record<string, number> = {};
     for (const rel of object.related ?? []) {

@@ -21,7 +21,8 @@ import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js
 import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
-import { getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
+import { agencyObjects, getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
+import { changesFor } from '../platform/fields.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { refreshResults, stageListProblem } from '../platform/stages.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
@@ -373,10 +374,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const pageSize = body.pageSize ?? 50;
     const page = body.page ?? 1;
     const [entries, count] = await Promise.all([
-      query(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
+      query<{ object: string | null; changes: Record<string, unknown> | null }>(`select id, at, user_id, user_name, action, object, record_id, record_label, summary, changes, reason, ip from audit_log where ${where.join(' and ')} order by at desc, id desc limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
       query<{ count: number }>(`select count(*)::int as count from audit_log where ${where.join(' and ')}`, params),
     ]);
-    return { entries, total: count[0]?.count ?? 0, page, pageSize };
+    const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
+    return { entries: entries.map((e) => ({ ...e, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })), total: count[0]?.count ?? 0, page, pageSize };
   });
 
   // ----- Notifications -----

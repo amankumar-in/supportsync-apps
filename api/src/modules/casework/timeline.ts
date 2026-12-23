@@ -6,6 +6,8 @@
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
+import { agencyObjects, type ResolvedObject } from '../../platform/engine.js';
+import { changesFor } from '../../platform/fields.js';
 import { getObject } from '../../platform/registry.js';
 
 const LINKED = ['referral', 'eligibility_check', 'coverage', 'episode', 'outreach_attempt', 'calendar_event', 'note', 'form_response', 'care_plan', 'task', 'authorization', 'document', 'consent', 'disclosure',
@@ -35,8 +37,9 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: { befo
   const messages = ctx.can('conversation.view') ? await query<{ id: string; at: Date; channel: string; kind: string | null; status: string }>(
     `select id, coalesce(sent_at, created_at) as at, channel, kind, status from outbox_message where agency_id = $1 and member_id = $2 ${options.before ? 'and coalesce(sent_at, created_at) < $3::timestamptz' : ''} order by 2 desc limit 50`,
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
+  const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
   const entries: TimelineEntry[] = rows.slice(0, limit).map((r) => ({
-    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(r.obj, r.action, r.changes), reason: r.reason, userName: r.user_name,
+    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj), r.obj, r.action, changesFor(ctx, types.get(r.obj), r.changes) as typeof r.changes), reason: r.reason, userName: r.user_name,
   }));
   for (const m of messages) {
     entries.push({ id: `msg-${m.id}`, at: new Date(m.at).toISOString(), object: 'message', objectLabel: m.channel === 'sms' ? 'Text message' : m.channel === 'email' ? 'Email' : 'Message', recordId: m.id, recordLabel: null, action: m.status, summary: `${m.channel === 'sms' ? 'Text' : m.channel === 'email' ? 'Email' : 'Message'} ${m.status === 'sent' || m.status === 'delivered' ? 'sent' : m.status}${m.kind ? ` (${m.kind.replace(/_/g, ' ')})` : ''}`, reason: null, userName: null });
@@ -58,14 +61,13 @@ const shown = (v: unknown) => {
 };
 
 /** "Created", or the changed fields in words: "Stage: referral → outreach; Care manager: set". */
-function describe(object: string, action: string, changes: Record<string, { from: unknown; to: unknown }> | null): string {
-  const def = getObject(object);
+function describe(def: ResolvedObject | undefined, object: string, action: string, changes: Record<string, { from: unknown; to: unknown }> | null): string {
   if (action === 'create') return `${def?.label ?? object} created`;
   if (action === 'delete') return `${def?.label ?? object} deleted`;
   if (action === 'restore') return `${def?.label ?? object} restored`;
   const keys = Object.keys(changes ?? {}).filter((k) => !['updated_at', 'updated_by', 'autosaved_at', 'draft_version', 'position', 'content_hash', 'body'].includes(k));
   if (!keys.length) return `${def?.label ?? object} ${action}`;
-  const label = (k: string) => def?.fields.find((f) => f.key === k)?.label ?? k.replace(/_id$/, '').replace(/_/g, ' ');
+  const label = (k: string) => def?.fieldMap.get(k)?.label ?? k.replace(/_id$/, '').replace(/_/g, ' ');
   const parts = keys.slice(0, 3).map((k) => `${label(k)}: ${shown(changes![k]!.from)} → ${shown(changes![k]!.to)}`);
   return parts.join('; ') + (keys.length > 3 ? ` and ${keys.length - 3} more` : '');
 }
