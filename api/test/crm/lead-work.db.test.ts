@@ -102,7 +102,7 @@ describe.skipIf(!url)('working on leads', () => {
 
   it('contacts nobody who asked for that: no message, no planned call, no follow-up task', async () => {
     const l = await lead({ do_not_contact: true, consent_to_contact: true, sms_ok: true, next_follow_up: '2027-03-10' });
-    const sent = await automatic.sendAutomatic(admin.agency.id, { person: { object: 'lead', id: l.id }, channel: 'email', subject: 'Hello', body: 'Hello', approved: true, kind: 'automation' });
+    const sent = await automatic.sendAutomatic(admin.agency.id, { person: { object: 'lead', id: l.id }, channel: 'email', subject: 'Hello', body: 'Hello', approved: true });
     expect(sent.outboxId).toBeNull(); expect(sent.reason).toContain('Do not contact');
     await expect(engine.createRecord(admin, 'task', { subject: 'Call', type: 'call', lead_id: l.id })).rejects.toThrow('Do not contact');
     expect(await db.query(`select 1 from o_task where lead_id = $1 and status = 'open'`, [l.id])).toHaveLength(0);

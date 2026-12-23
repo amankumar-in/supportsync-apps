@@ -1,4 +1,5 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
+import { ProofFields, ProofLink, type ProofFile } from '../planforms/ProofFields';
 import { MoreActions } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
@@ -396,7 +397,7 @@ function SubmissionsTab({ submissions, canDownload }: { submissions: Submission[
         { title: 'Control numbers (ISA / GS / ST)', key: 'ctl', render: (_, s) => (s.interchange_control ? <span className="bl-code">{s.interchange_control} / {s.group_control} / {s.set_control}</span> : <span className="ss-empty">—</span>) },
         { title: '999', key: '999', render: (_, s) => (s.ack_999_result ? <span>{s.ack_999_result}<br /><span className="bl-hint">{formatDateTime(s.ack_999_at)}</span></span> : <span className="ss-empty">—</span>) },
         { title: '277CA', key: '277', render: (_, s) => (s.ack_277_result ? <span>{s.ack_277_result}<br /><span className="bl-hint">{formatDateTime(s.ack_277_at)}</span></span> : <span className="ss-empty">—</span>) },
-        { title: 'Confirmation', key: 'conf', render: (_, s) => s.portal_confirmation ?? <span className="ss-empty">—</span> },
+        { title: 'Confirmation', key: 'conf', render: (_, s) => <>{s.portal_confirmation ?? (s.proof_document_id ? null : <span className="ss-empty">—</span>)}{s.proof_document_id && <ProofLink id={s.proof_document_id} />}</> },
         { title: 'Errors', key: 'err', render: (_, s) => (s.errors ? <Typography.Text type="danger">{s.errors}</Typography.Text> : <span className="ss-empty">—</span>) },
         { title: 'File', key: 'file', render: (_, s) => (s.file_name ? <span className="bl-stack-tight"><span className="bl-code">{s.file_name}</span><span className="bl-hint">SHA-256 {shortHash(s.file_sha256)}</span>{canDownload && <Button size="small" icon={<DownloadOutlined />} onClick={() => void download(s)}>Download</Button>}</span> : <span className="ss-empty">—</span>) },
       ]}
@@ -549,17 +550,17 @@ function ClaimFacts({ claim }: { claim: Claim }) {
 
 // ----- Dialogs -----
 function RecordSubmissionModal({ open, claim, route, onClose }: { open: boolean; claim: Claim; route: string; onClose: () => void }) {
-  const [form] = Form.useForm<{ route: 'portal' | 'paper' | 'invoice'; sentAt?: string | null; payerClaimNumber?: string; confirmation?: string }>();
+  const [form] = Form.useForm<{ route: 'portal' | 'paper' | 'invoice'; sentAt?: string | null; payerClaimNumber?: string; reference?: string; proof?: ProofFile }>();
   const { message } = App.useApp();
   const refresh = useBillingRefresh();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => { if (open) { form.setFieldsValue({ route: claim.form === 'invoice' ? 'invoice' : route === 'paper' ? 'paper' : route === 'invoice' ? 'invoice' : 'portal', sentAt: new Date().toISOString() }); setError(null); } }, [open, route, claim.form, form]);
   const submit = async () => {
-    const v = await form.validateFields();
+    const v = await form.validateFields().catch(() => null); if (!v) return;
     setBusy(true); setError(null);
     try {
-      await billingPost(`/claims/${claim.id}/record-submission`, { route: v.route, sentAt: v.sentAt ? new Date(v.sentAt).toISOString() : null, payerClaimNumber: v.payerClaimNumber?.trim() || null, confirmation: v.confirmation?.trim() || null });
+      await billingPost(`/claims/${claim.id}/record-submission`, { route: v.route, sentAt: v.sentAt ? new Date(v.sentAt).toISOString() : null, payerClaimNumber: v.payerClaimNumber?.trim() || null, confirmation: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null });
       message.success('Submission recorded'); refresh(); onClose();
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
@@ -570,7 +571,7 @@ function RecordSubmissionModal({ open, claim, route, onClose }: { open: boolean;
         <Form.Item name="route" label="Submission method" rules={[{ required: true }]}><Select options={[{ value: 'portal', label: 'Payer portal' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }, { value: 'invoice', label: 'Invoice' }]} /></Form.Item>
         <Form.Item name="sentAt" label="Date submitted"><DateInput showTime /></Form.Item>
         <Form.Item name="payerClaimNumber" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>
-        <Form.Item name="confirmation" label="Confirmation number"><Input maxLength={120} /></Form.Item>
+        <ProofFields object="claim" record={claim.id} max={120} also="payerClaimNumber" />
       </Form>
     </Modal>
   );

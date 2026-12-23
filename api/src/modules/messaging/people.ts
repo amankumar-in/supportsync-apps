@@ -3,6 +3,7 @@
 // whether the number or address opted out.
 import { query } from '../../db/client.js';
 import { normalizePhone } from '../../platform/engine.js';
+import { memberReach } from '../members/contact-use.js';
 import { readsMessages } from '../portal/reads-messages.js';
 import type { MergeData, RecipientKind, SendInput } from './rules.js';
 
@@ -15,7 +16,7 @@ export interface Person {
   phone: string | null; email: string | null; language: string | null; okText: boolean | null; okEmail: boolean | null;
   quietStart: string | null; quietEnd: string | null; timeZone: string | null; appAccess: boolean;
   /** The member this is about: the member themself, or the member a helper acts for. */
-  memberId: string | null; memberName: string | null; safetyHold: boolean; careManagerId: string | null;
+  memberId: string | null; memberName: string | null; safetyHold: boolean; deceased: boolean; careManagerId: string | null;
   helper: SendInput['helper'];
   /** Nobody may write to or call this person. */
   doNotContact?: boolean;
@@ -29,21 +30,21 @@ const clock = (value: unknown) => (value ? String(value).slice(0, 5) : null);
 export async function loadPerson(agencyId: string, object: string, id: string): Promise<Person | null> {
   if (object === 'member') {
     const [m] = await query<Record<string, unknown>>(
-      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone
+      `select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, quiet_start, quiet_end, written_language, safety_hold, care_manager_id, custom->>'time_zone' as time_zone, phone_alt, (date_of_death is not null or status = 'deceased') as deceased
          from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, id]);
     if (!m) return null;
     const name = `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim();
     return {
       object: 'member', id, kind: 'member', name, firstName: String(m.first_name ?? ''), lastName: String(m.last_name ?? ''), preferredName: (m.preferred_name as string | null) ?? null,
-      phone: (m.phone as string | null) ?? null, email: (m.email as string | null) ?? null, language: (m.written_language as string | null) ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
+      phone: memberReach(m, 'screen').phone, email: (m.email as string | null) ?? null, language: (m.written_language as string | null) ?? null, okText: m.ok_text === true, okEmail: m.ok_email === true,
       quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
-      memberId: id, memberName: name, safetyHold: m.safety_hold === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
+      memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
   }
   if (object === 'member_contact') {
     const [h] = await query<Record<string, unknown>>(
       `select h.id, h.first_name, h.last_name, h.phone, h.email, h.language, h.may_receive_messages, h.valid_from, h.valid_until, h.revoked_on, h.member_id,
-              m.first_name as m_first, m.last_name as m_last, m.safety_hold, m.care_manager_id, m.quiet_start, m.quiet_end
+              m.first_name as m_first, m.last_name as m_last, m.safety_hold, m.care_manager_id, m.quiet_start, m.quiet_end, (m.date_of_death is not null or m.status = 'deceased') as deceased
          from o_member_contact h left join o_member m on m.id = h.member_id and m.agency_id = h.agency_id where h.agency_id = $1 and h.id = $2 and h.deleted_at is null`, [agencyId, id]);
     if (!h) return null;
     const allowed = h.may_receive_messages === true;
@@ -51,7 +52,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       object: 'member_contact', id, kind: 'helper', name: `${h.first_name ?? ''} ${h.last_name ?? ''}`.trim(), firstName: String(h.first_name ?? ''), lastName: String(h.last_name ?? ''), preferredName: null,
       phone: (h.phone as string | null) ?? null, email: (h.email as string | null) ?? null, language: (h.language as string | null) ?? null, okText: allowed, okEmail: allowed,
       quietStart: null, quietEnd: null, timeZone: null, appAccess: await readsMessages(agencyId, { object: 'member_contact', id }), memberId: (h.member_id as string | null) ?? null, memberName: h.member_id ? `${h.m_first ?? ''} ${h.m_last ?? ''}`.trim() : null,
-      safetyHold: h.safety_hold === true, careManagerId: (h.care_manager_id as string | null) ?? null,
+      safetyHold: h.safety_hold === true, deceased: h.deceased === true, careManagerId: (h.care_manager_id as string | null) ?? null,
       helper: { mayReceiveMessages: allowed, validFrom: day(h.valid_from), validUntil: day(h.valid_until), revokedOn: day(h.revoked_on) },
     };
   }
@@ -63,7 +64,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       phone: ((c.mobile ?? c.phone) as string | null) ?? null, email: (c.email as string | null) ?? null, language: (c.language as string | null) ?? null, 
       // Texting needs a yes. A business email address may be written to unless the person said no; someone who came as a lead without agreeing has not said yes.
       okText: c.sms_ok === true, okEmail: c.email_opt_out !== true && c.consent_to_contact !== false,
-      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null, doNotContact: c.do_not_contact === true,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: (c.owner_id as string | null) ?? null, helper: null, doNotContact: c.do_not_contact === true,
     };
   }
   if (object === 'lead') {
@@ -72,7 +73,7 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
     return {
       object: 'lead', id, kind: 'lead', name: `${l.first_name ?? ''} ${l.last_name ?? ''}`.trim(), firstName: String(l.first_name ?? ''), lastName: String(l.last_name ?? ''), preferredName: null,
       phone: (l.phone as string | null) ?? null, email: (l.email as string | null) ?? null, language: (l.language as string | null) ?? null, okText: l.sms_ok === true, okEmail: l.consent_to_contact === true,
-      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, careManagerId: (l.owner_id as string | null) ?? null, helper: null, doNotContact: l.do_not_contact === true,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: (l.owner_id as string | null) ?? null, helper: null, doNotContact: l.do_not_contact === true,
       noBulk: l.other_ecm === 'reported' ? 'This person may already have another ECM provider. A supervisor reviews that first.' : null,
     };
   }

@@ -2,6 +2,7 @@
 // the sending rules at the moment each message leaves, wakes snoozed conversations, warns about
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
+import { isSendUse } from './uses.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -87,7 +88,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     const built = await decide(agency, {
       person, channel, purpose: (row.meta.purpose as Purpose) ?? 'operational', body: String(row.meta.staff_body ?? row.body), subject: (row.meta.staff_subject as string | null) ?? row.subject,
       fromApprovedTemplate: row.meta.from_template === true, urgentReason: typeof row.meta.urgent_reason === 'string' ? row.meta.urgent_reason : undefined, recipients: Number(row.meta.recipients ?? 1),
-      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null,
+      excludeOutboxId: row.id, signature: (row.meta.signature as string | null) ?? null, ...(isSendUse(row.meta.use) ? { use: row.meta.use, episodeId: (row.meta.episode_id as string | null) ?? null } : {}),
     });
     const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : [])];
     if (built.decision.outcome === 'block' || built.connectionReason) {

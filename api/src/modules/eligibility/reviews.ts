@@ -1,6 +1,7 @@
 // Coverage changes: one open item per member and payer, worked by a person. Precedents: athenahealth and Availity coverage
 // discovery (differences side by side, accepted one at a time) and the research rules for a change of plan: the payer on the case is
 // never switched by the product, nothing is authorized, and charges after the change wait.
+import { supervisorFor } from '../workforce/supervisor.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
@@ -40,9 +41,8 @@ async function team(ctx: Ctx, memberId: string, fallback: string | null | undefi
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [ctx.agency.id])).map((r) => r.user_id));
   const first = (...ids: Array<string | null | undefined>) => ids.find((id): id is string => Boolean(id && active.has(id))) ?? null;
   const owner = first(m?.cm, m?.lead, m?.backup, referral?.owner_id, fallback, ctx.user.id);
-  const [own] = owner ? await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, owner]) : [];
   const billing = (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('billing_specialist', 'billing_manager')`, [ctx.agency.id])).map((r) => r.user_id);
-  return { owner, backup: first(m?.backup) === owner ? null : first(m?.backup), supervisor: first(m?.supervisor, own?.supervisor_user_id), billing, episode: m?.episode ?? null };
+  return { owner, backup: first(m?.backup) === owner ? null : first(m?.backup), supervisor: await supervisorFor(ctx.agency.id, owner, m?.episode), billing, episode: m?.episode ?? null };
 }
 
 /** Opens the change, or adds to the one already open for this member and payer. Returns it with the task that asks for the decision. */

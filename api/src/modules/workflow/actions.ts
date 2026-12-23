@@ -1,6 +1,7 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -130,15 +131,8 @@ function matchValues(person: Person, on: 'language' | 'county' | 'territory'): s
 
 const stringOrNull = (value: unknown) => (typeof value === 'string' && value ? value : null);
 
-/** A person's supervisor: the one named on their profile, else the lead of their team. */
-export async function supervisorOf(agencyId: string, userId: string): Promise<string | null> {
-  const [row] = await query<{ supervisor_user_id: string | null; lead_user_id: string | null }>(
-    `select m.supervisor_user_id, t.lead_user_id from staff_account m left join team t on t.id = m.team_id where m.agency_id = $1 and m.user_id = $2`,
-    [agencyId, userId],
-  );
-  const supervisor = row?.supervisor_user_id ?? (row?.lead_user_id && row.lead_user_id !== userId ? row.lead_user_id : null);
-  return supervisor ?? null;
-}
+/** A person's supervisor (workforce/supervisor.ts holds the one rule). */
+export const supervisorOf = (agencyId: string, userId: string): Promise<string | null> => supervisorFor(agencyId, userId);
 
 // ---------- Running actions ----------
 
@@ -310,7 +304,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         outboxId = row!.id;
       } else if (!hold && !target.userId) {
         // Texts need wording that was approved: a message template here is written by the people who may change the setup.
-        const sent = await sendAutomatic(agencyId, { person: target.person, address: target.address, channel: action.channel, subject: rendered.subject, body: rendered.body, approved: Boolean(action.templateKey), kind: 'automation', related: { object, id: String(record.id) }, dryRun });
+        const sent = await sendAutomatic(agencyId, { person: target.person, address: target.address, channel: action.channel, subject: rendered.subject, body: rendered.body, approved: Boolean(action.templateKey), about: { object, id: String(record.id) }, dryRun });
         hold = sent.reason; outboxId = sent.outboxId;
       }
       if (dryRun) return done(hold ? `Would hold the message: ${hold}` : `Would send ${what}.`, { ...rendered, held: Boolean(hold) });

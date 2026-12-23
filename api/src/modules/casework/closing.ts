@@ -93,7 +93,7 @@ async function openWork(ctx: Ctx, episode: RecordRow) {
 
 async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
   const forms = await query<{ id: string; number: string; form_title: string; status: string; sent_at: Date | null; sent_via: string | null; sent_reference: string | null; acknowledged_at: Date | null; ack_reference: string | null }>(
-    `select id, number, form_title, status, sent_at, sent_via, sent_reference, acknowledged_at, ack_reference from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status not in ('cancelled', 'superseded') order by created_at desc limit 1`,
+    `select id, number, form_title, status, sent_at, sent_via, sent_reference, acknowledged_at, ack_reference from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status not in ('cancelled', 'superseded', 'rejected') order by created_at desc limit 1`,
     [ctx.agency.id, episode.id]);
   const [payer] = episode.payer_id ? await query<{ form_set: string | null; name: string }>(`select form_set, name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, episode.payer_id]) : [];
   const { options } = await import('../planforms/forms.js');

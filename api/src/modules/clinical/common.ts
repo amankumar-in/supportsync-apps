@@ -1,5 +1,6 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
+import { supervisorFor } from '../workforce/supervisor.js';
 import { plainWords } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -62,16 +63,8 @@ export async function notify(ctx: Ctx, userId: string | null | undefined, title:
   await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);
 }
 
-/** The person's supervisor: the one set on their staff record, else the supervisor of the episode. */
-export async function supervisorOf(ctx: Ctx, userId: string, episodeId?: string | null): Promise<string | null> {
-  const rows = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
-  if (rows[0]?.supervisor_user_id) return rows[0].supervisor_user_id;
-  if (episodeId) {
-    const episode = await query<{ supervisor_id: string | null }>(`select supervisor_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, episodeId]);
-    if (episode[0]?.supervisor_id && episode[0].supervisor_id !== userId) return episode[0].supervisor_id;
-  }
-  return null;
-}
+/** The person's supervisor (workforce/supervisor.ts holds the one rule). */
+export const supervisorOf = (ctx: Ctx, userId: string, episodeId?: string | null): Promise<string | null> => supervisorFor(ctx.agency.id, userId, episodeId);
 export async function careManagerOf(ctx: Ctx, episodeId?: string | null): Promise<string | null> {
   if (!episodeId) return null;
   const rows = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, episodeId]);
