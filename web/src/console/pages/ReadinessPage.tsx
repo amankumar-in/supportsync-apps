@@ -7,6 +7,7 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { Page } from '../../ui/Page';
 
 interface Data { cells: Cell[]; requests: CellRequest[]; plans: Array<{ id: string; name: string; shortName: string }>; programs: Array<{ key: string; name: string }> }
 
@@ -35,7 +36,7 @@ export function ReadinessPage() {
   const { save, busy, problem, clear } = useSave();
   const [form] = Form.useForm();
   return (
-    <div className="ss-page">
+    <Page>
       <PageHead title="Go-live" />
       <QueryState query={query}>
         {({ cells, requests, plans, programs }) => {
@@ -63,6 +64,6 @@ export function ReadinessPage() {
             : <Form.Item name="note" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>}
         </Form>
       </Modal>
-    </div>
+    </Page>
   );
 }

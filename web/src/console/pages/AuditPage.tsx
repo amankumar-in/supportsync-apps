@@ -7,6 +7,7 @@ import { capi, errorText, useConsole } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { DayInput } from '../DayInput';
 import type { Tenant } from './AgenciesPage';
+import { Page } from '../../ui/Page';
 
 interface Entry { id: string; at: string; user_name: string; action: string; area: string; agency: string | null; summary: string; reason: string | null; before: unknown; after: unknown }
 
@@ -51,12 +52,12 @@ export function AuditPage() {
   const [ask, setAsk] = useState(false);
   const verify = async () => { setBusy(true); try { const r = await capi<{ intact: boolean; checked?: number }>('/api/console/audit/verify'); setResult(r.intact ? { type: 'success', text: 'No entry was changed or removed.' } : { type: 'error', text: 'The audit trail was changed outside the product.' }); } catch (e) { setResult({ type: 'error', text: errorText(e) }); } finally { setBusy(false); } };
   return (
-    <div className="ss-page">
+    <Page>
       <PageHead title="Audit trail" actions={<Space><Button onClick={() => setAsk(true)}>Export evidence</Button><Button loading={busy} onClick={() => void verify()}>Verify</Button></Space>} />
       {result && <Alert type={result.type} showIcon title={result.text} closable={{ onClose: () => setResult(null) }} className="ss-gap-bottom" />}
       <AuditTable />
       {ask && <EvidenceDialog onClose={() => setAsk(false)} />}
-    </div>
+    </Page>
   );
 }
 

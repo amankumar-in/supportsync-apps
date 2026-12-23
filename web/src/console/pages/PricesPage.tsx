@@ -1,6 +1,5 @@
 // The price book and the sponsors. It starts empty, and an old price is kept beside the one that replaced it. Precedent: Stripe prices.
-import { PlusOutlined } from '@ant-design/icons';
-import { Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Tabs, Tag } from 'antd';
+import { Button, Checkbox, Col, Form, Input, InputNumber, Modal, Row, Select, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
@@ -10,6 +9,8 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 import { money } from './AgencyUsage';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 
 interface Price { id: string; item: string; unit: string; seat_type: string | null; seat_name: string | null; amount: number; state: string | null; from_on: string; to_on: string | null; note: string | null; made_by_name: string; made_at: string }
 interface Sponsor { id: string; name: string; counsel_reference: string | null; counsel_by_name: string | null; counsel_at: string | null; agencies: number }
@@ -18,16 +19,16 @@ const need = (label: string) => [{ required: true, message: `${label} is require
 export function PricesPage() {
   const query = useConsole<Data>(['prices'], '/api/console/prices'); const may = useOperator().data?.keys.includes('entitlements.edit') ?? false; const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'prices'; const [price, setPrice] = useState<Price | 'new' | null>(null); const [sponsor, setSponsor] = useState<Sponsor | 'new' | null>(null); const [old, setOld] = useState(false);
   return (
-    <div className="ss-page">
-      <PageHead title="Price book" actions={may ? <Button type="primary" icon={<PlusOutlined />} onClick={() => (tab === 'prices' ? setPrice('new') : setSponsor('new'))}>{tab === 'prices' ? 'New price' : 'New sponsor'}</Button> : undefined} />
+    <Page>
+      <PageHead title="Price book" actions={may ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => (tab === 'prices' ? setPrice('new') : setSponsor('new'))}>{tab === 'prices' ? 'New price' : 'New sponsor'}</Button> : undefined} />
       <QueryState query={query}>{(d) => <>
         <Tabs activeKey={tab} onChange={(t) => setParams(t === 'prices' ? {} : { tab: t }, { replace: true })} items={[
           { key: 'prices', label: 'Prices', children: <><Checkbox className="ss-gap-bottom" checked={old} onChange={(e) => setOld(e.target.checked)}>Show earlier prices</Checkbox><DataTable<Price> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No prices' }} dataSource={d.prices.filter((p) => old || !p.to_on || p.to_on >= d.today)} opens={may ? { run: setPrice } : null} columns={[{ title: 'Item', render: (_, p) => <strong>{p.item}</strong> }, { title: 'Unit', render: (_, p) => `${d.units.find((u) => u.value === p.unit)?.label ?? p.unit}${p.seat_name ? `, ${p.seat_name}` : ''}` }, { title: 'Amount', align: 'right', render: (_, p) => money(p.amount) }, { title: 'State', render: (_, p) => p.state ?? 'All' }, { title: 'Starts', render: (_, p) => formatDate(p.from_on) }, { title: 'Ends', render: (_, p) => formatDate(p.to_on) }, { title: 'Entered by', dataIndex: 'made_by_name' }]} /></> },
-          { key: 'sponsors', label: 'Sponsors', children: <DataTable<Sponsor> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No sponsors' }} dataSource={d.sponsors} opens={may ? { run: setSponsor } : null} columns={[{ title: 'Sponsor', render: (_, s) => <strong>{s.name}</strong> }, { title: 'Counsel review', render: (_, s) => (s.counsel_reference ? `${s.counsel_reference}, ${s.counsel_by_name}, ${formatDateTime(s.counsel_at)}` : <Tag color="gold">Not on file</Tag>) }, { title: 'Agencies', align: 'right', render: (_, s) => formatNumber(s.agencies) }]} /> },
+          { key: 'sponsors', label: 'Sponsors', children: <DataTable<Sponsor> rowKey="id" pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No sponsors' }} dataSource={d.sponsors} opens={may ? { run: setSponsor } : null} columns={[{ title: 'Sponsor', render: (_, s) => <strong>{s.name}</strong> }, { title: 'Counsel review', render: (_, s) => (s.counsel_reference ? `${s.counsel_reference}, ${s.counsel_by_name}, ${formatDateTime(s.counsel_at)}` : <Tag tone="warn">Not on file</Tag>) }, { title: 'Agencies', align: 'right', render: (_, s) => formatNumber(s.agencies) }]} /> },
         ]} />
         {price && <PriceDialog d={d} from={price === 'new' ? null : price} onClose={() => setPrice(null)} />}{sponsor && <SponsorDialog value={sponsor === 'new' ? null : sponsor} onClose={() => setSponsor(null)} />}
       </>}</QueryState>
-    </div>
+    </Page>
   );
 }
 function PriceDialog({ d, from, onClose }: { d: Data; from: Price | null; onClose: () => void }) {

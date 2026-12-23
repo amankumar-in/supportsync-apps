@@ -71,7 +71,7 @@ export function useRowOpens<T>() {
 }
 
 /** Dates, times, money, phone and record numbers, and short words stay on one line; a longer text gives way first. */
-const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
+const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M(?: [A-Z]{2,4})?)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
 /** The words of a cell that holds nothing but words, however they are wrapped. */
 const wordsOf = (value: ReactNode, deep = 0): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : Array.isArray(value) && value.every((v) => typeof v === 'string' || typeof v === 'number') ? value.join('') : deep < 4 && isValidElement<{ children?: ReactNode }>(value) ? wordsOf(value.props.children, deep + 1) : null);
 const kept = (value: ReactNode): ReactNode => { const words = wordsOf(value); return words !== null && KEEP.test(words) ? <span className="ss-keep">{value}</span> : value; };

@@ -1,7 +1,6 @@
 // An onboarding plan: stages, their steps, who does each and when it is due (Rocketlane and GuideCX project plans).
 // The client and SupportSync see the same plan; SupportSync can also change it.
-import { CheckCircleFilled, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Checkbox, Descriptions, Drawer, Form, Input, Modal, Progress, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Checkbox, Descriptions, Drawer, Form, Input, Modal, Progress, Select, Space, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { errorText } from '../console/api';
@@ -9,6 +8,9 @@ import { formatDate, formatDateTime } from '../lib/format';
 import { DataTable } from '../platform/DataTable';
 import { HEALTH, STATUS_LABEL, type Note, type ProjectView, type Side, type Task, type TaskStatus } from './types';
 import { DayInput } from '../console/DayInput';
+import { Section, Status as Tag } from '../ui/Page';
+import { Icon } from '../ui/Icon';
+import { toneOf } from '../ui/tone';
 
 export interface PlanActions {
   changeTask: (id: string, patch: Record<string, unknown>) => Promise<unknown>;
@@ -32,7 +34,7 @@ export function PlanSummary({ view }: { view: ProjectView }) {
       <div className="ob-summary-row">
         <div className="ob-progress"><Typography.Text strong>{project.done} of {project.total} steps done</Typography.Text><Progress percent={project.total ? Math.round((project.done / project.total) * 100) : 0} showInfo={false} aria-label="Steps done" /></div>
         <Descriptions size="small" column={{ xs: 2, sm: 2, lg: 4 }} colon={false} layout="vertical" items={[
-          { key: 'h', label: 'Status', children: project.status === 'on_hold' ? <Tag>On hold</Tag> : <Tag color={HEALTH[project.health].color}>{HEALTH[project.health].label}</Tag> },
+          { key: 'h', label: 'Status', children: project.status === 'on_hold' ? <Tag tone="none">On hold</Tag> : <Tag tone={toneOf(HEALTH[project.health].color)}>{HEALTH[project.health].label}</Tag> },
           { key: 't', label: 'Go-live date', children: formatDate(project.target_on) || 'Not set' },
           { key: 'o', label: 'SupportSync contact', children: project.owner_name ?? 'Not assigned' },
           { key: 'l', label: 'Steps past due', children: project.late },
@@ -64,18 +66,18 @@ export function PlanBoard({ view, side, actions, onQuestionnaire, linkFor }: { v
         const counted = all.filter((t) => t.status !== 'not_needed');
         if (!rows.length) return null;
         return (
-          <Card key={stage} size="small" className="ob-stage" title={stage} extra={<Typography.Text type="secondary">{counted.filter((t) => t.status === 'done').length} of {counted.length}</Typography.Text>}>
+          <Section key={stage}   title={stage} extra={<Typography.Text type="secondary">{counted.filter((t) => t.status === 'done').length} of {counted.length}</Typography.Text>}>
             <DataTable<Task>
               size="small" rowKey="id" dataSource={rows} pagination={false} showHeader={false} tableLayout="fixed" opens={{ run: (t) => setOpen(t.id) }}
               columns={[
-                { key: 'tick', width: 44, render: (_, t) => (t.auto_key && t.status === 'done' && t.automatic ? <CheckCircleFilled className="ob-auto-done" aria-label="Done" /> : <Tooltip title={whoTicks(t, side)}><Checkbox checked={t.status === 'done'} disabled={locked || !canTick(t, side) || busy === t.id} aria-label={`Done: ${t.title}`} onChange={(e) => void run(t.id, () => actions.changeTask(t.id, { status: e.target.checked ? 'done' : 'not_started' }))} /></Tooltip>) },
-                { key: 'title', render: (_, t) => <span className={t.status === 'done' || t.status === 'not_needed' ? 'ob-title is-closed' : 'ob-title'}>{t.title}{t.status === 'in_progress' && <Tag color="blue">In progress</Tag>}{t.status === 'not_needed' && <Tag>Not needed</Tag>}</span> },
+                { key: 'tick', width: 44, render: (_, t) => (t.auto_key && t.status === 'done' && t.automatic ? <Icon name="ok" on className="ob-auto-done" label="Done" /> : <Tooltip title={whoTicks(t, side)}><Checkbox checked={t.status === 'done'} disabled={locked || !canTick(t, side) || busy === t.id} aria-label={`Done: ${t.title}`} onChange={(e) => void run(t.id, () => actions.changeTask(t.id, { status: e.target.checked ? 'done' : 'not_started' }))} /></Tooltip>) },
+                { key: 'title', render: (_, t) => <span className={t.status === 'done' || t.status === 'not_needed' ? 'ob-title is-closed' : 'ob-title'}>{t.title}{t.status === 'in_progress' && <Tag tone="info">In progress</Tag>}{t.status === 'not_needed' && <Tag tone="none">Not needed</Tag>}</span> },
                 { key: 'who', width: 190, responsive: ['md'], ellipsis: true, render: (_, t) => <Typography.Text type="secondary">{t.assignee_name ?? sideName(t.side, project.agency_name)}</Typography.Text> },
                 { key: 'due', width: 118, align: 'right', render: (_, t) => (t.due_on ? <Typography.Text type={t.due_on < project.today && !['done', 'not_needed'].includes(t.status) ? 'danger' : 'secondary'}>{formatDate(t.due_on)}</Typography.Text> : null) },
               ]}
             />
-            {actions.addTask && !locked && <Button type="link" size="small" icon={<PlusOutlined />} onClick={() => setAdding(stage)}>Add step</Button>}
-          </Card>
+            {actions.addTask && !locked && <Button type="link" size="small" icon={<Icon name="plus" />} onClick={() => setAdding(stage)}>Add step</Button>}
+          </Section>
         );
       })}
       {chosen && <TaskDrawer key={chosen.id} task={chosen} view={view} side={side} actions={actions} onClose={() => setOpen(null)} onQuestionnaire={() => { setOpen(null); onQuestionnaire(); }} linkFor={linkFor} />}
@@ -113,7 +115,7 @@ function TaskDrawer({ task, view, side, actions, onClose, onQuestionnaire, linkF
   const editable = !locked && (staff || task.side === 'client') && !(task.status === 'done' && task.automatic);
   return (
     <Drawer open onClose={onClose} title={task.title} size={520}
-      extra={staff && actions.removeTask && !locked ? <Button danger type="text" icon={<DeleteOutlined />} aria-label="Remove step" onClick={() => modal.confirm({ title: 'Remove this step?', okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { await actions.removeTask!(task.id); onClose(); } })} /> : null}>
+      extra={staff && actions.removeTask && !locked ? <Button danger type="text" icon={<Icon name="trash" />} aria-label="Remove step" onClick={() => modal.confirm({ title: 'Remove this step?', okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { await actions.removeTask!(task.id); onClose(); } })} /> : null}>
       {task.description && <Typography.Paragraph className="ob-desc">{task.description}</Typography.Paragraph>}
       {task.link === 'questionnaire' && <Button className="ss-gap-bottom" onClick={onQuestionnaire}>Open questionnaire</Button>}
       {path && !staff && <Link to={path}><Button className="ss-gap-bottom">Open {PAGE[path] ?? 'page'}</Button></Link>}
@@ -147,7 +149,7 @@ export function Comments({ notes, staff, onAdd }: { notes: Note[]; staff: boolea
         <Button type="primary" disabled={!text.trim()} loading={busy} onClick={() => void send()}>Comment</Button>
       </Space>
       {notes.map((n) => (
-        <div key={n.id} className="ob-comment"><Space size={6} wrap><strong>{n.by_name}</strong><Typography.Text type="secondary">{formatDateTime(n.at)}</Typography.Text>{n.internal && <Tag>SupportSync only</Tag>}</Space><div className="ob-comment-body">{n.body}</div></div>
+        <div key={n.id} className="ob-comment"><Space size={6} wrap><strong>{n.by_name}</strong><Typography.Text type="secondary">{formatDateTime(n.at)}</Typography.Text>{n.internal && <Tag tone="none">SupportSync only</Tag>}</Space><div className="ob-comment-body">{n.body}</div></div>
       ))}
     </div>
   );

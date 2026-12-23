@@ -1,5 +1,4 @@
-import { PlusOutlined } from '@ant-design/icons';
-import { App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Space, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, Radio, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
@@ -8,6 +7,8 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { Tenant } from './AgenciesPage';
 import { DayInput } from '../DayInput';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 
 interface Op { user_id: string; name: string; email: string; role: 'admin' | 'operator'; title: string | null; keys: string[]; scope_agency_id: string | null; scope_agency: string | null; ends_on: string | null; two_factor: boolean }
 
@@ -15,21 +16,21 @@ export function OperatorsPage() {
   const query = useConsole<{ keys: Record<string, string>; operators: Op[] }>(['operators'], '/api/console/operators');
   const [open, setOpen] = useState<Op | 'new' | null>(null);
   return (
-    <div className="ss-page">
-      <PageHead title="Operators" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen('new')}>Add Operator</Button>} />
+    <Page>
+      <PageHead title="Operators" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add Operator</Button>} />
       <QueryState query={query}>
         {({ operators, keys }) => (
           <>
             <DataTable<Op> rowKey="user_id" pagination={false} dataSource={operators} opens={{ run: setOpen }} scroll={{ x: 'max-content' }} columns={[
               { title: 'Name', render: (_, o) => <><strong>{o.name}</strong><br /><Typography.Text type="secondary">{o.email}</Typography.Text></> }, { title: 'Title', dataIndex: 'title' },
-              { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag color="blue">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
-              { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag color={o.two_factor ? 'green' : 'gold'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
+              { title: 'Access', render: (_, o) => (o.role === 'admin' ? <Tag tone="info">Administrator</Tag> : `${o.keys.length} of ${Object.keys(keys).length} permissions`) },
+              { title: 'Agencies', render: (_, o) => o.scope_agency ?? 'All' }, { title: 'Two-step verification', render: (_, o) => <Tag tone={o.two_factor ? 'good' : 'warn'}>{o.two_factor ? 'On' : 'Off'}</Tag> }, { title: 'End date', render: (_, o) => formatDate(o.ends_on) },
             ]} />
             {open && <OperatorDrawer key={open === 'new' ? 'new' : open.user_id} value={open === 'new' ? null : open} keys={keys} onClose={() => setOpen(null)} />}
           </>
         )}
       </QueryState>
-    </div>
+    </Page>
   );
 }
 

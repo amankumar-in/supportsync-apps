@@ -1,8 +1,7 @@
 // Setup packs: a versioned copy of an agency's configuration that can be compared with another agency, installed and taken back.
 // Precedents: Salesforce change sets (validate, then deploy) and GitHub's compare view (what is added and changed, by file).
-import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Drawer, Dropdown, Form, Input, Modal, Radio, Select, Space, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Drawer, Dropdown, Form, Input, Modal, Radio, Select, Space, Tabs, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { fetchBytes, saveBytes } from '../../modules/documents/api';
@@ -11,6 +10,9 @@ import { DataTable } from '../../platform/DataTable';
 import { capi, errorText, useConsole } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { toneOf } from '../../ui/tone';
 
 interface Count { key: string; label: string; count: number }
 interface Pack { id: string; key: string; name: string; description: string | null; kind: 'pack' | 'template' | 'starter'; latest: number | null; installs: number; latestAt: string | null; contents: Count[] }
@@ -28,8 +30,8 @@ export function PacksPage() {
   const query = useConsole<Data>(['packs'], '/api/console/packs'); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'packs'; const [open, setOpen] = useState<string | null>(null); const [make, setMake] = useState(false); const [file, setFile] = useState<unknown>(null); const { message } = App.useApp();
   const read = async (f: File) => { try { setFile(JSON.parse(await f.text())); } catch { void message.error('This is not a pack file.'); } };
   return (
-    <div className="ss-page">
-      <PageHead title="Setup packs" actions={<Space><Upload showUploadList={false} accept=".json" beforeUpload={(f) => { void read(f); return false; }}><Button icon={<UploadOutlined />}>Upload</Button></Upload><Button type="primary" icon={<PlusOutlined />} onClick={() => setMake(true)}>New pack</Button></Space>} />
+    <Page>
+      <PageHead title="Setup packs" actions={<Space><Upload showUploadList={false} accept=".json" beforeUpload={(f) => { void read(f); return false; }}><Button icon={<Icon name="upload" />}>Upload</Button></Upload><Button type="primary" icon={<Icon name="plus" />} onClick={() => setMake(true)}>New pack</Button></Space>} />
       <QueryState query={query}>{(d) => <>
         <Tabs activeKey={tab} onChange={(t) => setParams(t === 'packs' ? {} : { tab: t }, { replace: true })} items={[
           { key: 'packs', label: `Packs (${d.packs.length})`, children: <DataTable<Pack> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (p) => setOpen(p.id) }} dataSource={d.packs} columns={[{ title: 'Pack', render: (_, p) => <><strong>{p.name}</strong>{p.description && <div><Typography.Text type="secondary">{p.description}</Typography.Text></div>}</> }, { title: 'Type', responsive: ['sm'], render: (_, p) => KIND[p.kind] }, { title: 'Version', align: 'right', dataIndex: 'latest' }, { title: 'Holds', responsive: ['lg'], render: (_, p) => p.contents.map((c) => `${c.label} (${c.count})`).join(', ') }, { title: 'Agencies', align: 'right', dataIndex: 'installs' }, { title: 'Last version', responsive: ['md'], render: (_, p) => formatDateTime(p.latestAt) }]} /> },
@@ -37,12 +39,12 @@ export function PacksPage() {
         ]} />
         {open && <PackDrawer id={open} agencies={d.agencies} onClose={() => setOpen(null)} />}{make && <ExportDialog agencies={d.agencies} packs={d.packs} onClose={(id) => { setMake(false); if (id) setOpen(id); }} />}{file !== null && <UploadDialog content={file} onClose={(id) => { setFile(null); if (id) setOpen(id); }} />}
       </>}</QueryState>
-    </div>
+    </Page>
   );
 }
 export function InstallTable({ rows }: { rows: Install[] }) {
   const [back, setBack] = useState<Install | null>(null);
-  return <><DataTable<Install> rowKey="id" size="small" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: setBack, when: (i) => i.status === 'applied' }} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No installs' }} columns={[{ title: 'Pack', render: (_, i) => <strong>{i.pack_name}, version {i.version}</strong> }, { title: 'Agency', dataIndex: 'agency_name' }, { title: 'Changes', render: (_, i) => `${formatNumber(i.summary.added ?? 0)} added, ${formatNumber(i.summary.changed ?? 0)} changed${i.summary.skipped?.length ? `, ${i.summary.skipped.length} skipped` : ''}` }, { title: 'Installed', render: (_, i) => <>{formatDateTime(i.installed_at)}<div><Typography.Text type="secondary">{i.installed_by_name}</Typography.Text></div></> }, { title: 'Status', render: (_, i) => <Tag color={STATUS[i.status][1]}>{STATUS[i.status][0]}</Tag> }, { title: 'Rolled back', render: (_, i) => formatDateTime(i.rolled_back_at) }]} />{back && <RollbackDialog install={back} onClose={() => setBack(null)} />}</>;
+  return <><DataTable<Install> rowKey="id" size="small" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: setBack, when: (i) => i.status === 'applied' }} dataSource={rows} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No installs' }} columns={[{ title: 'Pack', render: (_, i) => <strong>{i.pack_name}, version {i.version}</strong> }, { title: 'Agency', dataIndex: 'agency_name' }, { title: 'Changes', render: (_, i) => `${formatNumber(i.summary.added ?? 0)} added, ${formatNumber(i.summary.changed ?? 0)} changed${i.summary.skipped?.length ? `, ${i.summary.skipped.length} skipped` : ''}` }, { title: 'Installed', render: (_, i) => <>{formatDateTime(i.installed_at)}<div><Typography.Text type="secondary">{i.installed_by_name}</Typography.Text></div></> }, { title: 'Status', render: (_, i) => <Tag tone={toneOf(STATUS[i.status][1])}>{STATUS[i.status][0]}</Tag> }, { title: 'Rolled back', render: (_, i) => formatDateTime(i.rolled_back_at) }]} />{back && <RollbackDialog install={back} onClose={() => setBack(null)} />}</>;
 }
 interface Undo { items: Array<{ section: string; sectionLabel: string; key: string; label: string; action: string; ok: boolean; reason: string | null }>; canRollBack: boolean }
 function RollbackDialog({ install, onClose }: { install: Install; onClose: () => void }) {
@@ -101,6 +103,6 @@ export function InstallDialog({ pack, version, agencies, only, onClose }: { pack
 function Differences({ sections }: { sections: Section[] }) {
   const shown = sections.filter((s) => s.added || s.changed || s.blocked || s.wouldRemove.length); if (!shown.length) return null;
   return <Collapse size="small" className="ss-gap-bottom" items={shown.map((s) => ({ key: s.section, label: `${s.label}: ${s.added} added, ${s.changed} changed`, children: <>
-    {s.items.filter((i) => i.change !== 'unchanged').slice(0, 200).map((i) => <div key={i.key} className="ss-gap-bottom"><Tag color={i.problems.length ? 'red' : i.change === 'added' ? 'green' : 'blue'}>{i.problems.length ? 'Cannot be installed' : i.change === 'added' ? 'Added' : 'Changed'}</Tag><strong>{i.label}</strong>{[...i.problems, ...i.warnings, ...i.mapping].map((x) => <div key={x}><Typography.Text type="secondary">{x}</Typography.Text></div>)}{i.fields.map((f) => <div key={f.path}><Typography.Text type="secondary">{f.path.replace(/^data\./, '')}: </Typography.Text><Typography.Text delete>{word(f.from)}</Typography.Text> {word(f.to)}</div>)}</div>)}
+    {s.items.filter((i) => i.change !== 'unchanged').slice(0, 200).map((i) => <div key={i.key} className="ss-gap-bottom"><Tag tone={i.problems.length ? 'bad' : i.change === 'added' ? 'good' : 'info'}>{i.problems.length ? 'Cannot be installed' : i.change === 'added' ? 'Added' : 'Changed'}</Tag><strong>{i.label}</strong>{[...i.problems, ...i.warnings, ...i.mapping].map((x) => <div key={x}><Typography.Text type="secondary">{x}</Typography.Text></div>)}{i.fields.map((f) => <div key={f.path}><Typography.Text type="secondary">{f.path.replace(/^data\./, '')}: </Typography.Text><Typography.Text delete>{word(f.from)}</Typography.Text> {word(f.to)}</div>)}</div>)}
     {s.wouldRemove.length > 0 && <Typography.Text type="secondary">Only in this agency, stays: {s.wouldRemove.map((w) => w.label).join(', ')}</Typography.Text>}</> }))} />;
 }

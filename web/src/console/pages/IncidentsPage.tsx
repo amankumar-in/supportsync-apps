@@ -1,6 +1,5 @@
 // Incidents: opened, updated and resolved with what the agencies and the public were told. Precedent: Atlassian Statuspage.
-import { PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Col, Drawer, Form, Input, Modal, Radio, Row, Select, Space, Tag, Timeline, Typography } from 'antd';
+import { Alert, Button, Checkbox, Col, Drawer, Form, Input, Modal, Radio, Row, Select, Space, Timeline, Typography } from 'antd';
 import { useState } from 'react';
 import { formatDateTime } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
@@ -8,6 +7,9 @@ import { useConsole, useOperator } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { AlertRow } from './HealthPage';
+import { Page, Status as Tag } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
+import { toneOf } from '../../ui/tone';
 
 interface Incident { id: string; number: string; title: string; severity: number; state: string; component: string; everyone: boolean; names: string[]; public: boolean; owner: string | null; started_at: string; resolved_at: string | null; cause: string | null; follow_up: string | null; privacy_answer: string | null; privacy_by_name: string | null; updates: Array<{ at: string; by_name: string; state: string; text: string; told: number }> }
 interface Data { incidents: Incident[]; components: Record<string, string>; severities: Record<string, string>; states: Record<string, string>; agencies: Array<{ value: string; label: string }> }
@@ -16,13 +18,13 @@ const useIncidents = () => useConsole<Data>(['incidents'], '/api/console/inciden
 export function IncidentsPage() {
   const query = useIncidents(); const may = useOperator().data?.keys.includes('operations.manage') ?? false; const [open, setOpen] = useState<string | null>(null); const [make, setMake] = useState(false);
   return (
-    <div className="ss-page">
-      <PageHead title="Incidents" actions={<Space><Button href="/status" target="_blank">Status page</Button>{may && <Button type="primary" icon={<PlusOutlined />} onClick={() => setMake(true)}>New incident</Button>}</Space>} />
+    <Page>
+      <PageHead title="Incidents" actions={<Space><Button href="/status" target="_blank">Status page</Button>{may && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMake(true)}>New incident</Button>}</Space>} />
       <QueryState query={query}>{(d) => { const one = d.incidents.find((i) => i.id === open); return <>
-        <DataTable<Incident> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (i) => setOpen(i.id) }} dataSource={d.incidents} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No incidents' }} columns={[{ title: 'Incident', render: (_, i) => <><strong>{i.title}</strong><div><Typography.Text type="secondary">{i.number}</Typography.Text></div></> }, { title: 'Severity', render: (_, i) => <Tag color={COLOR[i.severity]}>{d.severities[i.severity]}</Tag> }, { title: 'State', render: (_, i) => d.states[i.state] }, { title: 'Part', render: (_, i) => d.components[i.component] }, { title: 'Agencies', render: (_, i) => (i.everyone ? 'All' : i.names.length > 2 ? `${i.names.length} agencies` : i.names.join(', ')) }, { title: 'Started', render: (_, i) => formatDateTime(i.started_at) }, { title: 'Resolved', render: (_, i) => formatDateTime(i.resolved_at) }, { title: 'Owner', dataIndex: 'owner' }]} />
+        <DataTable<Incident> rowKey="id" pagination={{ pageSize: 25, hideOnSinglePage: true }} opens={{ run: (i) => setOpen(i.id) }} dataSource={d.incidents} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No incidents' }} columns={[{ title: 'Incident', render: (_, i) => <><strong>{i.title}</strong><div><Typography.Text type="secondary">{i.number}</Typography.Text></div></> }, { title: 'Severity', render: (_, i) => <Tag tone={toneOf(COLOR[i.severity])}>{d.severities[i.severity]}</Tag> }, { title: 'State', render: (_, i) => d.states[i.state] }, { title: 'Part', render: (_, i) => d.components[i.component] }, { title: 'Agencies', render: (_, i) => (i.everyone ? 'All' : i.names.length > 2 ? `${i.names.length} agencies` : i.names.join(', ')) }, { title: 'Started', render: (_, i) => formatDateTime(i.started_at) }, { title: 'Resolved', render: (_, i) => formatDateTime(i.resolved_at) }, { title: 'Owner', dataIndex: 'owner' }]} />
         {one && <IncidentDrawer i={one} d={d} may={may} onClose={() => setOpen(null)} />}{make && <IncidentDialog onClose={() => setMake(false)} />}
       </>; }}</QueryState>
-    </div>
+    </Page>
   );
 }
 export function IncidentDialog({ alert, onClose }: { alert?: AlertRow; onClose: () => void }) {
@@ -38,7 +40,7 @@ function IncidentDrawer({ i, d, may, onClose }: { i: Incident; d: Data; may: boo
   const submit = async (v: Record<string, unknown>) => { if (await save(`/api/console/incidents/${i.id}/${ask === 'update' ? 'updates' : 'privacy'}`, 'POST', v, ask === 'update' ? 'Update added' : 'Answer recorded')) setAsk(null); };
   return (
     <Drawer open size={720} title={`${i.number} ${i.title}`} onClose={onClose} extra={may && !done && <Button type="primary" onClick={() => open('update')}>Add update</Button>}>
-      <Space wrap className="ss-gap-bottom"><Tag color={COLOR[i.severity]}>{d.severities[i.severity]}</Tag><Tag>{d.states[i.state]}</Tag><Typography.Text>{d.components[i.component]}, {i.everyone ? 'all agencies' : i.names.join(', ')}</Typography.Text>{i.public && <Tag>Public</Tag>}</Space>
+      <Space wrap className="ss-gap-bottom"><Tag tone={toneOf(COLOR[i.severity])}>{d.severities[i.severity]}</Tag><Tag tone="none">{d.states[i.state]}</Tag><Typography.Text>{d.components[i.component]}, {i.everyone ? 'all agencies' : i.names.join(', ')}</Typography.Text>{i.public && <Tag tone="none">Public</Tag>}</Space>
       {i.privacy_answer ? <Alert type={i.privacy_answer.startsWith('yes') ? 'error' : 'info'} showIcon className="ss-gap-bottom" title={`Personal information ${i.privacy_answer.startsWith('yes') ? 'affected' : 'not affected'}`} description={`${i.privacy_answer.replace(/^(yes|no): /, '')} (${i.privacy_by_name})`} /> : <Alert type="warning" showIcon className="ss-gap-bottom" title="Was personal information affected?" action={may && <Button size="small" onClick={() => open('privacy')}>Answer</Button>} />}
       {i.cause && <Typography.Paragraph><strong>Cause:</strong> {i.cause}</Typography.Paragraph>}{i.follow_up && <Typography.Paragraph><strong>Follow-up:</strong> {i.follow_up}</Typography.Paragraph>}
       <Timeline items={i.updates.map((u) => ({ content: <><strong>{d.states[u.state]}</strong> {u.text}<div><Typography.Text type="secondary">{formatDateTime(u.at)}, {u.by_name}{u.told > 0 && `, ${u.told} people told`}</Typography.Text></div></> }))} />
