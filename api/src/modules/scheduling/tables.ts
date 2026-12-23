@@ -1,13 +1,11 @@
-// Tables the scheduling module owns besides its record types. Created on first use, additive only.
+// Tables the scheduling module owns besides its record types. Created at start-up, additive only.
 import { now } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
+import { registerTables } from '../../platform/ddl.js';
 
-let ready: Promise<void> | null = null;
-
-export function ensureSchedulingTables(): Promise<void> {
-  ready ??= create().catch((error) => { ready = null; throw error; });
-  return ready;
-}
+// Made at start-up with all other tables (platform/ddl.ts). The running application may not make tables, so there is nothing left to do later.
+registerTables(create);
+export const ensureSchedulingTables = (): Promise<void> => Promise.resolve();
 
 async function create(): Promise<void> {
   // Calendars made with the old library colors move to the theme's muted hues (same order, so each keeps its place).
@@ -188,7 +186,7 @@ async function create(): Promise<void> {
     await query(`create index if not exists o_calendar_event_staff_idx on o_calendar_event (agency_id, staff_id, start_at) where deleted_at is null`);
     await query(`create index if not exists o_calendar_event_member_idx on o_calendar_event (agency_id, member_id, start_at) where deleted_at is null`);
     await query(`create index if not exists o_calendar_event_external_idx on o_calendar_event (agency_id, calendar_id, external_id) where external_id is not null`);
-  } else ready = null;
+  }
 }
 
 export interface OutboxInput {

@@ -13,7 +13,8 @@ import { createRecord, deleteRecord, updateRecord } from '../../../platform/engi
 import { ensurePersonalCalendar, neutralTitle, outsideDetailAllowed, publicBaseUrl, requireCalendar } from '../access.js';
 import { decryptSecret, encryptSecret, tokenKeyConfigured } from '../crypto.js';
 import { findOccurrence, TABLE, type EventRow } from '../events.js';
-import { ensureSchedulingTables } from '../tables.js';
+import '../tables.js';
+import { registerTables } from '../../../platform/ddl.js';
 import { fromLocal, isValidTimeZone, localDate, localKey, parseLocalKey, toLocal } from '../tz.js';
 import { audit } from '../../../platform/audit.js';
 import { notifyUsers } from '../notify.js';
@@ -56,8 +57,7 @@ function adapterFor(provider: string): CalendarAdapter {
   return adapter;
 }
 
-async function ensureLinkTable(): Promise<void> {
-  await ensureSchedulingTables();
+registerTables(async () => {
   await query(`create table if not exists calendar_sync_link (
     connection_id uuid not null references calendar_connection(id) on delete cascade,
     event_id uuid not null,
@@ -69,14 +69,13 @@ async function ensureLinkTable(): Promise<void> {
   await query(`create index if not exists calendar_sync_link_external_idx on calendar_sync_link (connection_id, external_id)`);
   // Which outside calendar the entry is in (empty means the connection's main one), and whether it waits for an answer.
   await query(`alter table calendar_sync_link add column if not exists external_calendar_id text, add column if not exists waiting boolean not null default false`);
-}
+});
 
 export function providers(ctx: Ctx): Array<{ provider: string; name: string; available: boolean; allowed: boolean }> {
   return Object.keys(PROVIDER_NAMES).map((provider) => ({ provider, name: providerName(provider), available: adapters[provider]!.configured() && tokenKeyConfigured(), allowed: providerAllowed(ctx.agency, ctx.role.key, provider as OutsideProvider) }));
 }
 
 export async function listConnections(ctx: Ctx) {
-  await ensureLinkTable();
   return (await query<ConnectionRow>(`select * from calendar_connection where agency_id = $1 and user_id = $2 order by created_at`, [ctx.agency.id, ctx.user.id])).map(connectionView);
 }
 
@@ -84,7 +83,6 @@ export async function listConnections(ctx: Ctx) {
 export async function startConnect(ctx: Ctx, provider: string, redirectUri: string): Promise<{ url: string; state: string }> {
   assertAllowed(ctx, provider);
   const adapter = adapterFor(provider);
-  await ensureLinkTable();
   const state = randomBytes(24).toString('base64url');
   await query(`delete from calendar_oauth_state where created_at < $1`, [new Date(now().getTime() - 3_600_000)]);
   await query(`insert into calendar_oauth_state (state, agency_id, user_id, provider, redirect_uri, created_at) values ($1,$2,$3,$4,$5,$6)`, [state, ctx.agency.id, ctx.user.id, provider, redirectUri, now()]);
@@ -93,7 +91,6 @@ export async function startConnect(ctx: Ctx, provider: string, redirectUri: stri
 
 /** Step 2: the provider sent the person back with a code. Stores the tokens (encrypted) and lists their calendars. */
 export async function finishConnect(ctx: Ctx, state: string, code: string) {
-  await ensureLinkTable();
   const [pending] = await query<{ provider: string; redirect_uri: string }>(`delete from calendar_oauth_state where state = $1 and agency_id = $2 and user_id = $3 returning provider, redirect_uri`, [state, ctx.agency.id, ctx.user.id]);
   if (!pending) throw badRequest('This connection attempt has expired. Start again.');
   const adapter = adapterFor(pending.provider);
@@ -105,7 +102,6 @@ export async function finishConnect(ctx: Ctx, state: string, code: string) {
 export async function connectCaldav(ctx: Ctx, account: CaldavAccount) {
   assertAllowed(ctx, 'caldav');
   adapterFor('caldav');
-  await ensureLinkTable();
   const { tokens, email } = await caldav.connect(account);
   return connectAccount(ctx, 'caldav', caldav, tokens, email);
 }
@@ -130,7 +126,6 @@ async function connectAccount(ctx: Ctx, provider: string, adapter: CalendarAdapt
 }
 
 async function ownConnection(ctx: Ctx, id: string): Promise<ConnectionRow> {
-  await ensureLinkTable();
   const [row] = await query<ConnectionRow>(`select * from calendar_connection where id = $1 and agency_id = $2 and user_id = $3`, [id, ctx.agency.id, ctx.user.id]);
   if (!row) throw notFound('Calendar connection');
   return row;
@@ -291,7 +286,6 @@ function userCtx(agency: AgencyRow, user: { id: string; name: string; email: str
 }
 
 export async function syncConnection(connection: ConnectionRow, adapter: CalendarAdapter = adapters[connection.provider]!): Promise<SyncResult> {
-  await ensureLinkTable();
   const result: SyncResult = { pulled: 0, pushed: 0, removed: 0, skipped: 0 };
   if (!connection.calendar_id || !connection.external_calendar_id) return result;
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [connection.agency_id]);
@@ -506,7 +500,6 @@ export async function syncNow(ctx: Ctx, id: string): Promise<SyncResult> {
 /** Called by the background job: every active connection that is due, where the agency still allows the provider. */
 export async function syncAll(use: Record<string, CalendarAdapter> = adapters): Promise<number> {
   if (!tokenKeyConfigured()) return 0;
-  await ensureLinkTable();
   const connections = await query<ConnectionRow & { settings: Record<string, unknown>; role_key: string | null }>(
     `select c.*, a.settings, r.key as role_key from calendar_connection c join agency a on a.id = c.agency_id and a.status <> 'suspended' join membership m on m.agency_id = c.agency_id and m.user_id = c.user_id and m.status = 'active' left join role r on r.id = m.role_id
       where c.status = 'active' and not c.needs_sign_in and c.calendar_id is not null and c.external_calendar_id is not null and (c.retry_at is null or c.retry_at <= $1)`, [now()]);
@@ -521,7 +514,6 @@ export async function syncAll(use: Record<string, CalendarAdapter> = adapters): 
 
 /** Every outside connection in the agency, for an administrator. No access details and no calendar contents. */
 export async function agencyConnections(ctx: Ctx) {
-  await ensureLinkTable();
   const rows = await query<ConnectionRow & { person: string }>(`select c.*, u.name as person from calendar_connection c join "user" u on u.id = c.user_id where c.agency_id = $1 order by u.name, c.created_at`, [ctx.agency.id]);
   return rows.map((c) => { const v = connectionView(c); return { id: v.id, person: c.person, provider_name: v.provider_name, account_email: v.account_email, direction: v.direction, push_details: v.push_details, state: v.state, last_synced_at: v.last_synced_at, connected_at: c.created_at }; });
 }

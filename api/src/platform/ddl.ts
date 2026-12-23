@@ -2,6 +2,8 @@
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
+import { protectTables } from '../db/isolation.js';
+import { asOwner } from '../db/scope.js';
 import { allObjects } from './registry.js';
 import type { FieldDef, ObjectDef } from './types.js';
 
@@ -39,7 +41,14 @@ export function registerDdl(...statements: string[]): void {
   extraDdl.push(...statements);
 }
 
-export async function syncObjectTables(): Promise<void> {
+const extraSteps: Array<() => Promise<void>> = [];
+/** The same for a module whose tables need more than a list of statements. Runs at start-up, after the statements. */
+export function registerTables(make: () => Promise<void>): void { extraSteps.push(make); }
+
+/** Makes what is missing with the account that owns the tables, then puts the agency rule on every new one (db/isolation.ts). */
+export const syncObjectTables = (): Promise<void> => asOwner(async () => { await makeTables(); await protectTables(); });
+
+async function makeTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
   await query(AGENCY_DAY_SQL);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
@@ -67,4 +76,5 @@ export async function syncObjectTables(): Promise<void> {
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
   }
   for (const statement of extraDdl) await query(statement);
+  for (const make of extraSteps) await make();
 }

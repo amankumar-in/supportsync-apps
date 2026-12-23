@@ -33,7 +33,6 @@ import { startSchedulingJobs } from '../modules/scheduling/jobs.js';
 import { agenda, csvList, daySheetCsv, findTime, freeBusy, getEvent, listEvents, memberAppointments, missingNotes, nextAvailable, parseRange, pendingRequests, searchEvents, trash } from '../modules/scheduling/queries.js';
 import { describeRRule, expand, parseRRule, RecurrenceError } from '../modules/scheduling/rrule.js';
 import { configureConnection, disconnect, externalCalendars, finishConnect, listConnections, providers, startConnect, syncNow } from '../modules/scheduling/sync/engine.js';
-import { ensureSchedulingTables } from '../modules/scheduling/tables.js';
 import { isValidTimeZone, toLocal, localDate, startOfDay } from '../modules/scheduling/tz.js';
 
 const scope = z.enum(['this', 'following', 'all']).optional();
@@ -102,9 +101,7 @@ function assertAvailabilityAccess(ctx: Ctx, staffId: string, write: boolean): vo
 }
 
 export async function calendarRoutes(app: FastifyInstance) {
-  void ensureSchedulingTables().catch(() => undefined);
   startSchedulingJobs(app.log);
-  app.addHook('onRequest', async (request) => { if (request.url.startsWith('/api/calendar') || request.url.startsWith('/api/public/')) await ensureSchedulingTables(); });
 
   // ===== Start-up data =====
   app.get('/api/calendar/bootstrap', async (request) => {

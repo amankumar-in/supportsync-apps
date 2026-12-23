@@ -3,6 +3,7 @@
 // Medi-Cal member can never be billed. Everything is marked ZZTEST. It does not switch member billing on.
 // Safe to run again: it adds nothing when the member exists. It touches the demonstration agency only.
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-member-billing-demo.ts   (node dist/scripts/seed-member-billing-demo.js in production)
+import '../db/as-script.js';
 import '../objects/index.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';

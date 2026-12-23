@@ -5,6 +5,7 @@
 // Everything is fictional and marked ZZTEST. CenCal's own demo contract is left unconfirmed on purpose.
 // Safe to run again: it stops if the fictional plan already exists.
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-billing-demo.ts   (node dist/scripts/seed-billing-demo.js in production)
+import '../db/as-script.js';
 import '../objects/index.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';

@@ -1,29 +1,68 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
-import { env } from '../env.js';
+import { SYSTEM_ROLE, appUrl } from './accounts.js';
+import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
+import { scopeNow, type Scope } from './scope.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
 pg.types.setTypeParser(1082, (value) => value);
 pg.types.setTypeParser(1700, (value) => Number(value));
 pg.types.setTypeParser(20, (value) => Number(value));
 
-export const pool = new pg.Pool({ connectionString: env.DATABASE_URL, max: 10 });
+/** The application account: it owns no table, and the database shows it only the agency that `query` names (db/isolation.ts). */
+export const pool = new pg.Pool({ connectionString: appUrl(), max: 10 });
+pool.on('connect', (client) => { client.query(`prepare ss_scope(text, text) as select set_config('role', $1, true), set_config('app.agency', $2, true)`).catch((error: unknown) => console.error('A database connection could not be prepared', error)); });
 
 export const db = drizzle(pool, { schema, casing: 'snake_case' });
 
 export type Database = typeof db;
 
 /** A rehearsal: everything inside it runs on one connection, sees its own changes, and is taken back at the end. */
-interface Rehearsal { client: Pick<pg.PoolClient, 'query'>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
+interface Rehearsal { client: Client; ask: (scope: Scope, text: string, params: unknown[]) => Promise<pg.QueryResult>; depth: number; /** False for work that is kept: see atOnce. */ trial: boolean }
 const rehearsal = new AsyncLocalStorage<Rehearsal>();
 export const rehearsing = () => rehearsal.getStore()?.trial === true;
 
+interface Wire { bind(m: { portal: string; statement: string; values: string[] }): void; execute(m: { portal: string; rows: number }): void }
+interface Parts { prepare(c: Wire): void; handleDataRow(m: unknown): void; handleCommandComplete(m: unknown, c: Wire): void }
+const Base = pg.Query as unknown as new (config: { text: string; values: unknown[]; queryMode: 'extended' }, done: (error: Error | null, result: pg.QueryResult) => void) => Parts;
+/** Names the agency and asks the question in one message. The database treats both as one transaction, so the name is gone with the answer and
+ *  can never stay on the connection for the next person, and nothing is added to the time on the way. */
+class ScopedQuery extends Base {
+  private named = false;
+  constructor(text: string, values: unknown[], private readonly scope: [role: string, agency: string], done: (error: Error | null, result: pg.QueryResult) => void) { super({ text, values, queryMode: 'extended' }, done); }
+  override prepare(c: Wire) { c.bind({ portal: '', statement: 'ss_scope', values: this.scope }); c.execute({ portal: '', rows: 0 }); super.prepare(c); }
+  // The first answer is the one to the naming.
+  override handleDataRow(m: unknown) { if (this.named) super.handleDataRow(m); }
+  override handleCommandComplete(m: unknown, c: Wire) { if (this.named) super.handleCommandComplete(m, c); else this.named = true; }
+}
+
+type Client = Pick<pg.PoolClient, 'query'>;
+function scoped(): Scope {
+  const scope = scopeNow();
+  if (!scope || (!scope.agency && !scope.way && !scope.owner)) throw new Error('This work names no agency, so the database would show it nothing. Use requireMember, inAgency or a named way (db/scope.ts).');
+  return scope;
+}
+/** One question on one connection, as the agency or the named way of the work that asks. */
+function ask(client: Client, scope: Scope, text: string, params: unknown[]): Promise<pg.QueryResult> {
+  const from = new Error();
+  return new Promise((resolve, reject) => {
+    client.query(new ScopedQuery(text, params, [scope.agency ? 'none' : SYSTEM_ROLE, scope.agency ?? ''], (error, result) => {
+      if (!error) return resolve(result);
+      error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
+    }) as unknown as pg.Submittable);
+  });
+}
+
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
-  const result = await (rehearsal.getStore()?.client ?? pool).query(text, params);
-  return result.rows as T[];
+  const scope = scoped(); const inside = rehearsal.getStore();
+  if (scope.owner) return (await ownerPool.query(text, params)).rows as T[];
+  if (inside) return (await inside.ask(scope, text, params)).rows as T[];
+  const client = await pool.connect(); const lost = () => undefined;
+  client.on('error', lost);
+  try { return (await ask(client, scope, text, params)).rows as T[]; } finally { client.off('error', lost); client.release(); }
 }
 
 export async function transaction<T>(run: (q: typeof query) => Promise<T>): Promise<T> {
@@ -32,7 +71,7 @@ export async function transaction<T>(run: (q: typeof query) => Promise<T>): Prom
   const client = await pool.connect();
   try {
     await client.query('begin');
-    const q = (async (text: string, params: unknown[] = []) => (await client.query(text, params)).rows) as typeof query;
+    const q = (async (text: string, params: unknown[] = []) => (await ask(client, scoped(), text, params)).rows) as typeof query;
     const result = await run(q);
     await client.query('commit');
     return result;
@@ -59,8 +98,9 @@ async function onOneConnection<T>(run: () => Promise<T>, trial: boolean): Promis
   const client = await pool.connect();
   // One connection answers one question at a time, so questions asked together wait for each other.
   let line: Promise<unknown> = Promise.resolve();
-  const inTurn = { query: (...args: [string, unknown[]?]) => { const next = line.then(() => client.query(...args)); line = next.catch(() => undefined); return next; } } as unknown as Rehearsal['client'];
-  try { await client.query('begin'); const result = await rehearsal.run({ client: inTurn, depth: 0, trial }, run); if (!trial) await client.query('commit'); return result; }
+  const turn = <R>(run: () => Promise<R>): Promise<R> => { const next = line.then(run); line = next.catch(() => undefined); return next; };
+  const inTurn = { query: (text: string) => turn(() => client.query(text)) } as unknown as Client;
+  try { await client.query('begin'); const result = await rehearsal.run({ client: inTurn, ask: (scope, text, params) => turn(() => ask(client, scope, text, params)), depth: 0, trial }, run); if (!trial) await client.query('commit'); return result; }
   finally { await client.query('rollback').catch(() => undefined); client.release(); }
 }
 /** One step of a rehearsal. Unless its result is worth keeping for the next steps it is taken back at once, which also frees the rows it locked. */

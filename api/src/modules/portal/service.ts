@@ -8,6 +8,7 @@ import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
 import { query } from '../../db/client.js';
+import { across, enterAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
@@ -136,6 +137,11 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  * sign-in on its own never opens member data through these routes.
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
+  const view = await across('member-website', () => viewOf(request));
+  enterAgency(view.agency.id);
+  return view;
+}
+async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
