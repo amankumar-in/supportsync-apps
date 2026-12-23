@@ -7,12 +7,15 @@ import { query } from '../db/client.js';
 import { assertCan, requireMember } from '../lib/context.js';
 import { getRecord } from '../platform/engine.js';
 import { collect, partnerFor, readiness, type EdiTransaction } from '../modules/edi/adapter.js';
+import { startCollecting } from '../modules/edi/collect-job.js';
 import { import834 } from '../modules/edi/enrollment834.js';
+import '../modules/integrations/service.js';
 
 const TRANSACTIONS: EdiTransaction[] = ['270', '276', '278', '837p', '837i', 'ack', '835', '834', 'mif', 'rtf'];
 const id = z.object({ id: z.string().uuid() });
 
 export async function ediRoutes(app: FastifyInstance) {
+  if (process.env.DISABLE_JOBS !== 'true' && process.env.NODE_ENV !== 'test') app.addHook('onReady', async () => startCollecting(app.log));
   /** Each payer's routes and what is still missing for each transaction. */
   app.get('/api/edi/partners', async (request) => {
     const ctx = await requireMember(request);

@@ -100,6 +100,19 @@ export async function saveSnapshot(ctx: Ctx, id: string, input: { grant: string;
   return { document_id: doc.id };
 }
 
+// ----- the whiteboard -----
+/** Files the drawing of this visit with the member, as a picture. */
+export async function saveWhiteboard(ctx: Ctx, id: string, image: Buffer): Promise<{ document_id: string }> {
+  const { visit } = await hostVisit(ctx, id); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to add to the chart.'); if (!visit.member_id) throw badRequest('This visit has no member.');
+  if (!visitSettings(ctx.agency).features.whiteboard) throw conflict('The whiteboard is turned off for this agency.');
+  if (image.length > 8 * MB) throw badRequest('The picture is larger than 8 MB.');
+  const day = dayIn(ctx.agency.timezone, now()); const name = `Whiteboard ${day}.png`; const { got, type } = await bytesOf(image, name); const kept = await keepBlob(ctx.agency.id, got, type.mime);
+  const doc = await createDocument(ctx, { name, mime: type.mime, sha256: kept.sha256, size: kept.size, memberId: visit.member_id, links: [{ object: 'calendar_event', recordId: visit.event_id }], documentDate: day, sensitive: (await sessionOf(visit)).tags.length > 0, description: 'Whiteboard from a video visit' });
+  await writeLog(visit, { kind: 'whiteboard_saved', label: ctx.user.name, userId: ctx.user.id, detail: { document: doc.id } });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'visit.whiteboard', object: 'member', recordId: visit.member_id, recordLabel: 'Whiteboard', summary: 'Whiteboard saved to documents', ip: ctx.ip, userAgent: ctx.userAgent });
+  return { document_id: doc.id };
+}
+
 // ----- something for the member to do, on their own screen -----
 /** What waits for this member and can be done without leaving the visit. */
 export async function memberTasks(ctx: Ctx, id: string) {

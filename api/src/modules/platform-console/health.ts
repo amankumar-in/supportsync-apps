@@ -9,6 +9,7 @@ import { now } from '../../lib/clock.js';
 import { env } from '../../env.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { failing, isRare, links, TOO_MANY } from '../integrations/links.js';
 import { consoleAudit, verifyConsoleAudit, type Operator } from './access.js';
 
 registerDdl(
@@ -46,17 +47,6 @@ const QUEUES: Array<{ key: string; name: string; late: number; sql: string }> = 
 ];
 interface QueueRow { key: string; name: string; agency_id: string; n: number; late: number; oldest: Date | null }
 export async function queues(): Promise<QueueRow[]> { const out: QueueRow[] = []; for (const q of QUEUES) for (const r of await query<Omit<QueueRow, 'key' | 'name'>>(q.sql, [minutes(q.late), now()])) out.push({ key: q.key, name: q.name, ...r }); return out; }
-/** Each kind of connection of an agency: the last time it worked, what failed in a day and what waits. */
-const LINKS: Array<{ key: string; name: string; sql: string }> = [
-  { key: 'email', name: 'Email', sql: `select agency_id, max(sent_at) as good, count(*) filter (where status = 'failed' and created_at > $1)::int as failed, count(*) filter (where status = 'queued')::int as waiting from outbox_message where channel = 'email' and created_at > $2 group by 1` },
-  { key: 'sms', name: 'Texting', sql: `select agency_id, max(sent_at) as good, count(*) filter (where status = 'failed' and created_at > $1)::int as failed, count(*) filter (where status = 'queued')::int as waiting from outbox_message where channel = 'sms' and created_at > $2 group by 1` },
-  { key: 'eligibility', name: 'Eligibility', sql: `select agency_id, max(run_at) filter (where status not in ('error', 'failed')) as good, count(*) filter (where status in ('error', 'failed') and created_at > $1)::int as failed, 0 as waiting from o_eligibility_check where deleted_at is null and created_at > $2 group by 1` },
-  { key: 'claims', name: 'Claims', sql: `select agency_id, max(sent_at) filter (where status in ('transmitted', 'received', 'accepted')) as good, count(*) filter (where status = 'rejected' and created_at > $1)::int as failed, count(*) filter (where status = 'transmitted' and ack_999_at is null)::int as waiting from o_claim_submission where deleted_at is null and created_at > $2 group by 1` },
-  { key: 'plan_files', name: 'Plan files', sql: `select agency_id, max(delivered_at) as good, count(*) filter (where status = 'rejected' and updated_at > $1)::int as failed, count(*) filter (where status in ('approved', 'generated'))::int as waiting from o_exchange_file where direction = 'outbound' and deleted_at is null and created_at > $2 group by 1` },
-  { key: 'calendars', name: 'Outside calendars', sql: `select agency_id, max(last_synced_at) as good, count(*) filter (where failures > 0 and updated_at > $1)::int as failed, count(*) filter (where needs_sign_in)::int as waiting from calendar_connection where $2::timestamptz is not null group by 1` },
-];
-export interface LinkRow { key: string; name: string; agency_id: string; good: Date | null; failed: number; waiting: number }
-export async function links(agencyId: string | null = null): Promise<LinkRow[]> { const out: LinkRow[] = []; for (const l of LINKS) for (const r of await query<Omit<LinkRow, 'key' | 'name'>>(l.sql, [minutes(24 * 60), minutes(90 * 24 * 60)])) if (!agencyId || r.agency_id === agencyId) out.push({ key: l.key, name: l.name, ...r }); return out; }
 
 // ---------- Checks that run once a day ----------
 
@@ -78,7 +68,7 @@ export async function checkFiles(): Promise<void> {
 /** What the public status page may say about one part. An alert about one agency's own connection is not the service's: it counts when it is about the whole platform or two agencies.
  *  "working" needs a measurement of its own in the time given; without one the page says that it was not checked. */
 export type Measured = 'working' | 'trouble' | 'unknown';
-const PART_ALERTS: Record<string, RegExp> = { app: /^(server_errors|browser_errors|queue:(reports|exports|imports|migrations))$/, member_website: /^server_errors$/, messages: /^(queue:messages|link:(email|sms))$/, connections: /^link:(eligibility|claims|plan_files)$/, files: /^check:files$/, assistant: /^link:assistant$/ };
+const PART_ALERTS: Record<string, RegExp> = { app: /^(server_errors|browser_errors|queue:(reports|exports|imports|migrations))$/, member_website: /^server_errors$/, messages: /^(queue:messages|link:(email|sms))$/, connections: /^link:(eligibility|claims|plan_files|partners)$/, files: /^check:files$/, assistant: /^link:assistant$/ };
 export async function measured(): Promise<Record<string, Measured>> {
   const open = await query<{ key: string; all: boolean; n: number }>(`select key, bool_or(agency_id is null) as all, count(distinct agency_id)::int as n from pc_alert where state <> 'closed' group by key`);
   const [t] = await query<{ alive: boolean; files: boolean; messages: boolean; connections: boolean; assistant: boolean }>(`select exists (select 1 from pc_beat where seen_at > $1) as alive, exists (select 1 from pc_check where name = 'files' and ok and at > $2) as files,
@@ -92,16 +82,18 @@ export async function measured(): Promise<Record<string, Measured>> {
 
 interface Found { key: string; agency: string | null; severity: 1 | 2 | 3; title: string; n: number }
 async function findings(): Promise<Found[]> {
-  const out: Found[] = []; for (const q of await queues()) if (q.late) out.push({ key: `queue:${q.key}`, agency: q.agency_id, severity: 2, title: `${q.name} are waiting too long`, n: q.late }); for (const l of await links()) { if (l.failed >= 5) out.push({ key: `link:${l.key}`, agency: l.agency_id, severity: 2, title: `${l.name}: failures in the last day`, n: l.failed }); }
+  const out: Found[] = []; for (const q of await queues()) if (q.late) out.push({ key: `queue:${q.key}`, agency: q.agency_id, severity: 2, title: `${q.name} are waiting too long`, n: q.late }); for (const l of await links()) { if (failing(l, isRare(l.key))) out.push({ key: `link:${l.key}`, agency: l.agency_id, severity: 2, title: `${l.name}: ${l.failed >= TOO_MANY ? 'failures in the last day' : 'the last try failed'}`, n: Math.max(1, l.failed) }); }
   for (const c of await query<{ name: string; agency_id: string | null; n: number | null; detail: string | null }>(`select name, agency_id, n, detail from pc_check where not ok`)) out.push({ key: `check:${c.name}`, agency: c.agency_id, severity: 1, title: { audit_chain: 'The console audit trail does not add up', signature_chain: 'Signature events do not add up', golive_chain: 'Go-live records do not add up', files: 'Files cannot be written and read back' }[c.name] ?? (c.name.startsWith('start:') ? `At the start of the server: ${c.detail}` : c.name), n: c.n ?? 1 });
   const [e] = await query<{ n: number }>(`select count(*)::int as n from pc_server_error where at > $1`, [minutes(15)]); if (e!.n >= 5) out.push({ key: 'server_errors', agency: null, severity: 1, title: 'Server errors in the last 15 minutes', n: e!.n }); const [c] = await query<{ n: number }>(`select count(*)::int as n from client_error where at > $1`, [minutes(60)]); if (c!.n >= 10) out.push({ key: 'browser_errors', agency: null, severity: 2, title: 'Screens that failed in the last hour', n: c!.n });
   const [old] = await query<{ at: Date | null }>(`select max(at) as at from pc_check where name = 'audit_chain'`); if (old?.at && old.at < minutes(36 * 60)) out.push({ key: 'daily_checks', agency: null, severity: 2, title: 'The daily checks did not run', n: 1 }); return out;
 }
 /** One open alert for one cause. It is told once, and closes when the cause is gone. */
 export async function evaluateAlerts(): Promise<{ opened: number; closed: number }> {
-  const found = await findings(); let opened = 0; const at = now(); for (const f of found) { const made = await query<{ fresh: boolean }>(`insert into pc_alert (key, agency_id, severity, title, n, first_at, last_at) values ($1,$2,$3,$4,$5,$6,$6) on conflict (key, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) where state <> 'closed' do update set n = excluded.n, last_at = excluded.last_at returning (xmax = 0) as fresh`, [f.key, f.agency, f.severity, f.title, f.n, at]); if (made[0]!.fresh) { opened++; if (f.severity === 1) await tellOperators(f.title); } }
+  const found = await findings(); let opened = 0; const at = now(); for (const f of found) { const made = await query<{ fresh: boolean }>(`insert into pc_alert (key, agency_id, severity, title, n, first_at, last_at) values ($1,$2,$3,$4,$5,$6,$6) on conflict (key, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) where state <> 'closed' do update set n = excluded.n, last_at = excluded.last_at returning (xmax = 0) as fresh`, [f.key, f.agency, f.severity, f.title, f.n, at]); if (made[0]!.fresh) { opened++; if (f.severity === 1) await tellOperators(f.title); if (f.agency && f.key.startsWith('link:')) await tellAgency(f.agency, f.key.slice(5)); } }
   const open = await query<{ id: string; key: string; agency_id: string | null }>(`select id, key, agency_id from pc_alert where state <> 'closed'`); let closed = 0; for (const a of open) if (!found.some((f) => f.key === a.key && f.agency === a.agency_id)) { await query(`update pc_alert set state = 'closed', closed_at = $2 where id = $1`, [a.id, at]); closed++; } return { opened, closed };
 }
+/** The agency's own administrators hear about their connection once, when the alert opens. */
+async function tellAgency(agencyId: string, key: string): Promise<void> { const { tellAdministrators } = await import('../integrations/service.js'); await tellAdministrators(agencyId, key); }
 async function tellOperators(title: string): Promise<void> { const [company] = await query<{ id: string }>(`select id from agency where settings->'platform'->>'company' = 'true' limit 1`); if (!company) return; const { queueOutbox } = await import('../scheduling/tables.js'); for (const p of await query<{ email: string }>(`select u.email from platform_admin a join "user" u on u.id = a.user_id left join pc_operator o on o.user_id = a.user_id where a.role = 'admin' or 'operations.manage' = any(coalesce(o.keys, '{}'))`)) await queueOutbox({ agencyId: company.id, channel: 'email', to: p.email, kind: 'operator_alert', meta: { staff: true }, at: now(), subject: `SupportSync alert: ${title}`, body: 'Open the console, System health, to see it.' }); }
 export async function workAlert(o: Operator, id: string, input: { do: 'acknowledge' | 'assign' | 'close'; assignee_id?: string | null }): Promise<void> {
   const [a] = await query<{ title: string; state: string }>(`select title, state from pc_alert where id = $1`, [id]); if (!a) throw notFound('Alert'); if (a.state === 'closed') throw badRequest('This alert is closed.'); if (input.do === 'assign' && !(await query(`select 1 from platform_admin where user_id = $1`, [input.assignee_id ?? ''])).length) throw badRequest('Choose an Operator.');

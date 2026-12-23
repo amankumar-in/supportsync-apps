@@ -96,7 +96,7 @@ describe.skipIf(!url)('video visits', () => {
     await expect(visits.staffSeat(ana, home.id)).rejects.toThrow(/no video room/);
     // What the staff screen shows about the member comes from the chart, and the link holds only a random value.
     const view = await visits.visitView(ana, first.id);
-    expect(view.member).toMatchObject({ name: 'Zztest Rivera', callbackPhone: '+18055550142' });
+    expect(view.member).toMatchObject({ name: 'Zztest Rivera', call: { phone: '+18055550142' } });
     expect(view.join.url).toMatch(/^https:\/\/app\.example\.test\/visit\/[A-Za-z0-9_-]{12,}$/);
     expect(view.join.url).not.toMatch(/rivera|zztest|check/i);
     expect(view.checks.consent).toMatchObject({ type: 'telehealth_video', onFile: null });
@@ -129,7 +129,7 @@ describe.skipIf(!url)('video visits', () => {
     const member = await connect(memberSeat.ticket);
     const hello = await member.until((m) => m.t === 'welcome');
     expect(hello).toMatchObject({ state: 'waiting', peers: [] });
-    expect(hello.waitingMessage).toMatch(/let you in shortly/);
+    expect(hello.waitingMessage).toMatch(/Thank you for joining/);
     // A second person waiting is never told about the first.
     const strangerSeat = await visits.publicJoin(room, { name: 'Somebody Else' });
     const stranger = await connect(strangerSeat.ticket);
