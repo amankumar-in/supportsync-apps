@@ -120,6 +120,16 @@ describe.skipIf(!url)('referral inbox', () => {
     expect((await intake.inbox(intakeUser, { view: 'decided' })).rows.map((x) => x.id)).toContain(r.id);
   });
 
+  it('asks the supervisor instead of opening ECM beside Complex Care Management', async () => {
+    const r = await hospitalReferral({ person_first_name: 'Cy', person_last_name: 'Zztestccm', person_phone: '8055550111', person_dob: '1970-01-01', person_cin: '95555556C', person_language: 'english', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550199' });
+    const ccm = await engine.createRecord(intakeUser, 'program', { name: 'ZZTEST Complex Care', type: 'ccm' }, { system: true });
+    await intake.linkMember(intakeUser, r.id, { create: true });
+    const member = String((await engine.getRecord(intakeUser, 'referral', r.id)).member_id);
+    await engine.createRecord(intakeUser, 'episode', { member_id: member, program_id: ccm.id, stage: 'enrolled', care_manager_id: supervisorId }, { system: true, incomplete: true });
+    await expect(intake.accept(intakeUser, r.id, { otherProgram: 'no' })).rejects.toThrow(/supervisor was asked/);
+    expect(await db.query(`select type from o_review_item where record_id = $1`, [r.id])).toHaveLength(1);
+  });
+
   it('asks who consents before a child’s referral becomes a case', async () => {
     const child = await hospitalReferral({ person_first_name: 'Ana', person_last_name: 'Zztestnino', person_dob: '2016-05-05', person_cin: '95555555C', person_language: 'spanish', referral_date: '2027-02-27', populations: ['homeless_adult'], member_aware: 'yes', referrer_phone: '8055550177', person_phone: '8055550178' });
     await expect(intake.accept(intakeUser, child.id, { otherProgram: 'no' })).rejects.toThrow(/guardian consent/);

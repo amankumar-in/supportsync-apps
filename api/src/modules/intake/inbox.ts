@@ -13,6 +13,8 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, ifMissing, logFailure } from '../../lib/errors.js';
+import { ECM_TYPES } from '../casework/program-rules.js';
+import { openReview } from '../clinical/common.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import { chosenMember } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -216,6 +218,14 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
     await linkMember(ctx, id, { create: true });
+  }
+  // ECM is never opened beside Complex Care Management: a supervisor gets the question instead (MEMB-135).
+  const memberId = String((await getRecord(ctx, 'referral', id)).member_id);
+  const [ccm] = await query<{ number: string; id: string }>(`select e.number, e.id from o_episode e join o_program p on p.id = e.program_id and p.agency_id = e.agency_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = 'ccm'
+    and exists (select 1 from o_program want where want.agency_id = e.agency_id and want.id = $3 and want.type = any($4::text[]))`, [ctx.agency.id, memberId, r.program_id ?? null, [...ECM_TYPES]]);
+  if (ccm) {
+    await openReview(ctx, { type: 'other', object: 'referral', record_id: id, member_id: memberId, episode_id: ccm.id, summary: `ECM asked for while Complex Care Management case ${ccm.number} is open. Decide which one the member stays in.` });
+    throw conflict(`The member has an open Complex Care Management case (${ccm.number}). Your supervisor was asked to decide; a member can’t be in both.`);
   }
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
   await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', input.eligibilityReason?.trim()].filter(Boolean).join(': ').slice(0, 250) });
