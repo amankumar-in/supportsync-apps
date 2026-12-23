@@ -23,7 +23,6 @@ import { audit } from '../platform/audit.js';
 import { tableOf } from '../platform/ddl.js';
 import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
-import { refreshResults, stageListProblem } from '../platform/stages.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
 // Loaded with the server, so its table is made at start.
