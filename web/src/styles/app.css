@@ -6,6 +6,7 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
+.ss-field-note { color: var(--ss-warn); font-weight: 600; }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
 .ss-tight { margin-bottom: 8px; }

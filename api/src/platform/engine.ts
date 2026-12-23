@@ -594,7 +594,8 @@ const patterns = {
   url: /^https?:\/\/[^\s]+$/i,
   state: /^[A-Z]{2}$/,
   zip: /^\d{5}(-?\d{4})?$/,
-  cin: /^\d{8}[A-Z]$/,
+  // A CIN of the wrong length is kept and warned about (lib/cin.ts), not refused.
+  cin: /^[A-Z0-9]{1,20}$/,
   mbi: /^[1-9][AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y][AC-HJKMNP-RT-Y0-9]\d[AC-HJKMNP-RT-Y]{2}\d{2}$/,
   icd10: /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/,
   hcpcs: /^[A-Z0-9]\d{3}[A-Z0-9]$/,
@@ -641,7 +642,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
         case 'ssn': value = value.replace(/\D/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
         case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
         case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
-        case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('enter a Medi-Cal CIN: 8 digits and a letter, for example 91234567A.'); break;
+        case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
         case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter a valid 11-character Medicare Beneficiary Identifier.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
         case 'state': value = value.toUpperCase(); if (!patterns.state.test(value)) return fail('enter a 2-letter state code.'); break;

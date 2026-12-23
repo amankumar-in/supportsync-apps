@@ -1,3 +1,4 @@
+import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
 import { ListNames } from './ListInput';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
@@ -61,6 +62,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       return compact ? <span className="ss-empty">…</span> : <pre className="ss-json">{JSON.stringify(value, null, 2)}</pre>;
     default:
       // A value the software set from a code (for example the author's role) is shown as words.
+      if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
       if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)+$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }

@@ -51,6 +51,16 @@ describe.skipIf(!url)('member record', () => {
     await expect(engine.updateRecord(admin, 'member', m.id, { date_of_death: '2027-02-20' })).rejects.toThrow('how the death was learned');
   });
 
+  it('keeps a CIN of the wrong length, and says so before an eligibility check', async () => {
+    const m = await engine.createRecord(admin, 'member', person({ last_name: 'Cin', cin: '9123 4567' }));
+    expect(m.cin).toBe('91234567');
+    await expect(engine.updateRecord(admin, 'member', m.id, { cin: '9123#567A' })).rejects.toThrow('letters and digits only');
+    const payer = await engine.createRecord(admin, 'payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' });
+    await engine.createRecord(admin, 'coverage', { member_id: m.id, payer_id: payer.id, effective_date: '2027-01-01' });
+    const { runCheck } = await import('../../src/modules/eligibility/service.js');
+    await expect(runCheck(admin, { memberId: m.id })).rejects.toThrow('has 8 characters. A CIN has 9');
+  });
+
   it('finds a person by a former name, and matches on it', async () => {
     const m = await engine.createRecord(admin, 'member', person({ last_name: 'Valdez', former_names: 'Zztest Marquez' }));
     const found = await engine.listRecords(admin, 'member', { q: 'Marquez' });

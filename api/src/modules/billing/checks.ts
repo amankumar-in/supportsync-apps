@@ -158,6 +158,8 @@ export interface LineFacts {
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
   workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null } | null;
+  /** Set when the claim would carry a member’s CIN that does not have the usual form. */
+  cinProblem?: string | null;
   /** Present only for a Medicare Part B charge. */
   medicare?: import('./medicare.js').MedicareFacts | null;
   /** Present only for a monthly CHI or PIN charge. */
@@ -178,7 +180,7 @@ export interface LineCheckResult {
   authCounted: boolean;
 }
 
-export const overridableCodes = [...REVIEWED, 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
+export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review'];
 
 export function checkLine(f: LineFacts): LineCheckResult {
   const out: Finding[] = [];
@@ -213,6 +215,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
     if (cs.variation === 'unconfirmed') add('plan_variation_unconfirmed', 'hold', 'plan_variation_unconfirmed', `${L.service_code} ${L.modifiers.join(' ')} is not a combination in the DHCS table. It can be billed only as one plan’s own variation, with that plan’s written confirmation on file. Record the plan and where its confirmation is kept under Service codes.`.replace('  ', ' '), 'Agency administrator');
     if (cs.variation === 'other_payer') add('plan_variation_other_payer', 'refuse', 'other', `${L.service_code} ${L.modifiers.join(' ')} is a variation confirmed for a different plan. Use the DHCS table’s code for this plan.`.replace('  ', ' '), 'Billing specialist');
   }
+  if (f.cinProblem) add('cin_format', 'hold', 'other', `${f.cinProblem} Check it against the member’s card and correct it on the member.`, 'Intake coordinator');
   const mc = f.medicare ?? null;
   if (mc) {
     if (mc.mbi === 'missing') add('mbi_missing', 'hold', 'medicare_id', 'The member’s Medicare coverage has no Medicare Beneficiary Identifier (MBI). Enter the 11-character MBI from the member’s Medicare card on the coverage.', 'Intake coordinator');
