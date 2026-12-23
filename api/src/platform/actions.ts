@@ -42,6 +42,8 @@ export async function runAction(ctx: Ctx, name: string, raw: unknown): Promise<u
   return action.run(ctx, action.input.parse(raw ?? {}));
 }
 
+export const actionEffect = (name: string): ActionEffect | null => actions.get(name)?.effect ?? null;
+
 export interface ActionInfo { name: string; title: string; description: string; effect: ActionEffect; input: unknown }
 /** The actions this person may run, each with its input as JSON schema. */
 export const actionsFor = (ctx: Ctx): ActionInfo[] => [...actions.values()].filter((a) => a.permission.every((p) => (a.duty ? mayStill(ctx, p) : ctx.can(p))))

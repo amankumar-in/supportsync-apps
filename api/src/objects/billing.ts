@@ -18,7 +18,7 @@ definePicklist('receipt_status', 'Receipt status', [o('open', 'Not issued', 'gol
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
 definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Canceled', 'default', true)], true);
 definePicklist('pay_status', 'Payment status', [o('pending', 'Pending member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
-definePicklist('pay_source', 'Source', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member portal'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
+definePicklist('pay_source', 'Source', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member website'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
 definePicklist('refund_status', 'Refund status', [o('requested', 'Pending approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
 definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
 definePicklist('billing_tx_status', 'Transaction status', [o('posted', 'Posted', 'green'), o('pending_approval', 'Pending approval', 'gold'), o('rejected', 'Not approved', 'default'), o('reversed', 'Reversed', 'default')], true);

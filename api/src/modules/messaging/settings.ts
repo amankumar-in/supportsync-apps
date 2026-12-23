@@ -1,4 +1,5 @@
 // The agency's own communication settings (kept in agency.settings.messaging) and each person's settings.
+import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -18,7 +19,7 @@ export interface MessagingSettings {
   /** Default first-reply target in minutes when a team inbox has none. No value is assumed. */
   responseTargetMinutes: number | null;
   helpPhone: string | null;
-  /** Where "You have a new secure message" links to. Empty until the member app exists. */
+  /** Where "You have a new secure message" links to: the agency's member website, unless the agency names another page. */
   secureLink: string | null;
   smsNumber: string | null;
   inboundEmail: string | null;
@@ -31,10 +32,10 @@ export const DEFAULT_SETTINGS: Omit<MessagingSettings, 'displayName'> = {
   responseTargetMinutes: null, helpPhone: null, secureLink: null, smsNumber: null, inboundEmail: null, autoCloseDays: null, defaultLanguage: 'english',
 };
 
-export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'>): MessagingSettings {
+export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'settings'> & { slug?: string }): MessagingSettings {
   const saved = ((agency.settings ?? {}) as Record<string, unknown>).messaging as Partial<MessagingSettings> | undefined;
   const merged = { ...DEFAULT_SETTINGS, displayName: agency.name, helpPhone: agency.phone ?? null, ...(saved ?? {}) };
-  return { ...merged, displayName: (merged.displayName || agency.name).trim() };
+  return { ...merged, secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
 }
 
 export async function saveMessagingSettings(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {

@@ -137,6 +137,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
+- The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
+  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. A demo's own staff still get their sign-in emails.
+- When no Operator can sign in, `OPERATOR_GRANT` in the server's configuration adds one with named permissions, once (`server-operator.ts`). Never write an Operator into the database.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
@@ -179,6 +182,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
+- **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
   What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
   agrees unless the agency turns on automatic posting. Payer money on no charge is a credit (`billing/payer-credit.ts`); every move is a ledger entry and a refund needs a second person. National coding edits are shared tables loaded by script; each payer says whether they apply.
@@ -193,6 +197,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
+- **One writer**: a draft document (note, care plan, form, plan form, case closing) is written by one window at a time (`clinical/pen.ts`; `useDocumentPen` and `DocumentPage` on the web). `registerPens` refuses
+  every change, signature and AI text from another window or person; a new kind of document is added to its lists. A hook that must cover all routes is registered in `app.ts`, not in one group of routes.
 - **Signed statements**: a reason that the record contradicts (all goals met while one is open) needs a written explanation (`contradictions` in `casework/closing.ts`). A contact that took place has its time (`signingProblems`).
   A score with nothing answered is no score, and a range is named only when open questions cannot change it; `openIsZero` is for a tool whose own rule counts them as 0.
 - **Secure messages** have one store, the Inbox (`o_conversation`, `msg_message` with channel `secure`). The member app reads and writes them through `messaging/member-app.ts`; a helper has their own. Whether a person can open one is `portal/reads-messages.ts`.
@@ -201,7 +207,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
-  its next version. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
+  its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
+  signed assessment or by a person. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
 - **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
@@ -256,6 +263,8 @@ Every consent goes through `modules/consents`: the form, its wording in each lan
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members
 (`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
+
+Every address of the member website that we send names the agency (`portal/links.ts`, `memberLink`), so that the pages before sign-in say whose it is.
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is

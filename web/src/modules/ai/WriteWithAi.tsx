@@ -1,6 +1,6 @@
 // "Write with AI" beside a long text field. The text lands in the field, with the person's own words one click away. The owner approved its picture.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Tooltip } from 'antd';
+import { App, Button, ConfigProvider, Tooltip } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { act } from '../cards/data';
 import { SuggestSteps } from './SuggestSteps';
@@ -23,7 +23,7 @@ type How = 'write' | 'shorter' | 'again';
 /** The label row with the button, the field, and the line under it once the AI wrote. */
 export function WriteWithAi({ place, recordId, memberId, field, name, value, onChange, label, children, around, goals, canStartEmpty, off, className }: Props) {
   const buttons = useAiButtons(); const { message } = App.useApp(); const [busy, setBusy] = useState<How | null>(null); const [wrote, setWrote] = useState<{ words: string; text: string } | null>(null); const [mine, setMine] = useState(false); const now = useRef(value); useEffect(() => { now.current = value; }, [value]);
-  const shown = buttons && !off && !isOwnWords(field, name); const words = value ?? '';
+  const { componentDisabled } = ConfigProvider.useConfig(); const shown = buttons && !off && !componentDisabled && !isOwnWords(field, name); const words = value ?? '';
   // A field for next steps takes a list: the AI proposes items there and the person keeps or removes each one.
   const steps = place === 'note' && Boolean(recordId) && /plan|next.?steps|follow.?up/i.test(`${field} ${name}`); const hasSource = steps && !off && (Object.entries(around?.() ?? {}).some(([k, v]) => k !== name && k !== field && v.trim() !== '') || (goals?.().length ?? 0) > 0);
   const run = async (how: How) => {

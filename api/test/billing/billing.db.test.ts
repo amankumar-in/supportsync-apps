@@ -1925,6 +1925,14 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(act(ctx, 'post_payment_batch', { batch_id: id })).rejects.toThrow('posted'); await expect(act(ctx, 'remove_batch_payment', { item_id: full.items[0].id })).rejects.toThrow('posted');
   });
 
+  it('counts the same open balances in the list, the aging report and days in A/R: only what a payer has', async () => {
+    await import('../../src/modules/billing/balances.js'); const reports = await import('../../src/modules/billing/reports.js'); const same = async () => { const list = await act(ctx, 'list_open_balances', { self_pay: false }); const aging = (await reports.arAging(ctx)).totals.total; const days = (await reports.daysInAr(ctx)).outstanding; expect(list.total).toBeCloseTo(aging, 2); expect(days).toBeCloseTo(aging, 2); return { list, total: aging as number }; };
+    const one = await sentClaim({ service_date: '2026-11-19' }); const before = await same(); expect(before.list.balances.some((b: any) => b.id === one.lineId)).toBe(true);
+    // Taken back to a draft, or turned back before processing: work for the biller, not money a payer has.
+    for (const [status, sent] of [['draft', null], ['approved', null], ['rejected', '2026-11-20']]) { await sql(`update o_claim set status = $2, submitted_at = $3 where id = $1`, [one.claimId, status, sent]); const now = await same(); expect(now.total, String(status)).toBeCloseTo(before.total - 75, 2); expect(now.list.balances.some((b: any) => b.id === one.lineId), String(status)).toBe(false); }
+    await sql(`update o_claim set status = 'submitted', submitted_at = '2026-11-20' where id = $1`, [one.claimId]); expect((await same()).total).toBeCloseTo(before.total, 2);
+  });
+
   it('writes off many balances with one reason, only after another person approves the set', async () => {
     await import('../../src/modules/billing/balances.js');
     const claimsMade = [await sentClaim({ service_date: '2026-11-21' }), await sentClaim({ service_date: '2026-11-22' })]; const ids = claimsMade.map((c) => c.lineId);
@@ -1954,7 +1962,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await act(ctx, 'close_billing_month', { period: '2026-09', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' })).rejects.toThrow('Close 2026-10 first');
     await act(ctx, 'close_billing_month', { period: '2026-10', accepted_exceptions: 'ZZTEST' }); await expect(act(approver, 'reopen_billing_month', { period: '2026-09', reason: 'Late payment' })).rejects.toThrow('latest closed'); await expect(act(ctx, 'reopen_billing_month', { period: '2026-10', reason: 'Late payment' })).rejects.toThrow('someone else');
     await act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'export_accounting', { period: '2026-12' })).rejects.toThrow('Close the month');
-    const totals = await act(ctx, 'export_accounting', { period: '2026-11' }); expect(totals.csv.split('\r\n')[0]).toContain('Outstanding'); expect(totals.csv).not.toMatch(/Zztest\d|Alma/);
+    const totals = await act(ctx, 'export_accounting', { period: '2026-11' }); expect(totals.csv.split('\r\n')[0]).toContain('Ledger balance'); expect(totals.csv).not.toMatch(/Zztest\d|Alma/);
     await expect(act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).rejects.toMatchObject({ fields: [{ path: 'format' }] });
     await act(ctx, 'save_accounting_accounts', { receivable: '1200', revenue: '4000', cash: '1000', contractual: '4100', write_off: '6100', other_adjustment: '4200' });
     const rows = (await act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).csv.split('\r\n').slice(1).map((l: string) => l.split(',')); const sum = (i: number) => rows.reduce((s: number, r: string[]) => s + Number(r[i] || 0), 0);

@@ -75,6 +75,12 @@ describe.skipIf(!url)('one member only', () => {
     const other = await act('propose_care_plan', { episode_id: a.episode, from: 'assessment', assessment_id: b.form }); expect(JSON.stringify(other.b)).not.toContain(b.mark); expect(other.s).toBe(400);
   });
 
+  it('never turns an unanswered area into “no need”, whoever starts the plan', async () => {
+    const p = await act('propose_care_plan', { episode_id: a.episode, from: 'assessment' }); expect(p.b.no_need.map((x: any) => x.domain)).not.toContain('oral_health');
+    const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const { runAction } = await import('../../src/platform/actions.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const ctx = (await ctxForUser(agencyId, ana))!;
+    await expect(asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => runAction(ctx, 'start_care_plan', { episode_id: a.episode, goals: [], no_need: ['oral_health'] }))).rejects.toThrow(/does not say that there is no need in: Oral health/);
+  });
+
   it('fills a form from the one member and refuses another member’s case', async () => {
     const forms = await import('../../src/modules/clinical/forms.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const ctx = (await ctxForUser(agencyId, ana))!; await forms.listForms(ctx);
     const own = await forms.startResponse(ctx, { formKey: 'phq9', memberId: a.member, episodeId: a.episode }); expect(JSON.stringify(own)).not.toContain(b.mark);

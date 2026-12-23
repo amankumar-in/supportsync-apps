@@ -1,5 +1,7 @@
 // Fax is an integration point: the product records faxes in the send ledger today, and can hand a
 // document to a fax service once one is connected. No fax service is connected in this build.
+import { beforeLeaving } from '../platform-console/outside.js';
+
 export interface FaxRequest { agencyId: string; to: string; fileName: string; data: Buffer; coverNote?: string }
 export interface FaxAdapter {
   name: string;
@@ -18,5 +20,6 @@ export const notConnectedFax: FaxAdapter = {
 };
 
 let adapter: FaxAdapter = notConnectedFax;
-export const setFaxAdapter = (next: FaxAdapter) => { adapter = next; };
+/** Whatever service is connected, the last check before a page leaves is here. */
+export const setFaxAdapter = (next: FaxAdapter) => { adapter = { ...next, status: () => next.status(), send: async (request) => { await beforeLeaving(request.agencyId, 'fax'); return next.send(request); } }; };
 export const faxAdapter = () => adapter;

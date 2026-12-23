@@ -31,6 +31,8 @@ export interface Ctx {
   can: (permission: string) => boolean;
   ip: string;
   userAgent: string;
+  /** Names the open browser window the request came from (clinical/pen.ts). */
+  window?: string;
 }
 
 /** What works outside the agency's access hours: reading the hours and giving the reason. */
@@ -100,6 +102,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
     can: (permission) => permissions.has(permission),
     ip: request.ip,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),
+    ...(typeof request.headers['x-window'] === 'string' ? { window: request.headers['x-window'].slice(0, 64) } : {}),
   };
 }
 

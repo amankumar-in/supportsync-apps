@@ -186,7 +186,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         <Form.Item name="no_show_message" label="No-show email"><Input.TextArea maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} placeholder="Not sent" /></Form.Item>
         <Space wrap>
           <Form.Item name="allow_reschedule" valuePropName="checked" noStyle><Checkbox>Allow rescheduling</Checkbox></Form.Item>
-          <Form.Item name="allow_cancel" valuePropName="checked" noStyle><Checkbox>Allow cancelling</Checkbox></Form.Item>
+          <Form.Item name="allow_cancel" valuePropName="checked" noStyle><Checkbox>Allow canceling</Checkbox></Form.Item>
           <Form.Item name="show_staff_names" valuePropName="checked" noStyle><Checkbox>Show staff names</Checkbox></Form.Item>
         </Space>
         {(languages ?? initial.languages).includes('es') && <BookingSpanish value={words} onChange={setSpanish} questions={qs} types={(boot?.appointment_types ?? []).filter((x) => typeIds?.includes(x.id))} />}
@@ -228,7 +228,7 @@ function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) 
       {error ? <Alert type="error" showIcon title={errorText(error)} /> : isPending ? <Skeleton active /> : (
         <>
           <div className="calf-stats">
-            {([['bookings', 'Booked'], ['waiting_for_approval', 'Pending'], ['completed', 'Completed'], ['no_show', 'No-shows'], ['cancelled', 'Cancelled'], ['rescheduled', 'Rescheduled']] as const).map(([k, l]) => <Card key={k} size="small" className="calf-stat"><Statistic title={l} value={data![k]} /></Card>)}
+            {([['bookings', 'Booked'], ['waiting_for_approval', 'Pending'], ['completed', 'Completed'], ['no_show', 'No-shows'], ['cancelled', 'Canceled'], ['rescheduled', 'Rescheduled']] as const).map(([k, l]) => <Card key={k} size="small" className="calf-stat"><Statistic title={l} value={data![k]} /></Card>)}
           </div>
           {(['by_type', 'by_staff'] as const).map((k) => <div key={k}><Typography.Title level={5}>{k === 'by_type' ? 'By appointment type' : 'By staff'}</Typography.Title><List size="small" dataSource={data![k]} locale={{ emptyText: 'No bookings yet' }} renderItem={(x) => <List.Item><span>{x.name}</span><span><strong>{x.bookings}</strong>{x.cancelled || x.no_show ? <Typography.Text type="secondary"> · {[x.cancelled ? `${x.cancelled} cancelled` : null, x.no_show ? `${x.no_show} no-show` : null].filter(Boolean).join(', ')}</Typography.Text> : null}</span></List.Item>} /></div>)}
           <Typography.Title level={5}>Busiest days</Typography.Title>

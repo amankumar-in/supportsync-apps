@@ -57,7 +57,7 @@ export interface ResponseRow extends RecordRow {
   completed_at: string | null; signed_at: string | null; signer_name: string | null; signer_credentials: string | null; review_status: string; review_comment: string | null;
   prior_response_id: string | null; is_reassessment: boolean | null; amendments: Array<{ at: string; by?: string; by_name?: string; reason: string; text: string }> | null;
   link_expires_at: string | null; link_used_at: string | null; sensitive: boolean | null; note_id: string | null;
-  override: Record<string, unknown> | null;
+  override: Record<string, unknown> | null; unanswered?: unknown;
 }
 export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
 export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow }

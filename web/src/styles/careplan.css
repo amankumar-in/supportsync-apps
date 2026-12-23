@@ -177,3 +177,7 @@
 .pl-about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--ss-16) var(--ss-32); margin: 0 0 var(--ss-24); }
 .pl-about dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .pl-about dd { margin: 0; color: var(--ss-ink); }
+
+/* The steps of a reworded goal, to be looked at once more. */
+.pl-steps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin: 0; }
+.pl-steps > :first-child { color: var(--ss-warn); }

@@ -378,7 +378,7 @@ function TimelineView({ timeline, object, recordId, available, picker }: { timel
       <StepDrawer stepId={openStep} onClose={() => setOpenStep(null)} actions={actions} canEdit={canEdit && active} definitions={timeline.labelDefinitions} />
       <StartWorkflow open={startOpen} available={available} recordId={recordId} onClose={() => setStartOpen(false)} />
       <Modal open={cancelOpen} title="Stop workflow?" okText="Stop workflow" okButtonProps={{ danger: true, disabled: cancelReason.trim().length < 3 }} onCancel={() => setCancelOpen(false)} onOk={() => void cancel()} destroyOnHidden>
-        <Typography.Paragraph>Open steps close and their tasks are cancelled. Completed work stays on the record.</Typography.Paragraph>
+        <Typography.Paragraph>Open steps close and their tasks are canceled. Completed work stays on the record.</Typography.Paragraph>
         <Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Reason" aria-label="Reason" />
       </Modal>
     </div>

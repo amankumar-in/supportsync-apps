@@ -54,7 +54,7 @@ describe.skipIf(!url)('compose a new message', () => {
     expect(options.map((o) => o.channel)).toEqual(expect.arrayContaining(['secure', 'sms', 'email']));
     const secure = options.find((o) => o.channel === 'secure')!;
     expect(secure.available).toBe(false);
-    expect(secure.reasons.join(' ')).toMatch(/app/i);
+    expect(secure.reasons.join(' ')).toMatch(/member website/);
     expect(await conversations()).toBe(0);
   });
 

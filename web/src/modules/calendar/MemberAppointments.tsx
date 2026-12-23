@@ -47,7 +47,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   return (
     <div className="cal-member-tab">
       <Space wrap className="cal-member-tab-head">
-        <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: data!.counts.no_show ? 'warn' : undefined }, { label: data!.counts.late_cancel ? `cancelled (${data!.counts.late_cancel} late)` : 'cancelled', value: data!.counts.cancelled }]} />
+        <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: data!.counts.no_show ? 'warn' : undefined }, { label: data!.counts.late_cancel ? `canceled (${data!.counts.late_cancel} late)` : 'cancelled', value: data!.counts.cancelled }]} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
         {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}

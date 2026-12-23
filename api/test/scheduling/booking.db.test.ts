@@ -54,7 +54,7 @@ describe.skipIf(!url)('booking and check-in', () => {
     const b = await booking(); const { bookingChoices, startBooking, bookAgain, setFavorite } = await import('../../src/modules/portal/self-booking.js');
     const other = (await make('appointment_type', { name: 'New person visit', default_duration: 30 })).id;
     const p = await page({ access: 'portal', appointment_type_ids: [typeId, other], member_rules: { appointment_type_ids: [typeId], min_notice_minutes: 1440 } });
-    await expect(b.publicPage(admin.agency.slug, String(p.slug))).rejects.toThrow('member app');
+    await expect(b.publicPage(admin.agency.slug, String(p.slug))).rejects.toThrow('member website');
     const who = await member('Alder'); const view = await viewOf(who);
     await setFavorite(view, ben.user.id, true);
     const choices = await bookingChoices(view); const mine = choices.pages.find((x) => x.page_id === p.id)!;

@@ -713,6 +713,18 @@ export interface FormEvaluation {
   complete: boolean;
 }
 
+/** Questions the person saw and left open, that the form does not insist on. Free text is left out: an empty "anything else" says nothing was added. */
+export interface OpenQuestion { field: string; label: string; section: string }
+const ASKED = new Set<FormFieldType>(['single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'date', 'number']);
+export function openQuestions(def: FormDefinition, evaluation: Pick<FormEvaluation, 'values' | 'visible' | 'required' | 'stop'>, lang: Lang = 'en'): OpenQuestion[] {
+  if (evaluation.stop) return [];
+  const noAnswer = (f: FormField) => { const v = evaluation.values[f.key]; return isEmpty(v) || (f.type === 'matrix' && typeof v === 'object' && v !== null && Object.values(v).every(isEmpty)); };
+  return def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.filter((f) => ASKED.has(f.type) && evaluation.visible[f.key] && !evaluation.required[f.key] && noAnswer(f)).map((f) => ({ field: f.key, label: tr(f.label, lang), section: tr(s.title ?? p.title ?? '', lang) }))));
+}
+/** Why an open question has no answer. */
+export interface Unanswered { field: string; state: 'declined' | 'not_asked'; reason?: string | null }
+export const unansweredWords = (u: Unanswered | undefined): string => (!u ? 'Not answered' : `${u.state === 'declined' ? 'Declined' : 'Not asked'}${u.reason ? `: ${u.reason}` : ''}`);
+
 export function evaluateForm(def: FormDefinition, input: Answers, context: EvalContext = {}): FormEvaluation {
   const lang = context.lang ?? 'en';
   const fields = allFields(def);
@@ -814,9 +826,12 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   // Required and validation. After a stop, only what was answered is checked: nothing more is required.
   const required: Record<string, boolean> = {};
   let answered = 0; let total = 0;
+  // The same question asked in several sections is named with its section, so that a message says which one is meant.
+  const seen = new Map<string, number>(); for (const f of fields) if (isInput(f)) { const l = tr(f.label, lang); seen.set(l, (seen.get(l) ?? 0) + 1); }
+  const sectionOf = new Map(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => [f.key, tr(s.title ?? p.title ?? '', lang)] as const))));
   for (const field of fields) {
     if (!isInput(field) || !visible[field.key]) continue;
-    const label = tr(field.label, lang).slice(0, 80) || field.key;
+    const own = tr(field.label, lang).slice(0, 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
     const value = effective[field.key];
     const must = !stop && (Boolean(field.required) || (field.requiredIf ? testCondition(field.requiredIf, scope) : false));
     required[field.key] = must;

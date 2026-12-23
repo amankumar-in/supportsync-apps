@@ -18,7 +18,7 @@ const see = (selector: string) => { const el = document.querySelector<HTMLElemen
 /** What is missing, as the way to where it is put right. */
 export function Fix({ words, view, onGo }: { words: string; view: PlanView; onGo?: () => void }) {
   if (/assessment/i.test(words)) return <Link to={`/o/member/${view.plan.member_id}?tab=chart-assessments`}>{words}</Link>;
-  const goal = view.goals.find((g) => words.startsWith(`“${g.goal.slice(0, 60)}”`)); const to = goal ? `[data-part="care_plan_goal:${goal.id}:goal"]` : /participation/i.test(words) ? '.is-participation' : /suggestion/i.test(words) ? '.dc-insertion, .dc-deletion' : /area/i.test(words) ? '.pl-missing' : '.pl-add.is-goal';
+  const goal = view.goals.find((g) => words.startsWith(`“${g.goal.slice(0, 60)}”`)); const to = goal && /another wording/.test(words) ? `[data-part="care_plan_goal:${goal.id}:goal"] ~ .is-steps` : goal ? `[data-part="care_plan_goal:${goal.id}:goal"]` : /participation/i.test(words) ? '.is-participation' : /suggestion/i.test(words) ? '.dc-insertion, .dc-deletion' : /area/i.test(words) ? '.pl-missing' : '.pl-add.is-goal';
   return <button type="button" className="pl-fix" onClick={() => { onGo?.(); setTimeout(() => see(to), onGo ? 350 : 0); }}>{words}</button>;
 }
 

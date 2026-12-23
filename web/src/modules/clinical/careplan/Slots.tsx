@@ -7,6 +7,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { quoted } from '../../../lib/quote';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
 import { Fold, Folds, Status, type Tone } from '../../../ui/Page';
@@ -18,7 +19,7 @@ import { isOpenGoal, OBJECTIVE_STATUS, overdue, responsibleText, saveRow, type A
 export interface PlanTools {
   view: PlanView; edit: boolean; /** Progress may be recorded although the words are locked. */ progress: boolean; proposals: Proposals; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
   goalForm: (goal?: GoalRow) => void; actionForm: (action?: ActionRow, goalId?: string) => void; record: (goal: GoalRow) => void; refer: (goal: GoalRow) => void; add: (kind: 'objective' | 'action', goalId: string) => void; drop: (id: string) => void;
-  move: (goal: GoalRow, by: -1 | 1) => void; remove: (what: { goal: GoalRow } | { action: ActionRow } | { goal: GoalRow; objective: number }) => void; task: (action: ActionRow) => void; library: () => void;
+  /** Objectives and actions made for an earlier wording of the goal. */ steps: (goal: GoalRow) => void; move: (goal: GoalRow, by: -1 | 1) => void; remove: (what: { goal: GoalRow } | { action: ActionRow } | { goal: GoalRow; objective: number }) => void; task: (action: ActionRow) => void; library: () => void;
 }
 export const PlanToolsContext = createContext<PlanTools | null>(null);
 const useTools = () => useContext(PlanToolsContext)!;
@@ -54,7 +55,7 @@ function GoalLine({ goal }: { goal: GoalRow }) {
         ...(t.progress ? [{ key: 'p', label: 'Record progress', onClick: () => t.record(goal) }] : []), ...(can('referral_out.create') && open ? [{ key: 'r', label: 'Refer out', onClick: () => t.refer(goal) }] : []),
         ...(t.edit ? [{ key: 'e', label: 'Edit all details', onClick: () => t.goalForm(goal) }, { key: 'pr', label: 'Priority', children: list('priority', (priority) => set({ priority })) }, { key: 'u', label: 'Move up', disabled: index === 0, onClick: () => t.move(goal, -1) }, { key: 'd', label: 'Move down', disabled: index === t.view.goals.length - 1, onClick: () => t.move(goal, 1) }, { type: 'divider' as const }, { key: 'x', label: 'Remove goal', danger: true, onClick: () => t.remove({ goal }) }] : []),
       ]} />
-      {goal.member_words && <blockquote className="pl-words">“{goal.member_words}”</blockquote>}
+      {goal.member_words && <blockquote className="pl-words">{quoted(goal.member_words)}</blockquote>}
     </div>
   );
 }
@@ -113,6 +114,7 @@ function SlotBody({ kind, id }: { kind: string; id: string }): ReactNode {
     case 'noGoals': return <p className="pl-none">No goals yet</p>;
     case 'noRows': return <p className="pl-none">No actions for this goal</p>;
     case 'goal': return goal ? <GoalLine goal={goal} /> : null;
+    case 'steps': return goal ? <p className="pl-steps"><Icon name="warning" /><span>The objectives and actions were made for “{goal.steps_for}”</span><Button size="small" onClick={() => t.steps(goal)}>Review them</Button></p> : null;
     case 'objective': return <ObjectiveLine id={id} />;
     case 'head': return <div className="pl-cells is-head" aria-hidden><span className="pl-cell is-action">Action</span><span className="pl-cell">Who</span><span className="pl-cell">By</span><span className="pl-cell">Status</span></div>;
     case 'row': { const a = t.view.goals.flatMap((g) => g.interventions).find((x) => x.id === id); return a ? <ActionCells action={a} /> : null; }

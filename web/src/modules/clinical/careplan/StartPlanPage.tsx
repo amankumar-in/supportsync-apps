@@ -16,6 +16,7 @@ import { errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { MemberFacts } from '../../members/Head';
 import { LoadError, MemberLink, usePickLabel } from '../shared';
 import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
+import { GoalSteps } from './GoalSteps';
 import { queryRows } from './data';
 import '../../../styles/ai.css';
 import '../../../styles/careplan.css';
@@ -23,7 +24,7 @@ import { Head, Nothing, Page } from '../../../ui/Page';
 
 type From = 'assessment' | 'template' | 'ai' | 'blank';
 interface Source { kind: string; label: string; quote?: string | null; path?: string | null }
-type Proposed = GoalDraft & { key: string; sources: Source[] };
+type Proposed = GoalDraft & { key: string; sources: Source[]; /** The wording its steps were made for, once it was reworded. */ steps_for?: string | null };
 interface Proposal { from: From; made_from: string; goals: Proposed[]; no_need: Array<{ domain: string; label: string; source: string }>; ask: Array<{ domain: string; label: string }> }
 export interface PlanSet extends RecordRow { name: string; version: number; status: string; program_type: string | null; population: string | null; condition: string | null; summary: string | null; source: string | null; goals: GoalDraft[]; consider: string[] | null; reviewed_by_name: string | null; reviewed_on: string | null; published_on: string | null; retired_on: string | null; lineage_id: string; change_note: string | null; library_key: string | null }
 
@@ -46,11 +47,15 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
     try { if (from === 'blank') await make([], [], null); else show(await act<Proposal>('propose_care_plan', { episode_id: episode.id, from, assessment_id: v.assessment_id ?? null, template_id: from === 'template' ? v.template_id : null })); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const make = async (list: Proposed[], noNeed: string[], started: string | null) => {
-    const v = form.getFieldsValue(true); const r = await act<{ care_plan_id: string }>('start_care_plan', { episode_id: episode.id, care_plan_id: planId, assessment_id: v.assessment_id ?? null, start_date: v.start_date || null, review_cycle_months: v.review_cycle_months ?? null, started_from: started, goals: list.map(({ key: _k, sources: _s, ...g }) => cleanGoal(g)), no_need: noNeed });
+    const v = form.getFieldsValue(true); const r = await act<{ care_plan_id: string }>('start_care_plan', { episode_id: episode.id, care_plan_id: planId, assessment_id: v.assessment_id ?? null, start_date: v.start_date || null, review_cycle_months: v.review_cycle_months ?? null, started_from: started, goals: list.map((g) => ({ ...cleanGoal(g), steps_for: g.steps_for ?? null })), no_need: noNeed });
     refresh(); void message.success(planId ? 'Goals added' : 'Draft care plan created'); navigate(`/care-plans/${r.care_plan_id}`, { replace: true });
   };
   const finish = async () => { setBusy(true); setError(null); try { await make(goals.filter((g) => keep.includes(g.key)), proposal!.no_need.map((n) => n.domain), proposal!.made_from); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
-  const open = (g: Proposed) => { edit.resetFields(); edit.setFieldsValue(g); setEditing(g); }; const saveEdit = async () => { const v = await edit.validateFields().catch(() => null); if (!v || !editing) return; setGoals(goals.map((g) => (g.key === editing.key ? { ...g, ...cleanGoal(v) } : g))); setEditing(null); };
+  const open = (g: Proposed) => { edit.resetFields(); edit.setFieldsValue(g); setEditing(g); }; const saveEdit = async () => { const v = await edit.validateFields().catch(() => null); if (!v || !editing) return;
+    // Reworded, with the steps as they were: they are offered again for the new wording.
+    const now = cleanGoal(v); const was = cleanGoal(editing); const steps = (g: GoalDraft) => JSON.stringify([g.objectives, g.interventions]); const reworded = now.text !== was.text && steps(now) === steps(was) && now.objectives.length + now.interventions.length > 0;
+    const next: Proposed = { ...editing, ...now, steps_for: reworded ? editing.steps_for ?? was.text : steps(now) === steps(was) ? editing.steps_for : null }; setGoals(goals.map((g) => (g.key === editing.key ? next : g))); setEditing(null); if (reworded) setStepping(next);
+  }; const [stepping, setStepping] = useState<Proposed | null>(null);
   const covered = new Set([...goals.filter((g) => keep.includes(g.key)).map((g) => g.domain), ...(proposal?.no_need ?? []).map((n) => n.domain)]); const areas = proposal ? [...proposal.ask, ...proposal.goals.map((g) => ({ domain: g.domain, label: label('care_domain', g.domain) }))].filter((a, i, all) => all.findIndex((x) => x.domain === a.domain) === i && !covered.has(a.domain)) : [];
   const name = String((episode._labels as Record<string, string> | undefined)?.member_id ?? 'Member');
   return (
@@ -79,12 +84,14 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
               {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
               <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'action' : 'actions'}` : ''].filter(Boolean).join(', ')}</p>
               {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}</p>)}</div>
-            <Button size="small" onClick={() => open(g)}>Edit</Button>
+            <div className="cl-row">{g.steps_for && <Button size="small" onClick={() => setStepping(g)}>Review steps</Button>}<Button size="small" onClick={() => open(g)}>Edit</Button></div>
           </li>))}</ul>
         {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}
         {areas.length > 0 && <><Typography.Title level={5} className="clp-form-title">Still to ask about</Typography.Title><Typography.Paragraph>{areas.map((a) => a.label).join(', ')}</Typography.Paragraph></>}
       </div>}
       <Drawer open={Boolean(editing)} onClose={() => setEditing(null)} size={640} title="Edit goal" footer={<div className="clp-drawer-foot"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" onClick={() => void saveEdit()}>Done</Button></div>}><Form form={edit} layout="vertical" requiredMark="optional"><GoalFields kind="goal" /></Form></Drawer>
+      {stepping && <GoalSteps episodeId={String(episode.id)} goal={stepping} objectives={stepping.objectives} interventions={stepping.interventions} madeFor={stepping.steps_for} onClose={() => setStepping(null)}
+        onSave={(s) => setGoals((all) => all.map((g) => (g.key === stepping.key ? { ...g, objectives: s.objectives.map((o) => ({ text: o.text, days: o.days ?? null })), interventions: s.interventions.map((a) => ({ description: a.description, responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), steps_for: null } : g)))} />}
     </Page>
   );
 }

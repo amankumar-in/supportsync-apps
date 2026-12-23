@@ -39,8 +39,8 @@ export async function saveProfile(view: View, input: ProfileInput) {
     const had = key === 'phone' ? (before.phone ?? '').replace(/\D/g, '').slice(-10) || null : before[key];
     if (value !== had) { patch[key] = value; changed.add(FIELD_NAMES[key]); }
   }
-  const ctx = portalCtx(view.agency, 'Member (member app)', view.ip, view.member.care_manager_id);
-  const reason = 'Changed by the member in the member app';
+  const ctx = portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id);
+  const reason = 'Changed by the member in the member website';
   let person: EmergencyContact | null = null;
   if (input.emergency) {
     const e = input.emergency; const first = tidy(e.first_name); const last = tidy(e.last_name);
@@ -62,7 +62,7 @@ export async function saveProfile(view: View, input: ProfileInput) {
   }
   if (changed.size) {
     const what = [...changed].join(', ');
-    await followUp(view, 'Check the details the member changed', `Changed in the member app: ${what}. The record already shows the new details. Check whether the health plan needs them.`, 'follow_up', `profile_change:${view.member.id}:${view.today}:${what}`);
+    await followUp(view, 'Check the details the member changed', `Changed in the member website: ${what}. The record already shows the new details. Check whether the health plan needs them.`, 'follow_up', `profile_change:${view.member.id}:${view.today}:${what}`);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'profile_changed', detail: { fields: [...changed] } });
   }
   return getProfile({ ...view, member: (await loadMember(view.agency.id, view.member.id))! });

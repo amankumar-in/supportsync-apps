@@ -7,6 +7,7 @@
 //   - manual    A person uploads the file on the payer's portal and records it.
 // Envelope IDs (ISA06/ISA08/GS02/GS03, qualifiers, ISA15) come from the connection. Nothing leaves without a person
 // asking for it, and every file is kept with its SHA-256 so the same file is never sent twice.
+import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -117,6 +118,7 @@ async function sendCore(p: Partner, x12: string, transaction: EdiTransaction): P
   const payloadType = transaction === '270' ? 'X12_270_Request_005010X279A1' : transaction === '276' ? 'X12_276_Request_005010X212' : transaction === '278' ? 'X12_278_Request_005010X217E1_2' : 'X12_005010_Request_Batch_Submission';
   const payloadId = createHash('sha256').update(x12).digest('hex').slice(0, 32);
   const envelope = buildCoreEnvelope({ x12, payloadId, at: now(), senderId: p.envelope.senderId, receiverId: p.envelope.receiverId, username: creds.username, password: creds.password, payloadType });
+  await beforeLeaving(String(p.connection.agency_id), transaction === '270' ? 'eligibility' : 'claims');
   try {
     const response = await fetch(String(p.connection.endpoint_url), { method: 'POST', headers: { 'Content-Type': 'application/soap+xml; charset=utf-8' }, body: envelope, signal: AbortSignal.timeout(60_000) });
     const reply = readCoreEnvelope(await response.text());

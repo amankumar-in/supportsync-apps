@@ -1,6 +1,7 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
 import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
@@ -62,7 +63,7 @@ export async function portalRoutes(app: FastifyInstance) {
     setTimeout(tick, 60_000).unref();
   });
   // ----- Before sign-in: whose website this is -----
-  app.get<{ Querystring: { agency?: string } }>('/api/portal/face', async (request) => portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null));
+  app.get<{ Querystring: { agency?: string } }>('/api/portal/face', async (request) => { limitTries(request, 'portal-face', 30); return portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null); });
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,

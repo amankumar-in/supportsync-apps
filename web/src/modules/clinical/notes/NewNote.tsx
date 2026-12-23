@@ -106,7 +106,7 @@ export function NewNote() {
               <div className="cln-field">
                 <span className="cln-field-label" id="cln-new-outcome-l">Encounter status</span>
                 <Radio.Group aria-labelledby="cln-new-outcome-l" className="cl-choices cl-form-touch" value={outcome} onChange={(e) => setOutcome(e.target.value)}>
-                  {[['completed', 'Completed'], ['attempted', 'Attempted'], ['no_show', 'No-show'], ['cancelled', 'Cancelled']].map(([value, label]) => <Radio key={value} value={value} className="cl-choice">{label}</Radio>)}
+                  {[['completed', 'Completed'], ['attempted', 'Attempted'], ['no_show', 'No-show'], ['cancelled', 'Canceled']].map(([value, label]) => <Radio key={value} value={value} className="cl-choice">{label}</Radio>)}
                 </Radio.Group>
               </div>
               <Field label="Narrative" id="cln-new-text"><Input.TextArea id="cln-new-text" autoSize={{ minRows: 3, maxRows: 10 }} value={text} onChange={(e) => setText(e.target.value)}  /></Field>

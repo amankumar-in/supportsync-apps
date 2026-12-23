@@ -571,7 +571,7 @@ function MemberContext({ memberId, eventId, day }: { memberId: string; eventId?:
       <Collapse ghost size="small" className="cal-editor-collapse" items={[
         { key: 'u', label: `Upcoming (${data.upcoming.filter((e) => e.id !== eventId).length})`, children: data.upcoming.length ? <ul className="cal-editor-warnlist">{data.upcoming.filter((e) => e.id !== eventId).slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
         { key: 'n', label: `No-shows (${data.counts.no_show})`, children: missed.length ? <ul className="cal-editor-warnlist">{missed.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
-        { key: 'c', label: `Cancelled (${data.counts.cancelled}${data.counts.late_cancel ? `, ${data.counts.late_cancel} late` : ''})`, children: cancelled.length ? <ul className="cal-editor-warnlist">{cancelled.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
+        { key: 'c', label: `Canceled (${data.counts.cancelled}${data.counts.late_cancel ? `, ${data.counts.late_cancel} late` : ''})`, children: cancelled.length ? <ul className="cal-editor-warnlist">{cancelled.slice(0, 10).map(line)}</ul> : <Typography.Text type="secondary">None</Typography.Text> },
       ]} />
     </div>
   );

@@ -14,7 +14,7 @@ import { LANGUAGE_NAMES, type Lang } from './strings';
 export function Frame({ title, intro, children, agency }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null }) {
   const { lang, setLang, t } = usePortal(); const hint = agencyHint.get();
   const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency;
-  useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(agency?.slug); }, [agency?.slug]);
+  useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
     <div className="pt-gate">
       <header className="pt-head"><div className="pt-head-in"><div className="pt-face">{face?.logo && <img src={face.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{face?.name ?? (asked.isLoading ? '' : t.appName)}</strong></div></div><Button danger type="primary" onClick={() => leaveQuickly(face?.quick_exit_url)}>{t.quickExit}</Button></div></header>
@@ -32,9 +32,9 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
 /** Asking for a link to choose a new password. The answer is the same whether or not the address is known. */
 export function ForgotPage() {
   const { t } = usePortal(); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const submit = async (v: { email: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/request-password-reset', { json: { email: v.email.trim().toLowerCase(), redirectTo: `${window.location.origin}/my/new-password` } }); setSent(true); } catch (e) { setProblem((e as PortalError).status === 0 ? t.offline : (e as PortalError).status === 429 ? t.waitMinute : t.problem); } finally { setBusy(false); } };
+  const submit = async (v: { email: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/request-password-reset', { json: { email: v.email.trim().toLowerCase(), redirectTo: `${window.location.origin}/my/new-password${agencyHint.get() ? `?agency=${encodeURIComponent(agencyHint.get()!)}` : ''}` } }); setSent(true); } catch (e) { setProblem((e as PortalError).status === 0 ? t.offline : (e as PortalError).status === 429 ? t.waitMinute : t.problem); } finally { setBusy(false); } };
   return (
-    <Frame title={t.resetTitle}>
+    <Frame title={t.forgot}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       {sent ? <Alert type="success" showIcon title={t.resetSent} /> : <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { email: string })}><Form.Item name="email" label={t.email} rules={[{ required: true, type: 'email', message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.resetSend}</Button></Form>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.backToSignIn}</Link></Typography.Paragraph>

@@ -11,14 +11,15 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
-  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, missingTranslations, pendingWording, planWriteback, resolvePrefill, tr,
-  type Answers, type FormDefinition, type FormEvaluation, type Lang,
+  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, missingTranslations, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
 } from './forms-eval.js';
+import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
-import { noteTemplates, standardAssessments } from './standard-forms.js';
+import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard-forms.js';
 import { assertMaySee, closeReview, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 
@@ -49,8 +50,20 @@ export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ crea
     if (!pending) await publishVersion(ctx, record, def, 'Standard form as shipped');
     created.push(def.key);
   }
+  await newEditions(ctx);
   seeded.add(ctx.agency.id);
   return { created };
+}
+
+/** A standard form that the agency never changed gets the next edition as a new version. Forms being filled keep theirs. One the agency changed stays as it is. */
+async function newEditions(ctx: Ctx): Promise<void> {
+  for (const [key, earlier] of Object.entries(EARLIER_EDITIONS)) {
+    const def = standardForms.find((f) => f.definition.key === key)!.definition;
+    const [form] = await query<RecordRow & { checksum: string | null }>(`select f.*, (select v.checksum from o_form_version v where v.form_id = f.id and v.version = f.published_version and v.deleted_at is null limit 1) as checksum from o_form_definition f where f.agency_id = $1 and f.key = $2 and f.standard and f.status = 'published' and f.deleted_at is null`, [ctx.agency.id, key]);
+    if (!form || !form.checksum || !earlier.includes(form.checksum) || hashOf(form.draft) !== form.checksum) continue;
+    const problems = checkDefinition(def); if (problems.length) throw new Error(`Standard form ${key} is not valid: ${problems.join(' ')}`);
+    await sysUpdate(ctx, 'form_definition', form.id, { draft: def, source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null }); await publishVersion(ctx, form, def, 'New edition of the standard form');
+  }
 }
 
 async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, changeNote: string | null): Promise<RecordRow> {
@@ -367,13 +380,23 @@ function assertComplete(evaluation: FormEvaluation) {
   throw error;
 }
 
-export async function completeResponse(ctx: Ctx, id: string, answers?: Answers) {
+/** An assessment that staff fill in leaves no question open without a word: the ones the form insists on are answered, every other one was declined or not asked, with the reason. */
+function unansweredOf(response: RecordRow, def: FormDefinition, evaluation: FormEvaluation, given: Unanswered[]): Unanswered[] | null {
+  if (response.category !== 'assessment' || response.fill_source === 'member') return null;
+  const open = openQuestions(def, evaluation); const said = new Map(given.map((u) => [u.field, u])); const silent = open.filter((q) => !said.has(q.field)); const named = (q: OpenQuestion) => (open.filter((x) => x.label === q.label).length > 1 && q.section ? `${q.section}, ${q.label}` : q.label);
+  if (silent.length) { const e = badRequest(`${silent.length === 1 ? 'One question has' : `${count(silent.length, 'question')} have`} no answer: ${silent.slice(0, 5).map(named).join('; ')}${silent.length > 5 ? ' and more' : ''}. Answer ${silent.length === 1 ? 'it' : 'them'}, or record that the member declined or was not asked.`); (e as HttpError & { fields?: unknown }).fields = silent.map((q) => ({ path: q.field, message: 'No answer.' })); throw e; }
+  const list = open.map((q) => ({ field: q.field, state: said.get(q.field)!.state, reason: said.get(q.field)!.reason?.trim() || null })); if (list.some((u) => u.state === 'not_asked' && !u.reason)) throw badRequest('Give the reason why questions were not asked.');
+  return list;
+}
+
+export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = []) {
   assertCan(ctx, 'form_response.edit');
   if (answers) await saveResponse(ctx, id, answers);
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
+  const open = unansweredOf(response, def, evaluation, unanswered);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
   const writeback = await applyWriteback(ctx, response, def, evaluation, verified);
@@ -381,7 +404,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers) 
   const next_due = response.category === 'assessment' && settings.reassessmentMonths && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), settings.reassessmentMonths) : undefined;
   const saved = await sysUpdate(ctx, 'form_response', id, {
     ...resultFields(def, evaluation), status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
-    writeback, ...(next_due ? { next_due } : {}),
+    writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),
   });
   const tasks = await raiseFollowUps(ctx, saved, evaluation, ctx.user.id);
   return { ...presentResponse(ctx, saved, def, evaluation), tasks, needsSignature: Boolean(def.settings?.requireSignature) };
@@ -401,7 +424,7 @@ export async function verifyResponse(ctx: Ctx, id: string, acceptFields: string[
   return { ...presentResponse(ctx, saved, def, evaluation), tasks };
 }
 
-const responseHash = (response: RecordRow) => hashOf({ form_key: response.form_key, version: response.version, member_id: response.member_id, answers: response.answers, scores: response.scores, outcome: response.outcome });
+const responseHash = (response: RecordRow) => hashOf({ form_key: response.form_key, version: response.version, member_id: response.member_id, answers: response.answers, scores: response.scores, outcome: response.outcome, ...(response.unanswered ? { unanswered: response.unanswered } : {}) });
 
 export async function signResponse(ctx: Ctx, id: string) {
   assertCan(ctx, 'notes.sign');

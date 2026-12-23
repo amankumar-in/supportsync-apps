@@ -45,7 +45,7 @@ export function PlanFileAuthorizations({ find }: { find: string }) {
         </Form>
       </Modal>
       <Modal open={Boolean(wrong)} title="Dismiss what the file says" okText="Dismiss" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setWrong(null)} destroyOnHidden>
-        {wrong && <p>{wrong.member}, {wrong.payer}. {wrong.fresh ? 'The authorization is cancelled.' : `${wrong.number} stays as it is.`}</p>}
+        {wrong && <p>{wrong.member}, {wrong.payer}. {wrong.fresh ? 'The authorization is canceled.' : `${wrong.number} stays as it is.`}</p>}
         <Form form={form} layout="vertical" onFinish={(v) => void dismiss(v as { reason: string })}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
     </>

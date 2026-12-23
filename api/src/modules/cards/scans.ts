@@ -166,7 +166,7 @@ const undecided = (scan: ScanRow) => { if (scan.status !== 'open') throw conflic
 async function fileCards(ctx: Ctx, scan: ScanRow, memberId: string, name: string, links: Array<{ object: string; recordId: string }>, extra: { expiresOn?: string | null } = {}): Promise<{ front: DocumentRow; back: DocumentRow | null }> {
   const file = (side: 'front' | 'back', sha256: string, mime: string, size: number) => createDocument(ctx, {
     name: `${name} ${side}.${mime === 'image/png' ? 'png' : 'jpg'}`, sha256, mime, size, category: scan.kind === 'insurance' ? 'insurance' : 'id', memberId, links, source: scan.source === 'member_app' ? 'member_app' : 'scan', documentDate: scan.created_at.toISOString().slice(0, 10),
-    description: scan.source === 'member_app' ? `Photo sent in the member app by ${scan.created_by_name ?? 'the member'}.` : null, text: '', ...extra,
+    description: scan.source === 'member_app' ? `Photo sent in the member website by ${scan.created_by_name ?? 'the member'}.` : null, text: '', ...extra,
   });
   return { front: await file('front', scan.front_sha256, scan.front_mime, scan.front_size), back: scan.back_sha256 ? await file('back', scan.back_sha256, scan.back_mime!, scan.back_size!) : null };
 }

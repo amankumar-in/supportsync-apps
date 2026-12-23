@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -88,7 +89,7 @@ export interface AccountRow {
 /** A stand-in "who did it" for record changes made from the member app. The history shows the name given here. */
 export function portalCtx(agency: AgencyRow, name: string, ip = '', responsibleUserId?: string | null, permissions: string[] = []): Ctx {
   const set = new Set(permissions);
-  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member app' };
+  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member website' };
 }
 
 export async function logEvent(entry: { agencyId: string; memberId?: string | null; accountId?: string | null; actorKind: 'member' | 'helper' | 'staff' | 'system'; actorName?: string | null; action: string; detail?: Record<string, unknown> }): Promise<void> {
@@ -140,7 +141,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
     `select pa.*, row_to_json(a) as agency from portal_account pa join agency a on a.id = pa.agency_id where pa.user_id = $1 and pa.status = 'active' order by pa.created_at`, [user.id]);
   const account = accounts.find((a) => a.id === wantedAccount) ?? accounts[0];
-  if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member app. Please call your care team.');
+  if (!account) throw new HttpError(403, 'no_portal_account', 'This sign-in is not set up for the member website. Please call your care team.');
   const agency = account.agency;
   if (agency.status === 'suspended' || !agencyHas(agency, 'portal')) throw notAvailable();
   const today = todayIn(agency.timezone);
@@ -231,13 +232,13 @@ export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
     const facts = type === 'call' ? `\n\n${await callFacts(view.member)}` : '';
-    const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : 'Helper (member app)', view.ip, view.member.care_manager_id);
+    const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null,
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member app by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
-  } catch (error) { console.error('Member app: could not create the follow-up task', error); return null; }
+  } catch (error) { console.error('Member website: could not create the follow-up task', error); return null; }
 }
 
 // ---------- To-dos ----------
@@ -253,9 +254,9 @@ export async function flagOverdueTodos(): Promise<number> {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);
     const member = agency ? await loadMember(agency.id, todo.member_id) : null;
     if (!agency || !member) continue;
-    const ctx = portalCtx(agency, 'Member app', '', member.care_manager_id);
+    const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: `Member app to-do is overdue: ${todo.title}`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? null,
+      subject: `Member website to-do is overdue: ${todo.title}`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? null,
       due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member app', source_key: `todo_overdue:${todo.id}`,
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
@@ -316,7 +317,7 @@ export async function respondTodo(view: View, id: string, input: { text?: string
   await query(`update portal_todo set status = 'reported', response = $3, responded_at = $4, responded_account_id = $5, responded_as = $6, responded_name = $7, return_reason = null, updated_at = $4 where id = $1 and agency_id = $2`,
     [todo.id, view.agency.id, JSON.stringify(response), at, view.account?.id ?? null, actorKind(view), view.actorName]);
   // "Needs change" goes to a person at once (PORT-077).
-  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Member app: a change was reported for “${todo.title}”`, `Reported: ${response.text ?? ''}`);
+  if (todo.kind === 'confirm' && input.choice === 'needs_change') await followUp(view, `Member website: a change was reported for “${todo.title}”`, `Reported: ${response.text ?? ''}`);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actorKind(view), actorName: view.actorName, action: 'todo_responded', detail: { id: todo.id, kind: todo.kind } });
   return { ok: true, message: 'Sent. Your care team will check it.' };
 }
@@ -419,7 +420,7 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if ((input.app_language === 'en' || input.app_language === 'es') && !patch.written_language) patch.written_language = readingWith(input.app_language, m.written_language);
-  if (Object.keys(patch).length) await updateRecord(portalCtx(view.agency, 'Member (member app)', view.ip, view.member.care_manager_id), 'member', view.member.id, patch, { system: true, reason: 'Changed by the member in the member app' });
+  if (Object.keys(patch).length) await updateRecord(portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id), 'member', view.member.id, patch, { system: true, reason: 'Changed by the member in the member website' });
   const lang = input.app_language && LANGUAGE_CODES[input.app_language] ? input.app_language : view.account.lang;
   if (lang !== view.account.lang) await query(`update portal_account set lang = $2 where id = $1`, [view.account.id, lang]);
   const safe = input.safe_number === undefined ? undefined : clip(input.safe_number, 30) || null;
@@ -463,7 +464,7 @@ export async function stopHelper(view: View, grantId: string) {
     [view.agency.id, grantId, at, 'The member', view.member.id]);
   if (!changed.length) throw neutral();
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'grant_stopped_by_member', detail: { grant: grantId } });
-  await audit({ agencyId: view.agency.id, userId: view.user?.id, userName: 'Member (member app)', action: 'update', object: 'member', recordId: view.member.id, summary: 'The member stopped sharing with a helper in the member app', ip: view.ip });
+  await audit({ agencyId: view.agency.id, userId: view.user?.id, userName: 'Member (member website)', action: 'update', object: 'member', recordId: view.member.id, summary: 'The member stopped sharing with a helper in the member website', ip: view.ip });
   return { ok: true };
 }
 
@@ -471,7 +472,7 @@ export async function stopHelper(view: View, grantId: string) {
 export async function askAboutHelpers(view: View, note: string | null) {
   noPreview(view);
   if (!view.self) throw neutral();
-  await followUp(view, 'Member app: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.');
+  await followUp(view, 'Member website: the member wants to talk about who can help them', clip(note, 1000) || 'No note was written.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'helper_follow_up_requested' });
   return { ok: true };
 }
@@ -480,14 +481,14 @@ export async function askAboutHelpers(view: View, note: string | null) {
 export async function closeOwnAccount(view: View) {
   noPreview(view);
   if (!view.account) throw neutral();
-  await query(`update portal_account set status = 'closed', closed_at = $2, closed_by = 'self', closed_reason = 'Closed by the person in the member app' where id = $1`, [view.account.id, now()]);
+  await query(`update portal_account set status = 'closed', closed_at = $2, closed_by = 'self', closed_reason = 'Closed by the person in the member website' where id = $1`, [view.account.id, now()]);
   if (view.account.kind === 'member' && view.account.member_id) await setPortalFlag(view.agency, view.account.member_id, false, view.ip);
   await logEvent({ agencyId: view.agency.id, memberId: view.account.member_id, accountId: view.account.id, actorKind: view.account.kind, actorName: view.actorName, action: 'account_closed_by_self' });
   return { ok: true };
 }
 
 async function setPortalFlag(agency: AgencyRow, memberId: string, enabled: boolean, ip = '', invitedOn?: string): Promise<void> {
-  await updateRecord(portalCtx(agency, 'Member app', ip), 'member', memberId, { portal_enabled: enabled, ...(invitedOn ? { portal_invited_on: invitedOn } : {}) }, { system: true, skipHooks: true }).catch((error) => console.error('Member app: could not update the member record', error));
+  await updateRecord(portalCtx(agency, 'Member website', ip), 'member', memberId, { portal_enabled: enabled, ...(invitedOn ? { portal_invited_on: invitedOn } : {}) }, { system: true, skipHooks: true }).catch((error) => console.error('Member website: could not update the member record', error));
 }
 
 // ---------- Invitations and set-up ----------
@@ -511,7 +512,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     if (!member.date_of_birth) throw badRequest('Add the member’s date of birth first.');
     if (!memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age)) throw badRequest(`A member under ${settings.min_member_age} does not get a sign-in of their own. Invite a parent or guardian as a helper instead.`);
     const [active] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active'`, [ctx.agency.id, memberId]);
-    if (active) throw conflict('This member already has member app access.');
+    if (active) throw conflict('This member already has member website access.');
   }
   if (input.kind === 'assisted' && !(IDENTITY_METHODS as readonly string[]).includes(String(input.identity_method))) throw badRequest('Record how you checked this person’s identity.');
   const email = clip(input.email ?? (contact ? contact.email : member.email), 200).toLowerCase() || null;
@@ -526,10 +527,10 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
     `insert into portal_invite (agency_id, member_id, contact_id, kind, email, token_hash, expires_at, identity_method, created_by, created_by_name, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning id`,
     [ctx.agency.id, memberId, contact?.id ?? null, input.kind, email, hashToken(token), expires, input.identity_method ?? null, ctx.user.id, ctx.user.name, at]);
   if (!contact) await setPortalFlag(ctx.agency, memberId, false, ctx.ip, today);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${input.kind === 'assisted' ? 'Started assisted set-up of the member app' : 'Created a member app invitation'}${contact ? ' for a helper' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${input.kind === 'assisted' ? 'Started assisted set-up of the member website' : 'Created a member website invitation'}${contact ? ' for a helper' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'invite_created', detail: { invite: row!.id, kind: input.kind, helper: Boolean(contact), identity_method: input.identity_method ?? null } });
   // The token is returned once and never stored. The link carries nothing about the person.
-  return { id: row!.id, path: `/my/start/${token}`, expires_at: expires, kind: input.kind };
+  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind };
 }
 
 /** One sign-in identifier belongs to one person (PORT-001). */
@@ -546,9 +547,10 @@ async function inviteByToken(token: string): Promise<InviteRow & { agency: Agenc
   return invite;
 }
 
-/** Whose member website this is, for the pages before sign-in: the agency named in the address, or the only agency here that has members online. */
+/** Whose member website this is, for the pages before sign-in: the agency named in the address, or the only one here. An agency without a member website, a closed one
+ *  and a name nobody has give the same answer: nothing. */
 export async function faceOf(slug: string | null) {
-  const rows = slug ? await query<AgencyRow>(`select * from agency where slug = $1`, [slug.toLowerCase()]) : await query<AgencyRow>(`select * from agency a where exists (select 1 from portal_account p where p.agency_id = a.id) order by a.created_at limit 2`);
+  const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
 const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
@@ -563,7 +565,7 @@ export async function inviteCall(token: string, ip: string) {
   const invite = await inviteByToken(token); const member = await loadMember(invite.agency.id, invite.member_id);
   if (!member) throw expiredLink();
   const helper = Boolean(invite.contact_id);
-  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member app' : 'Call the member about the member app', `Reason: ${helper ? 'the helper' : 'the member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
+  await followUp({ agency: invite.agency, member, actorName: helper ? 'A helper' : 'Member', self: !helper, ip }, helper ? 'Call the member’s helper about the member website' : 'Call the member about the member website', `Reason: ${helper ? 'the helper' : 'the member'} asked to talk to someone instead of setting up the account.`, 'call', `portal_invite_call:${invite.id}`);
   return { ok: true, message: 'We will call you.' };
 }
 
@@ -578,7 +580,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
     if (!input.date_of_birth || input.date_of_birth !== member.date_of_birth) {
       const [row] = await query<{ attempts: number }>(`update portal_invite set attempts = attempts + 1 where id = $1 returning attempts`, [invite.id]);
       if (!inviteUsable({ ...invite, attempts: row!.attempts }, now())) {
-        await followUp({ agency, member, actorName: 'Member app', self: true, ip: request.ip }, 'Member app invitation locked after wrong answers', 'The date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
+        await followUp({ agency, member, actorName: 'Member website', self: true, ip: request.ip }, 'Member website invitation locked after wrong answers', 'The date of birth was entered wrongly too many times. The invitation no longer works. Check with the member before making a new one.');
         throw expiredLink();
       }
       throw badRequest('That date of birth does not match. Check it and try again.');
@@ -627,7 +629,7 @@ export async function acceptInvite(token: string, input: { password?: string; em
   else {
     await setPortalFlag(agency, member.id, true, request.ip);
     const spoken = input.spoken_language && (await languageChoices(agency.id)).some((l) => l.value === input.spoken_language) ? input.spoken_language : null;
-    await updateRecord(portalCtx(agency, 'Member (member app)', request.ip, member.care_manager_id), 'member', member.id, { written_language: readingWith(lang, member.written_language), ...(spoken ? { spoken_language: spoken } : {}) }, { system: true, reason: 'Chosen by the member when setting up the member app' });
+    await updateRecord(portalCtx(agency, 'Member (member website)', request.ip, member.care_manager_id), 'member', member.id, { written_language: readingWith(lang, member.written_language), ...(spoken ? { spoken_language: spoken } : {}) }, { system: true, reason: 'Chosen by the member when setting up the member website' });
   }
   await query(`update portal_invite set used_at = $2, used_account_id = $3 where id = $1`, [invite.id, at, accountId]);
   await logEvent({ agencyId: agency.id, memberId: member.id, accountId, actorKind: kind, actorName: name, action: 'enrolled', detail: { channel: invite.kind === 'assisted' ? 'in_person' : 'remote', terms_version: portalSettings(agency).terms_version, lang } });
@@ -688,7 +690,7 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   if (!reason.trim()) throw badRequest('Write why access is being closed.');
   const at = now();
   const rows = await query<{ id: string; user_id: string }>(`update portal_account set status = 'closed', closed_at = $3, closed_by = $4, closed_reason = $5 where agency_id = $1 and member_id = $2 and status = 'active' returning id, user_id`, [ctx.agency.id, memberId, at, ctx.user.id, clip(reason, 500)]);
-  if (!rows.length) throw notFound('Member app access');
+  if (!rows.length) throw notFound('Member website access');
   await query(`update portal_invite set revoked_at = $3, revoked_by = $4 where agency_id = $1 and member_id = $2 and contact_id is null and used_at is null and revoked_at is null`, [ctx.agency.id, memberId, at, ctx.user.id]);
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
@@ -696,7 +698,7 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
     if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member app access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member website access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'access_closed', detail: { reason: clip(reason, 500) } });
   return { ok: true };
 }
@@ -744,7 +746,7 @@ export async function saveGrant(ctx: Ctx, memberId: string, grantId: string | nu
       [ctx.agency.id, memberId, contact.id, account?.account_id ?? null, scopes, basis, starts, expires, ctx.user.id, ctx.user.name, at]);
     id = row!.id;
   }
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member app`, ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${existing ? 'Changed' : 'Recorded'} what a helper may see in the member website`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: existing ? 'grant_changed' : 'grant_created', detail: { grant: id, scopes, basis, expires_on: expires } });
   return { ok: true, id };
 }
@@ -753,7 +755,7 @@ export async function revokeGrant(ctx: Ctx, grantId: string, reason: string) {
   if (!reason.trim()) throw badRequest('Write why this grant is ending.');
   const rows = await query<{ member_id: string }>(`update portal_grant set revoked_at = $3, revoked_by = $4, revoked_by_name = $5, revoked_reason = $6, updated_at = $3 where agency_id = $1 and id = $2 and revoked_at is null returning member_id`, [ctx.agency.id, grantId, now(), ctx.user.id, ctx.user.name, clip(reason, 500)]);
   if (!rows.length) throw notFound('Grant');
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: rows[0]!.member_id, summary: 'Ended a helper’s grant in the member app', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: rows[0]!.member_id, summary: 'Ended a helper’s grant in the member website', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId: rows[0]!.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'grant_revoked', detail: { grant: grantId } });
   return { ok: true };
 }

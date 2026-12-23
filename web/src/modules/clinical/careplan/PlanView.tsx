@@ -2,7 +2,7 @@
 // objectives and actions stay records, with their status, person and date in the text. An approved plan is locked: progress and comments go on, the
 // words need a new version. AI proposals stand in the text with their source beside them. The owner approved the pictures of this page on 2026-12-23.
 import type { Editor as Core } from '@tiptap/react';
-import { Alert, App, Button, Modal, Segmented } from 'antd';
+import { Alert, App, Button, ConfigProvider, Modal, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatClock, formatDateTime } from '../../../lib/format';
@@ -20,6 +20,7 @@ import { Loadable, MemberLink, useAsk, usePickLabel } from '../shared';
 import { useProposals } from './ai';
 import { CompareDrawer, TemplateDrawer } from './Compare';
 import { ActionDrawer, DatesModal, GoalDrawer, ProgressModal, SignatureModal, TeamDrawer } from './Editors';
+import { GoalSteps, type StepObjective } from './GoalSteps';
 import { lastPlace, removeRow, saveRow, usePlan, type ActionRow, type GoalRow, type PlanView, type TeamRow } from './data';
 import { planDoc, plainParts, splitKey, type Ghosts } from './plan-doc';
 import { PlanFoot, PlanHead } from './PlanFoot';
@@ -40,7 +41,7 @@ export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string;
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
   const { plan } = view; const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
   const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null); const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null); const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
-  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
+  const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [stepsGoal, setStepsGoal] = useState<GoalRow | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
   const [reviewer, setReviewer] = useState<string | null>(plan.reviewer_id ?? null); const [busy, setBusy] = useState(false); const [suggesting, setSuggesting] = useState(false); const [added, setAdded] = useState<Array<{ after: string; id: string; kind: 'objective' | 'action'; record?: string }>>([]); const [wanted, setWanted] = useState<string | null>(null); const [core, setCore] = useState<Core | null>(null);
 
   // One person writes at a time; the others read along.
@@ -73,7 +74,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
     if (field.startsWith('action/')) { void words.flush().then(() => add('action', field.split('/')[1]!)); return true; } return false;
   };
   const tools: PlanTools = {
-    view, edit, progress: plan.status === 'active' && can('care_plan_goal.edit'), proposals, run, goalForm: (goal) => setGoalEdit(goal ? { goal } : {}), actionForm: (action, goalId) => setActionEdit({ action, goalId }), record: setProgressGoal, refer: setReferGoal, add, drop, library: () => setLibraryOpen(true),
+    view, edit, progress: plan.status === 'active' && can('care_plan_goal.edit'), proposals, run, goalForm: (goal) => setGoalEdit(goal ? { goal } : {}), actionForm: (action, goalId) => setActionEdit({ action, goalId }), record: setProgressGoal, refer: setReferGoal, steps: setStepsGoal, add, drop, library: () => setLibraryOpen(true),
     move: (goal, by) => { const order = view.goals.map((g) => g.id); const i = order.indexOf(goal.id); [order[i], order[i + by]] = [order[i + by]!, order[i]!]; void run(() => Promise.all(order.map((id, position) => (view.goals.find((g) => g.id === id)?.position === position ? null : saveRow('care_plan_goal', id, { position }))))); },
     task: (action) => void run(() => cPost(`/interventions/${action.id}/task`), 'Task created'),
     remove: (what) => {
@@ -140,8 +141,8 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
           onSuggested={(x) => void act('keep_suggestion', { ...root, ids: [String(x.id)] }).catch((e: unknown) => message.error(errorText(e)))} onReason={async (id, why) => { await act('keep_suggestion', { ...root, ids: [String(id)], why }); }}
           onSettled={(ids, taken) => void act('keep_suggestion', { ...root, ids: ids.map(String), settled: taken ? 'accepted' : 'rejected' }).catch((e: unknown) => message.error(errorText(e)))}
           comments={comments} onReply={async (id, text) => { await act('comment_on_document', { ...root, words: text, reply_to: id }); reload(); }} onResolve={async (id) => { await act('resolve_comment', { ...root, id }); reload(); }}
-          onComment={can('care_plan.view') ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
-          head={<PlanHead view={view} />} foot={<PlanFoot view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => setSignOpen(true)} onTeam={(person) => setTeamEdit(person ? { person } : {})} />}
+          onComment={can('care_plan.view') && (edit || !view.can.edit) ? async (text, quote, _id, part) => { try { if (edit) await words.flush(); const { object, id, field } = splitKey(part!.key); await act('comment_on_document', { ...root, words: text, quote, part: { object, id, field, doc: part!.doc } }); reload(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
+          head={<PlanHead view={view} />} foot={<ConfigProvider componentDisabled={view.can.edit && !edit ? true : undefined}><PlanFoot view={view} run={run} onAddGoal={(domain) => setGoalEdit({ domain })} onSign={() => setSignOpen(true)} onTeam={(person) => setTeamEdit(person ? { person } : {})} /></ConfigProvider>}
           about={<PlanNext view={view} blockers={blockers} soon={soon} asks={proposals.asks} />}
           rest={<PlanRest view={view} run={run} onOpenPlan={onOpenPlan} onCompare={() => setCompareOpen(true)} onRecord={setProgressGoal} />}
         />
@@ -149,7 +150,9 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
 
       {proposals.dialog}
       {referGoal && <NewReferralDrawer open onClose={() => setReferGoal(null)} member={{ id: String(plan.member_id), name: String(plan._labels?.member_id ?? '') }} from={{ goalId: referGoal.id, episodeId: String(plan.episode_id ?? '') || null, reason: [referGoal.problem, referGoal.goal].filter(Boolean).join('\n') }} />}
-      <GoalDrawer open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: lastPlace(view.goals) } : { position: lastPlace(view.goals) }} />
+      {stepsGoal && <GoalSteps episodeId={plan.episode_id} goal={{ text: stepsGoal.goal, domain: stepsGoal.domain, problem: stepsGoal.problem, measurable: stepsGoal.measurable }} objectives={(stepsGoal.objectives ?? []) as StepObjective[]} interventions={stepsGoal.interventions.filter((a) => a.status !== 'cancelled')} madeFor={stepsGoal.steps_for} onClose={() => setStepsGoal(null)}
+        onSave={async (s) => { const ok = await run(() => act('set_goal_steps', { goal_id: stepsGoal.id, objectives: s.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? null, status: o.status ?? null, days: o.days ?? null })), add_actions: s.interventions.filter((a) => !a.id).map((a) => ({ description: a.description, responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), remove_action_ids: s.removed.map((a) => a.id!) }), 'Saved'); if (!ok) throw new Error('Not saved.'); }} />}
+      <GoalDrawer ecm={view.ecm} open={Boolean(goalEdit)} onClose={() => setGoalEdit(null)} onSaved={done} plan={plan} goal={goalEdit?.goal} defaults={goalEdit?.domain ? { domain: goalEdit.domain, position: lastPlace(view.goals) } : { position: lastPlace(view.goals) }} />
       <ActionDrawer open={Boolean(actionEdit)} onClose={() => setActionEdit(null)} onSaved={done} plan={plan} goals={view.goals} team={view.team} action={actionEdit?.action} goalId={actionEdit?.goalId} progressOnly={!view.can.edit} />
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
       <ProgressModal goal={progressGoal} onClose={() => setProgressGoal(null)} onSaved={done} />

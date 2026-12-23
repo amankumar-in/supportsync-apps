@@ -194,7 +194,7 @@ defineObject({
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
     bool('verified', 'Verified', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), datetime('verified_at', 'Verified date', { readOnly: true }),
-    json('writeback', 'Written back', { readOnly: true }),
+    json('writeback', 'Written back', { readOnly: true }), json('unanswered', 'Questions without an answer', { readOnly: true, ownScreen: true }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }),
     datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
@@ -328,6 +328,7 @@ defineObject({
     pick('priority', 'Priority', 'priority', { default: 'normal' }), area('strengths', 'Strengths'), area('barriers', 'Barriers'),
     json('objectives', 'Objectives', { }), multi('core_services', 'ECM core services', 'ecm_core_service'),
     ref('diagnosis_id', 'Related diagnosis', 'diagnosis'), date('met_on', 'Date met'), json('progress_log', 'Progress log', { readOnly: true }), num('position', 'Order'),
+    area('steps_for', 'Goal the steps were made for', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Goal', columns: 2, fields: ['care_plan_id', 'member_id', 'domain', 'priority', 'problem', 'goal', 'member_words', 'status', 'progress_pct', 'start_date', 'target_date', 'met_on', 'diagnosis_id', 'core_services'] },
@@ -343,6 +344,8 @@ defineObject({
       if (next.progress_pct !== undefined && next.progress_pct !== null && (Number(next.progress_pct) < 0 || Number(next.progress_pct) > 100)) throw badRequest('Progress is between 0 and 100.');
       if (next.status === 'met' && existing?.status !== 'met') { next.progress_pct = 100; if (!next.met_on && !existing?.met_on) next.met_on = (await agencyToday(ctx)); }
       await parentPlanGuard(ctx, next, existing, new Set(['status', 'progress_pct', 'met_on', 'progress_log', 'objectives']));
+      // A reworded goal keeps the wording its steps were made for, until a person has gone over the steps (goal-steps.ts).
+      if (existing && next.goal !== undefined && next.goal !== existing.goal && !existing.steps_for && next.steps_for === undefined) next.steps_for = existing.goal;
     },
   },
 });

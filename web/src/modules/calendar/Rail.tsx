@@ -217,5 +217,5 @@ export function useListedCalendars() {
 }
 
 /** What came of the reminder for an appointment (see the server's reminder states). */
-const REMINDER_STATES = [{ value: 'not_sent', label: 'Not reminded' }, { value: 'waiting', label: 'Waiting for an answer' }, { value: 'confirmed', label: 'Member confirmed' }, { value: 'declined', label: 'Member cancelled or declined' }, { value: 'failed', label: 'Not delivered' }];
+const REMINDER_STATES = [{ value: 'not_sent', label: 'Not reminded' }, { value: 'waiting', label: 'Waiting for an answer' }, { value: 'confirmed', label: 'Member confirmed' }, { value: 'declined', label: 'Member canceled or declined' }, { value: 'failed', label: 'Not delivered' }];
 export const dayAfter = (day: Day) => addDays(day, 1);

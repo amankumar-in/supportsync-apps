@@ -33,7 +33,7 @@ export const CATEGORIES: Array<{ value: Rule['category']; label: string; color: 
 export const RUN_STATUS: Record<string, { label: string; color: string; help?: string }> = {
   success: { label: 'Success', color: 'green' }, partial: { label: 'Partial', color: 'orange', help: 'Some actions failed.' }, failed: { label: 'Failed', color: 'red' },
   waiting: { label: 'Waiting', color: 'blue', help: 'Paused by a wait action. It resumes automatically.' }, stopped_loop: { label: 'Stopped', color: 'volcano', help: 'Stopped by loop protection.' },
-  dry_run: { label: 'Test', color: 'default', help: 'Test run. Nothing was changed.' }, cancelled: { label: 'Cancelled', color: 'default' }, skipped: { label: 'Skipped', color: 'default' }, conditions_not_met: { label: 'Conditions not met', color: 'default' },
+  dry_run: { label: 'Test', color: 'default', help: 'Test run. Nothing was changed.' }, cancelled: { label: 'Canceled', color: 'default' }, skipped: { label: 'Skipped', color: 'default' }, conditions_not_met: { label: 'Conditions not met', color: 'default' },
 };
 export const ACTION_STATUS: Record<string, { label: string; color: string }> = {
   done: { label: 'Done', color: 'green' }, would_do: { label: 'Would run', color: 'blue' }, skipped: { label: 'Skipped', color: 'default' }, failed: { label: 'Failed', color: 'red' }, waiting: { label: 'Waiting', color: 'blue' },

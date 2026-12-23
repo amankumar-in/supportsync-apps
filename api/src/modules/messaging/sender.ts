@@ -6,7 +6,7 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { mustBeFictional, platformInfo } from '../platform-console/tenant-info.js';
+import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { adapterFor, simulators } from './adapters.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
@@ -102,10 +102,9 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
     if (built.outside) { body = built.outside.body; subject = built.outside.subject; }
   }
-  // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in.
-  const [tenant] = await query<{ settings: Record<string, unknown> }>(`select settings from agency where id = $1`, [row.agency_id]);
-  const signIn = row.meta.staff === true || ['password_reset', 'invitation', 'staff_invitation'].includes(row.kind ?? '');
-  const held = !signIn && Boolean(tenant) && mustBeFictional(tenant!) && !platformInfo(tenant!).company;
+  // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
+  const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
+  const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
   const adapter = held ? simulators[channel] : adapterFor(channel);
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const headers = channel === 'email' && !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }; })() : undefined;

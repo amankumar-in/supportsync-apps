@@ -24,7 +24,7 @@ const noPreview = (view: View) => { if (view.preview) throw badRequest('The prev
 /** A module whose tables are missing or changed must never break the member's home screen. */
 async function safely<T>(part: string, fallback: T, work: () => Promise<T>): Promise<T> {
   try { return await work(); }
-  catch (error) { if (error instanceof HttpError) throw error; console.error(`Member app: ${part} is not available`, error); return fallback; }
+  catch (error) { if (error instanceof HttpError) throw error; console.error(`Member website: ${part} is not available`, error); return fallback; }
 }
 
 /** The web page that fills in a form through a link is not built yet, so forms are listed but opened with staff help. */
@@ -129,8 +129,8 @@ export async function arriveAtAppointment(view: View, id: string) {
   const { row } = await appointmentFor(view, id);
   if (['checked_in', 'in_session'].includes(row.status)) return { ok: true, message: 'We know you are here.' };
   if (!arrivalOpen(row, row.start_at, row.end_at, now())) throw conflict('You can tell us you are here from one hour before an in-person visit. Please tell the front desk.');
-  const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  await updateRecord(ctx, 'calendar_event', row.id, { status: 'checked_in', checked_in_at: now().toISOString() }, { system: true, reason: view.self ? 'The member said “I’m here” in the member app' : 'A helper said the member is here, in the member app' });
+  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
+  await updateRecord(ctx, 'calendar_event', row.id, { status: 'checked_in', checked_in_at: now().toISOString() }, { system: true, reason: view.self ? 'The member said “I’m here” in the member website' : 'A helper said the member is here, in the member website' });
   // No health detail in the notification: only that someone has arrived.
   const { notify } = await import('../messaging/notify.js');
   for (const userId of [...new Set([row.staff_id, row.organizer_id].filter((x): x is string => Boolean(x)))]) await notify(view.agency.id, userId, { kind: 'calendar', title: 'A member has arrived for an appointment', body: 'Open your calendar to see who.', link: '/calendar/day', urgent: true }).catch(() => undefined);
@@ -144,7 +144,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
   if (!has(view, 'scheduling')) throw neutral();
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { openRequest: ask } = await import('../scheduling/requests.js');
-  await ask(portalCtx(view.agency, view.self ? 'Member (member app)' : 'Helper (member app)', view.ip, view.member.care_manager_id), {
+  await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id), {
     member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
     tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
@@ -158,14 +158,14 @@ export async function confirmAppointment(view: View, id: string) {
   if (row.rrule) throw conflict('This appointment repeats. Please call us to confirm it.');
   if (row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
-    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, true, view.self ? 'member app' : 'member app (helper)');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, true, view.self ? 'member website' : 'member website (helper)');
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_confirmed', detail: { event: row.id } });
     return { ok: true };
   }
   if (row.status === 'confirmed' || row.confirmation_status === 'confirmed') return { ok: true };
   if (row.status !== 'scheduled' || row.end_at.getTime() < now().getTime()) throw conflict('This appointment can no longer be confirmed here. Please call us.');
-  const ctx = portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: now().toISOString(), confirmed_via: view.self ? 'member app' : 'member app (helper)' }, { system: true });
+  const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
+  await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: now().toISOString(), confirmed_via: view.self ? 'member website' : 'member website (helper)' }, { system: true });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_confirmed', detail: { event: row.id } });
   return { ok: true };
 }
@@ -177,7 +177,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   const start = occurrence ? null : row.start_at;
   if (ask === 'cancel' && row.status === 'requested' && row.proposed_at) {
     const { answerProposal } = await import('../scheduling/requests.js');
-    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member app');
+    await answerProposal(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by), row, false, 'member website');
     return { ok: true, done: true, message: 'We will look for another time.' };
   }
   const when = start ? whenText(view, start) : `one visit in a repeating series (${occurrence})`;
@@ -188,7 +188,7 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
       return { ok: true, done: true, message: 'Your appointment is canceled.' };
     } catch (error) { if (!(error instanceof HttpError)) throw error; }
   }
-  const subject = ask === 'cancel' ? 'Member app: asked to cancel an appointment' : ask === 'change' ? 'Member app: asked to change an appointment' : 'Member app: asked for a call about an appointment';
+  const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
   await followUp(view, subject, `Appointment: ${when}.${note?.trim() ? `\nNote: ${note.trim().slice(0, 1000)}` : ''}\nNothing was changed on the calendar.`, ask === 'call' ? 'call' : 'follow_up');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
@@ -314,12 +314,12 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
   let documentId: string | null = null;
   if (has(view, 'documents')) {
     try {
-      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member app)' : `${view.actorName} (helper, member app)`, view.ip, view.member.care_manager_id), {
-        name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member app by ${view.self ? 'the member' : `${view.actorName} (helper)`}.`,
+      const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id), {
+        name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.`,
         tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }], sensitive: view.member.is_minor_consent,
       });
       documentId = doc.id;
-    } catch (error) { console.error('Member app: the upload was kept but could not be filed as a document', error); }
+    } catch (error) { console.error('Member website: the upload was kept but could not be filed as a document', error); }
   }
   return { name, mime, size: kept.size, sha256: kept.sha256, document_id: documentId };
 }

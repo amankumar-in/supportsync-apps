@@ -554,7 +554,7 @@ function Legend() {
         <li><span className={cx('cal-legend-sample is-maybe', cv.token('primary'))} /> Maybe</li>
         <li><span className={cx('cal-legend-sample is-declined', cv.token('primary'))} /> Declined</li>
         <li><span className={cx('cal-legend-sample is-pending', cv.token('primary'))} /> Pending approval</li>
-        <li><span className={cx('cal-legend-sample is-cancelled', cv.token('primary'))} /> Cancelled or rescheduled</li>
+        <li><span className={cx('cal-legend-sample is-canceled', cv.token('primary'))} /> Canceled or rescheduled</li>
         <li><span className={cx('cal-legend-sample is-busy', cv.token('neutral'))} /> Busy (details hidden)</li>
       </ul>
     </div>

@@ -36,7 +36,7 @@ export function planDoc(view: PlanView, edit: boolean, ghosts: Ghosts, added: Ar
   if (!view.goals.length && !ghosts.goals.length) { slot('h', 'Goals'); slot('noGoals', ''); }
   view.goals.forEach((g: GoalRow, i) => {
     const mine = (kind: 'objective' | 'action') => added.filter((a) => a.after === g.id && a.kind === kind);
-    part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `Goal ${i + 1}.`, hint: 'The goal' }); slot('goal', g.id);
+    part(keyOf('care_plan_goal', g.id, 'goal'), 'title', { line: true, before: `Goal ${i + 1}.`, hint: 'The goal' }); slot('goal', g.id); if (edit && g.steps_to_review) slot('steps', g.id);
     const problem = keyOf('care_plan_goal', g.id, 'problem'); if (edit || has(problem)) part(problem, 'text', { hint: 'Why this goal matters now' });
     (g.objectives ?? []).forEach((_, n) => { part(keyOf('care_plan_goal', g.id, `objectives.${n}`), 'objective', { line: true, before: 'Objective.', hint: 'A step that can be measured' }); slot('objective', `${g.id}/${n}`); });
     for (const a of mine('objective')) { part(`new:${a.id}:objective/${g.id}`, 'objective', { line: true, before: 'Objective.', hint: 'A step that can be measured' }); slot('fresh', a.id); }

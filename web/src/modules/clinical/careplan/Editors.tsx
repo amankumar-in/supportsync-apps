@@ -36,7 +36,7 @@ function useSaver(onDone: () => void) {
 }
 
 // ----- Goal -----
-export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults }: DrawerProps & { plan: PlanRow; goal?: GoalRow | null; defaults?: Partial<GoalRow> }) {
+export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults, ecm }: DrawerProps & { ecm: boolean; plan: PlanRow; goal?: GoalRow | null; defaults?: Partial<GoalRow> }) {
   const [form] = Form.useForm();
   const { saving, run } = useSaver(() => { onSaved(); onClose(); });
   const diagnoses = useQuery({
@@ -69,7 +69,7 @@ export function GoalDrawer({ open, onClose, onSaved, plan, goal, defaults }: Dra
           <Form.Item name="status" label="Status" rules={[{ required: true, message: 'Status is required.' }]}><PicklistInput picklist="goal_status" /></Form.Item>
           <Form.Item name="progress_pct" label="Progress (%)"><InputNumber min={0} max={100} className="ss-full" /></Form.Item>
         </div>
-        <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>
+        {(ecm || (goal?.core_services ?? []).length > 0) && <Form.Item name="core_services" label="ECM core services"><PicklistInput picklist="ecm_core_service" multiple /></Form.Item>}
         <Form.Item name="diagnosis_id" label="Diagnosis">
           <Select allowClear loading={diagnoses.isLoading} placeholder="Select diagnosis" showSearch={{ optionFilterProp: 'label' }} options={(diagnoses.data ?? []).map((d) => ({ value: d.id, label: String(d._name ?? d.description ?? '') }))} />
         </Form.Item>

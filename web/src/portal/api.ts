@@ -42,8 +42,10 @@ export async function portalDownload(path: string): Promise<void> {
 
 /** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
 export interface Face { slug: string; name: string; phone: string | null; logo: string | null; quick_exit_url: string }
-const FACE = 'ss-portal-agency';
-export const agencyHint = { get: () => new URLSearchParams(window.location.search).get('agency') ?? localStorage.getItem(FACE), set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
+const FACE = 'ss-portal-agency'; const ofAddress = () => new URLSearchParams(window.location.search).get('agency');
+// Remembered while the page stays open: signing in moves to an address that no longer names the agency. Kept on the device only once the agency is known.
+let named = ofAddress();
+export const agencyHint = { get: () => { named = ofAddress() ?? named; return named ?? localStorage.getItem(FACE); }, set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
 /** Leaving quickly replaces this page in the history, so the Back button does not return to it. */
 export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
 

@@ -419,7 +419,7 @@ function AgencyRules() {
       <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and wait during quiet hours.">
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />
         <SwitchRow label="When it is changed" checked={d.notify_member.changed} onChange={(on) => void save({ notify_member: { ...d.notify_member, changed: on } })} />
-        <SwitchRow label="When it is cancelled" checked={d.notify_member.cancelled} onChange={(on) => void save({ notify_member: { ...d.notify_member, cancelled: on } })} />
+        <SwitchRow label="When it is canceled" checked={d.notify_member.cancelled} onChange={(on) => void save({ notify_member: { ...d.notify_member, cancelled: on } })} />
         <SwitchRow label="Ask for feedback after a visit" help="One question, two hours after the visit." checked={d.feedback_after_visit === true} onChange={(on) => void save({ feedback_after_visit: on })} />
         <Row label="Default member reminders" top><RemindersEditor value={d.member_reminders} onChange={(member_reminders) => void save({ member_reminders })} channels={['sms', 'email']} /></Row>
       </Section>

@@ -327,7 +327,7 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
         await run({
           request: () => calendarApi.cancel(event.instance_id, { reason: values.reason, note: values.note, cancelled_by: values.cancelled_by, scope: repeating ? values.scope : undefined, notify: values.notify }),
           optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status: values.cancelled_by === 'member' ? 'cancelled_by_member' : 'cancelled_by_agency' } : e)),
-          done: 'Appointment cancelled',
+          done: 'Appointment canceled',
           onSuccess: (result) => { if (result.waitlist_suggestions?.length) onSuggestions({ start_at: event.start_at, end_at: event.end_at, staff_id: event.staff_id ?? '', appointment_type_id: event.appointment_type_id ?? null, site_id: event.site_id ?? null, location_type: event.location_type ?? null }, result.waitlist_suggestions); },
         });
       }
@@ -341,14 +341,14 @@ function ReasonDialog({ state, run, onSuggestions }: { state: ReasonState; run: 
         {mode === 'cancel' && (
           <Form.Item name="what" label="Action">
             <Radio.Group className="cal-scope">
-              <Radio value="cancel">Cancel (kept on the record as cancelled)</Radio>
+              <Radio value="cancel">Cancel (kept on the record as canceled)</Radio>
               <Radio value="delete">Delete (entered by mistake)</Radio>
             </Radio.Group>
           </Form.Item>
         )}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, message: 'Reason is required.' }]}><Select options={reasons} placeholder="Select reason" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {mode === 'cancel' && what === 'cancel' && (
-          <Form.Item name="cancelled_by" label="Cancelled by" rules={[{ required: true, message: 'Cancelled by is required.' }]}><Radio.Group options={[{ value: 'member', label: 'Member' }, { value: 'staff', label: 'Staff' }, { value: 'agency', label: 'Agency' }]} /></Form.Item>
+          <Form.Item name="cancelled_by" label="Canceled by" rules={[{ required: true, message: 'Canceled by is required.' }]}><Radio.Group options={[{ value: 'member', label: 'Member' }, { value: 'staff', label: 'Staff' }, { value: 'agency', label: 'Agency' }]} /></Form.Item>
         )}
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={800} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
         {mode === 'cancel' && repeating && (

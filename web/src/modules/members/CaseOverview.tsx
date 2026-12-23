@@ -25,10 +25,9 @@ const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().s
 
 const ICON: Record<string, IconName> = { closing: 'flag', enroll: 'ok', care_manager: 'person', coverage: 'shield', agreement: 'phone', consent: 'signature', service: 'note', contact: 'phone' };
 
-/** The one thing to do now: a late task, else the step the server worked out from the records. */
+/** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant gives the same answer. */
 function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: boolean }) {
-  const { can, personName } = useMeta(); const late = d.tasks.rows.filter((t) => t.due_date && t.due_date < d.today); const s = d.lead;
-  if (late[0]) return <Lead icon="late" tone="bad" title={late[0].subject} actions={<Link to={`/tasks?task=${late[0].id}`}><Button type="primary">Open task</Button></Link>}>Due {day(late[0].due_date!)}{late[0].assignee_id ? `, ${personName(late[0].assignee_id)}` : ', not assigned'}.</Lead>;
+  const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
   return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}</Lead>;

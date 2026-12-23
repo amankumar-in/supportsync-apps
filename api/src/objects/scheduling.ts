@@ -402,7 +402,7 @@ defineObject({
 
 defineObject({
   key: 'appointment_request', label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
-  description: 'Appointments asked for in the member app',
+  description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('reason', 'Reason for the visit', { maxLength: 500 }), text('preferred', 'Preferred days or times', { maxLength: 300 }), text('asked_by', 'Asked by', { readOnly: true, maxLength: 200 }),

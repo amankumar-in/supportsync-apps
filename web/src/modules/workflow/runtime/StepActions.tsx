@@ -104,7 +104,7 @@ function ActionModal({ open, canOverride, onClose }: { open: Open; canOverride: 
         )}
         {kind === 'skip' && (
           <>
-            <Typography.Paragraph type="secondary">The step stays on the record with your reason, and its task is cancelled.</Typography.Paragraph>
+            <Typography.Paragraph type="secondary">The step stays on the record with your reason, and its task is canceled.</Typography.Paragraph>
             {step.outcomes.length > 0 && <Form.Item name="outcome" label="Outcome"><Radio.Group className="wf-outcomes" options={step.outcomes.map((o) => ({ value: o, label: o }))} /></Form.Item>}
             {reason('Reason', true)}
           </>

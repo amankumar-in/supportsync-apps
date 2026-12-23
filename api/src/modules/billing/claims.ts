@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { beforeLeaving } from '../platform-console/outside.js';
 import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
@@ -654,6 +655,7 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
     if (first.status !== 'drafted') { results.push({ file: first.file_name, ok: true, message: 'Already sent earlier; not sent again.' }); continue; }
     const claimNumbers: string[] = [];
     for (const s of group) claimNumbers.push(String((await get(ctx, 'claim', s.claim_id)).number));
+    if (String(batch.transport ?? 'download') !== 'download') await beforeLeaving(ctx.agency.id, 'claims');
     const result = await transport.send({ name: first.file_name, text: first.file_content, sha256: first.file_sha256, claimNumbers }, { usage });
     results.push({ file: first.file_name, ok: result.ok, message: result.message });
     if (result.ok) { await markSent(ctx, group, { transport_response: result.response ?? null, portal_confirmation: result.reference ?? input.reference ?? null }, usage === 'T'); lastReference = result.reference ?? lastReference; }

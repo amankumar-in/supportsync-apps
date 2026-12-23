@@ -179,7 +179,7 @@ export function InstancesList({ definitionId, latest, onApply }: { definitionId:
   return (
     <>
       <div className="wfb-bar">
-        <Select className="wfb-filter-sm" aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Cancelled' }, { value: 'all', label: 'All' }]} />
+        <Select className="wfb-filter-sm" aria-label="Status" value={status} onChange={setStatus} options={[{ value: 'active', label: 'Active' }, { value: 'completed', label: 'Completed' }, { value: 'cancelled', label: 'Canceled' }, { value: 'all', label: 'All' }]} />
         <span className="ss-toolbar-spacer" />
         {older > 0 && <Button icon={<SyncOutlined />} onClick={onApply}>Apply v{latest} to {older} older {older === 1 ? 'case' : 'cases'}</Button>}
       </div>
@@ -189,7 +189,7 @@ export function InstancesList({ definitionId, latest, onApply }: { definitionId:
         renderItem={(row) => (
           <List.Item>
             <List.Item.Meta
-              title={<Space size={6} wrap>{row.subject_object ? <Link to={recordPath(row.subject_object, row.subject_id)}>{row.subject_label ?? 'Open record'}</Link> : row.subject_label}<Tag>v{row.version}</Tag>{row.status === 'active' && latest !== null && row.version < latest && <Tag color="orange" variant="filled">Older version</Tag>}{row.status !== 'active' && <Tag>{row.status === 'completed' ? 'Completed' : 'Cancelled'}</Tag>}</Space>}
+              title={<Space size={6} wrap>{row.subject_object ? <Link to={recordPath(row.subject_object, row.subject_id)}>{row.subject_label ?? 'Open record'}</Link> : row.subject_label}<Tag>v{row.version}</Tag>{row.status === 'active' && latest !== null && row.version < latest && <Tag color="orange" variant="filled">Older version</Tag>}{row.status !== 'active' && <Tag>{row.status === 'completed' ? 'Completed' : 'Canceled'}</Tag>}</Space>}
               description={`Started ${fromNow(row.started_at)} · ${row.open_steps} open ${row.open_steps === 1 ? 'step' : 'steps'}`}
             />
             {row.overdue_steps > 0 && <Tag color="red" variant="filled">{row.overdue_steps} overdue</Tag>}

@@ -83,7 +83,7 @@ const categoriesOf = (items: Item[]) => { const out = new Set<string>(['general_
 const releaseAsks = async (r: RecordRow, ctx: Ctx): Promise<Ask[]> => {
   const m = await memberOf(ctx, r); const doc = r.packet_id ? await getRecord(ctx, 'document', String(r.packet_id), { system: true }) : null;
   const paid = r.kind === 'copies' ? [{ ...money('fee', 'Fee', { help: r.for_benefits ? 'For a public benefits claim: $0.' : undefined }), initial: await suggestedFee(ctx, r, Number(doc?.pages) || null) }] : [];
-  return [{ ...pick('delivery', 'Delivery method', 'records_delivery', { required: true }), initial: r.portal_account_id ? 'member_app' : undefined }, { ...area('deliver_to', 'Delivered to', { help: 'Address, fax number or person. Not needed for the member app.' }), initial: r.deliver_to ?? (r.requester === 'member' ? addressText(m) : ''), rows: 2 }, { ...date('released_on', 'Date released', { required: true, max: 0 }), initial: agencyToday(ctx) }, ...paid];
+  return [{ ...pick('delivery', 'Delivery method', 'records_delivery', { required: true }), initial: r.portal_account_id ? 'member_app' : undefined }, { ...area('deliver_to', 'Delivered to', { help: 'Address, fax number or person. Not needed for the member website.' }), initial: r.deliver_to ?? (r.requester === 'member' ? addressText(m) : ''), rows: 2 }, { ...date('released_on', 'Date released', { required: true, max: 0 }), initial: agencyToday(ctx) }, ...paid];
 };
 
 async function finish(ctx: Ctx, r: RecordRow, on: string, extra: Record<string, unknown>): Promise<Record<string, unknown>> {
@@ -220,9 +220,9 @@ async function deliver(ctx: Ctx, r: RecordRow, v: Record<string, unknown>, docum
   if (on < String(r.received_on).slice(0, 10)) throw badRequest('Date released is before the received date.');
   const m = await memberOf(ctx, r);
   if (v.delivery === 'member_app') {
-    if (r.requester !== 'member') throw badRequest('Only the member can get records in the member app.');
+    if (r.requester !== 'member') throw badRequest('Only the member can get records in the member website.');
     const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, r.member_id]);
-    if (!account) throw badRequest('This member has no member app account. Choose another delivery method.');
+    if (!account) throw badRequest('This member has no member website account. Choose another delivery method.');
     if (documentId) {
       await updateRecord(ctx, 'document', documentId, sys({ member_id: r.member_id }), { system: true, reason: `Released for ${r.number}` });
       await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) select $1,$2,'document',$3,$4,$5,$6 where not exists (select 1 from portal_share where agency_id = $1 and member_id = $2 and kind = 'document' and ref_id = $3)`, [ctx.agency.id, r.member_id, documentId, ctx.user.id, ctx.user.name, now()]);
