@@ -51,7 +51,7 @@ export const twilioAdapter: DeliveryAdapter = {
     const t = twilio();
     if (!t.sid || !t.token || !t.from) return failure('Texting is not connected yet.', false);
     const form = new URLSearchParams({ To: message.to, Body: message.body });
-    if (t.from.startsWith('MG')) form.set('MessagingServiceSid', t.from); else form.set('From', message.from || t.from);
+    if (t.from.startsWith('MG')) { form.set('MessagingServiceSid', t.from); if (message.from) form.set('From', message.from); } else form.set('From', message.from || t.from);
     if (message.statusCallbackUrl) form.set('StatusCallback', message.statusCallbackUrl);
     let response: Response;
     try {
@@ -106,9 +106,9 @@ const simulator = (channel: 'sms' | 'email'): DeliveryAdapter => ({
 });
 export const simulators = { sms: simulator('sms'), email: simulator('email') };
 
-/** The carrier for a channel. Real sending needs keys; in production without keys nothing is sent at all. */
+/** The carrier for a channel. Real sending needs keys; in production without keys nothing is sent at all. Anywhere else texts stay in the simulator, whatever keys are there: they can never reach a real phone. */
 export function adapterFor(channel: 'sms' | 'email'): DeliveryAdapter | null {
-  if (channel === 'sms' && twilioConfigured()) return twilioAdapter;
+  if (channel === 'sms' && twilioConfigured() && env.NODE_ENV === 'production') return twilioAdapter;
   if (channel === 'email' && resendConfigured()) return resendAdapter;
   return env.NODE_ENV === 'production' ? null : simulators[channel];
 }
@@ -198,6 +198,15 @@ export async function fetchReceivedFiles(emailId: string, fetchImpl: typeof fetc
     }
   } catch { lost.push('the attachments'); }
   return { files, lost };
+}
+
+/** A picture or file of an inbound text. Only the texting provider's own address is asked, with the account's key; the store it points on to never sees the key. */
+export async function fetchTextMedia(url: string, fetchImpl: typeof fetch = fetch): Promise<Buffer | null> {
+  const t = twilio(); if (!t.sid || !t.token || !/^https:\/\/api\.twilio\.com\//.test(url)) return null;
+  try {
+    const got = await fetchImpl(url, { headers: { authorization: `Basic ${Buffer.from(`${t.sid}:${t.token}`).toString('base64')}` }, signal: AbortSignal.timeout(30_000) }); if (!got.ok || Number(got.headers.get('content-length') ?? 0) > MAX_MAIL_FILE) return null;
+    const data = Buffer.from(await got.arrayBuffer()); return data.length && data.length <= MAX_MAIL_FILE ? data : null;
+  } catch { return null; }
 }
 
 /** Removes the quoted earlier messages from an email reply so the thread shows only what is new. */

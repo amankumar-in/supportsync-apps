@@ -4,7 +4,7 @@ import { defineAction } from '../../platform/actions.js';
 import { disclosureCategories } from '../clinical/rules.js';
 import { listDrafts, removeDraft, saveDraft } from './drafts.js';
 import { attachDocument, fileToDocuments, forwardMessage } from './forward.js';
-import { reschedule, takeBack, threadFor } from './service.js';
+import { callAboutMessage, reschedule, takeBack, threadFor } from './service.js';
 import { audit } from '../../platform/audit.js';
 
 const uuid = z.string().uuid(); const edit = ['conversation.edit'];
@@ -20,6 +20,7 @@ defineAction({
 defineAction({ name: 'delete_message_draft', title: 'Discard draft', effect: 'change', permission: edit, description: 'Deletes a draft that was not sent.', input: z.object({ id: uuid.describe('The draft.') }), run: async (ctx, i) => { await removeDraft(ctx, i.id); return { ok: true }; } });
 defineAction({ name: 'list_message_drafts', title: 'List drafts', effect: 'read', permission: ['conversation.view'], description: 'Lists the drafts of the current user and the shared drafts of conversations they can open.', input: z.object({}), run: async (ctx) => ({ drafts: await listDrafts(ctx) }) });
 defineAction({ name: 'take_back_message', title: 'Undo send', effect: 'change', permission: edit, description: 'Takes back a text or email that has not left yet and returns its words for editing.', input: z.object({ message_id: uuid.describe('The message.') }), run: (ctx, i) => takeBack(ctx, i.message_id) });
+defineAction({ name: 'call_instead_of_message', title: 'Create a call task', effect: 'change', permission: edit, description: 'For a text or email that failed or was stopped: makes one task to call the person today, with the number, the hours, voicemail and language.', input: z.object({ message_id: uuid.describe('The message that did not arrive.') }), run: (ctx, i) => callAboutMessage(ctx, i.message_id) });
 defineAction({
   name: 'reschedule_message', title: 'Change send time', effect: 'final', permission: edit, description: 'Moves a waiting text or email to another time, or sends it now when no time is given. The sending rules are checked again when it leaves.',
   input: z.object({ message_id: uuid.describe('The message.'), send_at: z.string().nullable().describe('When to send it, as an ISO time. Empty sends it now.') }), run: async (ctx, i) => { await reschedule(ctx, i.message_id, i.send_at); return { ok: true }; },

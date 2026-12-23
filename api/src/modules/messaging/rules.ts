@@ -119,9 +119,17 @@ export const helpReply = (agencyName: string, phone: string | null | undefined) 
 // ---------- Frequency cap ----------
 
 export interface FrequencyCaps { perDay: number | null; perWeek: number | null }
+/** Texts to a number given for care, without a written agreement: 47 CFR 64.1200(a)(9)(iv), one a day and three a week. An agency can only be stricter. */
+export const GIVEN_CAPS = { perDay: 1, perWeek: 3 } as const; const GIVEN_LENGTH = 160;
+/** Money may not be a subject of such a text. */
+const MONEY = /\$\s?\d|(?<![\p{L}\p{N}])(?:(?<!utility |electric |electricity |water |gas |phone )bills?|billing|invoices?|payments?|co-?pays?|account balance|balance due|your balance|(?:billing|account) statements?|you owe|past due|amount due|facturas?|pagos?|saldo|adeuda|debe pagar|su estado de cuenta)(?![\p{L}\p{N}])/iu;
+export const moneyIn = (text: string): string | null => MONEY.exec(text)?.[0] ?? null;
 
 /** Counts are messages already sent or waiting for this phone number or email address. */
-export function frequencyCheck(sentLastDay: number, sentLastWeek: number, caps: FrequencyCaps): { allowed: boolean; reason: string | null } {
+/** `given`: the text rests on a number that the person gave for their care. The federal limits then hold, whatever the agency allows. */
+export function frequencyCheck(sentLastDay: number, sentLastWeek: number, caps: FrequencyCaps, given = false): { allowed: boolean; reason: string | null } {
+  if (given && sentLastDay >= GIVEN_CAPS.perDay) return { allowed: false, reason: `This number already got a text in the last 24 hours. Without a written agreement the limit is ${GIVEN_CAPS.perDay} a day.` };
+  if (given && sentLastWeek >= GIVEN_CAPS.perWeek) return { allowed: false, reason: `This number already got ${count(sentLastWeek, 'text')} in the last 7 days. Without a written agreement the limit is ${GIVEN_CAPS.perWeek} a week.` };
   if (caps.perDay !== null && caps.perDay >= 0 && sentLastDay >= caps.perDay) {
     return { allowed: false, reason: `This person has already been sent ${sentLastDay} ${sentLastDay === 1 ? 'message' : 'messages'} in the last 24 hours. Your agency’s limit is ${caps.perDay} a day.` };
   }
@@ -265,13 +273,18 @@ export const topicOf = (purpose: Purpose): Topic => (purpose === 'sensitive' ? '
 
 /** `basis` null: the number on file is not one the person agreed to. */
 export interface AgreementFacts { basis: 'number_given' | 'written' | null; topics: string[]; otherNumber?: string | null }
-export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopics: string[], textLength: number): string | null {
+/** Whether a text on this topic rests on the number given for care, not on a written agreement that names the topic. */
+export const restsOnNumber = (facts: AgreementFacts, topic: Topic): boolean => facts.basis !== null && !(facts.basis === 'written' && facts.topics.includes(topic));
+/** `paid`: the agency’s number is one whose texts may cost the person money, in words. */
+export function agreementProblem(facts: AgreementFacts, topic: Topic, givenTopics: string[], text: string, paid: string | null = null): string | null {
   const t = TOPICS[topic]; const about = `“${t.label}”`;
   if (!facts.basis) return `No agreement to texts is on file for this number.${facts.otherNumber ? ` The person agreed for the number ending in ${facts.otherNumber.slice(-4)}.` : ''} Ask, then record it.`;
-  if (facts.basis === 'written' && facts.topics.includes(topic)) return null;
+  if (!restsOnNumber(facts, topic)) return null;
   if ('never' in t || !givenTopics.includes(topic)) return facts.basis === 'written' ? `The person’s agreement to texts does not cover ${about}.` : `Texts about ${about} need a written agreement that names them.`;
   // Answers in a conversation are written by a person, one at a time.
-  if (facts.basis === 'number_given' && topic !== 'conversation' && textLength >= 160) return `Without a written agreement a text must be under 160 characters. This one is ${textLength}.`;
+  if (topic !== 'conversation' && text.length >= GIVEN_LENGTH) return `Without a written agreement a text must be under ${GIVEN_LENGTH} characters. This one is ${text.length}.`;
+  const money = moneyIn(text); if (money) return `Without a written agreement a text may not be about bills or payments (“${money}”). Take it out, or ask for the agreement.`;
+  return paid;
   return null;
 }
 
@@ -294,7 +307,7 @@ export interface SendInput {
     /** Member or contact permission for this channel (OK to text / OK to email). */
     permission: boolean | null;
     /** For a text to a member or helper: why their agreement does not cover it. */
-    agreement?: string | null; /** The member asked for no texts because they are not safe. */ unsafeToText?: boolean; /** Everything that would notify the member is a task for staff instead. */ staffAssisted?: boolean; /** The member turned this kind of notice off for this channel, in words. */ turnedOff?: string | null; /** Discreet notifications: the words are the product's own; `problem` says why nothing can go. */ discreet?: { problem: string | null } | null; /** A “Please call us” text goes only to the number the member named as safe. */ noSafePhone?: boolean;
+    agreement?: string | null; /** The text rests on a number given for care, not on a written agreement. */ restsOnNumber?: boolean; /** The member asked for no texts because they are not safe. */ unsafeToText?: boolean; /** Everything that would notify the member is a task for staff instead. */ staffAssisted?: boolean; /** The member turned this kind of notice off for this channel, in words. */ turnedOff?: string | null; /** Discreet notifications: the words are the product's own; `problem` says why nothing can go. */ discreet?: { problem: string | null } | null; /** A “Please call us” text goes only to the number the member named as safe. */ noSafePhone?: boolean;
     /** Someone at the agency confirmed this phone or email belongs to the person. */
     verified: boolean;
     optedOut: boolean;
@@ -391,7 +404,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       else if (recipient.agreement) fail('agreement', recipient.agreement);
       // 6. Opt-out applies to everyone who uses the number or address.
-      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out by replying STOP. Nobody on this number gets texts until someone who uses it agrees again and staff record it.' : 'This email address unsubscribed.');
+      if (recipient.optedOut) fail('opt_out', channel === 'sms' ? 'This phone number opted out of texts. Nobody on this number gets texts until someone who uses it agrees again and staff record it.' : 'This email address unsubscribed.');
       // 7. Ownership.
       if (agency.requireVerified && recipient.address && !recipient.verified) fail('ownership', `Nobody has confirmed that this ${channel === 'sms' ? 'phone number' : 'email address'} belongs to this person. Confirm it with them first, then mark it as confirmed.`);
       // 8. Wording.
@@ -415,7 +428,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
       // 12. Frequency cap, counted per phone number or address.
       if (channel === 'sms') {
-        const frequency = frequencyCheck(input.sentLastDay, input.sentLastWeek, agency.caps);
+        const frequency = frequencyCheck(input.sentLastDay, input.sentLastWeek, agency.caps, recipient.restsOnNumber === true);
         if (!frequency.allowed) fail('frequency', frequency.reason!);
       }
       // 13. Quiet hours on the person's own clock. The message waits unless it is urgent and a reason is given.

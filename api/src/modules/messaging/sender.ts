@@ -11,6 +11,7 @@ import { now } from '../../lib/clock.js';
 import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
+import { numberFor } from './numbers.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { askedFor, discreetWords, NO_NAME } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -51,7 +52,8 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
       [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null]);
     if (!good) {
       const author = row.created_by ?? row.user_id;
-      await notify(row.agency_id, author, { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message you sent was stopped' : 'A message you sent could not be delivered', body: fields.error ?? null, link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
+      const [owner] = await query<{ id: string | null }>(`select t.assignee_id as id from o_conversation t join msg_message m on m.thread_id = t.id where m.id = $1`, [messageId]);
+      await notifyMany(row.agency_id, [author, owner?.id], { event: 'message.failed', kind: 'message', title: status === 'blocked' ? 'A message was stopped' : 'A message could not be delivered', body: `${fields.error ?? ''} Open it to try again or make a call task.`.trim(), link: `/inbox?c=${String(row.meta.thread_id ?? '')}` });
     }
   }
   const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
@@ -89,7 +91,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
     // An opt-out covers every message to the number or address, whichever part of the product queued it.
     const out = await query(`select 1 from msg_optout where agency_id = $1 and channel = $2 and address = $3`, [row.agency_id, channel, address.toLowerCase()]);
     if (out.length) {
-      const error = channel === 'sms' ? 'This phone number opted out by replying STOP.' : 'This email address unsubscribed.';
+      const error = channel === 'sms' ? 'This phone number opted out of texts.' : 'This email address unsubscribed.';
       await logBlocked({ agencyId: row.agency_id, channel, address, person: null, threadId: (row.meta.thread_id as string) ?? null, messageId: (row.meta.message_id as string) ?? null, broadcastId: (row.meta.broadcast_id as string) ?? null, purpose: String(row.meta.purpose ?? row.kind ?? ''), outcome: 'blocked', reasons: [error], checks: [], userId: row.created_by });
       return finish(row, 'blocked', { error });
     }
@@ -159,7 +161,9 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   try { for (const file of kept) files.push({ filename: file.name, content_type: file.mime, content: await fileBytes(file) }); } catch { return finish(row, 'failed', { error: 'A file of this message could not be read. Attach it again and send.' }); }
   if (Array.isArray(row.meta.files) && kept.length !== row.meta.files.length) return finish(row, 'failed', { error: 'A file of this message is no longer there. Attach it again and send.' });
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
+  const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);

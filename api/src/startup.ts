@@ -23,6 +23,7 @@ import { ensureFirstOperator } from './modules/platform-console/first-operator.j
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer } from './modules/platform-console/server-operator.js';
 import { clearAutoClose } from './modules/messaging/settings.js';
+import { moveNumbers } from './modules/messaging/numbers.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
 import { moveRuleTemplates } from './modules/workflow/messages.js';
@@ -51,6 +52,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'discreet', failed: 'Discreet notifications could not be moved to the member', run: moveDiscreet },
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
   { key: 'reminder_words', failed: 'Reminder wording could not be moved to message templates', run: moveReminderWords },
+  { key: 'text_numbers', failed: 'The texting numbers could not be moved out of the sending rules', run: moveNumbers },
   { key: 'auto_close', failed: 'Closing conversations by themselves could not be turned off', run: clearAutoClose },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },

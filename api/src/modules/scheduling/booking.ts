@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { callFacts } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -16,7 +17,7 @@ import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interva
 import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
-import { formatWhen, eventLink, messageMember, notifyUsers, toIcsEvent } from './notify.js';
+import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
 import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { addDays, fromLocal, isValidTimeZone, localDate, parseDate, startOfDay, weekdayOf } from './tz.js';
@@ -449,22 +450,25 @@ export async function publicAppointmentIcs(token: string): Promise<string> {
  *  reminded about, when that is one single, still-open appointment. 1 sets "confirmed"; 2 changes nothing on the calendar
  *  and makes exactly one follow-up task for staff. Anything unclear goes to a person, never to a guess. Returns the words
  *  to text back, or null when there is nothing to act on. */
-export async function memberTextReply(agency: AgencyRow, memberId: string, kind: 'confirm' | 'change', spanish: boolean): Promise<string | null> {
+export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'confirm' | 'change'): Promise<{ text: string; memberId: string } | null> {
   const at = now();
   const reminded = await query<EventRow>(
-    `select distinct on (e.id) e.* from calendar_reminder_log l join ${TABLE} e on e.id = l.event_id
-      where l.agency_id = $1 and l.recipient = $2 and l.outcome = 'handled' and l.created_at > $3 and e.deleted_at is null and e.member_id = $4 and e.kind = 'appointment' and e.status in ('scheduled', 'confirmed', 'requested')
-        and (e.end_at > $5 or e.rrule is not null) order by e.id, l.created_at desc`,
-    [agency.id, `member:${memberId}`, new Date(at.getTime() - 7 * 86_400_000), memberId, at]);
-  if (!reminded.length) return null;
-  const say = (en: string, es: string) => (spanish ? es : en);
+    `select distinct on (e.id) e.* from outbox_message o join ${TABLE} e on e.id = o.related_event_id and e.agency_id = o.agency_id
+      where o.agency_id = $1 and o.channel = 'sms' and o.kind in ('member_reminder', 'member_confirm') and o.status in ('sent', 'delivered') and right(regexp_replace(coalesce(o.to_address, o."to"), '\\D', '', 'g'), 10) = right($2, 10) and coalesce(o.sent_at, o.created_at) > $3
+        and e.deleted_at is null and e.member_id = o.member_id and e.kind = 'appointment' and e.status in ('scheduled', 'confirmed', 'requested') and (e.end_at > $4 or e.rrule is not null) order by e.id`,
+    [agency.id, phone, new Date(at.getTime() - 7 * 86_400_000), at]);
+  // Nothing waits, or two people on one phone have something waiting: nobody can say whose answer it is. The text stands in the inbox and nothing changes.
+  if (new Set(reminded.map((e) => e.member_id)).size !== 1) return null;
+  const memberId = reminded[0]!.member_id!; const spanish = messageLanguage((await loadMemberContact(agency.id, memberId))?.written_language) === 'es';
+  const say = (en: string, es: string) => ({ text: spanish ? es : en, memberId });
   const { createTask } = await import('../clinical/common.js');
   const { systemCtxFor } = await import('../workflow/store.js');
   const ctx = systemCtxFor(agency);
   const one = reminded.length === 1 ? reminded[0]! : null;
   const when = one && !one.rrule ? formatWhen(one.start_at, agency.timezone).text : null;
+  const facts = await callFacts(agency.id, memberId);
   const task = (subject: string, row: EventRow | null, key: string) => createTask(ctx, {
-    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one appointment that was reminded, or a repeating one, so nothing was changed.'}\nNothing was changed on the calendar.`,
+    subject, description: `${when ? `Appointment: ${when}.` : 'The member has more than one appointment that was reminded, or a repeating one, so nothing was changed.'}\nNothing was changed on the calendar.\n\n${facts}`,
     assignee_id: row?.staff_id ?? row?.organizer_id ?? reminded[0]!.staff_id ?? null, member_id: memberId, episode_id: row?.episode_id ?? null, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Text reply', source_key: key,
   });
   if (kind === 'confirm' && one && !one.rrule && one.confirm_token) {
