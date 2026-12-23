@@ -71,7 +71,7 @@ export async function askRefill(view: View, id: string, input: { left?: string |
   if (med.status === 'on_hold') throw badRequest('This medication is on hold. Please call your care team.');
   if (med.asked_at) throw conflict('You already requested this refill. Your care team is working on it.');
   const facts = [`Medication: ${[med.name, med.dose, med.frequency].filter(Boolean).join(', ')}`, med.prescriber ? `Prescriber: ${med.prescriber}` : null, med.pharmacy ? `Pharmacy: ${med.pharmacy}` : null, input.left?.trim() ? `Amount left: ${input.left.trim()}` : null, input.note?.trim() ? `Note: ${input.note.trim()}` : null];
-  const task = await followUp(view, 'Contact the prescriber about a refill request', facts.filter(Boolean).join('\n'), 'follow_up', refillKey(med.id));
+  const task = await followUp(view, 'Contact the prescriber about a refill request', facts.filter(Boolean).join('\n'), 'follow_up', refillKey(med.id), null, view.settings.refill_to);
   // Without the task nobody would act on the request, so the person is told it was not sent.
   if (!task) throw conflict('We could not send this request. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'refill_requested', detail: { medication: med.id, asked_at: now().toISOString() } });

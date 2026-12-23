@@ -74,6 +74,7 @@ export interface PortalSettings {
   response_time_text_es: string;
   /** The agency’s own words of welcome, on the member’s first page. */
   welcome_text?: string; welcome_text_es?: string;
+  refill_to?: string | null;
   name_before_sign_in?: boolean; help_line?: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
@@ -358,14 +359,14 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null): Promise<string | null> {
+export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null, to?: string | null): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
     const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
-      subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null,
+      subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: to ?? view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null,
       due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member website', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
