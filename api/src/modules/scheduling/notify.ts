@@ -194,7 +194,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   // The member's own link into a video visit stands in every message that tells its time.
   const withVideo = !video || body.text.includes(join!) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
   const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: agency.name, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
-  const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return { ok: false, reason: 'call_only' };
+  const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };
   return { ok: true, channel, to, language: chosen.lang, send_after: sendAfter, ...(quiet ?? words) };
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }

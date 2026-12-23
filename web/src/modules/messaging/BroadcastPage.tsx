@@ -7,14 +7,14 @@ import { formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Columns, Facts, Head, Nothing, Page, Side, Status } from '../../ui/Page';
-import { AUDIENCE, people, RESULT, STATUS, type Broadcast, type Recipient } from './broadcasts';
+import { AUDIENCE, people, RESULT, STATUS, words, type Broadcast, type Recipient } from './broadcasts';
 import { errorText } from './data';
 import { CHANNEL_NAME } from './templates';
 import '../../styles/messaging.css';
 
 export function BroadcastPage() {
   const { id } = useParams(); const { can } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'all'; const back = { to: '/messages/broadcasts', label: 'Broadcasts' }; const mayView = can('broadcast.view');
-  const { data, error, isPlaceholderData, refetch } = useQuery({ queryKey: ['messaging', 'broadcast', id, tab], enabled: mayView, placeholderData: (before) => before, refetchInterval: (q) => (['sending', 'scheduled'].includes(q.state.data?.broadcast.status ?? '') ? 5000 : false), queryFn: () => api<{ broadcast: Broadcast; recipients: Recipient[]; reasons: Array<{ reason: string; count: number }> }>(`/api/messaging/broadcasts/${id}${tab === 'all' ? '' : `?status=${tab}`}`) });
+  const { data, error, isPlaceholderData, refetch } = useQuery({ queryKey: ['messaging', 'broadcast', id, tab], enabled: mayView, placeholderData: (before) => before, refetchInterval: (q) => (['sending', 'scheduled'].includes(q.state.data?.broadcast.status ?? '') ? 5000 : false), queryFn: () => api<{ broadcast: Broadcast; recipients: Recipient[]; hidden: number; reasons: Array<{ reason: string; count: number }> }>(`/api/messaging/broadcasts/${id}${tab === 'all' ? '' : `?status=${tab}`}`) });
   if (!mayView) return <Page><Nothing title="Your role cannot see broadcasts" /></Page>;
   if (error) return <Page><Head title="Broadcast" back={back} /><Nothing title="The broadcast could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing></Page>;
   if (!data) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
@@ -33,8 +33,9 @@ export function BroadcastPage() {
         <DataTable<Recipient> opens={{ to: (r) => `/o/${r.person_object}/${r.person_id}` }} rowKey="id" loading={isPlaceholderData} dataSource={data.recipients} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Result', 'Message or reason']} locale={{ emptyText: 'No recipients' }} columns={[
           { title: 'Recipient', dataIndex: 'name', render: (v: string | null, r) => <><strong>{v ?? 'No name'}</strong>{r.address && <div className="msg-quiet">{b.channel === 'sms' ? formatPhone(r.address) : r.address}</div>}</> },
           { title: 'Result', dataIndex: 'status', render: (v: string, r) => <><Status tone={RESULT[v]?.tone ?? 'none'}>{RESULT[v]?.label ?? 'Unknown'}</Status>{(r.sent_at ?? r.send_at) && <div className="msg-quiet">{r.sent_at ? formatDateTime(r.sent_at) : `Goes ${formatDateTime(r.send_at!)}`}</div>}</> },
-          { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{['skipped', 'failed'].includes(r.status) ? r.reasons.join(' ') : r.body}</div> },
+          { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{['skipped', 'failed'].includes(r.status) ? r.reasons.join(' ') : words(r.body)}</div> },
         ]} />
+        {data.hidden > 0 && <p className="msg-quiet">{people(data.hidden)} outside your access, not shown.</p>}
       </Columns>
     </Page>
   );

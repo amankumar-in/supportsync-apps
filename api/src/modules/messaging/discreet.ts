@@ -21,12 +21,15 @@ export function ownLink(text: string, bases: string[]): string | null {
   try { const u = new URL(found); u.searchParams.delete('agency'); const page = u.pathname; if (page.startsWith('/n/') || /^\/(my\/?)?$/.test(page)) return u.toString(); return `${u.origin}/n/${Buffer.from(`${page}${u.search}${u.hash}`).toString('base64url')}`; } catch { return null; }
 }
 
+/** Carriers expect a text to say who sends it, so the agency chooses a neutral name before the first discreet text goes. A code that somebody asked for a moment ago goes without one. */
+export const NO_NAME = 'The member has discreet notifications. Texts to them wait for a neutral name of your agency: add “Name in discreet notifications” in Setup, Texting and email.';
 /** The exact words that leave, or null when nothing useful is left to say. */
 export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input: { text: string; name: string | null; phone: string | null; onSite: boolean; lang: Lang; unsubscribeUrl?: string | null }): DiscreetWords | null {
   const { lang } = input; const es = lang === 'es'; const base = publicBaseUrl(); const title = es ? 'Notificación nueva' : 'New notification'; const name = input.name?.trim() || null;
   const code = way === 'code' ? /\b\d{4,8}\b/.exec(input.text)?.[0] ?? null : null;
   const link = way === 'link' ? ownLink(input.text, [base]) ?? (input.onSite ? `${base}/my` : null) : way === 'site' && input.onSite ? `${base}/my` : null;
   const call = input.phone ? (es ? `Por favor llame al ${input.phone}.` : `Please call ${input.phone}.`) : name ? (es ? 'Por favor llámenos.' : 'Please call us.') : null;
+  if (channel === 'sms' && !name && way !== 'code') return null;
   if (way === 'none' || (way === 'code' ? !code : !link && !call)) return null;
   if (channel === 'sms') return { subject: null, body: `${name ? `${name}: ` : ''}${code ? `${es ? 'Código' : 'Code'}: ${code}.` : link ? `${title} ${link}` : `${title}. ${call}`} ${optOutIn(lang)}` };
   const foot = [name, emailFoot('', lang, input.unsubscribeUrl).trim()].filter(Boolean).join('\n');
@@ -49,6 +52,9 @@ export async function askedFor(agencyId: string, memberId: string | null, channe
     [agencyId, memberId, channel === 'sms' ? digits : address.toLowerCase()]);
   const quiet = rows.find((r) => r.discreet); return { discreet: Boolean(quiet), unsafeToText: rows.some((r) => r.unsafe), lang: (quiet ?? rows[0])?.lang ?? null, memberId: quiet?.id ?? null };
 }
+
+/** How many members this concerns, so that Setup asks for the name only where it is needed. */
+export const discreetMembers = async (agencyId: string): Promise<number> => (await query<{ n: number }>(`select count(*)::int as n from o_member where agency_id = $1 and deleted_at is null and (discreet_notices = true or safety_hold = true)`, [agencyId]))[0]?.n ?? 0;
 
 /** Once: the choice was kept with the website account, where nothing that sends could see it. It is on the member's record now, also for members without an account. A safety hold turns it on. */
 export async function moveDiscreet(): Promise<void> {

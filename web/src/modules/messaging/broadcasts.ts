@@ -11,4 +11,6 @@ export interface Recipient { id: string; person_object: string; person_id: strin
 export const AUDIENCE: Record<string, string> = { contact: 'Contacts', organization: 'Organizations', member: 'Members', lead: 'Leads' };
 export const STATUS: Record<string, { tone: Tone; label: string }> = { draft: { tone: 'none', label: 'Draft' }, scheduled: { tone: 'info', label: 'Scheduled' }, sending: { tone: 'info', label: 'Sending' }, sent: { tone: 'good', label: 'Finished' }, cancelled: { tone: 'none', label: 'Stopped' } };
 export const RESULT: Record<string, { tone: Tone; label: string }> = { pending: { tone: 'none', label: 'Waiting' }, queued: { tone: 'info', label: 'On its way' }, sent: { tone: 'good', label: 'Sent' }, skipped: { tone: 'warn', label: 'Skipped' }, failed: { tone: 'bad', label: 'Not delivered' } };
+/** The words, without the lines under every email (agency, notice, how to stop email). */
+export const words = (body: string | null) => (body ?? '').split('\n\n--\n')[0]!;
 export const people = (n: number) => `${n.toLocaleString('en-US')} ${n === 1 ? 'person' : 'people'}`;

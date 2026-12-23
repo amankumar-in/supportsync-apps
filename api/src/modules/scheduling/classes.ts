@@ -3,7 +3,7 @@
 // and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
-import { discreetFor } from '../messaging/discreet.js';
+import { discreetFor, NO_NAME } from '../messaging/discreet.js';
 import { cameToSession } from './visit-rules.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
@@ -186,7 +186,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? `Recordatorio de su clase: ${row.title}` : `Reminder of your class: ${row.title}`) : null, text, ...held });
   }
   // A member with discreet notifications gets the link and nothing else.
-  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } }
+  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
   return out;
 }
 

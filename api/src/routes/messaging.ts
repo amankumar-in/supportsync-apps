@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/template-versions.js';
@@ -17,7 +18,7 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { lookupSearch } from '../platform/engine.js';
+import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
@@ -327,7 +328,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const api = svc.publicApiUrl();
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
-      connections: [channelStatus('sms'), channelStatus('email')],
+      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')],
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
       outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
@@ -427,17 +428,19 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
     return { broadcasts: await query(`select b.id, b.name, b.status, b.audience, b.channel, b.template_id, t.name as template_name, b.throttle_per_minute, b.scheduled_at, b.started_at, b.finished_at, b.total_count, b.sent_count, b.skipped_count, b.failed_count, b.created_at, u.name as created_by_name
-                                       from o_broadcast b left join o_message_template t on t.id = b.template_id left join "user" u on u.id = b.created_by where b.agency_id = $1 and b.deleted_at is null order by b.created_at desc limit 100`, [ctx.agency.id]) };
+                                       from o_broadcast b left join o_message_template t on t.id = b.template_id left join "user" u on u.id = b.created_by where b.agency_id = $1 and b.deleted_at is null order by b.created_at desc limit 500`, [ctx.agency.id]) };
   });
   app.get<{ Params: { id: string } }>('/api/messaging/broadcasts/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
     const { status } = z.object({ status: z.string().optional() }).parse(request.query);
-    const [broadcast] = await query(`select b.*, t.name as template_name, c.name as campaign_name from o_broadcast b left join o_message_template t on t.id = b.template_id left join o_campaign c on c.id = b.campaign_id and c.deleted_at is null where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const [broadcast] = await query(`select b.*, t.name as template_name, c.name as campaign_name, u.name as created_by_name from o_broadcast b left join "user" u on u.id = b.created_by left join o_message_template t on t.id = b.template_id left join o_campaign c on c.id = b.campaign_id and c.deleted_at is null where b.id = $1 and b.agency_id = $2 and b.deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!broadcast) throw notFound('Broadcast');
-    const recipients = await query(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 1000`, status ? [request.params.id, status] : [request.params.id]);
+    const all = await query<{ person_object: string; person_id: string }>(`select id, person_object, person_id, name, address, language, status, reasons, body, send_at, sent_at from msg_broadcast_recipient where broadcast_id = $1 ${status ? 'and status = $2' : ''} order by name nulls last limit 5000`, status ? [request.params.id, status] : [request.params.id]);
     const reasons = await query(`select r as reason, count(*)::int as count from msg_broadcast_recipient, jsonb_array_elements_text(reasons) r where broadcast_id = $1 and status in ('skipped','failed') group by 1 order by 2 desc`, [request.params.id]);
-    return { broadcast, recipients, reasons };
+    // Whoever this person may not open is counted, never named.
+    const seen = new Set<string>(); for (const object of new Set(all.map((r) => r.person_object))) for (const id of await visibleIds(ctx, object, all.filter((r) => r.person_object === object).map((r) => r.person_id))) seen.add(`${object}:${id}`);
+    const recipients = all.filter((r) => seen.has(`${r.person_object}:${r.person_id}`)); return { broadcast, recipients, hidden: all.length - recipients.length, reasons };
   });
   app.post<{ Params: { id: string } }>('/api/messaging/broadcasts/:id/cancel', async (request) => {
     const ctx = await requireMember(request);

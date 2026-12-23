@@ -4,7 +4,7 @@ import { api } from '../../../lib/api';
 import type { Connection, OfficeHours, Settings } from '../data';
 
 export interface SettingsData {
-  settings: Settings; topics: Array<{ value: string; label: string; always_written: boolean }>; canManage: boolean; connections: Connection[]; webhooks: { smsInbound: string; smsStatus: string; emailInbound: string; emailSigned: boolean }; push: { configured: boolean };
+  settings: Settings; topics: Array<{ value: string; label: string; always_written: boolean }>; canManage: boolean; /** Members with discreet notifications or a safety hold. */ discreetMembers: number; connections: Connection[]; webhooks: { smsInbound: string; smsStatus: string; emailInbound: string; emailSigned: boolean }; push: { configured: boolean };
   outbox: Array<{ status: string; count: number }>; optOuts: Array<{ channel: string; address: string; opted_out_at: string; keyword: string | null; source: string | null }>;
 }
 export const useSettings = (enabled = true) => useQuery({ queryKey: ['messaging', 'settings'], enabled, queryFn: () => api<SettingsData>('/api/messaging/settings') });

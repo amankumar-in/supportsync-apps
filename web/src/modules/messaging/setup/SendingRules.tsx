@@ -26,12 +26,12 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
   };
   return (
     <Form form={form} layout="vertical" requiredMark="optional" disabled={!data.canManage} initialValues={start} onValuesChange={() => setDirty(true)} onFinish={(v) => void save(v)} scrollToFirstError className="msg-setup-form">
-      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, data.discreetMembers > 0 && !s.discreetName && { tone: 'warn', title: 'Add a name for discreet notifications', why: `${data.discreetMembers} ${data.discreetMembers === 1 ? 'member gets' : 'members get'} no texts until then, because every text has to say who sends it.` }]} />
       <Section title="Sender">
         <Form.Item name="displayName" label="Agency name in texts" extra="The agency’s general name, never a service or program." rules={[{ required: true, whitespace: true, message: 'Agency name in texts is required.' }]}><Input maxLength={40} /></Form.Item>
         <div className="msg-pair"><Form.Item name="smsNumber" label="Texting number"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="inboundEmail" label="Email address" rules={[{ type: 'email', message: 'Enter an email address such as care@example.org.' }]}><Input maxLength={120} placeholder="care@example.org" /></Form.Item></div>
         <div className="msg-pair"><Form.Item name="helpPhone" label="Phone number for help"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="secureLink" label="Link to secure messages" extra="Empty: your member website." rules={[{ type: 'url', message: 'Enter a link that starts with https://.' }]}><Input maxLength={300} placeholder="https://" /></Form.Item></div>
-        <Form.Item name="discreetName" label="Name in discreet notifications" extra="A name that does not say what your agency does. Empty: no name."><Input maxLength={30} /></Form.Item>
+        <Form.Item name="discreetName" label="Name in discreet notifications" extra="A name that does not say what your agency does, such as its initials."><Input maxLength={30} /></Form.Item>
       </Section>
       <Section title="Quiet hours and limits" extra={unsure}>
         <Form.Item label="No texts between" extra="In the person’s own time. Quiet hours on their record come first."><div className="msg-inline"><Form.Item name="quietStart" noStyle><Time label="Quiet hours start" /></Form.Item><span>and</span><Form.Item name="quietEnd" noStyle dependencies={['quietStart']} rules={[({ getFieldValue }) => ({ validator: (_, end) => (Boolean(end) === Boolean(getFieldValue('quietStart')) ? Promise.resolve() : Promise.reject(new Error('Enter both times, or neither.'))) })]}><Time label="Quiet hours end" /></Form.Item></div></Form.Item>

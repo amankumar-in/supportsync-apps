@@ -12,7 +12,7 @@ import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { FilterBuilder, filterIsComplete } from '../../platform/FilterBuilder';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Facts, Notice, Section, Status } from '../../ui/Page';
-import { AUDIENCE, people, type Audience, type Report } from './broadcasts';
+import { AUDIENCE, people, words, type Audience, type Report } from './broadcasts';
 import { errorText, useBootstrap } from './data';
 import { Letter, ShownWords } from './Words';
 
@@ -37,7 +37,7 @@ export function BroadcastForm({ group, campaign, onClose, onStarted }: { /** A g
       <Button onClick={close}>Cancel</Button>{step > 0 && <Button onClick={() => { setProblem(null); setStep(step - 1); }}>Back</Button>}
       {step === 0 && <Button type="primary" disabled={closed} onClick={() => setStep(1)}>Next: message</Button>}{step === 1 && <Button type="primary" loading={busy} onClick={() => void check()}>Next: check</Button>}{step === 2 && <Button type="primary" loading={busy} disabled={!reach} onClick={send}>{when ? 'Schedule' : `Send to ${people(reach)}`}</Button>}
     </div>}>
-      <Steps size="small" current={step} className="ss-gap-bottom" items={[{ title: 'Who' }, { title: 'Message' }, { title: 'Check' }]} />
+      <Steps size="small" responsive={false} current={step} className="ss-gap-bottom" items={[{ title: 'Who' }, { title: 'Message' }, { title: 'Check' }]} />
       <Notice of={[problem && { tone: 'bad', title: problem }, step === 0 && closed && { tone: 'warn', title: `Broadcasts to ${AUDIENCE[audience]!.toLowerCase()} are off for your agency`, action: can('setup.integrations') && <Link to="/setup/messaging?tab=rules">Sending rules</Link> },
         step > 0 && link && !link.connected && { tone: link.mode === 'simulator' ? 'info' : 'warn', title: link.mode === 'simulator' ? 'Practice mode: nothing leaves' : `${channel === 'sms' ? 'Texting' : 'Email'} is not connected` }]} />
       {step === 0 && <Form layout="vertical" requiredMark="optional">
@@ -58,7 +58,7 @@ export function BroadcastForm({ group, campaign, onClose, onStarted }: { /** A g
         <Section title={report.total > report.sample.length ? `First ${report.sample.length} of ${report.total}` : 'Recipients'}>
           <DataTable opens={null} rowKey="personId" pagination={{ pageSize: 10, hideOnSinglePage: true }} dataSource={report.sample} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nobody fits these filters' }} columns={[
             { title: 'Recipient', dataIndex: 'name', render: (v: string, r) => <><strong>{v}</strong><div className="msg-quiet">{r.address ?? 'Nothing on file'}</div></> }, { title: 'Result', dataIndex: 'outcome', render: (v: string) => <Status tone={v === 'send' ? 'good' : v === 'hold' ? 'info' : 'warn'}>{v === 'send' ? 'Gets it' : v === 'hold' ? 'Later' : 'Skipped'}</Status> },
-            { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{r.outcome === 'skip' ? r.reasons.join(' ') : <>{r.subject && <b>{r.subject}. </b>}{r.body}</>}</div> },
+            { title: 'Message or reason', render: (_, r) => <div className="msg-cell-body-wide">{r.outcome === 'skip' ? r.reasons.join(' ') : <>{r.subject && <b>{r.subject}. </b>}{words(r.body)}</>}</div> },
           ]} />
         </Section>
       </>}
