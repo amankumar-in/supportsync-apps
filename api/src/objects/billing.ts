@@ -9,6 +9,7 @@ import { address, addressKeys, area, bool, date, datetime, json, money, multi, n
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 definePicklist('filing_rule', 'Filing rule', [o('days_from_service', 'A number of days after the date of service'), o('months_after_service_month', 'The end of a number of months after the month of service'), o('months_from_service', 'Months from date of service')], true);
+definePicklist('same_day_lines', 'Same service twice in a day', [o('separate', 'Separate lines'), o('combined', 'One line with all units')], true);
 definePicklist('claim_grouping', 'Claim grouping', [o('member_month', 'One claim per member per month'), o('member_day', 'One claim per member per day'), o('member_authorization', 'One claim per member, authorization and month'), o('per_line', 'One claim per charge')], true);
 definePicklist('billing_batch_status', 'Batch status', [o('prepared', 'Prepared', 'default'), o('transmitted', 'Sent', 'blue'), o('acknowledged', 'Acknowledged', 'green', true), o('rejected', 'Rejected', 'red'), o('failed', 'Could not be sent', 'red'), o('test_sent', 'Test file sent', 'gold', true), o('stopped', 'Stopped, not sent', 'orange'), o('simulated', 'Simulated, not sent', 'gold', true)], true);
 definePicklist('billing_transport', 'Submission method', [o('partner', 'Payer trading partner connection'), o('download', 'Manual upload'), o('stedi', 'Stedi clearinghouse'), o('sftp', 'Secure file transfer (SFTP)'), o('manual', 'Manual entry or mail')], true);
@@ -87,14 +88,14 @@ defineObject({
     bool('auth_required', 'Authorization required'), text('default_diagnosis', 'Default diagnosis code', { format: 'icd10' }), pick('claim_form', 'Claim form', 'claim_form', { default: '837p' }),
     pick('filing_rule', 'Filing rule', 'filing_rule'), num('filing_months', 'Filing limit (months)', { min: 1, max: 36 }),
     json('reduction_tiers', 'Late filing reductions'),
-    pick('claim_grouping', 'Claim grouping', 'claim_grouping', { default: 'member_month' }), num('max_lines_per_claim', 'Maximum lines per claim', { min: 1, max: 999 }), json('facility_defaults', 'Institutional claim defaults'),
+    pick('claim_grouping', 'Claim grouping', 'claim_grouping', { default: 'member_month' }), pick('same_day_lines', 'Same service twice in a day', 'same_day_lines', { default: 'separate' }), num('max_lines_per_claim', 'Maximum lines per claim', { min: 1, max: 999 }), json('facility_defaults', 'Institutional claim defaults'),
     bool('auth_exempt_outreach', 'Outreach exempt from authorization'), text('claim_filing_indicator', 'Claim filing indicator', { maxLength: 2 }),
     user('billing_owner_id', 'Billing owner'), user('billing_backup_id', 'Billing backup'), bool('terms_confirmed', 'Terms confirmed'), text('confirmation_reference', 'Where it was confirmed'),
     area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Contract', columns: 2, fields: ['number', 'name', 'payer_id', 'program_id', 'billing_provider_id', 'contract_reference', 'effective_from', 'effective_to', 'status', 'billing_owner_id', 'billing_backup_id'] },
-    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'max_lines_per_claim', 'facility_defaults', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
+    { key: 'rules', label: 'Billing rules', columns: 2, fields: ['unit_rule', 'claim_form', 'claim_grouping', 'same_day_lines', 'max_lines_per_claim', 'facility_defaults', 'claim_filing_indicator', 'auth_required', 'auth_exempt_outreach', 'default_diagnosis', 'timely_filing_days', 'filing_rule', 'filing_months', 'reduction_tiers', 'correction_days', 'correction_months', 'dispute_days', 'dispute_months', 'appeal_days', 'dispute_ack_business_days', 'dispute_decision_business_days', 'expected_payment_days', 'terms_confirmed', 'confirmation_reference', 'notes'] },
   ],
   listColumns: ['name', 'payer_id', 'program_id', 'effective_from', 'effective_to', 'unit_rule', 'terms_confirmed', 'status'],
   related: [{ object: 'rate', field: 'contract_id', label: 'Rates' }],
@@ -148,9 +149,10 @@ defineObject({
     date('service_date', 'Date of service', { required: true }), num('minutes', 'Minutes'), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('revenue_code', 'Revenue code', { maxLength: 4 }), money('non_covered', 'Non-covered charge', { min: 0 }),
     text('modifier_1', 'Modifier 1', { maxLength: 2 }), text('modifier_2', 'Modifier 2', { maxLength: 2 }), text('modifier_3', 'Modifier 3', { maxLength: 2 }), text('modifier_4', 'Modifier 4', { maxLength: 2 }),
     num('units', 'Units', { required: true, min: 0 }), text('unit_rule_used', 'Unit rule used', { readOnly: true }), pick('place_of_service', 'Place of service', 'place_of_service'),
-    text('diagnosis_1', 'Diagnosis 1', { format: 'icd10' }), text('diagnosis_2', 'Diagnosis 2', { format: 'icd10' }), text('diagnosis_3', 'Diagnosis 3', { format: 'icd10' }), text('diagnosis_4', 'Diagnosis 4', { format: 'icd10' }),
+    ...[1, 2, 3, 4].map((i) => text(`diagnosis_${i}`, `Diagnosis ${i}`, { format: 'icd10', restrictedBy: 'restricted_diagnoses' })),
     user('rendering_user_id', 'Rendering staff'), json('funding', 'Funding', { readOnly: true }), json('funding_request', 'Funding change', { readOnly: true }), pick('staff_classification', 'Staff classification', 'staff_classification'), text('rendering_npi', 'Rendering NPI', { format: 'npi' }),
-    user('supervising_user_id', 'Supervising provider'), ref('referring_provider_id', 'Referring provider', 'contact'), ref('calendar_event_id', 'Appointment', 'calendar_event', { readOnly: true }), text('charge_label', 'Description', { readOnly: true, maxLength: 120 }), text('ndc', 'Drug (NDC)', { readOnly: true, maxLength: 11 }), num('ndc_quantity', 'Drug quantity', { readOnly: true, min: 0 }), pick('ndc_unit', 'Drug unit', 'drug_unit', { readOnly: true }), json('manual_hold', 'Hold', { readOnly: true }), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
+    user('supervising_user_id', 'Supervising provider'), ref('referring_provider_id', 'Referring provider', 'contact'), ref('calendar_event_id', 'Appointment', 'calendar_event', { readOnly: true }), text('charge_label', 'Description', { readOnly: true, maxLength: 120 }), text('ndc', 'Drug (NDC)', { readOnly: true, maxLength: 11 }), num('ndc_quantity', 'Drug quantity', { readOnly: true, min: 0 }), pick('ndc_unit', 'Drug unit', 'drug_unit', { readOnly: true }), json('manual_hold', 'Hold', { readOnly: true }), datetime('held_at', 'On hold since', { readOnly: true }), datetime('hold_escalated_at', 'Hold escalated', { readOnly: true }), datetime('approved_at', 'Approved date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), tags('restricted_diagnoses', 'Restricted diagnosis codes', { readOnly: true }),
+    date('service_to', 'Last date of service'), text('line_note', 'Line note', { maxLength: 80 }), pick('claim_form', 'Claim type', 'claim_form'), ref('site_id', 'Site', 'site'), ref('case_rate_line_id', 'Month paid on', 'service_line', { readOnly: true }), text('monthly_key', 'Monthly service', { readOnly: true, maxLength: 40 }),
     bool('self_pay', 'Self-pay', { readOnly: true }), pick('financial_class', 'Financial class', 'financial_class', { readOnly: true }), money('copay_due', 'Copay', { readOnly: true }),
     money('charge', 'Charge'), pick('charge_source', 'Charge source', 'charge_source', { readOnly: true }), money('expected', 'Expected payment'), money('paid', 'Paid', { readOnly: true, default: 0 }), money('adjusted', 'Adjusted', { readOnly: true, default: 0 }), money('balance', 'Balance', { readOnly: true }),
     pick('status', 'Status', 'line_status', { default: 'ready', required: true }), pick('hold_reason', 'Hold reason', 'hold_reason', { visibleWhen: { field: 'status', in: ['held'] } }), text('hold_detail', 'Hold detail'),
@@ -159,7 +161,7 @@ defineObject({
     bool('is_outreach', 'Outreach attempt'), bool('telehealth', 'Telehealth'), text('service_address', 'Service address', { readOnly: true }), text('contact_method', 'Contact method'), time('start_time', 'Start time'), time('end_time', 'End time'),
     bool('encounter_only', 'Encounter only'), bool('auth_counted', 'Counts against authorization', { readOnly: true }),
     money('allowed', 'Allowed', { readOnly: true }), money('patient_responsibility', 'Member responsibility', { readOnly: true, default: 0 }), money('written_off', 'Written off', { readOnly: true, default: 0 }),
-    text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Non-billable reason'), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
+    text('result', 'Payer result', { readOnly: true }), text('non_billable_reason', 'Non-billable reason'), user('non_billable_by', 'Marked not billable by', { readOnly: true }), datetime('non_billable_at', 'Marked not billable on', { readOnly: true }), datetime('voided_at', 'Void date', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Charge', columns: 3, fields: ['number', 'member_id', 'episode_id', 'note_id', 'outreach_attempt_id', 'program_id', 'status', 'hold_reason', 'hold_detail', 'service_date', 'minutes', 'place_of_service'] },
@@ -540,7 +542,7 @@ defineObject({
 
 // The route register: how each kind of transaction travels to and from each payer, who owns it, and (for an
 // electronic route) the onboarding evidence behind it. No field holds a password, and none ever will.
-definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)')], true);
+definePicklist('route_transaction', 'Transaction', [o('claims_out', 'Claims out (837)'), o('ack_in', 'Acknowledgments in (999, 277CA)'), o('remit_in', 'Remittance in (835)'), o('claim_status', 'Claim status (276 and 277)'), o('eligibility', 'Eligibility (270 and 271)'), o('authorization', 'Authorization request (278)'), o('plan_forms', 'Plan forms')], true);
 definePicklist('route_type', 'Submission method', [o('portal', 'A person uses the payer’s website'), o('paper', 'Paper'), o('fax', 'Fax'), o('secure_email', 'Secure email'), o('phone', 'Phone'), o('invoice', 'Invoice'), o('direct_edi', 'Direct electronic connection to the payer'), o('clearinghouse', 'Through a clearinghouse')], true);
 definePicklist('route_status', 'Route status', [o('draft', 'Not approved', 'default'), o('approved', 'Approved', 'green', true), o('suspended', 'Suspended', 'orange'), o('retired', 'Retired', 'default', true)], true);
 defineObject({
@@ -553,7 +555,7 @@ defineObject({
     pick('status', 'Status', 'route_status', { default: 'draft', required: true, readOnly: true }), user('owner_user_id', 'Owner'), user('backup_user_id', 'Backup'),
     text('clearinghouse_name', 'Clearinghouse', { maxLength: 120 }), json('portal_users', 'Portal users', { help: 'Names only. No sign-in or password is stored.' }),
     text('enrollment_evidence', 'Enrollment evidence', { maxLength: 500 }), text('agreement_reference', 'Trading partner agreement', { maxLength: 500 }),
-    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
+    text('test_evidence', 'Test evidence', { maxLength: 500 }), text('destination', 'Address or number', { maxLength: 300 }), text('confirmation_reference', 'Payer’s confirmation', { maxLength: 300 }), date('confirmed_on', 'Confirmed on'), text('payer_identifiers', 'Payer identifiers', { maxLength: 500 }),
     json('onboarding', 'Onboarding checklist', { readOnly: true }), user('prepared_by', 'Last prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }),
     datetime('last_used_at', 'Last used', { readOnly: true }), text('status_reason', 'Status reason', { maxLength: 300, readOnly: true }), area('notes', 'Notes'),
   ],

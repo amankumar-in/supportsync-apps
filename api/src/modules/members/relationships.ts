@@ -1,5 +1,5 @@
 // The people around a member on one page: who they live with, family and helpers, people from outside who support them, and whose
-// helper they are themselves (MEMB-025, 050, 066). Precedent: Epic's family and support view; Salesforce Health Cloud relationship map.
+// helper they are themselves (MEMB-025, 050, 066). Precedent: Epic's family and support view.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { createRecord, getRecord, listRecords, picklistOptions, visibleNames } from '../../platform/engine.js';

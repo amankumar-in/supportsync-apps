@@ -17,7 +17,7 @@ import { DATE_FORMATS, DATETIME_FORMATS } from '../lib/dates-input';
 interface InputProps<T = unknown> { value?: T; onChange?: (value: T | null) => void; id?: string; disabled?: boolean }
 
 /** A date (YYYY-MM-DD) or, with `showTime`, a moment (ISO) in the agency's time zone. */
-export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, 'aria-label': label }: InputProps<string> & { showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
+export function DateInput({ value, onChange, id, disabled, showTime, className = 'ss-full', disabledDate, placeholder, size, allowClear, format, open, 'aria-label': label }: InputProps<string> & { /** Opens its calendar at once, where the press that showed it already asked for a date. */ open?: boolean; showTime?: boolean; className?: string; disabledDate?: (day: Dayjs) => boolean; placeholder?: string; size?: 'small'; allowClear?: boolean; format?: string; 'aria-label'?: string }) {
   const { meta } = useMeta();
   const tz = meta.agency.timezone;
   // Shown and saved in the agency's time zone, like every list; "Now" and "Today" are the agency's too.
@@ -26,7 +26,7 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
   return (
     <DatePicker
       id={id}
-      disabled={disabled}
+      disabled={disabled} autoFocus={open} defaultOpen={open}
       className={className} disabledDate={disabledDate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
@@ -111,6 +111,12 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       options={options.map((o) => ({ value: o.value, label: o.label }))}
     />
   );
+}
+
+/** A list the agency keeps, for a field that stores the words themselves. Words from before the list was changed stay as they are. */
+export function ListWords({ value, onChange, id, disabled, picklist }: InputProps<string> & { picklist: string }) {
+  const { picklist: getPicklist } = useMeta(); const words = (getPicklist(picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => o.label); if (value && !words.includes(value)) words.unshift(value);
+  return <Select id={id} disabled={disabled} allowClear className="ss-full" placeholder="Select" showSearch={searchBox(words.length)} value={value || undefined} onChange={(v) => onChange?.(v ?? null)} options={words.map((w) => ({ value: w, label: w }))} />;
 }
 
 function AnswerInput({ value, onChange, id, disabled }: InputProps<boolean>) {

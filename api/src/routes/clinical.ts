@@ -3,6 +3,7 @@
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
 import '../modules/clinical/plan-start.js';
+import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
@@ -23,6 +24,7 @@ import * as careplans from '../modules/clinical/careplans.js';
 import { settingsOf } from '../modules/clinical/common.js';
 import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
+import { formsRoutes } from '../modules/forms/routes.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
 import * as transitions from '../modules/clinical/transitions.js';
@@ -44,6 +46,8 @@ const bool = (value: unknown) => value === 'true' || value === '1' || value === 
 
 let transitionTimer: NodeJS.Timeout | null = null;
 
+/** The name of a care plan level, and whether the agency uses it. */
+const level = z.object({ label: z.string().trim().min(1).max(30), shown: z.boolean() });
 export async function clinicalRoutes(app: FastifyInstance) {
   installImmunizations();
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') app.addHook('onReady', async () => { startImmunizationJobs(app.log); });
@@ -64,7 +68,8 @@ export async function clinicalRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const body = z.object({
       noteLateEntryHours: z.number().min(1).max(720), noteSignDueHours: z.number().min(1).max(2160), cosignDays: z.number().int().min(1).max(90).nullable(), signWithoutPlan: z.enum(['warn', 'block', 'off']), cosignRoles: z.array(z.string().max(60)).max(30), cosignNoteTypes: z.array(z.string().max(60)).max(60),
-      copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanRequiresAssessment: z.boolean(),
+      copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80) })).max(60),
+      carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
       consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
@@ -86,7 +91,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/forms', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/, 'Use lowercase letters, numbers and underscores for the short key.'), name: z.string().min(2).max(200), category: z.enum(['note_template', 'instrument', 'assessment', 'consent', 'intake', 'other']).optional(),
+      key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/, 'Use lowercase letters, numbers and underscores for the short key.'), name: z.string().min(2).max(200), category: z.string().max(60).optional(),
       description: z.string().max(2000).nullish(), definition: definition.optional(), note_types: z.array(z.string()).optional(), program_id: z.uuid().nullish(), copyFromId: z.uuid().optional(),
     }).parse(request.body);
     return reply.code(201).send(await forms.createForm(ctx, { ...body, definition: body.definition as unknown as FormDefinition | undefined }));
@@ -100,9 +105,10 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/clinical/forms/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ definition, version: z.string().optional() }).parse(request.body);
+    await requirePen(ctx, 'form_definition', id.parse(request.params).id, undefined);
     return forms.saveFormDraft(ctx, id.parse(request.params).id, body.definition as unknown as FormDefinition, body.version);
   });
-  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, z.object({ changeNote: z.string().max(1000).nullish() }).parse(request.body ?? {}).changeNote));
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, ...(({ changeNote: c, effectiveOn: e }) => [c, e] as const)(z.object({ changeNote: z.string().max(1000).nullish(), effectiveOn: z.iso.date().nullish() }).parse(request.body ?? {}))));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/retire', async (request) => forms.retireForm(await requireMember(request), id.parse(request.params).id, z.object({ retire: z.boolean().default(true) }).parse(request.body ?? {}).retire));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/confirm-license', async (request) => forms.confirmLicense(await requireMember(request), id.parse(request.params).id, z.object({ reference: z.string().min(3).max(250) }).parse(request.body).reference));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/load-wording', async (request) => forms.loadWording(await requireMember(request), id.parse(request.params).id, z.object({ definition }).parse(request.body).definition as unknown as FormDefinition));
@@ -118,14 +124,14 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // ----- Forms: responses (screenings, assessments, any completed form) -----
   app.post('/api/clinical/responses', async (request, reply) => {
     const body = z.object({
-      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(),
+      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(),
       dueDate: day.nullish(), noteId: z.uuid().nullish(), sensitive: z.boolean().optional(),
     }).refine((b) => b.formId || b.formKey, 'Choose the form.').parse(request.body);
     return reply.code(201).send(await forms.startResponse(await requireMember(request), body));
   });
   app.get<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => forms.getResponse(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => {
-    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional() }).parse(request.body);
+    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(), confirmed: z.array(z.string().max(120)).max(400).optional() }).parse(request.body);
     return forms.saveResponse(await requireMember(request), id.parse(request.params).id, body.answers, body);
   });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/complete', async (request) => forms.completeResponse(await requireMember(request), id.parse(request.params).id, ...(({ answers: a, unanswered: u }) => [a, u] as const)(z.object({ answers: answers.optional(), unanswered: z.array(z.object({ field: z.string().max(120), state: z.enum(['declined', 'not_asked']), reason: z.string().trim().max(500).nullish() })).max(400).default([]) }).parse(request.body ?? {}))));
@@ -143,8 +149,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.get<{ Params: { memberId: string; formKey: string } }>('/api/clinical/members/:memberId/scores/:formKey', async (request) => forms.scoreHistory(await requireMember(request), z.uuid().parse(request.params.memberId), z.string().max(60).parse(request.params.formKey)));
 
   // Member link: no sign-in. The token in the path is the only key; nothing from the member's record is returned.
-  app.get<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => forms.publicForm(request.params.token));
-  app.post<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => { const body = z.object({ answers, submit: z.boolean().default(false) }).parse(request.body); return forms.publicSave(request.params.token, body.answers, body.submit); });
+  await app.register(formsRoutes);
 
   // ----- Notes -----
   app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));
@@ -192,7 +197,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request); const body = decision.parse(request.body); const planId = id.parse(request.params).id;
     return body.decision === 'approved' ? careplans.approveCarePlan(ctx, planId, body.comment) : careplans.returnCarePlan(ctx, planId, body.comment ?? '');
   });
-  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/member-signature', async (request) => careplans.recordMemberSignature(await requireMember(request), id.parse(request.params).id, z.object({ signerName: z.string().max(200).optional(), relationship: z.string().max(60).nullish(), method: z.enum(['written', 'electronic', 'verbal']).optional(), declined: z.boolean().optional(), note: z.string().max(500).nullish() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/member-signature', async (request) => careplans.recordMemberSignature(await requireMember(request), id.parse(request.params).id, z.object({ signerName: z.string().max(200).optional(), relationship: z.string().max(60).nullish(), method: z.enum(['written', 'electronic', 'verbal']).optional(), declined: z.boolean().optional(), reason: z.string().max(60).nullish(), note: z.string().max(500).nullish() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/summary-shared', async (request) => careplans.recordSummaryShared(await requireMember(request), id.parse(request.params).id, z.object({ how: z.string().min(2).max(200) }).parse(request.body).how));
   app.post<{ Params: { id: string } }>('/api/clinical/care-plans/:id/reviewed', async (request) => careplans.markReviewed(await requireMember(request), id.parse(request.params).id, z.object({ note: z.string().max(500).nullish() }).parse(request.body ?? {}).note));
   app.get<{ Params: { id: string }; Querystring: { with?: string } }>('/api/clinical/care-plans/:id/compare', async (request) => careplans.compareCarePlans(await requireMember(request), id.parse(request.params).id, request.query.with ? z.uuid().parse(request.query.with) : undefined));

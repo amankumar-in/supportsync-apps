@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addMonths, addYears, ascmiFormFor, ascmiProblems, bmi, bmiCategory, buildAmendment, carePlanProblems, consentExpiry, consentStatus, copyForward, cosignRequirement, defaultClinicalSettings,
   diffCarePlans, hashOf, lateEntry, loopEntryProblems, mayShare, noteAging, noteContentHash, noteIsLocked, referralAging, resolveClinicalSettings, revocationEffective, signDueAt, signingProblems,
-  timesOverlap, transitionFollowUp, zonedTime, type AscmiInput, type ConsentFacts, type LoopEntry, type PlanSnapshot,
+  timesOverlap, transitionFollowUp, zonedTime, type AscmiInput, type ConsentFacts, type LoopEntry, type PlanSnapshot, saysNoNeed,
 } from '../../src/modules/clinical/rules.js';
 
 const LA = 'America/Los_Angeles';
@@ -303,6 +303,8 @@ describe('may-share check', () => {
     const non: ConsentFacts = { id: 'c3', type: 'ascmi_non_ab133', signed_on: '2026-12-15', expires_on: '2027-12-15', choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'No / Does not apply to me', MENTAL_HEALTH: 'No / Does not apply to me', IDD: 'No / Does not apply to me', HIV: 'Yes', GENETIC: 'No / Does not apply to me' } };
     expect(share([non], 'mental_health', '2027-01-10').allowed).toBe(false);
     expect(share([non], 'hiv', '2027-01-10')).toMatchObject({ allowed: true, basis: 'ascmi_permission' });
+    // The form is for care among partners. It never opens records to a lawyer or a court.
+    expect(mayShare([non], { category: 'hiv', on: '2027-01-10', purpose: 'legal', recipient_name: 'ZZTEST Law Office' })).toMatchObject({ allowed: false });
     expect(share([non], 'genetic', '2027-01-10').allowed).toBe(false);
   });
   it('general medical information may be shared for care coordination without a separate consent, but not for other purposes', () => {
@@ -378,7 +380,7 @@ describe('health calculations', () => {
 });
 
 describe('care plans', () => {
-  const goal = (id: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, domain: 'housing', goal: 'I will have a stable place to live.', status: 'in_progress', progress_pct: 20, target_date: '2027-06-01', ...extra });
+  const goal = (id: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, domain: 'housing', goal: 'I will have a stable place to live.', status: 'in_progress', progress_pct: 20, target_date: '2027-06-01', core_services: ['coordination'], ...extra });
   const action = (id: string, goalId: string, extra: Record<string, unknown> = {}) => ({ lineage_id: id, goal_lineage_id: goalId, description: 'Complete the housing application.', responsible_type: 'staff', status: 'planned', ...extra });
   const noNeed = Object.fromEntries(['physical_developmental', 'mental_health', 'dementia', 'substance_use', 'ltss', 'oral_health', 'palliative', 'community_social'].map((k) => [k, 'no_need']));
   const v1: PlanSnapshot = { plan: { strengths: 'Motivated', domains: noNeed }, goals: [goal('g1'), goal('g2', { domain: 'food', goal: 'Enough food each month.' })], interventions: [action('a1', 'g1'), action('a2', 'g2')] };
@@ -394,10 +396,15 @@ describe('care plans', () => {
     expect(diff.interventions.added.map((a) => a.lineage_id)).toEqual(['a3']); expect(diff.interventions.removed.map((a) => a.lineage_id)).toEqual(['a2']);
   });
   it('identical versions are unchanged', () => expect(diffCarePlans(v1, structuredClone(v1)).unchanged).toBe(true));
+  it('knows an area without a need from a goal', () => {
+    for (const t of ['No need identified.', 'No needs at this time', 'No dental need', 'There is no memory or thinking need identified', 'No unmet needs were reported.', 'None', 'N/A', 'no_need', 'No need']) expect([t, saysNoNeed(t)]).toEqual([t, true]);
+    for (const t of ['Marta no longer needs a walker', 'No longer need help with meals', 'Know what help is needed', 'No falls for 3 months', 'Nora needs a ride', 'Not miss a dose', 'No more emergency visits', '']) expect([t, saysNoNeed(t)]).toEqual([t, false]);
+  });
   it('a plan is ready when every goal has an action and every state domain has a goal or “no need identified”', () => {
     expect(carePlanProblems(v1)).toEqual([]);
     expect(carePlanProblems({ ...v1, goals: [] })[0]).toBe('Add at least one goal.');
     expect(carePlanProblems({ ...v1, interventions: [action('a1', 'g1')] })).toEqual(['“Enough food each month.”: add at least one action.']);
+    expect(carePlanProblems({ ...v1, goals: [goal('g1', { core_services: [], goal: 'I will have a stable place to live close to my sister and her two children.' }), v1.goals[1]!] })).toEqual(['“I will have a stable place to live close to my sister and…”: choose at least one ECM core service.']);
     expect(carePlanProblems({ ...v1, plan: { domains: { ...noNeed, oral_health: undefined } } })).toEqual(['For each area, add a goal or record “No need identified”: Oral health.']);
   });
 });

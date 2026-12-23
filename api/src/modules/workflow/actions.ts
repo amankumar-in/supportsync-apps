@@ -138,32 +138,6 @@ export function signPayload(secret: string, body: string, at: Date): string {
   return `t=${t},v1=${createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
 }
 
-async function messageAddress(to: string, channel: 'email' | 'sms', actionEnv: ActionEnv): Promise<{ address: string | null; memberId: string | null; userId: string | null; hold: string | null }> {
-  const { scope, object, record } = actionEnv;
-  const field = channel === 'email' ? 'email' : 'phone';
-  if (to.includes('@') || /^\+?\d[\d\s().-]{6,}$/.test(to)) return { address: to, memberId: null, userId: null, hold: null };
-  if (to === 'owner') {
-    const owner = stringOrNull(record.owner_id);
-    if (!owner) return { address: null, memberId: null, userId: null, hold: 'The record has no owner.' };
-    const [row] = await query<{ email: string; phone: string | null }>(`select u.email, m.phone from "user" u join staff_account m on m.user_id = u.id where u.id = $1 and m.agency_id = $2`, [owner, actionEnv.ctx.agency.id]);
-    return { address: (channel === 'email' ? row?.email : row?.phone) ?? null, memberId: null, userId: owner, hold: null };
-  }
-  // "member", "record" or an alias: a person on file. Their own contact permissions decide whether the message may go.
-  const target = to === 'record' ? record : to === 'member' ? (object === 'member' ? record : scope.related?.member) : scope.related?.[to];
-  if (!target) {
-    const direct = stringOrNull(readPath(scope, to));
-    return direct ? { address: direct, memberId: null, userId: null, hold: null } : { address: null, memberId: null, userId: null, hold: `There is no "${to}" to send to.` };
-  }
-  const address = stringOrNull(target[field]);
-  const memberId = to === 'member' || (to === 'record' && object === 'member') ? stringOrNull(target.id) : null;
-  let hold: string | null = null;
-  if (!address) hold = channel === 'email' ? 'No email address on file.' : 'No phone number on file.';
-  else if (channel === 'email' && (target.ok_email === false || target.email_opt_out === true)) hold = 'This person has not agreed to email.';
-  else if (channel === 'sms' && (target.ok_text === false || target.sms_ok === false)) hold = 'This person has not agreed to text messages.';
-  else if (target.safety_hold === true) hold = 'A safety hold limits contact with this member.';
-  return { address, memberId, userId: null, hold };
-}
-
 async function runOne(action: Action, index: number, actionEnv: ActionEnv): Promise<ActionResult> {
   const { ctx, object, record, scope, options, dryRun } = actionEnv;
   const agencyId = ctx.agency.id;
@@ -230,22 +204,10 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       return sent ? done(`Notified one person: "${title}".`, { user_id: who.userId }) : { ...base, status: 'skipped', detail: 'That person is no longer active in this agency.' };
     }
     case 'queue_message': {
-      let subject = action.subject ?? null;
-      let body = action.body ?? null;
-      if (action.templateKey) {
-        const [template] = await query<{ subject: string | null; body: string; channel: string }>(`select subject, body, channel from wf_message_template where agency_id = $1 and key = $2 and active`, [agencyId, action.templateKey]);
-        if (!template) return { ...base, status: 'failed', detail: `The message template "${action.templateKey}" does not exist or is turned off.`, error: 'template_missing' };
-        subject = template.subject; body = template.body;
-      }
-      if (!body) return { ...base, status: 'failed', detail: 'The message has no text.', error: 'empty_message' };
-      const target = await messageAddress(action.to, action.channel, actionEnv);
-      const rendered = { subject: subject ? render(subject, scope, options) : null, body: render(body, scope, options) };
-      if (dryRun) return done(target.hold ? `Would hold the message: ${target.hold}` : `Would queue ${action.channel === 'email' ? 'an email' : 'a text message'}.`, { ...rendered, held: Boolean(target.hold) });
-      await query(
-        `insert into wf_message_queue (agency_id, channel, to_address, to_user_id, to_member_id, subject, body, template_key, object, record_id, status, hold_reason, source, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-        [agencyId, action.channel, target.address, target.userId, target.memberId, rendered.subject, rendered.body, action.templateKey ?? null, object, record.id, target.hold ? 'held' : 'queued', target.hold, JSON.stringify(actionEnv.source), now()],
-      );
-      return done(target.hold ? `Held the message: ${target.hold}` : `Queued ${action.channel === 'email' ? 'an email' : 'a text message'}.`, { held: Boolean(target.hold) });
+      // A message to a colleague is a notification: it reaches them the way they chose, and no address is needed.
+      if (action.to === 'owner') return { ...base, status: 'failed', detail: 'Use a notification to tell a colleague.', error: 'use_notify' };
+      const { sendWorkflowMessage } = await import('./messages.js'); const answer = await sendWorkflowMessage(action, actionEnv);
+      return { ...base, ...answer, ...(answer.status === 'done' && dryRun ? { status: 'would_do' as const } : {}) };
     }
     case 'create_record': {
       if (!getObject(action.object)) return { ...base, status: 'failed', detail: `There is no record type "${action.object}".`, error: 'unknown_object' };

@@ -78,7 +78,7 @@ export function SetupChanges() {
                 {c.decision_note ? <span className="bl-hint">{String(c.decision_note)}</span> : null}
                 {c.status !== 'pending' ? null : c.requested_by === meta.user.id
                   ? <Space size={4} wrap><span className="bl-hint">Requested by you</span><Button size="small" onClick={() => reject(c)}>Withdraw</Button></Space>
-                  : canApprove ? <Space size={4} wrap><Button size="small" type="primary" icon={<CheckOutlined />} loading={busy === c.id} onClick={() => void approve(c)}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => reject(c)}>Reject</Button></Space> : <span className="bl-hint">Pending approver</span>}
+                  : canApprove ? <Space size={4} wrap><Button size="small" icon={<CheckOutlined />} loading={busy === c.id} onClick={() => void approve(c)}>Approve</Button><Button size="small" danger icon={<CloseOutlined />} onClick={() => reject(c)}>Reject</Button></Space> : <span className="bl-hint">Pending approver</span>}
               </span>
             ) },
           ]}

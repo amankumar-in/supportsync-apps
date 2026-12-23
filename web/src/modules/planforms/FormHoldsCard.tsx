@@ -1,35 +1,15 @@
-// A case's form holds: what is on hold and why, who has it, how long, and how each earlier hold was cleared. A hold
-// stops one form only; it never stops notes, tasks, outreach or other forms. Shown only when the case has any.
+// A case's forms on hold: which, why, who has it and how long. A hold stops one form only, never notes, tasks, outreach or other forms. Shown only when the case has any.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Collapse, Tag, Typography } from 'antd';
-import { useNavigate } from 'react-router';
 import { formatDate } from '../../lib/format';
-import '../../styles/planforms.css';
+import { DataTable } from '../../platform/DataTable';
+import { Fold, Folds, Section } from '../../ui/Page';
 import { getCaseHolds, type CaseHold } from './api';
 
+const days = (n: number) => (n === 0 ? 'Today' : `${n} ${n === 1 ? 'day' : 'days'}`);
 export function FormHoldsCard({ episodeId }: { episodeId: string }) {
-  const navigate = useNavigate();
-  const q = useQuery({ queryKey: ['form-holds', episodeId], queryFn: () => getCaseHolds(episodeId) });
-  const holds = q.data?.holds ?? [];
-  if (!holds.length) return null;
-  const open = holds.filter((h) => !h.cleared); const cleared = holds.filter((h) => h.cleared);
-  const line = (h: CaseHold) => (
-    <li key={h.id} className="pf-hold">
-      <div className="pf-hold-main">
-        <Typography.Text strong>{h.formTitle}</Typography.Text>
-        <Typography.Text>{h.reason}</Typography.Text>
-        {h.cleared
-          ? <Typography.Text type="secondary">Cleared {formatDate(h.cleared.at)}{h.cleared.by ? ` · ${h.cleared.by}` : ''} · {h.days} {h.days === 1 ? 'day' : 'days'} · {h.cleared.how}</Typography.Text>
-          : <Typography.Text type="secondary">Clears when: {h.clearsWhen} · {h.owner ? `Owner: ${h.owner}` : 'No owner'} · {h.days === 0 ? 'Started today' : `${h.days} ${h.days === 1 ? 'day' : 'days'}`}</Typography.Text>}
-      </div>
-      {!h.cleared && <Button size="small" onClick={() => navigate(`/plan-forms/${h.formId}`)}>Open form</Button>}
-    </li>
-  );
-  return (
-    <section className="pf-card" aria-label="Form holds">
-      <Typography.Title level={5}>Form holds {open.length > 0 && <Tag color="gold" variant="filled">{open.length} open</Tag>}</Typography.Title>
-      {open.length > 0 ? <ul className="pf-holds">{open.map(line)}</ul> : <Typography.Text type="secondary">No holds</Typography.Text>}
-      {cleared.length > 0 && <Collapse ghost size="small" className="pf-holds-past" items={[{ key: 'c', label: `Cleared holds (${cleared.length})`, children: <ul className="pf-holds">{cleared.map(line)}</ul> }]} />}
-    </section>
-  );
+  const q = useQuery({ queryKey: ['form-holds', episodeId], queryFn: () => getCaseHolds(episodeId) }); const holds = q.data?.holds ?? []; if (!holds.length) return null; const open = holds.filter((h) => !h.cleared); const cleared = holds.filter((h) => h.cleared);
+  const table = (list: CaseHold[], past: boolean) => <DataTable<CaseHold> rowKey="id" size="middle" pagination={false} opens={{ to: (h) => `/plan-forms/${h.formId}` }} dataSource={list} cards={['Reason', past ? 'Cleared' : 'On hold for']} columns={[
+    { title: 'Form', render: (_, h) => <strong>{h.formTitle}</strong> }, { title: 'Reason', dataIndex: 'reason' }, ...(past ? [{ title: 'Cleared', render: (_: unknown, h: CaseHold) => <>{formatDate(h.cleared!.at)}{h.cleared!.by && `, ${h.cleared!.by}`}<div><small>{h.cleared!.how}</small></div></> }] : [{ title: 'Clears when', dataIndex: 'clearsWhen' }, { title: 'Owner', dataIndex: 'owner' }, { title: 'On hold for', render: (_: unknown, h: CaseHold) => days(h.days) }]),
+  ]} />;
+  return <Section title="Forms on hold" count={open.length}>{open.length > 0 && table(open, false)}{cleared.length > 0 && <Folds><Fold title="Cleared" summary={`${cleared.length}`}>{table(cleared, true)}</Fold></Folds>}</Section>;
 }

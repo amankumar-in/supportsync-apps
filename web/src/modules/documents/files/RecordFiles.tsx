@@ -1,35 +1,52 @@
-// The files of one record (a member, a referral, a case): the same browser as the Documents workspace, scoped to it.
-// On a member it also shows the documents the agency requires and which are missing or expiring.
-import { CheckCircleFilled, ExclamationCircleFilled } from '@ant-design/icons';
-import { Tag, Typography } from 'antd';
-import type { ReactNode } from 'react';
+// The files of one record (a member, a referral, a case): the same browser as the Documents workspace, scoped to it, with
+// the folders of its chart (a view by category, not copies). On a member it also shows the documents the agency requires.
+import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { formatDate } from '../../../lib/format';
+import { Fold, Nothing, Status } from '../../../ui/Page';
+import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
+import { act } from '../api';
 import { Browser } from './Browser';
-import { useChecklist } from './data';
+import { documentsKey, useChecklist } from './data';
 import { UploadProvider } from './uploads';
+
+const CHARTED = ['member', 'organization', 'staff_profile', 'claim'];
+interface Chart { folders: Array<{ name: string; categories: string[]; count: number }> }
 
 export function RecordFiles({ object, id, label, category, emptyText }: { object: string; id: string; label: string; category?: string; emptyText?: ReactNode }) {
   const { can } = useMeta();
   const record = { object, id, label };
   const checklist = useChecklist(record);
-  if (!can('document.view')) return <Typography.Text type="secondary">Your role can't view documents.</Typography.Text>;
+  const chart = useQuery({ queryKey: [...documentsKey, 'chart', object, id], queryFn: () => act<Chart>('list_record_folders', { object, record_id: id }), enabled: CHARTED.includes(object) && can('document.view') });
+  const [folder, setFolder] = useState<string | null>(null);
+  if (!can('document.view')) return <Nothing title="Your role can’t open documents" />;
+  const open = chart.data?.folders.find((f) => f.name === folder);
+  const wanted = checklist.data?.filter((c) => c.state !== 'present') ?? [];
   return (
     <UploadProvider>
       {object === 'member' && (checklist.data?.length ?? 0) > 0 && (
-        <ul className="dx-checklist" aria-label="Required documents">
-          {checklist.data!.map((item) => (
-            <li key={item.id} className={`is-${item.state}`}>
-              {item.state === 'present' ? <CheckCircleFilled className="dx-ok" /> : <ExclamationCircleFilled className={item.state === 'expiring' ? 'dx-warn' : 'dx-bad'} />}
-              <span><strong>{item.label}</strong>{item.help ? <Typography.Text type="secondary"> {item.help}</Typography.Text> : null}</span>
-              <Tag color={item.state === 'present' ? 'green' : item.state === 'expiring' ? 'gold' : 'red'} variant="filled">{item.state === 'present' ? 'On file' : item.state === 'expiring' ? `Expires ${formatDate(item.document?.expires_on)}` : item.state === 'expired' ? `Expired ${formatDate(item.document?.expires_on)}` : 'Missing'}</Tag>
-            </li>
-          ))}
-        </ul>
+        <Fold title="Required documents" open={wanted.length > 0} summary={wanted.length ? `${wanted.length} missing or expiring` : 'All on file'}>
+          <ul className="dx-checklist">
+            {checklist.data!.map((item) => (
+              <li key={item.id}>
+                <Icon name={item.state === 'present' ? 'ok' : 'warning'} className={item.state === 'present' ? 'dx-ok' : item.state === 'expiring' ? 'dx-warn' : 'dx-bad'} />
+                <span><b>{item.label}</b>{item.help ? <small> {item.help}</small> : null}</span>
+                <Status tone={item.state === 'present' ? 'good' : item.state === 'expiring' ? 'warn' : 'bad'}>{item.state === 'present' ? 'On file' : item.state === 'expiring' ? `Expires ${formatDate(item.document?.expires_on)}` : item.state === 'expired' ? `Expired ${formatDate(item.document?.expires_on)}` : 'Missing'}</Status>
+              </li>
+            ))}
+          </ul>
+        </Fold>
       )}
-      <Browser scope={{ view: 'all', record }} target={{ record, category, label }} compact emptyText={emptyText} />
+      {(chart.data?.folders.length ?? 0) > 1 && (
+        <div className="dx-folders" role="group" aria-label="Folders">
+          <button type="button" aria-pressed={!open} onClick={() => setFolder(null)}>All</button>
+          {chart.data!.folders.map((f) => <button key={f.name} type="button" aria-pressed={folder === f.name} onClick={() => setFolder(f.name)}><Icon name="documents" />{f.name} <small>{f.count}</small></button>)}
+        </div>
+      )}
+      <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} />
     </UploadProvider>
   );
 }

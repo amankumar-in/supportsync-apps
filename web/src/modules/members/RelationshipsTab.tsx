@@ -1,6 +1,6 @@
 // The people around a member, each written once: household, family and helpers with what staff may tell them, supports from
-// outside, and members this person is a helper for (MEMB-049, 050, 066, 025). Precedent: Epic family and support view; Salesforce
-// Health Cloud relationship map, drawn here as a tree so that it reads the same on a phone.
+// outside, and members this person is a helper for (MEMB-049, 050, 066, 025). Precedent: Epic family and support view,
+// drawn here as a tree so that it reads the same on a phone.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Alert, Button, Checkbox, Dropdown, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';

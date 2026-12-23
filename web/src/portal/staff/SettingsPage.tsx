@@ -8,14 +8,14 @@ import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined> }
+interface Settings { hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean }
 interface Answer { settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, two_people: rest.two_people === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { await act('save_portal_settings', { ...rest, response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', refills: rest.refills === true, todo_templates_only: rest.todo_templates_only === true, two_people: rest.two_people === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
@@ -26,6 +26,7 @@ export function MemberAppSettingsPage() {
         <Card title="What members see" className="pa-card">
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           <Form.Item name="refills" valuePropName="checked" noStyle><Checkbox>Members can ask for a medication refill</Checkbox></Form.Item>
+          <Form.Item name="todo_templates_only" valuePropName="checked" noStyle><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
         </Card>
         <Card title="Messages" className="pa-card"><div className="pa-two">
           <Form.Item name="response_time_text" label="Response time, English"><Input.TextArea rows={2} maxLength={300} placeholder="We answer within 2 business days. For an emergency, call 911." /></Form.Item><Form.Item name="response_time_text_es" label="Response time, Spanish"><Input.TextArea rows={2} maxLength={300} /></Form.Item>

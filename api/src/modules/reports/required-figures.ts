@@ -2,6 +2,7 @@
 // The definitions below are the app's until the receiver confirms its own; the report says so.
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { DV } from '../programs/services-list.js';
 import { count } from '../../lib/words.js';
 
 export type FigureSet = Record<string, number>; export interface Span { from: string; to: string; payerId: string | null }
@@ -45,19 +46,55 @@ export const FIGURES: Record<string, Set_> = {
     },
   },
 };
+/** Sessions of county referrals. Attendance is read from the roster; units and invoice lines from what staff decided for each session. */
+const COUNTY = `from o_county_authorization c join o_member m on m.id = c.member_id and m.deleted_at is null where c.agency_id = $1 and c.deleted_at is null and c.status in ('active', 'closed') and ($4::uuid is null or c.payer_id = $4)`;
+const ROLL = (more: string) => `from o_calendar_event t cross join lateral jsonb_array_elements(coalesce(t.roster, '[]'::jsonb)) x join o_member m on m.id::text = x->>'member_id' and m.deleted_at is null where t.agency_id = $1 and t.deleted_at is null and t.is_group is true and t.rrule is null and x->>'status' = 'enrolled' and agency_day(t.agency_id, t.start_at) between $2::date and $3::date and exists (select 1 from o_county_authorization c where c.agency_id = $1 and c.member_id = m.id and c.deleted_at is null and c.status in ('active', 'closed') and (t.program_id is null or t.program_id = c.program_id) and ($4::uuid is null or c.payer_id = $4)) ${more}`;
+const SPENT = (more: string) => `from county_session s join o_county_authorization c on c.id = s.county_authorization_id join o_member m on m.id = s.member_id and m.deleted_at is null where s.agency_id = $1 and s.on_date between $2::date and $3::date and ($4::uuid is null or c.payer_id = $4) ${more}`;
+const PERSON = `m.last_name || ', ' || m.first_name as name`; const ROLLED = `select t.id::text || ':' || m.id::text as id, m.id::text as member_id, ${PERSON}, to_char(agency_day(t.agency_id, t.start_at), 'YYYY-MM-DD') || ' ' || t.title as detail`; const LINE = `select s.id::text, s.member_id::text, ${PERSON}, to_char(s.on_date, 'YYYY-MM-DD') as detail`;
+Object.assign(FIGURES, {
+  county_progress: {
+    label: 'County progress report', path: (r) => `/o/member/${r.member_id}?group=case`,
+    rows: [{ key: 'participants', label: 'Participants with an active referral' }, { key: 'new', label: 'Referrals received' }, { key: 'reached', label: 'Participants reached' }, { key: 'attended', label: 'Sessions attended' }, { key: 'missed', label: 'Sessions missed' }, { key: 'closed', label: 'Referrals closed' }],
+    sql: (k) => ({
+      participants: `select distinct on (c.member_id) c.member_id::text as id, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and c.start_date <= $3::date and (c.closed_on is null or c.closed_on >= $2::date)`,
+      new: `select c.id::text, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and coalesce(c.version, 1) = 1 and agency_day(c.agency_id, c.received_at) between $2::date and $3::date`,
+      reached: `select distinct on (c.member_id) c.member_id::text as id, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and agency_day(c.agency_id, c.reached_at) between $2::date and $3::date`,
+      attended: `${ROLLED} ${ROLL(`and x->>'attendance' is not null and x->>'attendance' not in ('absent', 'excused')`)}`, missed: `${ROLLED} ${ROLL(`and x->>'attendance' in ('absent', 'excused')`)}`,
+      closed: `select c.id::text, c.member_id::text, ${PERSON}, c.number as detail ${COUNTY} and c.closed_on between $2::date and $3::date`,
+    } as Record<string, string>)[k]!,
+  },
+  county_attendance: {
+    label: 'County attendance exhibit', path: (r) => `/o/member/${r.member_id}?group=case`,
+    rows: [{ key: 'attended', label: 'Attended' }, { key: 'signed', label: 'With a signature or identity check' }, { key: 'unsigned', label: 'Without a signature or identity check' }, { key: 'missed', label: 'Missed' }, { key: 'makeups', label: 'Make-ups attended' }],
+    sql: (k) => { const came = `and x->>'attendance' is not null and x->>'attendance' not in ('absent', 'excused')`; return `${ROLLED} ${ROLL(({ attended: came, signed: `${came} and x->>'evidence' is not null`, unsigned: `${came} and x->>'evidence' is null`, missed: `and x->>'attendance' in ('absent', 'excused')`, makeups: `${came} and x->'makeup_for' is not null` } as Record<string, string>)[k]!)}`; },
+  },
+  county_invoice: {
+    label: 'County invoice evidence', path: (r) => `/o/member/${r.member_id}?group=case`,
+    rows: [{ key: 'lines', label: 'Sessions on the invoice' }, { key: 'participants', label: 'Participants on the invoice' }, { key: 'undecided', label: 'Sessions with no invoice decision' }, { key: 'outside', label: 'Sessions outside the authorized dates' }],
+    sql: (k) => (k === 'participants' ? `select distinct on (s.member_id) s.member_id::text as id, s.member_id::text, ${PERSON}, c.number as detail ${SPENT('and s.invoice is true')}` : `${LINE} ${SPENT(({ lines: 'and s.invoice is true', undecided: 'and s.invoice is null', outside: 'and s.outside_dates' } as Record<string, string>)[k]!)}`),
+  },
+} satisfies Record<string, Set_>);
 const args = (ctx: Ctx, s: Span) => [ctx.agency.id, s.from, s.to, s.payerId];
 export async function figuresFor(ctx: Ctx, set: string, s: Span): Promise<FigureSet> { const f = FIGURES[set]!; const out: FigureSet = {}; for (const r of f.rows) { const [n] = await query<{ n: number }>(`select count(*)::int as n from (${f.sql(r.key)}) x`, args(ctx, s)); out[r.key] = n!.n; } return out; }
 /** The rows behind a figure that this person may open; the figure itself counts all of them. */
 export async function figureRows(ctx: Ctx, set: string, key: string, s: Span): Promise<Line[]> {
   const f = FIGURES[set]!; const rows = await query<{ id: string; member_id: string; name: string; detail: string | null }>(`select * from (${f.sql(key)}) x order by name, detail limit 1000`, args(ctx, s)); if (!rows.length || !ctx.can('member.view')) return [];
-  const { visibleIds } = await import('../../platform/engine.js'); const seen = await visibleIds(ctx, 'member', [...new Set(rows.map((r) => r.member_id))]); return rows.filter((r) => seen.has(r.member_id)).map((r) => ({ id: r.id, name: r.name, detail: r.detail, path: f.path(r) }));
+  const { visibleIds } = await import('../../platform/engine.js'); const seen = await visibleIds(ctx, 'member', [...new Set(rows.map((r) => r.member_id))]); 
+  // Who takes part in a domestic violence group is named only to people with that permission; the figure still counts them.
+  const kept = new Set(ctx.can('dv.roster') || !set.startsWith('county_') ? [] : (await query<{ member_id: string }>(`select distinct member_id::text as member_id from o_county_authorization where agency_id = $1 and service = any($2::text[]) and member_id is not null`, [ctx.agency.id, DV])).map((r) => r.member_id));
+  return rows.filter((r) => seen.has(r.member_id) && !kept.has(r.member_id)).map((r) => ({ id: r.id, name: r.name, detail: r.detail, path: f.path(r) }));
 }
 export interface Gap { key: string; text: string; who: string | null; path: string | null; step: 'open' | 'write' | 'format' }
 /** What would change the figures once somebody finishes it: notes not signed, and cases without a plan. */
 export async function gapsFor(ctx: Ctx, set: string, s: Span): Promise<Gap[]> {
-  const out: Gap[] = []; const type = set === 'outreach' ? `n.type = 'outreach'` : `n.type <> 'outreach'`;
+  if (set.startsWith('county_')) return countyGaps(ctx, s); const out: Gap[] = []; const type = set === 'outreach' ? `n.type = 'outreach'` : `n.type <> 'outreach'`;
   const notes = await query<{ n: number; who: string | null; id: string; user_id: string | null }>(`select count(*)::int as n, u.name as who, n.author_id as user_id, min(n.id::text) as id from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' left join "user" u on u.id = n.author_id where n.agency_id = $1 and n.deleted_at is null and n.status in ('draft', 'pending_cosign') and ${type} and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) group by u.name, n.author_id order by 1 desc limit 5`, args(ctx, s));
   for (const x of notes) out.push({ key: `notes:${x.user_id}`, text: `${count(x.n, 'note')} ${x.n === 1 ? 'is' : 'are'} not signed`, who: x.who, path: x.n === 1 ? `/notes/${x.id}` : '/notes?tab=aging', step: 'open' });
   const [none] = s.payerId ? await query<{ n: number }>(`select count(*)::int as n from o_episode e join o_program g on g.id = e.program_id and g.type = 'ecm' where e.agency_id = $1 and e.deleted_at is null and e.payer_id is null and ${ASSIGNED.replace(/\$4::uuid/g, 'null')}`, [ctx.agency.id, s.from, s.to]) : [];
   if (none?.n) out.push({ key: 'payer', text: `${count(none.n, 'case')} ${none.n === 1 ? 'has' : 'have'} no health plan, so the figures leave ${none.n === 1 ? 'it' : 'them'} out`, who: null, path: '/o/episode', step: 'open' }); return out;
+}
+/** What is unfinished in a county's month: sessions without attendance or without a decision on units. */
+async function countyGaps(ctx: Ctx, s: Span): Promise<Gap[]> {
+  const out: Gap[] = []; const [roll] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is null`)}) y`, args(ctx, s)); if (roll?.n) out.push({ key: 'attendance', text: `${count(roll.n, 'participant')} without attendance`, who: null, path: '/calendar', step: 'open' });
+  const [units] = await query<{ n: number }>(`select count(*)::int as n from (${ROLLED} ${ROLL(`and x->>'attendance' is not null and not exists (select 1 from county_session k where k.event_id = t.id and k.member_id = m.id)`)}) y`, args(ctx, s)); if (units?.n) out.push({ key: 'units', text: `${count(units.n, 'session')} without a decision on units`, who: null, path: '/county-referrals', step: 'open' }); return out;
 }

@@ -19,6 +19,10 @@ import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
+import { defineAction } from '../../platform/actions.js';
+import { amendmentsOf } from './amendments.js';
+import { z } from 'zod';
 
 registerDdl(
   `create table if not exists case_closing (
@@ -31,6 +35,7 @@ registerDdl(
      review_status text, review_requested_by text, reviewed_by text, reviewed_by_name text, reviewed_at timestamptz, review_comment text,
      plan_form_id uuid, plan_response text, plan_response_on date, plan_response_source text, plan_response_note text, plan_response_by text, plan_response_by_name text, no_response_reason text,
      closed_at timestamptz, closed_by text, closed_by_name text, created_by text, created_by_name text, created_at timestamptz not null, updated_at timestamptz not null)`,
+  `alter table case_closing add column if not exists checklist jsonb not null default '{}'`,
   `create index if not exists case_closing_episode_idx on case_closing (agency_id, episode_id)`,
 );
 
@@ -40,17 +45,21 @@ export interface ClosingRow {
   dhcs_reason: string | null; dhcs_detail: string | null; loop_reason: string | null; reasons_by_name: string | null;
   discussed: boolean | null; discussed_on: string | null; discussion_note: string | null; no_discussion_reason: string | null;
   receiving_service: string | null; level_of_care: string | null; handoff_note: string | null; task_outcomes: Record<string, { action: string; reason?: string | null; to?: string | null; by: string; at: string }>; referral_outcomes: Record<string, { action: string; reason?: string | null; by: string; at: string }>;
-  end_date: string | null; short_notice_reason: string | null;
+  end_date: string | null; short_notice_reason: string | null; checklist: Record<string, { by: string; at: string }>;
   review_status: 'pending' | 'approved' | 'returned' | null; review_requested_by: string | null; reviewed_by: string | null; reviewed_by_name: string | null; reviewed_at: Date | null; review_comment: string | null;
   plan_form_id: string | null; plan_response: string | null; plan_response_on: string | null; plan_response_source: string | null; plan_response_note: string | null; plan_response_by_name: string | null; no_response_reason: string | null;
   closed_at: Date | null; closed_by_name: string | null; created_by_name: string | null; created_at: Date;
 }
 const COLUMNS = `id, agency_id, episode_id, member_id, status, started_from, decision, decision_reason, decided_by_name, decided_at, dhcs_reason, dhcs_detail, loop_reason, reasons_by_name, discussed,
-  to_char(discussed_on, 'YYYY-MM-DD') as discussed_on, discussion_note, no_discussion_reason, receiving_service, level_of_care, handoff_note, task_outcomes, referral_outcomes, to_char(end_date, 'YYYY-MM-DD') as end_date, short_notice_reason,
+  to_char(discussed_on, 'YYYY-MM-DD') as discussed_on, discussion_note, no_discussion_reason, receiving_service, level_of_care, handoff_note, task_outcomes, referral_outcomes, to_char(end_date, 'YYYY-MM-DD') as end_date, short_notice_reason, checklist,
   review_status, review_requested_by, reviewed_by, reviewed_by_name, reviewed_at, review_comment, plan_form_id, plan_response, to_char(plan_response_on, 'YYYY-MM-DD') as plan_response_on, plan_response_source, plan_response_note,
   plan_response_by_name, no_response_reason, closed_at, closed_by_name, created_by_name, created_at`;
 const OPEN = ['review', 'in_progress', 'awaiting_approval', 'approved'];
+/** ECM: the plan's Form E asks for ten days. Community Supports has its own rule (rule-catalog.ts, closing_notice_days). */
 const NOTICE_DAYS = 10;
+export async function noticeDays(ctx: Ctx, episode: RecordRow): Promise<number> { return ruleNumber(await ruleFor(query, ctx.agency.id, episode, 'closing_notice_days', todayOf(ctx))) ?? NOTICE_DAYS; }
+/** The agency's own closing steps for a program, one per line on the program. */
+async function programSteps(ctx: Ctx, episode: RecordRow): Promise<string[]> { const [p] = await query<{ closing_steps: string | null }>(`select closing_steps from o_program where id = $1 and agency_id = $2`, [episode.program_id, ctx.agency.id]); return String(p?.closing_steps ?? '').split('\n').map((x) => x.trim()).filter(Boolean); }
 
 /** The closed-loop referral closure reasons a provider may report. "Authorization Denied" is the plan's own and is never offered. */
 export const LOOP_REASONS = [
@@ -105,12 +114,12 @@ async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
 }
 
 /** The notice the plan's form asks for: the request at least ten days before services end, to the extent possible. */
-function notice(endDate: string | null, sentOn: string | null, today: string) {
-  if (!endDate) return { days: NOTICE_DAYS, send_by: null, lead: null, short: false, state: 'no_end_date' as const };
-  const sendBy = addCalendarDays(endDate, -NOTICE_DAYS);
+function notice(endDate: string | null, sentOn: string | null, today: string, days = NOTICE_DAYS) {
+  if (!endDate) return { days, send_by: null, lead: null, short: false, state: 'no_end_date' as const };
+  const sendBy = addCalendarDays(endDate, -days);
   const from = sentOn ?? today;
   const lead = calendarDaysBetween(from, endDate);
-  return { days: NOTICE_DAYS, send_by: sendBy, lead, short: lead < NOTICE_DAYS, state: sentOn ? (lead < NOTICE_DAYS ? 'sent_short' as const : 'sent_in_time' as const) : (today > sendBy ? 'late' as const : 'waiting' as const) };
+  return { days, send_by: sendBy, lead, short: lead < days, state: sentOn ? (lead < days ? 'sent_short' as const : 'sent_in_time' as const) : (today > sendBy ? 'late' as const : 'waiting' as const) };
 }
 
 /** Facts on file that the chosen reason contradicts. The reason can stand, but only with a written explanation, which the reviewer and the closing summary show. */
@@ -138,8 +147,8 @@ export async function contradictions(ctx: Ctx, episode: RecordRow, code: string 
 }
 
 /** What still stands between this closing and the next step, in plain words. */
-function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>, against: string[]) {
-  const forApproval: string[] = [];
+function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>, against: string[], steps: string[] = []) {
+  const forApproval: string[] = []; const unticked = steps.filter((s) => !row.checklist?.[s]); if (unticked.length) forApproval.push(`confirm the closing checklist: ${unticked.join('; ')}`);
   if (!row.dhcs_reason) forApproval.push('choose the reason services end');
   if (against.length && (row.dhcs_detail ?? '').trim().length < 10) forApproval.push(`explain the reason under Details: ${against.join(' ')}`);
   if (work.loopOpen && !row.loop_reason) forApproval.push('choose the closed-loop referral reason');
@@ -152,7 +161,7 @@ function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form:
   const forClose: string[] = [];
   if (row.review_status !== 'approved') forClose.push('a second person approves the closure');
   if (form.required && !(form.form && ['sent', 'acknowledged'].includes(form.form.status))) forClose.push(`the plan’s discontinuation request is sent to ${form.plan ?? 'the plan'}`);
-  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) forClose.push('say why the request went with less than ten days’ notice');
+  if (form.required && form.form && ['sent', 'acknowledged'].includes(form.form.status) && n.short && !(row.short_notice_reason ?? '').trim()) forClose.push('say why the request went with less than ${n.days} days’ notice');
   if (form.required && !row.plan_response && !(row.no_response_reason ?? '').trim()) forClose.push('record the plan’s response, or why the case closes without it');
   return { forApproval, forClose };
 }
@@ -167,7 +176,7 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const today = todayOf(ctx);
   const work = await openWork(ctx, episode);
   const form = await formState(ctx, row ?? null, episode);
-  const n = notice(row?.end_date ?? null, form.sentOn, today);
+  const n = notice(row?.end_date ?? null, form.sentOn, today, await noticeDays(ctx, episode)); const steps = await programSteps(ctx, episode);
   const goals = await query<{ id: string; goal: string; status: string; progress_pct: number | null }>(
     `select g.id, g.goal, g.status, g.progress_pct::float as progress_pct from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.deleted_at is null and p.episode_id = $2 and p.deleted_at is null and p.status = 'active' order by g.position nulls last, g.created_at`, [ctx.agency.id, episodeId]);
   const [outreach] = await query<{ attempts: number; required: number | null; last: string | null }>(
@@ -179,16 +188,35 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const against = active ? await contradictions(ctx, episode, active.dhcs_reason) : [];
   return {
     episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
-    closing: row ?? null, history,
+    // Why a place or a person is unsafe is for people who may read restricted notes, and for whoever wrote it (PROG-126).
+    closing: row ? { ...row, ...(reasonByCode(row.dhcs_reason)?.safety && !ctx.can('phi.sensitive') && row.review_requested_by !== ctx.user.id && row.reasons_by_name !== ctx.user.name ? { dhcs_detail: 'Restricted' } : {}) } : null, history,
     reasons: { dhcs: own.list, dhcsSource: own.source, loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
       suggestedLoop: row?.dhcs_reason ? reasonByCode(row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
-    contradictions: against,
+    contradictions: against, checklist: steps.map((s) => ({ step: s, done: row?.checklist?.[s] ?? null })), handover: await handover(ctx, episode, row ?? null), amendments: await amendmentsOf(ctx.agency.id, String(episode.id)),
+    plan_notice: { learned_on: episode.plan_notice_learned_on ?? null, sender: form.plan },
     goals: { total: goals.length, met: goals.filter((g) => g.status === 'met').length, list: goals.slice(0, 20) },
     outreach: outreach ?? null, work, form: formOut, notice: n,
-    gaps: active ? gaps(active, work, form, n, against) : { forApproval: [], forClose: [] },
+    gaps: active ? gaps(active, work, form, n, against, steps) : { forApproval: [], forClose: [] },
     can: { edit: ctx.can('episode.edit'), review: ctx.can('notes.cosign') }, today,
   };
 }
+
+/** What goes with a member who changes to another provider: the care plan copy and what allows sharing it, the referrals still open, and the last contact (PROG-122). */
+async function handover(ctx: Ctx, episode: RecordRow, row: ClosingRow | null) {
+  if (reasonByCode(row?.dhcs_reason)?.means !== 'provider_changed') return null; const today = todayOf(ctx);
+  const [plan] = await query<{ id: string; number: string }>(`select id, number from o_care_plan where agency_id = $1 and episode_id = $2 and status = 'active' and deleted_at is null limit 1`, [ctx.agency.id, episode.id]); const [consent] = await query<{ id: string; type: string; signed: string | null }>(`select id, type, to_char(signed_on, 'YYYY-MM-DD') as signed from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('active', 'expiring') and (type like 'ascmi%' or type = 'release_of_information') order by signed_on desc nulls last limit 1`, [ctx.agency.id, episode.member_id]);
+  const [open] = await query<{ n: number }>(`select count(*)::int as n from o_referral_out where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(loop_status, 'pending') <> 'loop_closed'`, [ctx.agency.id, episode.member_id]); const rule = await ruleFor(query, ctx.agency.id, episode, 'provider_change_days', today);
+  return { care_plan: plan ? { number: plan.number, path: `/care-plans/${plan.id}` } : null, consent: consent ? { signed_on: consent.signed, path: `/o/member/${String(episode.member_id)}?tab=chart-consents` } : null, open_referrals: open?.n ?? 0, last_contact_on: episode.last_contact_on ?? null, expected_days: ruleNumber(rule), source: rule?.source ?? null, confirmed: rule?.confirmed ?? false };
+}
+/** Ticks one step of the agency's own closing checklist, by name. */
+export async function confirmStep(ctx: Ctx, id: string, step: string, done: boolean): Promise<ClosingRow> {
+  need(ctx, 'edit'); const row = await load(ctx, id); editable(row); const steps = await programSteps(ctx, await episodeOf(ctx, row.episode_id)); if (!steps.includes(step)) throw badRequest('This step is not on the program’s closing checklist.');
+  const next = { ...(row.checklist ?? {}) }; if (done) next[step] = { by: ctx.user.name, at: now().toISOString() }; else delete next[step]; return set(ctx, id, { checklist: next });
+}
+defineAction({
+  name: 'confirm_closing_step', title: 'Confirm closing checklist step', effect: 'change', permission: ['episode.edit'], description: 'Confirms or clears one step of the program’s own closing checklist on a case that is closing.', input: z.object({ closing_id: z.uuid().describe('The closing.'), step: z.string().min(1).max(300).describe('The step as the checklist names it.'), done: z.boolean().describe('Confirmed or not.') }),
+  run: async (ctx, i) => { await confirmStep(ctx, i.closing_id, i.step, i.done); return { ok: true }; },
+});
 
 /** Starts the graduation review. One open closing per case. */
 export async function startReview(ctx: Ctx, episodeId: string, from = 'A person started it'): Promise<ClosingRow> {
@@ -313,7 +341,7 @@ export async function requestApproval(ctx: Ctx, id: string, reviewerId?: string 
   const episode = await episodeOf(ctx, row.episode_id);
   const work = await openWork(ctx, episode);
   const form = await formState(ctx, row, episode);
-  const missing = gaps(row, work, form, notice(row.end_date, form.sentOn, todayOf(ctx)), await contradictions(ctx, episode, row.dhcs_reason)).forApproval;
+  const missing = gaps(row, work, form, notice(row.end_date, form.sentOn, todayOf(ctx), await noticeDays(ctx, episode)), await contradictions(ctx, episode, row.dhcs_reason), await programSteps(ctx, episode)).forApproval;
   if (missing.length) throw badRequest(`Not ready for approval. Still to do: ${missing.join('; ')}.`);
   const member = await getRecord(ctx, 'member', row.member_id, { system: true });
   const reason = reasonByCode(row.dhcs_reason);
@@ -365,15 +393,16 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   const work = await openWork(ctx, episode);
   const form = await formState(ctx, row, episode);
   const today = todayOf(ctx);
-  const g = gaps(row, work, form, notice(row.end_date, form.sentOn, today), await contradictions(ctx, episode, row.dhcs_reason));
+  const g = gaps(row, work, form, notice(row.end_date, form.sentOn, today, await noticeDays(ctx, episode)), await contradictions(ctx, episode, row.dhcs_reason), await programSteps(ctx, episode));
   const missing = [...g.forApproval, ...g.forClose];
   if (missing.length) throw badRequest(`Not ready to close. Still to do: ${missing.join('; ')}.`);
   if (row.end_date! > today) throw badRequest(`Services are set to end on ${row.end_date}. The case closes on or after that day.`);
-  const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${reasonByCode(row.dhcs_reason)?.label ?? ''}` });
+  const saved = await updateRecord(ctx, 'episode', row.episode_id, { stage: 'closed', engagement_status: 'loop_closed', engagement_status_date: row.end_date, discontinuation_recommended_on: form.sentOn ?? (row.decided_at ? dayIn(ctx.agency.timezone, new Date(row.decided_at)) : null), ...(row.dhcs_reason?.startsWith('cs') ? { cs_discontinue_code: row.dhcs_reason.slice(2) } : {}), closed_on: row.end_date, benefit_end: row.end_date, closure_reason: row.dhcs_reason, closure_approved_by: row.reviewed_by, closure_notes: [row.dhcs_detail, row.handoff_note].filter(Boolean).join('\n') || null }, { system: true, reason: `Case closed: ${reasonByCode(row.dhcs_reason)?.label ?? ''}` });
   if (work.loopOpen && work.referral) {
     const { closeWithCase } = await import('../intake/loop.js'); await closeWithCase(ctx, work.referral.id, String(row.end_date), row.loop_reason);
   }
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'The case was closed', updated_at = $3 where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, row.member_id, now()]);
+  await (await import('../forms/assign.js')).cancelMemberAssignments(ctx, row.member_id, 'The case was closed', row.episode_id);
   if (reasonByCode(row.dhcs_reason)?.means === 'deceased') {
     const { stopMessagesFor } = await import('../clinical/transitions.js');
     await stopMessagesFor(ctx, row.member_id, row.end_date);

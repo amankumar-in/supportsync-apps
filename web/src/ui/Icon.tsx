@@ -1,7 +1,7 @@
 /* One icon component for the whole product, drawn with Phosphor. Names say what a thing is on our screens, so a different
    drawing is changed here once. 16 px icons are bold and 20 px and larger are regular, so every line is about 1.5 px. */
 import { ListBullets,
-  ArrowBendUpLeft, ArrowClockwise, ArrowDown, ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsDownUp, ArrowsLeftRight, ArrowUp, ArrowUUpLeft, Bank, Bell, Buildings, CalendarBlank, CalendarCheck, CalendarX, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, Check,
+  ArrowBendUpLeft, ArrowClockwise, ArrowDown, ArrowLeft, ArrowRight, ArrowsClockwise, ArrowsDownUp, ArrowsLeftRight, ArrowUp, ArrowUUpLeft, Bank, Bell, Buildings, CalendarBlank, CalendarCheck, CalendarX, Camera, Car, CaretDown, CaretLeft, CaretRight, CaretUp, ChartBar, ChatCircle, Check,
   CheckCircle, CheckSquare, ClipboardText, Clock, ClockCountdown, ClockCounterClockwise, Columns, Copy, CurrencyCircleDollar, Database, DotsThree, DownloadSimple, EnvelopeSimple, Export, Eye, EyeSlash, FileText, FirstAidKit, Flag, FloppyDisk, FolderSimple, FunnelSimple, GearSix, Globe,
   Handshake, Heartbeat, House, HouseLine, IdentificationCard, Info, Kanban, LinkSimple, List, Lock, MagnifyingGlass, MapPin, Microphone, Moon, Notepad, Palette, Paperclip, PaperPlaneTilt, PencilSimple, Phone, Pill, Plugs, Plus, Printer, PushPin, Question, Repeat, ShareNetwork, ShieldCheck,
   SidebarSimple, Signature, SignOut, SlidersHorizontal, Sparkle, SquaresFour, Star, Stethoscope, Storefront, Syringe, Table, Tag, Translate, Trash, Tray, TreeStructure, UploadSimple, User, UserPlus, Users, UsersThree, VideoCamera, Warning, WarningCircle, X, XCircle,
@@ -13,7 +13,7 @@ const DRAWINGS = {
   down: CaretDown, up: CaretUp, left: CaretLeft, right: CaretRight, back: ArrowLeft, next: ArrowRight, rise: ArrowUp, fall: ArrowDown, more: DotsThree, close: X, check: Check, swap: ArrowsLeftRight, sort: ArrowsDownUp, list: ListBullets,
   edit: PencilSimple, trash: Trash, copy: Copy, save: FloppyDisk, undo: ArrowUUpLeft, refresh: ArrowClockwise, sync: ArrowsClockwise, repeat: Repeat, download: DownloadSimple, upload: UploadSimple, export: Export, print: Printer, filter: FunnelSimple, columns: Columns, table: Table, board: Kanban, link: LinkSimple, attach: Paperclip, send: PaperPlaneTilt, reply: ArrowBendUpLeft, pin: PushPin, view: Eye, hide: EyeSlash, lock: Lock, mic: Microphone, translate: Translate, addPerson: UserPlus,
   late: ClockCountdown, clock: Clock, history: ClockCounterClockwise, warning: Warning, error: WarningCircle, ok: CheckCircle, info: Info, failed: XCircle, flag: Flag, star: Star, tag: Tag, shield: ShieldCheck,
-  phone: Phone, video: VideoCamera, chat: ChatCircle, mail: EnvelopeSimple, visit: HouseLine, group: Users, place: MapPin, car: Car, arrived: CalendarCheck, noShow: CalendarX, signature: Signature, note: Notepad, assessment: ClipboardText, file: FileText, pill: Pill, vitals: Heartbeat, vaccine: Syringe, firstAid: FirstAidKit,
+  phone: Phone, camera: Camera, video: VideoCamera, chat: ChatCircle, mail: EnvelopeSimple, visit: HouseLine, group: Users, place: MapPin, car: Car, arrived: CalendarCheck, noShow: CalendarX, signature: Signature, note: Notepad, assessment: ClipboardText, file: FileText, pill: Pill, vitals: Heartbeat, vaccine: Syringe, firstAid: FirstAidKit,
 } as const;
 export type IconName = keyof typeof DRAWINGS;
 

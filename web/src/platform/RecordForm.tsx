@@ -20,6 +20,8 @@ interface Props {
   defaultLabels?: Record<string, string>;
   onSaved?: (record: RecordRow) => void;
   title?: string;
+  /** The field a link asked for: shown and focused when the form opens. */
+  focus?: string | null;
 }
 
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
@@ -34,7 +36,7 @@ function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef
   return map;
 }
 
-export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title }: Props) {
+export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, focus }: Props) {
   const { object: getObject, meta } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
@@ -68,6 +70,12 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     setDirty(false);
     setAllFields(false);
   }, [open, record, defaults, fields, form, meta.user.id]);
+
+  useEffect(() => {
+    if (!open || !focus) return undefined;
+    const t = setTimeout(() => { form.scrollToField(focus, { behavior: 'smooth', block: 'center' }); (form.getFieldInstance(focus) as { focus?: () => void } | undefined)?.focus?.(); }, 350);
+    return () => clearTimeout(t);
+  }, [open, focus, form]);
 
   const close = () => {
     if (!dirty) return onClose();
@@ -122,6 +130,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
   const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field] ?? null);
+  const needed = (field: FieldDef) => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -136,7 +145,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             label={field.label}
             tooltip={field.help}
             valuePropName={field.type === 'boolean' ? 'value' : 'value'}
-            rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
+            rules={needed(field) ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
             <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.pipeline as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />

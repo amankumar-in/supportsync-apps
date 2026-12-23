@@ -1,6 +1,9 @@
 // Where a member can be reached, and whether it may be shown or printed. Every letter, statement, plan form and plan file asks here,
 // so that a confidential address, a confidential phone number or a safety hold is kept the same way everywhere.
 
+import { agreementFacts } from '../messaging/agreements.js';
+import { normalizeAddress } from '../messaging/people.js';
+
 /** print: on a paper or form that leaves the desk. mail: where to send an envelope. plan_file: data for the health plan. screen: staff at work. */
 export type ContactUse = 'print' | 'mail' | 'plan_file' | 'screen';
 
@@ -50,9 +53,16 @@ export const NO_CONSENT = 'no_contact_consent';
  * What the member's answers rule out about a contact someone made. Such a contact is recorded only with the reason it took place.
  * counts: whether it still counts as an outreach attempt (a call that was allowed, where only the message left was not).
  */
-export function consentGap(member: Fields, method: unknown, outcome: unknown): { why: string; counts: boolean } | null {
-  if (method === 'text' && member.ok_text !== true) return { why: 'The member has not agreed to texting.', counts: false };
-  if (method === 'email' && member.ok_email !== true) return { why: 'The member has not agreed to email.', counts: false };
+export async function consentGap(agencyId: string, member: Fields, method: unknown, outcome: unknown): Promise<{ why: string; counts: boolean } | null> {
+  if (method === 'text' || method === 'email') {
+    // The same answers that decide whether a message may be sent, so that logging a contact and sending one never disagree.
+    const sms = method === 'text';
+    if (sms && member.unsafe_to_text === true) return { why: 'The member is marked “Unsafe to text”.', counts: false };
+    if ((sms ? member.ok_text : member.ok_email) !== true) return { why: `The member has not agreed to ${sms ? 'texting' : 'email'}.`, counts: false };
+    const channel = sms ? 'sms' as const : 'email' as const; const address = normalizeAddress(channel, text(sms ? member.phone : member.email));
+    if (address && (await agreementFacts(agencyId, { object: 'member', id: String(member.id), memberId: String(member.id) }, channel, address)).basis === null) return { why: `The member’s agreement is for another ${sms ? 'number' : 'address'}.`, counts: false };
+    return null;
+  }
   if (method !== 'phone') return null;
   const numbers = [[member.phone, member.phone_no_calls], [member.phone_alt, member.phone_alt_no_calls]].filter(([n]) => text(n));
   if (numbers.length && numbers.every(([, no]) => no === true)) return { why: 'The member’s phone numbers are marked do not call.', counts: false };
