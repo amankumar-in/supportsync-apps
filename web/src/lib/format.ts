@@ -53,6 +53,8 @@ export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:
 export const fromNow = (value: unknown) => (value ? dayjs(String(value)).fromNow() : '');
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
 export const formatNumber = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 }));
+/** Whole dollars, for sums and cards where cents say nothing. */
+export const formatDollars = (value: unknown) => Number(value ?? 0).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 export function formatPhone(value: unknown): string {
   const digits = String(value ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
   return digits.length === 10 ? `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}` : String(value ?? '');

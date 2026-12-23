@@ -1,7 +1,7 @@
 // Scoring, alerts, stop rules, skip rules, checks across answers, and the overview of every rule in plain sentences.
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Section as Part, Status } from '../../../ui/Page';
-import { Button, Checkbox, Input, InputNumber, Select, Typography } from 'antd';
+import { Button, Checkbox, Dropdown, Input, InputNumber, Select } from 'antd';
 import type { ReactNode } from 'react';
 import { allFields, conditionFields, itemPoints, type AlertRule, type FormDefinition, type ScoreBand, type ScoreDef, type Severity, type TaskTemplate } from '../forms-eval';
 import { hasSpanish, logicLines, text, uniqueKey, type LogicLine } from './defs';
@@ -17,7 +17,7 @@ function RuleCard({ title, onRemove, disabled, children }: { title: ReactNode; o
   return <div className="clb-rule-box"><header><b>{title}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} onClick={onRemove}>Remove</Button>}</header>{children}</div>;
 }
 function Section({ title, onAdd, addLabel, disabled, children, count }: { title: string; onAdd: () => void; addLabel: string; disabled?: boolean; children: ReactNode; count: number }) {
-  return <Part title={title} count={count} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={onAdd}>{addLabel}</Button>}>{count === 0 ? <Nothing title={`No ${title.toLowerCase()}`} /> : children}</Part>;
+  return <Part title={title} count={count} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={onAdd}>{addLabel}</Button>}>{count === 0 ? null : children}</Part>;
 }
 
 function TaskEditor({ task, onChange, spanish, disabled, id }: { task: TaskTemplate | undefined; onChange: (task: TaskTemplate | undefined) => void; spanish: boolean; disabled?: boolean; id: string }) {
@@ -51,7 +51,7 @@ function BandsEditor({ score, def, set, disabled, spanish }: { score: ScoreDef; 
             <Row label="To" htmlFor={`clb-b-${score.key}-${index}-max`}><InputNumber id={`clb-b-${score.key}-${index}-max`} disabled={disabled} className="clb-points" value={band.max} onChange={(v) => put(index, { max: v ?? 0 })} /></Row>
             <Row label="What it means" htmlFor={`clb-b-${score.key}-${index}-l`}><Input id={`clb-b-${score.key}-${index}-l`} disabled={disabled} placeholder="Band label" value={text(band.label)} onChange={(e) => put(index, { label: spanish && typeof band.label === 'object' ? { ...band.label, en: e.target.value } : e.target.value })} /></Row>
             <Row label="Color" htmlFor={`clb-b-${score.key}-${index}-s`}><Select id={`clb-b-${score.key}-${index}-s`} disabled={disabled} allowClear placeholder="None" value={band.severity} options={SEVERITIES} onChange={(severity) => put(index, { severity })} /></Row>
-            {!disabled && <Button type="text" danger size="small" className="clb-band-remove" icon={<Icon name="trash" />} aria-label="Remove this range" onClick={() => set((s) => { s.bands!.splice(index, 1); })} />}
+            {!disabled && <Button type="text" size="small" className="clb-band-remove" icon={<Icon name="trash" />} aria-label="Remove this range" onClick={() => set((s) => { s.bands!.splice(index, 1); })} />}
           </div>
           {spanish && <Input disabled={disabled} lang="es" aria-label="Meaning in Spanish" placeholder="Spanish text" value={typeof band.label === 'object' ? band.label.es ?? '' : ''} onChange={(e) => put(index, { label: e.target.value ? { en: text(band.label), es: e.target.value } : text(band.label) })} />}
           <TextField id={`clb-b-${score.key}-${index}-g`} label="Guidance" value={band.guidance} spanish={spanish} multiline disabled={disabled} onChange={(v) => put(index, { guidance: v })} />
@@ -109,7 +109,7 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
           const set = setScore(score.key);
           const suggested = possibleMax(def, score);
           return (
-            <RuleCard key={score.key} disabled={disabled} title={<span>{text(score.label) || 'Score'} <Typography.Text type="secondary" className="cl-small">{score.key}</Typography.Text></span>} onRemove={() => mutate((draft) => { draft.scoring = draft.scoring!.filter((s) => s.key !== score.key); if (!draft.scoring.length) delete draft.scoring; })}>
+            <RuleCard key={score.key} disabled={disabled} title={text(score.label) || 'Score'} onRemove={() => mutate((draft) => { draft.scoring = draft.scoring!.filter((s) => s.key !== score.key); if (!draft.scoring.length) delete draft.scoring; })}>
               <div className="clb-props">
                 <div className="clb-grid2">
                   <TextField id={`clb-sc-${score.key}-label`} label="Score name" value={score.label} spanish={spanish} disabled={disabled} onChange={(v) => set((s) => { s.label = v ?? ''; })} />
@@ -156,7 +156,7 @@ export function ScoringPanel({ def, mutate, disabled }: { def: FormDefinition; m
                 <TextField id={`clb-al-${alert.key}-m`} label="Alert message" value={alert.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => set((a) => { a.message = v ?? ''; })} />
                 <div className="clb-grid2">
                   <Row label="How serious" htmlFor={`clb-al-${alert.key}-s`}><Select id={`clb-al-${alert.key}-s`} disabled={disabled} value={alert.severity} options={SEVERITIES} onChange={(severity) => set((a) => { a.severity = severity; })} /></Row>
-                  <Row label="Chart flag" help="A short code, for example suicide_risk. Leave empty for none." htmlFor={`clb-al-${alert.key}-f`}><Input id={`clb-al-${alert.key}-f`} disabled={disabled} className="clb-mono" value={alert.flag ?? ''} onChange={(e) => set((a) => { a.flag = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') || undefined; })} /></Row>
+                  <Row label="Chart flag" help="A short code, for example suicide_risk. need_food, need_housing, or another need_ code creates an identified need. Leave empty for none." htmlFor={`clb-al-${alert.key}-f`}><Input id={`clb-al-${alert.key}-f`} disabled={disabled} className="clb-mono" value={alert.flag ?? ''} onChange={(e) => set((a) => { a.flag = e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, '_') || undefined; })} /></Row>
                 </div>
                 <TaskEditor id={`clb-al-${alert.key}-t`} task={alert.task} spanish={spanish} disabled={disabled} onChange={(task) => set((a) => { a.task = task; })} />
                 <Checkbox disabled={disabled} checked={Boolean(alert.notifySupervisor)} onChange={(e) => set((a) => { a.notifySupervisor = e.target.checked || undefined; })}>Notify supervisor (no clinical detail in message)</Checkbox>
@@ -190,9 +190,15 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
   const warnings = unreachable(def);
   const skips = def.skips ?? []; const stops = def.stops ?? []; const checks = def.validations ?? [];
   const pageOptions = def.pages.map((p, i) => ({ value: p.key, label: text(p.title) || `Page ${i + 1}` }));
+  const addSkip = () => mutate((draft) => { draft.skips = [...(draft.skips ?? []), { key: uniqueKey('skip', (draft.skips ?? []).map((s) => s.key)), when: { all: [] }, action: draft.pages.length > 1 ? 'goto_page' : 'end', target: draft.pages[draft.pages.length - 1]?.key }]; });
+  const addStop = () => mutate((draft) => { draft.stops = [...(draft.stops ?? []), { key: uniqueKey('stop', (draft.stops ?? []).map((s) => s.key)), when: { all: [] }, outcome: 'stopped', message: '', severity: 'high' }]; });
+  const addCheck = () => mutate((draft) => { draft.validations = [...(draft.validations ?? []), { key: uniqueKey('check', (draft.validations ?? []).map((s) => s.key)), when: { all: [] }, message: '', level: 'error' }]; });
+  if (!lines.length && !warnings.length && !skips.length && !stops.length && !checks.length) return (
+    <Nothing title="No rules yet" action={!disabled && <Dropdown trigger={['click']} menu={{ items: [{ key: 'skip', label: 'Skip rule', onClick: addSkip }, { key: 'stop', label: 'Stop rule', onClick: addStop }, { key: 'check', label: 'Check', onClick: addCheck }] }}><Button icon={<Icon name="plus" />}>Add a rule</Button></Dropdown>}>A rule shows, skips or checks a question by what was answered.</Nothing>
+  );
   return (
     <div className="cl-stack">
-      <Part title="All rules" count={lines.length}>
+      {(lines.length > 0 || warnings.length > 0) && <Part title="All rules" count={lines.length}>
         {warnings.map((w) => <div key={w} className="clb-map-bad"><Icon name="warning" />{w}</div>)}
         <DataTable<LogicLine> opens={{ run: (line) => { if (line.select) onSelect(line.select); }, when: (line) => Boolean(line.select) }} pagination={false} rowKey={(line) => `${line.kind}-${line.sentence}`} dataSource={lines} locale={{ emptyText: 'No rules' }}
           columns={[
@@ -201,10 +207,10 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
             { title: 'Depends on', dataIndex: 'uses', render: (uses: string[]) => uses.join(', ') },
           ]}
         />
-      </Part>
+      </Part>}
 
       <Section title="Skip rules" addLabel="Add a skip rule" disabled={disabled} count={skips.length}
-        onAdd={() => mutate((draft) => { draft.skips = [...(draft.skips ?? []), { key: uniqueKey('skip', (draft.skips ?? []).map((s) => s.key)), when: { all: [] }, action: draft.pages.length > 1 ? 'goto_page' : 'end', target: draft.pages[draft.pages.length - 1]?.key }]; })}>
+        onAdd={addSkip}>
         {skips.map((rule) => {
           const set = (change: (r: typeof rule) => void) => mutate((draft) => { const r = draft.skips?.find((x) => x.key === rule.key); if (r) change(r); });
           return (
@@ -223,7 +229,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
       </Section>
 
       <Section title="Stop rules" addLabel="Add a stop rule" disabled={disabled} count={stops.length}
-        onAdd={() => mutate((draft) => { draft.stops = [...(draft.stops ?? []), { key: uniqueKey('stop', (draft.stops ?? []).map((s) => s.key)), when: { all: [] }, outcome: 'stopped', message: '', severity: 'high' }]; })}>
+        onAdd={addStop}>
         {stops.map((rule) => {
           const set = (change: (r: typeof rule) => void) => mutate((draft) => { const r = draft.stops?.find((x) => x.key === rule.key); if (r) change(r); });
           return (
@@ -243,7 +249,7 @@ export function LogicPanel({ def, mutate, disabled, onSelect }: { def: FormDefin
       </Section>
 
       <Section title="Cross-field validation" addLabel="Add a check" disabled={disabled} count={checks.length}
-        onAdd={() => mutate((draft) => { draft.validations = [...(draft.validations ?? []), { key: uniqueKey('check', (draft.validations ?? []).map((s) => s.key)), when: { all: [] }, message: '', level: 'error' }]; })}>
+        onAdd={addCheck}>
         {checks.map((rule) => {
           const set = (change: (r: typeof rule) => void) => mutate((draft) => { const r = draft.validations?.find((x) => x.key === rule.key); if (r) change(r); });
           return (

@@ -331,9 +331,9 @@ function AddCalendars({ onCreated }: { onCreated: (id: string) => void }) {
         <Section title="Create a calendar">
           <Form form={form} layout="vertical" className="cals-form" initialValues={{ type: 'team', color: '#039be5' }} requiredMark="optional">
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
-            <Form.Item name="type" label="Type"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
+            <Form.Item name="type" required label="Type"><Radio.Group options={[{ value: 'team', label: 'Team or program' }, { value: 'resource', label: 'Room or resource' }, { value: 'holiday', label: 'Holidays' }]} optionType="button" buttonStyle="solid" /></Form.Item>
             <Form.Item name="description" label="Description"><Input.TextArea maxLength={500} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
-            <Form.Item name="color" label="Color"><ColorSwatches /></Form.Item>
+            <Form.Item name="color" required label="Color"><ColorSwatches /></Form.Item>
             <Form.Item name="agency_access" label="Agency access"><Select options={AGENCY_ACCESS_OPTIONS} placeholder="View all details" /></Form.Item>
             <Button type="primary" icon={<PlusOutlined />} onClick={() => void create()}>Create calendar</Button>
           </Form>

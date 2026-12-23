@@ -50,7 +50,7 @@ function EditPoint({ point, onClose, onSaved }: { point: Point | null; onClose: 
   };
   return (
     <Modal open title={point ? 'Edit check-in page' : 'New check-in page'} okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} width={440} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ name: point?.name, site_id: point?.site_id ?? undefined }}>
+      <Form form={form} layout="vertical" initialValues={{ name: point?.name, site_id: point?.site_id ?? undefined }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={80} placeholder="Front desk tablet" /></Form.Item>
         <Form.Item name="site_id" label="Site"><Select allowClear placeholder="Every site" options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
       </Form>

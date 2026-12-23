@@ -16,6 +16,7 @@ import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -27,15 +28,15 @@ defineObject({
   fields: [
     text('name', 'Program name', { required: true, searchable: true }), text('code', 'Short code', { maxLength: 20, unique: true }),
     pick('type', 'Program type', 'program_type', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
-    date('start_date', 'Start date'), num('capacity', 'Member capacity'), num('caseload_target', 'Caseload target'),
+    date('start_date', 'Start date'), num('capacity', 'Member capacity', { min: 0, help: 'The agency’s own limit. Enrolling more shows a warning.' }), num('caseload_target', 'Caseload target', { min: 0, help: 'For staff without a limit of their own.' }),
     user('manager_id', 'Program manager'), area('description', 'Description'),
-    tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), multi('services', 'Services', 'plan_service'), area('eligibility_notes', 'Eligibility'),
-    json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved slots', { min: 0 }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
+    tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), area('eligibility_notes', 'Eligibility'),
+    json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'services', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target'] },
     { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
   ],
@@ -52,9 +53,9 @@ defineObject({
     text('name', 'Site name', { required: true, searchable: true }), phone('phone', 'Phone'), phone('fax', 'Fax'), ...address(),
     pick('county', 'County', 'county_ca'), pick('place_of_service', 'Default place of service', 'place_of_service'),
     text('npi', 'Site NPI', { format: 'npi' }), text('bill_type', 'Type of bill', { maxLength: 4, help: 'Four digits, for institutional claims.' }), pick('status', 'Status', 'active_status', { default: 'active' }),
-    text('hours', 'Hours'), num('rooms', 'Rooms'), pick('card_capture', 'Card capture', 'card_capture', { help: 'What Scan card opens first at this site.' }),
+    text('hours', 'Hours'), num('rooms', 'Rooms'), num('member_capacity', 'Member capacity', { min: 0, help: 'Members with an active case at this site, in all programs. Enrolling more shows a warning.' }), pick('card_capture', 'Card capture', 'card_capture', { help: 'What Scan card opens first at this site.' }),
   ],
-  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'card_capture'] }],
+  sections: [{ key: 'main', label: 'Site', columns: 2, fields: ['name', 'status', 'phone', 'fax', ...addressKeys(), 'county', 'place_of_service', 'npi', 'bill_type', 'hours', 'rooms', 'member_capacity', 'card_capture'] }],
   listColumns: ['name', 'city', 'county', 'phone', 'status'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
@@ -108,16 +109,16 @@ defineObject({
   fields: [
     pick('prefix', 'Prefix', 'name_prefix'), text('first_name', 'First name', { required: true, searchable: true }), text('middle_name', 'Middle name'), text('last_name', 'Last name', { required: true, searchable: true }),
     text('suffix', 'Suffix', { maxLength: 10 }), text('preferred_name', 'Preferred name', { searchable: true }), text('former_names', 'Former names', { searchable: true }),
-    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death'), pick('death_source', 'How the death was learned', 'death_source'),
+    date('date_of_birth', 'Date of birth', { required: true }), date('date_of_death', 'Date of death', { requiredWhen: [{ field: 'status', in: ['deceased'] }] }), pick('death_source', 'How the death was learned', 'death_source', { requiredWhen: [{ field: 'date_of_death', set: true }] }),
     pick('sex_at_birth', 'Sex assigned at birth', 'sex_at_birth'), pick('gender_identity', 'Gender identity', 'gender'), pick('pronouns', 'Pronouns', 'pronouns'), pick('sexual_orientation', 'Sexual orientation', 'sexual_orientation'), pick('marital_status', 'Marital status', 'marital_status'),
     multi('race', 'Race', 'race'), pick('ethnicity', 'Ethnicity', 'ethnicity'), text('plan_race_code', 'Plan race and ethnicity code', { readOnly: true }),
     pick('status', 'Status', 'member_status', { default: 'prospect', required: true }),
-    pick('inactive_reason', 'Reason inactive', 'member_inactive_reason', { visibleWhen: { field: 'status', in: ['inactive'] } }), date('inactive_on', 'Inactive since', { visibleWhen: { field: 'status', in: ['inactive'] } }),
+    pick('inactive_reason', 'Reason inactive', 'member_inactive_reason', { requiredWhen: [{ field: 'status', in: ['inactive'] }], visibleWhen: { field: 'status', in: ['inactive'] } }), date('inactive_on', 'Inactive since', { visibleWhen: { field: 'status', in: ['inactive'] } }),
     text('cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true, unique: true }), text('mbi', 'Medicare ID (MBI)', { format: 'mbi', sensitive: true }),
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
     phone('phone_alt', 'Alternate phone'), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
-    bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
+    bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { requiredWhen: [{ field: 'confidential_address', in: [true] }, { field: 'confidential_phone', in: [true] }], maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
     email('email', 'Email', { searchable: true, visibleWhen: { field: 'email_declined', in: [false, null] } }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
@@ -129,7 +130,7 @@ defineObject({
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
     pick('housing_status', 'Housing status', 'housing_status'), num('household_size', 'Household size'),
-    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
+    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { requiredWhen: [{ field: 'safety_hold', in: [true] }], sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
     ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
@@ -313,7 +314,7 @@ defineObject({
   description: 'Eligibility checks (270/271)',
   nameField: 'number',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
+    ref('member_id', 'Member', 'member'), ref('lead_id', 'Lead', 'lead', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('coverage_id', 'Coverage', 'coverage'),
     date('service_date', 'Date of service', { required: true }), date('service_date_to', 'Last date asked about', { readOnly: true }), text('service_type', 'Service type code', { default: '30' }),
     pick('status', 'Result', 'eligibility_result', { readOnly: true }), pick('method', 'Check method', 'eligibility_method', { readOnly: true }),
     bool('active', 'Coverage active', { readOnly: true }), text('plan_name', 'Plan', { readOnly: true }), date('coverage_start', 'Coverage start', { readOnly: true }), date('coverage_end', 'Coverage end', { readOnly: true }),
@@ -338,7 +339,11 @@ defineObject({
   listColumns: ['member_id', 'payer_id', 'status', 'service_date', 'run_at', 'run_by'], defaultSort: { field: 'run_at', dir: 'desc' },
   hooks: {
     // A check is evidence: it is added, never changed or removed. A wrong one recorded by hand gets a correction beside it.
-    beforeSave: (ctx, next, existing) => { if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.'); },
+    // It is about a member, or about a lead who may become one: then it goes along when the lead is converted.
+    beforeSave: (ctx, next, existing) => {
+      if (existing && !ctx.system && Object.keys(next).length) throw badRequest('A check cannot be changed. Record a correction, or run it again.');
+      if (!(next.member_id ?? existing?.member_id) && !(next.lead_id ?? existing?.lead_id)) throw badRequest('Member is required.');
+    },
     beforeDelete: () => { throw badRequest('A check is kept as evidence and cannot be deleted.'); },
   },
 });
@@ -525,8 +530,8 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
-    pick('place_of_service', 'Place of service', 'place_of_service'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
-    text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments'), date('next_attempt_on', 'Next attempt'),
+    pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
+    text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
     area('consent_exception', 'Why it was made without consent'),
   ],
@@ -537,8 +542,8 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).
       if (!existing && next.method !== 'mass') {
-        const [m] = await ctx.query<Record<string, unknown>>('select ok_text, unsafe_to_text, ok_email, ok_voicemail, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
-        const gap = m ? consentGap(m, next.method, next.outcome) : null;
+        const [m] = await ctx.query<Record<string, unknown>>('select id, ok_text, ok_email, ok_voicemail, unsafe_to_text, email, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
+        const gap = m ? await consentGap(ctx.agencyId, m, next.method, next.outcome) : null;
         const why = String(next.consent_exception ?? '').trim();
         if (gap && !why && !ctx.system) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
         if (!gap) next.consent_exception = null;
@@ -671,7 +676,8 @@ defineObject({
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
     ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
-    { key: 'goal_links', label: 'Care plan goals', type: 'json' },
+    { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
+    { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),
     text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     bool('cosign_requested', 'Co-signature requested'), bool('cosign_required', 'Co-signature required', { readOnly: true }), text('cosign_reason', 'Co-signature reason', { readOnly: true }),
     text('cosigner_name', 'Co-signer name', { readOnly: true }), text('cosigner_credentials', 'Co-signer credentials', { readOnly: true }), area('cosign_comment', 'Co-signer comment', { readOnly: true }),
@@ -682,6 +688,11 @@ defineObject({
     ref('corrects_id', 'Corrects note', 'note', { readOnly: true }), text('correction_reason', 'Reason for correction', { readOnly: true, maxLength: 500 }), ref('superseded_by_id', 'Corrected by', 'note', { readOnly: true }),
     text('error_reason', 'Entered in error', { readOnly: true, maxLength: 500 }), datetime('error_at', 'Marked in error on', { readOnly: true }), user('error_by', 'Marked in error by', { readOnly: true }),
     datetime('autosaved_at', 'Autosaved date', { readOnly: true }), num('draft_version', 'Draft version', { readOnly: true }),
+    // Rules of note types and after signing (modules/clinical/note-rules.ts).
+    multi('interventions', 'Interventions used', 'clinical_intervention'), multi('responses', 'Response', 'member_response_type'), ref('funding_source_id', 'Funding source', 'funding_source'),
+    { key: 'billing_diagnosis_codes', label: 'Billing diagnosis codes', type: 'tags', readOnly: true }, { key: 'social_need_codes', label: 'Social need codes', type: 'tags', readOnly: true },
+    datetime('coded_at', 'Coded on', { readOnly: true }), user('coded_by', 'Coded by', { readOnly: true }), datetime('units_confirmed_at', 'Units confirmed on', { readOnly: true }), user('units_confirmed_by', 'Units confirmed by', { readOnly: true }),
+    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }), pick('portal_withheld_reason', 'Not shared because', 'note_withhold_reason', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },
@@ -696,6 +707,8 @@ defineObject({
   hooks: {
     beforeDelete: (_ctx, existing) => {
       if (['signed', 'amended', 'pending_cosign', 'superseded', 'entered_in_error', 'closed_unsigned'].includes(String(existing.status))) throw badRequest('Signed notes are part of the legal record and cannot be deleted. Correct it, or mark it as entered in error.');
+      // A draft is deleted by its author or a supervisor, with a reason (delete_draft_note, CLIN-081).
+      throw badRequest('Delete a draft from the note page and give the reason.');
     },
     beforeSave: async (ctx, next, existing) => {
       // Episode, program, authorization and codes come from what the case already holds (drafts only).
@@ -708,6 +721,7 @@ defineObject({
         if (touched.length) throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
       }
       if (!system && (!existing || existing.status === 'draft')) await stampNoteTiming(ctx, next, existing);
+      if (!system) await guardDraft(ctx, next, existing);
       const start = (next.start_time ?? existing?.start_time) as string | undefined;
       const end = (next.end_time ?? existing?.end_time) as string | undefined;
       if (start && end) {
@@ -725,10 +739,11 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Queue name', { required: true, searchable: true }), area('description', 'Description'), json('member_ids', 'Members'),
+    user('backup_user_id', 'Backup owner'), num('accept_hours', 'Accept within (hours)', { min: 0, max: 720 }),
     pick('color', 'Color', 'tag_color'), bool('active', 'Active', { default: true }),
   ],
-  sections: [{ key: 'main', label: 'Queue', columns: 2, fields: ['name', 'color', 'active', 'description'] }],
-  listColumns: ['name', 'active', 'description'],
+  sections: [{ key: 'main', label: 'Queue', columns: 2, fields: ['name', 'owner_id', 'backup_user_id', 'accept_hours', 'color', 'active', 'description'] }],
+  listColumns: ['name', 'owner_id', 'active', 'description'],
   defaultSort: { field: 'name', dir: 'asc' },
 });
 
@@ -785,6 +800,12 @@ defineObject({
       const type = String(next.type !== undefined ? next.type : existing?.type ?? '');
       const memberId = next.member_id !== undefined ? next.member_id : existing?.member_id;
       if ((todo.memberRequired ?? []).includes(type) && !memberId) throw badRequest('Tasks in this category must be linked to a member.');
+      // Someone who asked not to be contacted is not called either.
+      const [callsLead, callsContact] = ['lead_id', 'contact_id'].map((k) => next[k] ?? existing?.[k] ?? null);
+      if (type === 'call' && (callsLead || callsContact) && (!existing || next.type !== undefined || next.lead_id !== undefined || next.contact_id !== undefined)) {
+        const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
+        if (no) throw badRequest('This person is marked “Do not contact”. No call can be planned.');
+      }
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;

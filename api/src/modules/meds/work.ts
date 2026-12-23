@@ -15,6 +15,7 @@ import { DOSE } from './doses.js';
 import { day, iso, MED_ORDER, ownChange, planOf } from './med-orders.js';
 import { dosesADay, dueTimes, monitoringDue, type Hold } from './rules.js';
 import { medManager, medSettings } from './settings.js';
+import type { MedSettings } from './rules.js';
 import { COUNT, SUPPLY } from './supply.js';
 
 registerDdl(`create table if not exists meds_run (agency_id uuid primary key references agency(id) on delete cascade, ran_on date not null)`);
@@ -23,6 +24,8 @@ let installed = false;
 export function installMeds(): void {
   if (installed) return; installed = true;
   onRecordEvent(async ({ type, object, record, ctx, changes }) => {
+    // The injection was recorded, moved or the medication stopped: the reminder for the old date is done.
+    if (object === 'medication' && type === 'updated' && (changes.injection_next_on || (changes.status && record.status !== 'active'))) await closeTask(ctx, `injection:${record.id}`);
     // The medication list was changed somewhere else, such as a medication review, while an order still says the old thing.
     if (object === 'medication' && type === 'updated' && !ownChange.has(record.id) && ['dose', 'frequency', 'route', 'name', 'status'].some((k) => changes[k])) {
       for (const o of await query<{ id: string; number: string; member_id: string; episode_id: string | null }>(`select id, number, member_id, episode_id from o_med_order where agency_id = $1 and medication_id = $2 and deleted_at is null and status in ('active','held')`, [ctx.agency.id, record.id]))
@@ -55,7 +58,7 @@ export async function runMedsNow(agencyId: string): Promise<void> {
 /** Once a day. Safe to run again. */
 export async function runMedsDay(agencyId: string): Promise<void> {
   const s = await medSettings(agencyId); const ctx = await systemCtx(agencyId); const today = agencyToday(ctx); const yesterday = addDays(today, -1); const boss = await medManager(agencyId);
-  const give = (key: string, subject: string, who: unknown, due: string, r: Record<string, unknown> | null = null, priority = 'normal') => (who ? createTask(ctx, { subject, assignee_id: String(who), due_date: due, member_id: (r?.member_id as string | null) ?? null, episode_id: (r?.episode_id as string | null) ?? null, priority, source: key.startsWith(ORDER) ? 'Orders' : 'Medications', source_key: key }) : null);
+  const give = (key: string, subject: string, who: unknown, due: string, r: Record<string, unknown> | null = null, priority = 'normal') => (who ? createTask(ctx, { subject, assignee_id: String(who), due_date: due, member_id: (r?.member_id as string | null) ?? null, episode_id: (r?.episode_id as string | null) ?? null, priority, source: key.startsWith(`${ORDER}:`) ? 'Orders' : 'Medications', source_key: key }) : null);
   if (s.on) {
     const orders = await all(ctx, MED_ORDER, [{ field: 'status', op: 'in', value: ['active', 'held', 'completed', 'stopped', 'replaced'] }]); const open = orders.filter((o) => ['active', 'held'].includes(String(o.status)));
     // Doses of the day before that nobody recorded.
@@ -74,11 +77,38 @@ export async function runMedsDay(agencyId: string): Promise<void> {
     }
     for (const x of await query<{ id: string; number: string; member_id: string | null }>(`select id, number, member_id from o_med_supply where agency_id = $1 and deleted_at is null and status = 'stored' and on_hand > 0 and expires_on < $2::date`, [agencyId, today])) await give(`${SUPPLY}:${x.id}:expired`, `Remove expired medication ${x.number}`, boss, today, x, 'high');
     for (const c of await query<{ id: string; number: string }>(`select id, number from o_med_count where agency_id = $1 and deleted_at is null and status = 'difference'`, [agencyId])) await give(`${COUNT}:${c.id}:resolve`, `Resolve the count difference in ${c.number}`, boss, today, null, 'urgent');
-    await monitoring(ctx, open, today, give);
   }
+  const given = s.on ? await all(ctx, MED_ORDER, [{ field: 'status', op: 'in', value: ['active', 'held'] }]) : [];
+  await injections(ctx, s, given, today, give);
+  await monitoring(ctx, [...given, ...(await listedOnly(agencyId, given))], today, give);
   for (const r of await all(ctx, ORDER, [{ field: 'status', op: 'in', value: ['ordered', 'collected', 'in_process', 'partial'] }])) if (r.due_on && day(r.due_on)! < today) await give(`${ORDER}:${r.id}:overdue`, `Find the result of ${r.number}`, r.responsible_id, today, r, 'high');
   for (const r of (await query<{ id: string }>(`select id from o_clinical_order where agency_id = $1 and deleted_at is null and next_on <= $2::date and status not in ('unsigned','cancelled')`, [agencyId, today]))) { const [full] = await all(ctx, ORDER, [{ field: 'id', op: 'eq', value: r.id }]); if (full) await repeatOrder(ctx, full); }
   await query(`insert into meds_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
+}
+
+/** The medication list lines that no open order covers: they are watched too, counted from their start date (CLIN-239). */
+async function listedOnly(agencyId: string, orders: RecordRow[]): Promise<RecordRow[]> {
+  return query<RecordRow>(`select m.id, m.member_id, m.name, m.start_date::text as listed_since, e.id as episode_id from o_medication m
+    left join lateral (select id from o_episode where agency_id = $1 and member_id = m.member_id and deleted_at is null and closed_on is null and stage <> 'closed' order by created_at desc limit 1) e on true
+    where m.agency_id = $1 and m.deleted_at is null and m.status = 'active' and m.start_date is not null and m.id <> all($2::uuid[])`, [agencyId, orders.map((o) => o.medication_id).filter(Boolean)]);
+}
+
+type Give = (key: string, subject: string, who: unknown, due: string, r?: Record<string, unknown> | null, priority?: string) => unknown;
+/** When each long-acting injection is next due, kept on the medication list, and the reminder ahead of it (CLIN-239). */
+async function injections(ctx: Ctx, s: MedSettings, orders: RecordRow[], today: string, give: Give): Promise<void> {
+  const A = ctx.agency.id;
+  for (const o of orders.filter((x) => x.med_class === 'injectable_long' && x.schedule === 'scheduled' && x.medication_id)) {
+    const due = dueTimes(planOf(o), addDays(today, -60), addDays(today, 400), ctx.agency.timezone).filter((d) => !d.held); if (!due.length) continue;
+    const done = new Set((await query<{ due_at: Date }>(`select due_at from o_med_dose where agency_id = $1 and order_id = $2 and corrected is not true and deleted_at is null and due_at is not null and outcome in ('given','assisted','caregiver','away_taken')`, [A, o.id])).map((d) => new Date(d.due_at).getTime()));
+    const next = due.find((d) => !done.has(d.at.getTime())); if (!next) continue; const on = dayIn(ctx.agency.timezone, next.at);
+    const [line] = await query<{ on: string | null }>(`select injection_next_on::text as on from o_medication where agency_id = $1 and id = $2`, [A, o.medication_id]);
+    if (line && line.on !== on) await sysUpdate(ctx, 'medication', String(o.medication_id), { long_acting: true, injection_next_on: on }, `Medication order ${o.number}`);
+  }
+  for (const m of await query<{ id: string; member_id: string; on: string }>(`select id, member_id, injection_next_on::text as on from o_medication where agency_id = $1 and deleted_at is null and status = 'active' and long_acting and injection_next_on <= $2::date`, [A, addDays(today, s.injection_reminder_days)])) {
+    const [e] = await query<{ id: string; care_manager_id: string | null }>(`select id, care_manager_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and closed_on is null and stage <> 'closed' order by created_at desc limit 1`, [A, m.member_id]);
+    const [who] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where agency_id = $1 and id = $2`, [A, m.member_id]);
+    await give(`injection:${m.id}`, `Arrange the long-acting injection due ${m.on.slice(5, 7)}/${m.on.slice(8)}/${m.on.slice(0, 4)}`, e?.care_manager_id ?? who?.care_manager_id ?? (await medManager(A)), m.on, { member_id: m.member_id, episode_id: e?.id ?? null }, m.on < today ? 'urgent' : 'high');
+  }
 }
 
 /** Checks the agency's own monitoring rules ask for while a member takes a medication. The task goes to the case's care manager. */
@@ -87,7 +117,7 @@ async function monitoring(ctx: Ctx, orders: RecordRow[], today: string, give: (k
   for (const rule of rules) for (const o of orders) {
     const names = rule.medications.toLowerCase().split(',').map((x) => x.trim()).filter(Boolean); if (!names.some((n) => String(o.name).toLowerCase().includes(n))) continue;
     // Counted from the first order of this medication for the member, so a changed dose does not start the clock again.
-    const [first] = await query<{ on: string }>(`select min(agency_day($1, start_at))::text as on from o_med_order where agency_id = $1 and member_id = $2 and lower(name) = lower($3) and deleted_at is null and status not in ('cancelled','unsigned','unchecked')`, [ctx.agency.id, o.member_id, o.name]); if (!first?.on) continue;
+    const [first] = o.listed_since ? [{ on: String(o.listed_since) }] : await query<{ on: string }>(`select min(agency_day($1, start_at))::text as on from o_med_order where agency_id = $1 and member_id = $2 and lower(name) = lower($3) and deleted_at is null and status not in ('cancelled','unsigned','unchecked')`, [ctx.agency.id, o.member_id, o.name]); if (!first?.on) continue;
     const like = `%${rule.what.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
     const [done] = rule.kind === 'lab' ? await query<{ on: string | null }>(`select max(coalesce(collected_on, resulted_on))::text as on from o_lab_result where agency_id = $1 and member_id = $2 and test_name ilike $3 and deleted_at is null`, [ctx.agency.id, o.member_id, like])
       : rule.kind === 'vital' ? await query<{ on: string | null }>(`select max(agency_day($1, taken_at))::text as on from o_vital_sign where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, o.member_id])
@@ -95,7 +125,7 @@ async function monitoring(ctx: Ctx, orders: RecordRow[], today: string, give: (k
       : await query<{ on: string | null }>(`select max(agency_day($1, completed_at))::text as on from o_task where agency_id = $1 and starts_with(source_key, $2) and status = 'done' and deleted_at is null`, [ctx.agency.id, `med_monitoring:${rule.id}:${o.member_id}`]);
     const due = monitoringDue({ first_days: Number(rule.first_days), repeat_days: rule.repeat_days ? Number(rule.repeat_days) : null }, first.on, done?.on ?? null); const key = `med_monitoring:${rule.id}:${o.member_id}`;
     if (due && due <= addDays(today, 14)) {
-      const [e] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [o.episode_id]); const task = `Arrange ${rule.what} for ${o.number}`;
+      const [e] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [o.episode_id]); const task = o.number ? `Arrange ${rule.what} for ${o.number}` : `Arrange ${rule.what} for a listed medication`;
       await give(key, task, e?.care_manager_id ?? (await medManager(ctx.agency.id)), due, o, due < today ? 'high' : 'normal');
     } else if (rule.kind !== 'visit') await closeTask(ctx, key);
   }

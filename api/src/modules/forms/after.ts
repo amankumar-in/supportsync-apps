@@ -1,14 +1,15 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { ifRefused, logFailure } from '../../lib/errors.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang } from '../clinical/forms-eval.js';
+import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang, isEmpty } from '../clinical/forms-eval.js';
 import { createTask, openReview, sysUpdate, todayOf } from '../clinical/common.js';
-import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
+import { createRequest, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { systemCtx } from '../workflow/store.js';
 import { rulesOf } from './rules.js';
@@ -32,6 +33,8 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
     title: String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
     text: { title: String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
   }).catch((e) => ifRefused(null)(e));
+  // The page to be signed holds every answer. One marked restricted makes the file restricted, and the signed copy takes that from it.
+  if (made && allFields(def).some((f) => f.sensitive && !isEmpty(evaluation.values[f.key]))) await query(`update o_document set sensitive = true where id = $1 and agency_id = $2`, [made.document_id, ctx.agency.id]);
   // A signature that cannot be asked for is work for a person, never a form that quietly counts as signed.
   if (!made) await createTask(ctx, { subject: `Get the signature for ${response.number}`, assignee_id: String(response.created_by), member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
   return sysUpdate(ctx, 'form_response', response.id, { signature_status: 'waiting', signature_request_id: made?.id ?? null });
@@ -65,6 +68,9 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   // In the name of the person who started the form, so that a signature request has someone who asked for it.
   const [who] = await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [response.created_by]);
   const ctx = who ? { ...system, user: who } : system;
+  // An alert does not wait for someone to check the answers: its task is there the moment the member sends the form.
+  const { raiseFollowUps } = await import('../clinical/forms.js');
+  await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
@@ -73,7 +79,8 @@ export async function afterMember(agencyId: string, responseId: string, def: For
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
   const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
-  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true });
+  // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
+  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
   const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and kind = $3 and status <> 'signed'`, [ctx.agency.id, requestId, kind]);
   return (await startInPerson(ctx, requestId, signer!.id)).url;
 }

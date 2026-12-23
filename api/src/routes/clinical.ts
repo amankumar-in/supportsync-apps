@@ -7,7 +7,10 @@ import '../modules/clinical/plan-work.js';
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
+import '../modules/members/relationships.js';
 import '../modules/clinical/text-phrases.js';
+import '../modules/clinical/note-actions.js';
+import '../modules/clinical/psychotherapy.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
 import { requirePen } from '../modules/clinical/pen.js';
@@ -23,6 +26,7 @@ import * as careplans from '../modules/clinical/careplans.js';
 import { settingsOf } from '../modules/clinical/common.js';
 import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
+import '../modules/clinical/measures.js';
 import { formsRoutes } from '../modules/forms/routes.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
@@ -30,10 +34,13 @@ import * as transitions from '../modules/clinical/transitions.js';
 import * as tcs from '../modules/clinical/tcs.js';
 import { dhcsOverride } from '../modules/clinical/instruments.js';
 import * as notes from '../modules/clinical/notes.js';
+import { signGroupNotes } from '../modules/clinical/group-notes.js';
+import { NotePart } from '../modules/clinical/note-document.js';
 import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
 import * as supervision from '../modules/clinical/supervision.js';
 import { badRequest } from '../lib/errors.js';
+import { part2Page } from '../modules/compliance/disclosures.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -67,12 +74,15 @@ export async function clinicalRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const body = z.object({
       noteLateEntryHours: z.number().min(1).max(720), noteSignDueHours: z.number().min(1).max(2160), cosignDays: z.number().int().min(1).max(90).nullable(), signWithoutPlan: z.enum(['warn', 'block', 'off']), cosignRoles: z.array(z.string().max(60)).max(30), cosignNoteTypes: z.array(z.string().max(60)).max(60),
+      noteFreezeDays: z.number().int().min(1).max(365).nullable(), requireNoteTimes: z.boolean(), templatesNeedApproval: z.boolean(), logNoteTimes: z.boolean(), skipNoteStartScreen: z.boolean(), riskTaskLevel: z.enum(['low', 'moderate', 'high', 'imminent']).nullable(),
       copyForwardFields: z.array(z.string().max(60)).max(40), draftVersionMinutes: z.number().min(1).max(120), carePlanReviewMonths: z.number().int().min(1).max(36), carePlanReminderDays: z.array(z.number().int().min(0).max(180)).max(5), reviewers: z.array(z.object({ type: z.string().max(60), program_id: z.uuid().nullish(), user_id: z.string().max(80) })).max(60),
       carePlanLevels: z.object({ need: level, goal: level.refine((l) => l.shown, 'A care plan always has goals.'), objective: level, action: level.refine((l) => l.shown, 'A care plan always has actions.') }), carePlanRequiresAssessment: z.boolean(),
       consentReminderDays: z.number().int().min(1).max(180), verbalConsentAccepted: z.boolean(), housingConsentRequired: z.boolean(), transitionFollowUpDays: z.number().int().min(1).max(60), transitionAckHours: z.number().int().min(1).max(168),
       transitionTasks: z.record(z.string().max(40), z.array(z.object({ subject: z.string().trim().min(3).max(200), dueDays: z.number().int().min(0).max(90), priority: z.enum(['normal', 'high']).optional() })).max(10)),
       referralStaleDays: z.number().int().min(1).max(365), referralFollowUpDays: z.number().int().min(1).max(180), screeningDesignated: z.boolean(), reassessmentMonths: z.number().int().min(1).max(36).nullable(),
       consentChecklist: z.array(z.string().max(60)).max(30),
+      crisisProtocol: z.string().max(4000), flagTaskRoles: z.record(z.string().max(60), z.string().max(60)), under21AssessmentReminderDays: z.number().int().min(1).max(365).nullable(), assessmentFormDeciderId: z.string().max(80).nullable(),
+      riskFormula: z.object({ inputs: z.array(z.object({ label: z.string().trim().min(1).max(120), kind: z.enum(['ed_visits', 'admissions', 'flag', 'answer']), match: z.string().trim().max(120).nullish(), points: z.number().int().min(-100).max(100) })).min(1).max(20), levels: z.array(z.object({ label: z.string().trim().min(1).max(60), min: z.number().int().min(-1000).max(1000) })).min(1).max(10) }).nullable(),
     }).partial().strict().parse(request.body);
     const next = { ...((ctx.agency.settings.clinical ?? {}) as Record<string, unknown>), ...body };
     await query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
@@ -143,7 +153,15 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/submit-for-review', async (request) => forms.submitResponseForReview(await requireMember(request), id.parse(request.params).id, z.object({ reviewerId: z.string().nullish() }).parse(request.body ?? {}).reviewerId));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/review', async (request) => { const body = decision.parse(request.body); return forms.reviewResponse(await requireMember(request), id.parse(request.params).id, body.decision, body.comment); });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/reassess', async (request, reply) => reply.code(201).send(await forms.startReassessment(await requireMember(request), id.parse(request.params).id)));
-  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/override', async (request) => forms.overrideScreening(await requireMember(request), id.parse(request.params).id, z.object({ practitionerType: z.string(), reason: z.enum(['HIGHER', 'LOWER']), rationale: z.string().min(10).max(4000) }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/override', async (request) => forms.overrideScreening(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.enum(['HIGHER', 'LOWER']), rationale: z.string().min(10).max(4000) }).parse(request.body)));
+  app.get('/api/clinical/assessment-compliance', async (request) => ({ items: await (await import('../modules/clinical/assessment-tasks.js')).complianceList(await requireMember(request)) }));
+  app.get<{ Params: { memberId: string } }>('/api/clinical/members/:memberId/measures', async (request) => (await import('../modules/clinical/measures.js')).measureTrends(await requireMember(request), z.uuid().parse(request.params.memberId)));
+  app.get('/api/clinical/screening-setup', async (request) => (await import('../modules/clinical/needs.js')).screeningChoices(await requireMember(request)));
+  app.get('/api/clinical/need-codes', async (request) => (await import('../modules/clinical/needs.js')).needCodes(await requireMember(request)));
+  app.get<{ Params: { memberId: string } }>('/api/clinical/members/:memberId/risk', async (request) => (await import('../modules/clinical/needs.js')).riskView(await requireMember(request), z.uuid().parse(request.params.memberId)));
+  app.get('/api/clinical/override-license', async (request) => ({ license: await forms.overrideLicense(await requireMember(request)) }));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/substance-referral', async (request) => forms.recordSudOffer(await requireMember(request), id.parse(request.params).id, z.object({ state: z.enum(['offered', 'accepted', 'declined']) }).parse(request.body).state));
+  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/attach-referral', async (request) => forms.attachToReferral(await requireMember(request), id.parse(request.params).id, z.object({ referralId: z.uuid() }).parse(request.body).referralId));
   app.get<{ Querystring: { withinDays?: string; mine?: string } }>('/api/clinical/assessments/due', async (request) => forms.assessmentsDue(await requireMember(request), { withinDays: request.query.withinDays ? Number(request.query.withinDays) : undefined, mine: bool(request.query.mine) }));
   app.get<{ Params: { memberId: string; formKey: string } }>('/api/clinical/members/:memberId/scores/:formKey', async (request) => forms.scoreHistory(await requireMember(request), z.uuid().parse(request.params.memberId), z.string().max(60).parse(request.params.formKey)));
 
@@ -151,7 +169,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   await app.register(formsRoutes);
 
   // ----- Notes -----
-  app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));
+  app.get<{ Querystring: { noteType?: string; programId?: string; appointmentTypeId?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType, { programId: request.query.programId, appointmentTypeId: request.query.appointmentTypeId }));
   app.post('/api/clinical/notes', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body);
@@ -169,7 +187,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id', async (request) => notes.getNote(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/notes/:id/draft', async (request) => {
-    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional() }).parse(request.body);
+    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional(), parts: z.array(NotePart).max(80).optional() }).parse(request.body);
     const ctx = await requireMember(request); const noteId = id.parse(request.params).id; await requirePen(ctx, 'note', noteId, body.tab);
     return notes.saveDraft(ctx, noteId, body.patch, body);
   });
@@ -180,8 +198,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/return', async (request) => notes.returnNote(await requireMember(request), id.parse(request.params).id, z.object({ comment: z.string().min(3).max(4000) }).parse(request.body).comment));
   app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/amend', async (request) => notes.amendNote(await requireMember(request), id.parse(request.params).id, z.object({ kind: z.enum(['amendment', 'addendum']).optional(), reason: z.string().min(3).max(500), text: z.string().min(1).max(50000) }).parse(request.body)));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id/signature', async (request) => notes.verifyNote(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/create-notes', async (request) => notes.createGroupNotes(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/sign-notes', async (request) => notes.signGroupNotes(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/sign-notes', async (request) => signGroupNotes(await requireMember(request), id.parse(request.params).id, z.object({ read: z.array(z.uuid()).min(1).max(300) }).parse(request.body).read));
 
   // ----- Care plans -----
   app.get<{ Params: { id: string } }>('/api/clinical/episodes/:id/care-plans', async (request) => careplans.plansForEpisode(await requireMember(request), id.parse(request.params).id));
@@ -226,9 +243,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     app.post<{ Params: { id: string; step: string } }>(`/api/clinical/${path}/:id/case/steps/:step`, async (request) => tcs.runCareStep(await requireMember(request), kind, id.parse({ id: request.params.id }).id, request.params.step, z.record(z.string(), z.unknown()).parse(request.body ?? {})));
   }
   app.get('/api/clinical/pregnancies/worklist', async (request) => tcs.pregnancyWorklist(await requireMember(request)));
-  app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));
   // Always answers "not connected" (501). No prescription is ever created, sent or simulated here.
-  app.post('/api/clinical/erx/prescriptions', async (request) => health.doseSpotAdapter.launchUrl(await requireMember(request), ''));
 
   // ----- Consents and disclosures -----
   app.post('/api/clinical/consents/ascmi-form', async (request) => { await requireMember(request); return consents.ascmiChoice(z.object({ managed_care: z.boolean().optional(), bh_services: z.boolean().optional(), ji_prerelease: z.boolean().optional() }).parse(request.body)); });
@@ -246,9 +261,15 @@ export async function clinicalRoutes(app: FastifyInstance) {
     const body = z.object({
       memberId: z.uuid(), episodeId: z.uuid().nullish(), recipientName: z.string().min(2).max(250), recipientOrganizationId: z.uuid().nullish(), careTeamMemberId: z.uuid().nullish(), outOfState: z.boolean().optional(),
       purpose: z.string().max(60), purposeDetail: z.string().max(500).nullish(), categories: z.array(category).min(1), description: z.string().min(3).max(10000), route: z.string().max(60).nullish(), documentRef: z.string().max(250).nullish(),
-      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(),
+      referralOutId: z.uuid().nullish(), requiredByLaw: z.string().max(500).nullish(), recipientState: z.string().length(2).nullish(), part2Notice: z.boolean().optional(),
     }).parse(request.body);
     return reply.code(201).send(await consents.logDisclosure(await requireMember(request), { ...body, categories: body.categories as DisclosureCategory[] }));
+  });
+  // The notice page that goes with substance use treatment records, made from the consent that allows it.
+  app.get<{ Params: { id: string }; Querystring: Record<string, string> }>('/api/clinical/members/:id/part2-notice', async (request, reply) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'disclosure.create'); const memberId = id.parse(request.params).id; const q = z.object({ recipientName: z.string().max(250).optional(), recipientOrganizationId: z.uuid().optional(), purpose: z.string().max(60).optional() }).parse(request.query);
+    const check = await consents.canDiscloseMany(ctx, { memberId, categories: ['sud_part2'], ...q }); const d = check.decisions[0]!; if (!d.allowed || !d.consent_id) throw badRequest(d.allowed ? 'No consent is needed for this, so there is no notice page.' : d.reason);
+    return reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', 'inline; filename="Notice to the recipient.pdf"').send(await part2Page(ctx, memberId, d.consent_id));
   });
   app.get<{ Params: { id: string }; Querystring: { from?: string; to?: string } }>('/api/clinical/members/:id/disclosures', async (request) => consents.disclosureAccounting(await requireMember(request), id.parse(request.params).id, request.query.from ? day.parse(request.query.from) : undefined, request.query.to ? day.parse(request.query.to) : undefined));
 
@@ -256,7 +277,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/referrals-out', async (request, reply) => {
     const body = z.record(z.string(), z.unknown()).parse(request.body);
     const shared = z.array(category).optional().parse(body.shared_categories);
-    return reply.code(201).send(await referrals.createReferralOut(await requireMember(request), { ...body, shared_categories: shared as DisclosureCategory[] | undefined }));
+    return reply.code(201).send(await referrals.createReferralOut(await requireMember(request), { ...body, shared_categories: shared as DisclosureCategory[] | undefined, part2_notice: body.part2_notice === true }));
   });
   app.get<{ Querystring: { mine?: string; memberId?: string } }>('/api/clinical/referrals-out/worklist', async (request) => {
     const ctx = await requireMember(request);

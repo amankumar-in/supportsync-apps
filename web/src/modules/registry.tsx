@@ -4,7 +4,7 @@ import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
-export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
+export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
 /** What a record type puts in its own head: a picture, the line under the name, and its actions. `buttons` stand on the page (the last one is the
  *  main one); with a head of its own, every other action of the record goes into the menu, Edit included. */
 export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode }
@@ -20,7 +20,16 @@ export function registerListAction(object: string, fn: () => ReactNode) { listAc
 export const listActionFor = (object: string): ReactNode => { const all = listActions.get(object); return all ? <>{all.map((fn, i) => <Fragment key={i}>{fn()}</Fragment>)}</> : null; };
 /** Adds a column that is worked out on the screen, after the name, to the list of one record type. `useValues` is a hook: it gets the rows'
  *  ids and answers what to draw for one of them, or null when the person may not see it. */
-export interface ListColumn { title: string; useValues: (ids: string[]) => ((id: string) => ReactNode) | null }
+export interface ListColumn { title: string; /** Long sentences stand in it. */ wide?: boolean; useValues: (ids: string[]) => ((id: string) => ReactNode) | null }
+/** Ready-made views of a list, beside All, My and Added this week. */
+export interface ListView { id: string; name: string; config: import('../lib/types').ViewConfig }
+const listViews = new Map<string, ListView[]>();
+export function registerListViews(object: string, views: ListView[]) { listViews.set(object, [...(listViews.get(object) ?? []), ...views]); }
+export const listViewsFor = (object: string): ListView[] => listViews.get(object) ?? [];
+/** Stands under the list of one record type: something true of the whole list that no row can say. */
+const listFeet = new Map<string, () => ReactNode>();
+export function registerListFoot(object: string, foot: () => ReactNode) { listFeet.set(object, foot); }
+export const listFootFor = (object: string): ReactNode => listFeet.get(object)?.() ?? null;
 const listColumns = new Map<string, ListColumn>();
 export function registerListColumn(object: string, column: ListColumn) { listColumns.set(object, column); }
 export const listColumnFor = (object: string): ListColumn | undefined => listColumns.get(object);
@@ -45,7 +54,7 @@ export function registerModule(module: { routes?: ModuleRoute[]; nav?: NavItem[]
 export const moduleRoutes = () => routes;
 /** Areas that belong to one module of the agency's package. A screen of a module the agency never had stays out of the menu; one that ended stays, to be read. Two permissions joined by & are both needed. */
 const AREA: Array<[RegExp, string]> = [
-  [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
+  [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications|admin\/prescribing|prescriptions)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
   [/^\/(inbox|chat|messages)(\/|$)/, 'messaging'], [/^\/(approvals|setup\/(workflows|automation|approvals))(\/|$)/, 'workflow'], [/^\/exchange(\/|$)/, 'exchange'], [/^\/crm\//, 'crm'], [/^\/admin\/assistant/, 'assistant'], [/^\/admin\/member-app/, 'portal'], [/^\/foster(\/|$)/, 'foster'],
 ];
 const areaOf = (path: string): string | undefined => { const m = AREA.find(([p]) => p.test(path))?.[1]; return m ? `module.${m}` : undefined; };

@@ -9,6 +9,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText, useClinicalSettings, useMemberEpisodes, useRefreshClinical, useToday } from '../api';
 import { checkSharing, type ShareCheck } from '../consents/data';
+import { Part2Notice } from '../consents/Part2Notice';
 import { ShareDecisions } from '../consents/ShareCheck';
 import { Facts, usePickLabel } from '../shared';
 
@@ -60,6 +61,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
   }, [open, key]);
 
   const followDays = settings.data?.settings.referralFollowUpDays;
+  const part2 = Boolean(check?.decisions.some((d) => d.category === 'sud_part2' && d.allowed && d.consent_id)); const [noticeSent, setNoticeSent] = useState(false);
   const blockedKinds = check ? check.decisions.filter((d) => !d.allowed) : [];
   // A task to offer the member the sharing form. The blocked kinds are unticked so the referral can go on meanwhile.
   const askMember = async () => {
@@ -82,6 +84,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
     if (at === 1 && !draft.organization_id && !draft.organization_name.trim()) out.push('Organization is required.');
     if (at === 2) {
       if (blockedKinds.length) out.push('Some selected information cannot be shared. Clear it or obtain consent.');
+      if (part2 && !noticeSent) out.push('Confirm that the notice page goes with the substance use treatment records.');
       if (!draft.sent_on) out.push('Date sent is required.');
       else if (draft.sent_on > today) out.push('Date sent cannot be in the future.');
       if (!draft.shared.length && !draft.consent_basis) out.push('Sharing basis is required.');
@@ -108,7 +111,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
         what_was_sent: draft.what_was_sent.trim() || null, route: draft.route, sent_on: draft.sent_on, ...(draft.consent_basis ? { consent_basis: draft.consent_basis } : {}),
         ...(draft.follow_up_date ? { follow_up_date: draft.follow_up_date } : {}), follow_up_owner_id: draft.follow_up_owner_id, plan_tracked: draft.plan_tracked,
         authorization_decision_on: draft.plan_tracked ? draft.authorization_decision_on : null, plan_denied: draft.plan_tracked ? draft.plan_denied : false,
-        ...(draft.shared.length ? { shared_categories: draft.shared } : {}), ...(from?.goalId ? { goal_id: from.goalId } : {}), ...(from?.noteId ? { note_id: from.noteId } : {}),
+        ...(draft.shared.length ? { shared_categories: draft.shared, part2_notice: part2 && noticeSent } : {}), ...(from?.goalId ? { goal_id: from.goalId } : {}), ...(from?.noteId ? { note_id: from.noteId } : {}),
       });
       message.success(`Referral ${result.referral.number ?? ''} created${draft.shared.length ? ' · disclosure logged' : ''}`);
       refresh(); onClose(); onCreated?.(result.referral);
@@ -131,11 +134,11 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Member" required htmlFor="clc-ref-member"><LookupInput id="clc-ref-member" object="member" value={draft.member_id ?? undefined} onPick={(name) => setMemberName(name ?? '')} onChange={(v) => set({ member_id: v, episode_id: null })} /></Form.Item>
               )}
               {(episodes.data?.length ?? 0) > 1 && (
-                <Form.Item label="Episode" htmlFor="clc-ref-episode"><Select id="clc-ref-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>
+                <Form.Item required label="Episode" htmlFor="clc-ref-episode"><Select id="clc-ref-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>
               )}
               <div className="clc-form-grid">
                 <Form.Item label="Service" required htmlFor="clc-ref-service"><PicklistInput id="clc-ref-service" picklist="referral_out_service" value={draft.service ?? undefined} onChange={(v) => set({ service: v as string | null })} /></Form.Item>
-                <Form.Item label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
+                <Form.Item required label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
               </div>
               <Form.Item label="Service details" htmlFor="clc-ref-detail"><Input id="clc-ref-detail" maxLength={250} value={draft.service_detail} onChange={(e) => set({ service_detail: e.target.value })} /></Form.Item>
               <WriteWithAi place="referral" memberId={draft.member_id} field="reason" name="Reason for referral" value={draft.reason} onChange={(v) => set({ reason: v })} canStartEmpty={Boolean(draft.service)} label={<label htmlFor="clc-ref-reason" className="ant-form-item-required">Reason for referral</label>} className="ss-gap-bottom" around={() => ({ Service: label('referral_out_service', draft.service), 'Service details': draft.service_detail })}><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></WriteWithAi>
@@ -160,6 +163,7 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Checkbox.Group className="clc-category-grid" value={draft.shared} onChange={(v) => set({ shared: v as string[] })} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
               </Form.Item>
               {check && <div className="ss-gap-bottom"><Typography.Text strong>Consent check</Typography.Text><ShareDecisions check={check} /></div>}
+              {part2 && draft.member_id && <div className="ss-gap-bottom"><Part2Notice memberId={draft.member_id} recipientName={draft.organization_name} organizationId={draft.organization_id} purpose="care_coordination" value={noticeSent} onChange={setNoticeSent} /></div>}
               {blockedKinds.length > 0 && (
                 <Alert className="ss-gap-bottom" type="warning" showIcon title="Member consent required for some information"
                   description="The referral can proceed without the blocked information."
@@ -184,12 +188,12 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Follow-up date" htmlFor="clc-ref-follow" extra={followDays ? `Default: ${followDays} ${followDays === 1 ? 'day' : 'days'} after the date sent` : undefined}><DateInput id="clc-ref-follow" value={draft.follow_up_date ?? undefined} onChange={(v) => set({ follow_up_date: v })} /></Form.Item>
                 <Form.Item label="Follow-up owner" htmlFor="clc-ref-owner"><UserInput id="clc-ref-owner" value={draft.follow_up_owner_id ?? undefined} onChange={(v) => set({ follow_up_owner_id: v as string | null })} /></Form.Item>
               </div>
-              <Form.Item label="Plan authorization required" htmlFor="clc-ref-tracked">
+              <Form.Item required label="Plan authorization required" htmlFor="clc-ref-tracked">
                 <Switch id="clc-ref-tracked" checked={draft.plan_tracked} onChange={(v) => set({ plan_tracked: v })} checkedChildren="Yes" unCheckedChildren="No" />
               </Form.Item>
               {draft.plan_tracked && (
                 <div className="clc-form-grid">
-                  <Form.Item label="Plan decision date" htmlFor="clc-ref-decision"><DateInput id="clc-ref-decision" value={draft.authorization_decision_on ?? undefined} onChange={(v) => set({ authorization_decision_on: v })} /></Form.Item>
+                  <Form.Item required={draft.plan_denied} label="Plan decision date" htmlFor="clc-ref-decision"><DateInput id="clc-ref-decision" value={draft.authorization_decision_on ?? undefined} onChange={(v) => set({ authorization_decision_on: v })} /></Form.Item>
                   <Form.Item label="Plan decision"><Checkbox checked={draft.plan_denied} onChange={(e) => set({ plan_denied: e.target.checked })}>Denied</Checkbox></Form.Item>
                 </div>
               )}

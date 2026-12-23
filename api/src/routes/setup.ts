@@ -21,11 +21,13 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, requireUser } from '../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
+import { NEVER_TRAINEE } from '../platform/default-roles.js';
 import { tableOf } from '../platform/ddl.js';
-import { getRecord, invalidateAgencySetup, resolveObject } from '../platform/engine.js';
+import { getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from '../platform/engine.js';
 import { allPermissionKeys } from '../platform/permissions.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
+import { refreshResults, stageListProblem } from '../platform/stages.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
@@ -46,7 +48,7 @@ export async function setupRoutes(app: FastifyInstance) {
     if (body.timezone) { try { new Intl.DateTimeFormat('en-US', { timeZone: body.timezone }); } catch { throw badRequest('Choose a valid time zone.'); } }
     // What SupportSync decides about an agency (its kind, its BAA, its package) is changed in the console only.
     // Areas with their own rules for turning on keep their settings behind their own routes.
-    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'time', 'security', 'assistant']) if (body.settings) delete body.settings[key];
+    for (const key of ['platform', 'entitlements', 'knownObjects', 'roleGrantsVersion', 'knownSpecialPermissions', 'foster', 'meds', 'prescribing', 'time', 'security', 'assistant']) if (body.settings) delete body.settings[key];
     const current = ctx.agency;
     await query(
       `update agency set name = $2, legal_name = $3, npi = $4, tax_id = $5, timezone = $6, phone = $7, address = $8, branding = $9, settings = settings || $10::jsonb, updated_at = $11 where id = $1`,
@@ -183,10 +185,11 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.roles');
     const body = roleSchema.partial().parse(request.body);
-    const [role] = await query<{ id: string; name: string; permissions: string[] }>(`select id, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [role] = await query<{ id: string; key: string; name: string; permissions: string[] }>(`select id, key, name, permissions from role where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!role) throw notFound('Role');
     const valid = new Set(allPermissionKeys());
     const permissions = body.permissions?.filter((p) => valid.has(p));
+    if (role.key === 'trainee' && permissions?.some((p) => NEVER_TRAINEE.includes(p))) throw badRequest('A trainee can never download, share or export recordings and transcripts.');
     if (permissions && role.id === ctx.role.id && (!permissions.includes('setup.roles') || !permissions.includes('setup.users'))) throw badRequest('You cannot remove your own access to manage users and roles.');
     await query(`update role set name = coalesce($2, name), description = coalesce($3, description), permissions = coalesce($4, permissions), record_access = coalesce($5, record_access), updated_at = $6 where id = $1`, [role.id, body.name ?? null, body.description ?? null, permissions ?? null, body.recordAccess ?? null, now()]);
     const added = permissions?.filter((p) => !role.permissions.includes(p)) ?? [];
@@ -320,18 +323,24 @@ export async function setupRoutes(app: FastifyInstance) {
     const isCustom = key.startsWith('custom.');
     if (!base && !isCustom) throw notFound('Dropdown list');
     if (base?.locked) throw forbidden('This list follows an outside standard or drives the software’s own steps, so its values are fixed.');
-    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional() })).min(1).max(300) }).parse(request.body);
+    const body = z.object({ options: z.array(z.object({ value: z.string().max(80).optional(), label: z.string().min(1).max(120), color: z.string().max(20).optional(), active: z.boolean().optional(), closed: z.boolean().optional(), pipelines: z.array(z.string().max(80)).max(20).optional(),
+      outcome: z.enum(['won', 'lost']).nullable().optional(), probability: z.number().min(0).max(100).nullable().optional(), forecast: z.enum(['pipeline', 'best_case', 'commit', 'omitted']).nullable().optional(), required: z.array(z.string().max(80)).max(20).optional(), roles: z.array(z.string().max(80)).max(20).optional(),
+      guidance: z.string().max(500).optional(), stale_days: z.number().int().min(1).max(365).nullable().optional(), forward_only: z.boolean().optional(), reverse: z.string().max(120).optional() })).min(1).max(300) }).parse(request.body);
     const seen = new Set<string>();
     const options = body.options.map((o) => {
       const value = o.value || slug(o.label);
       if (seen.has(value)) throw badRequest(`"${o.label}" is listed twice.`);
       seen.add(value);
-      return { ...o, value };
+      return { ...o, value, ...(o.outcome ? { closed: true } : {}) };
     });
+    // A stage can only ask for fields the record has. One the server never lets a person fill would stop everybody.
+    const staged = options.some((o) => o.required?.length) ? (await Promise.all(allObjects().filter((o) => o.stageField && o.fields.some((f) => f.key === o.stageField && f.picklist === key)).map((o) => resolveObject(ctx.agency.id, o.key)))) : [];
+    for (const o of options) for (const need of o.required ?? []) if (!staged.some((s) => s.fields.some((f) => f.key === need && !f.readOnly))) throw badRequest(`${o.label}: a required field is no longer on the record. Remove it from the stage.`);
     // Values already used on records can be retired (hidden from new entries) but not removed.
     for (const original of base?.options ?? []) if (!seen.has(original.value)) options.push({ ...original, active: false });
+    const wrong = stageListProblem(key, options); if (wrong) throw badRequest(wrong);
     await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options, updated_at = excluded.updated_at`, [ctx.agency.id, key, JSON.stringify(options), now()]);
-    invalidateAgencySetup(ctx.agency.id);
+    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, options);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed dropdown list ${base?.label ?? key}`, ip: ctx.ip });
     return { ok: true };
   });
@@ -339,9 +348,13 @@ export async function setupRoutes(app: FastifyInstance) {
   app.delete<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    if (!getPicklist(request.params.key)) throw badRequest('Only standard lists can be reset.');
-    await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, request.params.key]);
-    invalidateAgencySetup(ctx.agency.id);
+    const key = request.params.key; const base = getPicklist(key); if (!base) throw badRequest('Only standard lists can be reset.');
+    // Options the agency added stay on the records that have them, so they are kept and no longer offered.
+    const added = (await picklistOptions(ctx.agency.id, key)).filter((o) => !base.options.some((b) => b.value === o.value)).map((o) => ({ ...o, active: false }));
+    if (added.length) await query(`update picklist_override set options = $3, updated_at = $4 where agency_id = $1 and key = $2`, [ctx.agency.id, key, JSON.stringify([...base.options, ...added]), now()]);
+    else await query(`delete from picklist_override where agency_id = $1 and key = $2`, [ctx.agency.id, key]);
+    invalidateAgencySetup(ctx.agency.id); await refreshResults(ctx.agency.id, key, [...base.options, ...added]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Reset dropdown list ${base.label}`, ip: ctx.ip });
     return reply.code(204).send();
   });
 

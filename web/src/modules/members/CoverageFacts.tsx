@@ -16,7 +16,8 @@ export function MemberCoverageFacts({ member }: { member: RecordRow }) {
   const items: Array<[string, string]> = [];
   if (first) {
     items.push(['Coverage', first.payer_name ?? first.plan_name ?? 'Payer not named']);
-    if (first.member_number_text) items.push(['Plan member ID', first.member_number_text]);
+    // Medi-Cal plans use the CIN as their member ID, which is already listed.
+    if (first.member_number_text && first.member_number_text !== member.cin) items.push(['Plan member ID', first.member_number_text]);
     // Never checked is what the notice over the page says.
     if (first.last_verified_on) items.push(['Last checked', `${formatDate(first.last_verified_on)}${first.last_verified_result ? `, ${first.last_verified_result}` : ''}`]);
   } else if (history.data) items.push(['Coverage', 'None on file']);

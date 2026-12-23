@@ -54,24 +54,9 @@
 .cls-action-card > .ant-btn { margin-bottom: 12px; }
 .cls-cases { margin: 0; padding-inline-start: 20px; display: grid; gap: 8px; }
 
-/* E-prescribing status */
-.cls-erx-hero { display: flex; gap: 16px; align-items: flex-start; padding: 20px; border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border); border-inline-start-width: 6px; background: var(--ant-color-fill-quaternary); }
-.cls-erx-off { border-inline-start-color: var(--ant-color-text-quaternary); }
-.cls-erx-on { border-color: var(--ant-color-success-border); border-inline-start-color: var(--ant-color-success); background: var(--ant-color-success-bg); }
-.cls-erx-icon { font-size: 36px; line-height: 1; color: var(--ant-color-text-tertiary); }
-.cls-erx-on .cls-erx-icon { color: var(--ant-color-success); }
-.cls-erx-title.ant-typography { margin: 0 0 4px; }
-.cls-erx-text.ant-typography { margin-bottom: 4px; max-width: 70ch; }
-.cls-erx-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
-.cls-erx-list { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 12px; }
-.cls-erx-list li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px; }
-.cls-erx-steps { margin: 0 0 12px; padding-inline-start: 20px; display: grid; gap: 8px; }
-
-@media (max-width: 1199px) { .cls-erx-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 767px) {
   .cls-form-grid { grid-template-columns: minmax(0, 1fr); }
   .cls-action-card { grid-template-columns: minmax(0, 1fr) auto; }
   .cls-decide .ant-btn { flex: 1 1 auto; }
-  .cls-erx-hero { padding: 16px; }
   .cls-filter.ant-select, .cls-filter-wide.ant-select { flex: 1 1 150px; }
 }

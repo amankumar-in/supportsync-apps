@@ -662,7 +662,7 @@ export async function timeOffOverview(ctx: Ctx) {
   });
   const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);
   // Colleagues of the same supervisor who are off, or have asked to be, on these days.
-  const alsoOff = (v: { id: string; user_id: string; start_date: string; end_date: string }) => { const boss = rows.find((r) => String(r.id) === v.id)?.supervisor_user_id; return rows.filter((r) => r.user_id !== v.user_id && r.supervisor_user_id === boss && ['approved', 'pending'].includes(String(r.status)) && dayOf(r.start_date)! <= v.end_date && dayOf(r.end_date)! >= v.start_date).map((r) => ({ id: String(r.id), person: String(r.person), start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, pending: r.status === 'pending' })); };
+  const alsoOff = (v: { id: string; user_id: string; start_date: string; end_date: string }) => { const boss = rows.find((r) => String(r.id) === v.id)?.supervisor_user_id; if (!boss) return []; return rows.filter((r) => r.user_id !== v.user_id && r.supervisor_user_id === boss && ['approved', 'pending'].includes(String(r.status)) && dayOf(r.start_date)! <= v.end_date && dayOf(r.end_date)! >= v.start_date).map((r) => ({ id: String(r.id), person: String(r.person), start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, pending: r.status === 'pending' })); };
   const year = today.slice(0, 4);
   const taken: Record<string, number> = {};
   for (const r of visible.filter((v) => v.user_id === ctx.user.id && v.status === 'approved' && v.start_date.startsWith(year))) taken[String(r.type)] = (taken[String(r.type)] ?? 0) + r.days;
