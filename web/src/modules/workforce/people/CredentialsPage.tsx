@@ -13,14 +13,18 @@ import { useMeta } from '../../../lib/meta';
 import { RecordForm } from '../../../platform/RecordForm';
 import { usePick } from './helpers';
 import { count, CREDENTIAL_STATE, CredentialTag, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { DateInput, PicklistInput } from '../../../platform/FieldInput';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { Icon } from '../../../ui/Icon';
 import { Notice, Status } from '../../../ui/Page';
 import { toneOf } from '../../../ui/tone';
 
-interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
-interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
+interface Credential { id: string; number: string | null; subject: string; user_id: string | null; person: string | null; type: string | null; name: string; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; license_type: string | null; license_standing: string | null; verification_status: string | null; verified_on: string | null; lookup_url: string | null; state: string; days_left: number | null; rule: string }
+interface Verify { source: string; expiry_date?: string; license_type?: string; license_standing?: string }
+/** What keeps a license from counting although it is on file. */
+const INCOMPLETE = ['missing_expiry', 'not_verified', 'missing_type', 'missing_standing'];
+interface Dashboard { today: string; leadDays: number[]; counts: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number }; attention: Credential[]; all: Credential[]; types: string[]; rules: Record<string, string>; caqh: Array<{ user_id: string; name: string; last_attested: string | null; due: string | null; label: string; status: string }>; recredential: Array<{ user_id: string; name: string; due: string | null; label: string; status: string }> }
 interface Screening {
   lists: string[]; everyDays: number; today: string; dueCount: number;
   people: Array<{ user_id: string; name: string; title: string | null; npi: string | null; due: boolean; lists: Record<string, { last_checked: string | null; result: string | null; due: boolean; age: number | null }> }>;
@@ -60,16 +64,16 @@ function CredentialList({ manage }: { manage: boolean }) {
   const [verifying, setVerifying] = useState<Credential | null>(null);
   const [q, setQ] = useState('');
   const [type, setType] = useState<string>();
-  const [form] = Form.useForm<{ source: string }>();
+  const [form] = Form.useForm<Verify>();
   const state = params.get('state') ?? 'attention';
   if (board.error) return <Notice of={[{ tone: 'bad', title: 'Could not load credentials', why: (board.error as Error).message }]} />;
   if (!board.data) return <Skeleton active paragraph={{ rows: 8 }} />;
   const d = board.data;
-  const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
+  const within = (c: Credential) => (state === 'all' ? true : state === 'attention' ? c.state !== 'current' && c.state !== 'no_expiry' : state === 'due_90' ? ['due_90', 'due_60', 'due_30'].includes(c.state) : state === 'incomplete' ? INCOMPLETE.includes(c.state) : state === 'current' ? ['current', 'no_expiry'].includes(c.state) : c.state === state);
   const text = q.trim().toLowerCase();
   const rows = d.all.filter((c) => within(c) && (!type || (c.type ?? 'other') === type) && (!text || [c.name, c.person, c.identifier, c.issuing_body].some((v) => String(v ?? '').toLowerCase().includes(text))));
-  const verify = async (verified: boolean, c: Credential, source?: string) => {
-    try { await api(`/api/workforce/credentials/${c.id}/verify`, { json: { verified, source } }); void message.success(verified ? 'Credential verified' : 'Verification removed'); setVerifying(null); form.resetFields(); refresh(); } catch (e) { fail(message, e); }
+  const verify = async (verified: boolean, c: Credential, given?: Verify) => {
+    try { await api(`/api/workforce/credentials/${c.id}/verify`, { json: { verified, ...given } }); void message.success(verified ? 'Credential verified' : 'Verification removed'); setVerifying(null); form.resetFields(); refresh(); } catch (e) { fail(message, e); }
   };
   const columns: ColumnsType<Credential> = [
     { title: 'Credential', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, c) => <Link to={`/o/staff_credential/${c.id}`} className="ss-row-link">{c.name}</Link> },
@@ -90,7 +94,7 @@ function CredentialList({ manage }: { manage: boolean }) {
         <Select aria-label="Status" value={state} onChange={(v) => setParams(v === 'attention' ? {} : { state: v }, { replace: true })} options={[
           { value: 'attention', label: `Needs action (${d.attention.length})` }, { value: 'expired', label: `Expired (${d.counts.expired})` }, { value: 'due_30', label: `Expires within 30 days (${d.counts.due_30})` },
           { value: 'due_90', label: `Expires within 90 days (${d.counts.due_30 + d.counts.due_60 + d.counts.due_90})` }, { value: 'pending_verification', label: `Pending verification (${d.counts.pending_verification})` },
-          { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
+          { value: 'incomplete', label: `Incomplete licenses (${d.counts.incomplete})` }, { value: 'missing_evidence', label: `Missing proof (${d.counts.missing_evidence})` }, { value: 'current', label: `Current (${d.counts.current})` }, { value: 'all', label: `All (${d.counts.total})` },
         ]} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={d.types.map((t) => ({ value: t, label: pick('wf_credential_type', t) }))} />
         <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add credential</Button>
@@ -110,11 +114,14 @@ function CredentialList({ manage }: { manage: boolean }) {
         </section>
       )}
       <RecordForm object="staff_credential" open={adding} onClose={() => setAdding(false)} defaults={{ subject: 'staff' }} onSaved={() => { setAdding(false); refresh(); }} title="Add credential" />
-      <Modal open={Boolean(verifying)} title="Verify credential" okText="Verify" onCancel={() => { setVerifying(null); form.resetFields(); }} onOk={() => void form.validateFields().then((v) => verify(true, verifying!, v.source)).catch(() => null)} destroyOnHidden>
+      <Modal open={Boolean(verifying)} title="Verify credential" okText="Verify" onCancel={() => { setVerifying(null); form.resetFields(); }} onOk={() => void form.validateFields().then((v) => verify(true, verifying!, v)).catch(() => null)} destroyOnHidden>
         {verifying && (
           <Form form={form} layout="vertical">
             <Typography.Paragraph>{verifying.name}{verifying.person ? ` · ${verifying.person}` : ''}{verifying.identifier ? ` · ${verifying.identifier}` : ''}</Typography.Paragraph>
             {verifying.lookup_url && <Typography.Paragraph><a href={verifying.lookup_url} target="_blank" rel="noreferrer">Open primary source lookup</a></Typography.Paragraph>}
+            {verifying.type === 'professional_license' && !verifying.license_type && <Form.Item name="license_type" label="License type" rules={[{ required: true, message: 'License type is required.' }]}><PicklistInput picklist="wf_override_license" /></Form.Item>}
+            {verifying.type === 'professional_license' && !verifying.license_standing && <Form.Item name="license_standing" label="Standing" rules={[{ required: true, message: 'Standing is required.' }]}><PicklistInput picklist="wf_license_standing" /></Form.Item>}
+            {verifying.type === 'professional_license' && !verifying.expiry_date && <Form.Item name="expiry_date" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DateInput /></Form.Item>}
             <Form.Item name="source" label="Verification source" rules={[{ required: true, whitespace: true, message: 'Verification source is required.' }]}><Input maxLength={300} /></Form.Item>
           </Form>
         )}

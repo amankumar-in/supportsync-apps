@@ -1,5 +1,6 @@
 /* The parts every screen is built from (docs/engineering.md, "Design standard"). A screen is a head and one of five layouts: a list,
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
+import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
@@ -18,8 +19,8 @@ export function Page({ children, className, fill }: { children: ReactNode; class
 
 /** The head: title and status, one line about it, and the actions at the right edge. More actions stands first, the one solid button last.
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person). */
-export function Head({ title, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
-  if (tab) setPageTitle(tab);
+export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
+  const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const { pathname } = useLocation(); useEffect(() => { if (typeof title === 'string' && title) named(pathname, title); }, [pathname, title]);
   return (
     <header className="ss-page-head pg-head">

@@ -1,6 +1,7 @@
 // Demo data: gives one enrolled demo member who has an approved authorization a care plan with three fictional
 // goals, so the plan's care plan form can be shown with goals brought in. Does nothing where goals already exist.
 // node dist/scripts/seed-care-plan-demo.js
+import '../db/as-script.js';
 import { pool, query } from '../db/client.js';
 import '../objects/index.js';
 import { systemCtx } from '../modules/workflow/store.js';

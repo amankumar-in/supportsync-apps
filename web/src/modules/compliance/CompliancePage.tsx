@@ -11,7 +11,6 @@ import { ObjectListPage } from '../../platform/ObjectListPage';
 import { EmergencyAccessTab } from '../security/EmergencyAccess';
 import { ReportConcern } from './ReportConcern';
 import { Reports } from './Reports';
-import { Program } from './Program';
 import { Safety } from './Safety';
 import '../../styles/compliance.css';
 
@@ -38,6 +37,7 @@ export function CompliancePage() {
   const { slug } = useParams(); const [params, setParams] = useSearchParams(); const { can } = useMeta();
   const [mine, setMine] = useState(false); const [reporting, setReporting] = useState(false);
   const q = useQuery({ queryKey: ['compliance', 'items', mine], queryFn: () => api<{ items: Item[]; manages: boolean }>(`/api/compliance/items?mine=${mine}`) });
+  if (slug === 'holds' || slug === 'retention' || params.get('tab') === 'program') { const old: Record<string, string> = { policy: 'policies', corrective_action: 'actions', access_review: 'access', legal_hold: 'holds', retention_rule: 'retention' }; return <Navigate to={`/compliance/program?tab=${slug ?? old[params.get('list') ?? ''] ?? 'duties'}`} replace />; }
   if (slug) return <Navigate to={`/compliance?tab=${slug}`} replace />;
   const manages = can('compliance.manage');
   const items = [
@@ -45,7 +45,6 @@ export function CompliancePage() {
     ...REGISTERS.filter(([, , o]) => can(`${o}.view`)).map(([key, label, object]) => ({ key, label, children: <ObjectListPage object={object} embedded openCreated /> })),
     ...(manages || can('safety.lift_hold') ? [{ key: 'safety', label: 'Safety', children: <Safety /> }] : []),
     ...(can('phi.break_glass') ? [{ key: 'emergency-access', label: 'Emergency access', children: <EmergencyAccessTab /> }] : []),
-    { key: 'program', label: manages ? 'Program' : 'Policies', children: <Program /> },
     ...(manages ? [{ key: 'reports', label: 'Reports', children: <Reports /> }] : []),
   ];
   const tab = items.some((i) => i.key === params.get('tab')) ? params.get('tab')! : 'open';

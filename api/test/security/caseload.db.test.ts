@@ -32,6 +32,8 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const [object, data] of [['coverage', { payer_id: payer, member_plan_id: MARK, status: 'active' }], ['task', { subject: `${MARK} call`, assignee_id: admin, status: 'open', due_date: '2026-01-02' }], ['note', { type: 'care_coordination', status: 'draft', narrative: `${MARK} narrative`, author_id: admin, episode_id: episode, service_date: '2026-01-02' }], ['calendar_event', { calendar_id: calendar, title: `${MARK} visit`, kind: 'appointment', start_at: at, end_at: end, staff_id: admin, organizer_id: admin, episode_id: episode }],
       ['consent', { type: 'release_of_information', method: 'written', status: 'active' }], ['diagnosis', { code: 'E11.9', description: `${MARK} condition`, status: 'active' }], ['medication', { name: `${MARK} tablets`, status: 'active' }], ['care_plan', { episode_id: episode, status: 'draft', title: MARK }], ['authorization', { payer_id: payer, episode_id: episode, number: MARK, status: 'approved' }], ['member_contact', { first_name: 'ZZTEST', last_name: MARK }], ['claim', { payer_id: payer, status: 'draft' }], ['service_line', { payer_id: payer, status: 'held', units: 1, service_date: '2026-01-02' }], ['referral_out', { need: MARK, service: 'housing_navigation', consent_basis: 'treatment', status: 'draft' }], ['grievance', { kind: 'grievance', priority: 'standard', received_on: '2026-01-02', method: 'mail', own_words: MARK, category: 'staff_conduct', status: 'received' }], ['document', { name: `${MARK}.pdf`, category: 'other' }], ['referral', { program_id: program, person_first_name: 'ZZTEST', person_last_name: MARK }], ['lead', { source: 'phone_call', first_name: 'ZZTEST', last_name: 'Newlead' }]] as const)
       await make(object, { ...own, ...data }).catch((e: Error) => { wrong.push(`${object}: ${e.message}`); });
+    // A broadcast that reached the member: its results name only people the reader may open.
+    const cast = await make('broadcast', { template_id: (await engine.createRecord(sys, 'message_template', { name: 'ZZTEST notice', channel: 'email', purpose: 'operational', subject: 'Hours', body: 'We are open.' }, { system: true, skipHooks: true })).id, name: 'ZZTEST notice', status: 'sent', audience: 'member', channel: 'email', owner_id: admin }).catch((e: Error) => { wrong.push(`broadcast: ${e.message}`); return ''; }); if (cast) await db.query(`insert into msg_broadcast_recipient (agency_id, broadcast_id, person_object, person_id, name, status, reasons, body) values ($1, $2, 'member', $3, $4, 'sent', '[]', $4)`, [agencyId, cast, m, `ZZTEST ${MARK}`]);
     expect(wrong).toEqual([]);
     await db.query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id) values ($1, 'member', $2, 'note', $3, $3, now(), $4)`, [agencyId, m, `${MARK} said`, admin]);
   }, 120_000);
@@ -129,6 +131,10 @@ describe.skipIf(!url)('members outside the caseload', () => {
     for (const path of [`batches/${batch}/file`, `payer-files/batch/${batch}`]) { if ((await call('part', ...get(path))).s !== 403) wrong.push(`${path}: a whole file for a part of the members`); if ((await call('billing', ...get(path))).s !== 200) wrong.push(`${path}: closed to a biller who sees every member`); }
     expect(wrong).toEqual([]);
   }, 60_000);
+  it('counts the recipients of a broadcast outside the caseload and does not name them', async () => {
+    await db.query(`update role set permissions = permissions || array['broadcast.view'] where agency_id = $1 and key = 'care_manager'`, [agencyId]); const see = async (who: string) => (await call(who, 'GET', `/api/messaging/broadcasts/${ids.broadcast}`)).b;
+    expect((await see('admin')).recipients).toHaveLength(1); const ana = await see('ana'); expect(ana).toMatchObject({ recipients: [], hidden: 1 }); expect(JSON.stringify(ana)).not.toContain(MARK);
+  });
   it('does not give away a masked value through a filter, a sort order or a total', async () => {
     const ssn = { filters: [{ field: 'ssn', op: 'starts_with', value: '1' }] };
     for (const who of ['billing', 'ana']) for (const [path, body] of [['query', ssn], ['query', { sort: [{ field: 'ssn', dir: 'asc' }] }], ['aggregate', { groupBy: ['ssn'] }], ['aggregate', ssn], ['lookup', { q: '', ...ssn }]] as const) { const r = await call(who, 'POST', `/api/o/member/${path}`, body); expect(r.s, `${who} ${path}`).toBe(403); expect(r.text).not.toContain('123456789'); }
@@ -168,4 +174,12 @@ describe.skipIf(!url)('members outside the caseload', () => {
     }
     expect([...new Set(told)].sort()).toEqual([]); expect([...new Set(broken)].sort()).toEqual([]); expect(answered).toBeGreaterThan(1000);
   }, 600_000);
+  it('lists waiting tasks and the note a task came from only for who may open them', async () => {
+    await import('../../src/modules/tasks/actions.js');
+    const blocked = await engine.createRecord(sys, 'task', { subject: `${MARK} waits`, member_id: ids.member, assignee_id: people.admin!.id, status: 'open', blocked_by_id: ids.task }, { system: true, skipHooks: true });
+    const listed = async (who: string) => (await call(who, 'POST', '/api/actions/list_waiting_tasks', {}));
+    expect((await listed('admin')).text).toContain(blocked.id);
+    for (const who of ['ana', 'trainee', 'outreach']) { const r = await listed(who); expect(r.text, who).not.toContain(blocked.id); expect(r.text, who).not.toContain(MARK); expect((await call(who, 'POST', '/api/actions/get_step_note', { task_id: blocked.id })).s, who).toBe(404); }
+    await db.query(`delete from o_task where id = $1`, [blocked.id]);
+  });
 });

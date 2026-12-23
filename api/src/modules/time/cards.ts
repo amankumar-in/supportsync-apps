@@ -128,7 +128,7 @@ export async function submitCard(ctx: Ctx, day: string, confirmed: boolean) {
   await save(ctx, card, { status: 'submitted', submitted_at: now().toISOString(), return_note: null }, 'submit', 'Submitted the time card');
   await closeTask(ctx, `time_card:${card.period.start}:${ctx.user.id}`);
   const who = await approverFor(ctx.agency.id, ctx.user.id);
-  if (who) await createTask(ctx, { subject: 'Approve time cards', assignee_id: who, due_date: addDays(card.period.end, 1) > agencyToday(ctx) ? addDays(card.period.end, 1) : agencyToday(ctx), source: 'Time cards', source_key: approveKey(who, card.period) });
+  if (who) await createTask(ctx, { subject: 'Approve time cards', assignee_id: who, due_date: addDays(card.period.end, 1), source: 'Time cards', source_key: approveKey(who, card.period) });
 }
 export async function withdrawCard(ctx: Ctx, day: string) {
   const card = await one(ctx, ctx.user.id, day); if (card.status !== 'submitted') throw conflict('This time card is not waiting for approval.');

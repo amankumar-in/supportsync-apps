@@ -4,7 +4,7 @@
 import { CopyOutlined, DeleteOutlined, LinkOutlined, PlusOutlined, ReloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, List, Menu, Modal, Radio, Select, Space, Tag, Typography } from 'antd';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router';
 import { ImportExport } from './settings/ImportExport';
 import { CheckInPoints } from './settings/CheckInPoints';
@@ -357,21 +357,17 @@ const toHm = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${St
 function AgencyRules() {
   const { picklist } = useMeta();
   const track = useTrack();
-  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: async () => { const { settings, ...rest } = await cal<{ settings: AgencySchedulingSettings; merge_fields: string[]; lists: string[] }>('/api/calendar/settings/agency'); return { ...settings, ...rest }; } });
+  const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'agency-settings'], queryFn: async () => { const { settings, ...rest } = await cal<{ settings: AgencySchedulingSettings; lists: string[] }>('/api/calendar/settings/agency'); return { ...settings, ...rest }; } });
   const save = async (patch: Partial<AgencySchedulingSettings>) => { await track(cal('/api/calendar/settings/agency', { method: 'PUT', json: patch })); void refetch(); };
-  const [lang, setLang] = useState('en');
   // The count and the days are one rule: saved when both are there, or both empty.
   const [missedDraft, setMissedDraft] = useState<{ count: number | null; days: number | null } | null>(null);
   const saveMissed = (next: { count: number | null; days: number | null }) => { setMissedDraft(next); if (Boolean(next.count) === Boolean(next.days)) void save({ missed_alert_count: next.count, missed_alert_days: next.days }).then(() => setMissedDraft(null)); };
-  const languages = useMemo(() => Object.keys(data?.reminder_templates ?? {}), [data]);
   if (isPending) return <Loading />;
   if (error) return <Failed error={error} retry={() => void refetch()} />;
   // Older agencies may have no saved values for some of these; fall back to empty ones.
-  const d = { ...data!, reminder_templates: data!.reminder_templates ?? {}, merge_fields: data!.merge_fields ?? [], not_confirmed: data!.not_confirmed ?? [], lists: data!.lists ?? [], notify_member: data!.notify_member ?? { created: false, changed: false, cancelled: false }, member_reminders: data!.member_reminders ?? [] };
+  const d = { ...data!, not_confirmed: data!.not_confirmed ?? [], lists: data!.lists ?? [], notify_member: data!.notify_member ?? { created: false, changed: false, cancelled: false }, member_reminders: data!.member_reminders ?? [] };
   const outside = d.outside_detail ?? { allowed: false, agreement: null, by: null, at: null };
   const unconfirmed = (key: string) => (d.not_confirmed.includes(key) ? <Tag color="gold">Proposed default · not confirmed</Tag> : null);
-  const tpl = d.reminder_templates[lang] ?? {};
-  const setTpl = (patch: Record<string, string>) => void save({ reminder_templates: { ...d.reminder_templates, [lang]: { ...tpl, ...patch } } });
   return (
     <>
       <Section title="Cancellations, no-shows and notes">
@@ -415,18 +411,12 @@ function AgencyRules() {
         <SwitchRow label="Allow links to Google Maps" help="A link sends the address to Google when someone opens it." checked={d.map_links === true} onChange={(on) => void save({ map_links: on })} />
       </Section>
       <AgencyOutsideCalendars />
-      <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and wait during quiet hours.">
+      <Section title="Messages to members" description="Messages go only to members who agreed to that kind of contact, and wait during quiet hours." extra={<Link to="/messages/templates?tab=appointments">Edit wording</Link>}>
         <SwitchRow label="When an appointment is booked" checked={d.notify_member.created} onChange={(on) => void save({ notify_member: { ...d.notify_member, created: on } })} />
         <SwitchRow label="When it is changed" checked={d.notify_member.changed} onChange={(on) => void save({ notify_member: { ...d.notify_member, changed: on } })} />
         <SwitchRow label="When it is canceled" checked={d.notify_member.cancelled} onChange={(on) => void save({ notify_member: { ...d.notify_member, cancelled: on } })} />
         <SwitchRow label="Ask for feedback after a visit" help="One question, two hours after the visit." checked={d.feedback_after_visit === true} onChange={(on) => void save({ feedback_after_visit: on })} />
         <Row label="Default member reminders" top><RemindersEditor value={d.member_reminders} onChange={(member_reminders) => void save({ member_reminders })} channels={['sms', 'email']} /></Row>
-      </Section>
-      <Section title="Reminder wording" description={<span>Keep it neutral: no program, diagnosis or staff surname. You can use {d.merge_fields.map((f) => `{${f}}`).join(', ')}.</span>} extra={<Select value={lang} onChange={setLang} options={[...new Set([...languages, 'en', 'es'])].map((l) => ({ value: l, label: l === 'en' ? 'English' : l === 'es' ? 'Spanish' : l }))} aria-label="Language" />}>
-        <Row label="Text message" stack htmlFor="tpl-sms"><SaveOnBlurInput id="tpl-sms" area value={tpl.sms} maxLength={320} onSave={(sms) => setTpl({ sms })} /></Row>
-        <Row label="Confirmation text" stack htmlFor="tpl-csms"><SaveOnBlurInput id="tpl-csms" area value={tpl.confirm_sms} maxLength={320} onSave={(confirm_sms) => setTpl({ confirm_sms })} /></Row>
-        <Row label="Email subject" stack htmlFor="tpl-subj"><SaveOnBlurInput id="tpl-subj" value={tpl.email_subject} maxLength={160} onSave={(email_subject) => setTpl({ email_subject })} /></Row>
-        <Row label="Email" stack htmlFor="tpl-body"><SaveOnBlurInput id="tpl-body" area rows={5} value={tpl.email_body} maxLength={4000} onSave={(email_body) => setTpl({ email_body })} /></Row>
       </Section>
       {d.lists.length > 0 && <Section title="Lists used by scheduling" description={<span>{d.lists.map((key, i) => <span key={key}>{i ? ', ' : ''}<Link to={`/setup/lists/${key}`}>{picklist(key)?.label ?? key}</Link></span>)}</span>} />}
     </>

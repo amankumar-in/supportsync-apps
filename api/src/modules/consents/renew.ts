@@ -10,12 +10,12 @@ import { ctxForUser } from '../reports/store.js';
 import { systemCtx } from '../workflow/store.js';
 import { consentOptions, sendConsents } from './send.js';
 
-interface Ending { id: string; agency_id: string; member_id: string; type: string; ends: string; criteria: { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean } | null; determined_by: string | null; collected_by: string | null; language: string | null }
+interface Ending { id: string; agency_id: string; member_id: string; type: string; ends: string; child_treatment?: boolean | null; criteria: { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean } | null; determined_by: string | null; collected_by: string | null; language: string | null }
 
 export async function renewSharingForms(onlyAgency?: string): Promise<number> {
   // Everything ending within 31 days of now is looked at, then judged on the agency's own day.
   const rows = await query<Ending>(
-    `select c.id, c.agency_id, c.member_id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as ends, c.criteria, c.determined_by, c.collected_by, c.language from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null and coalesce(m.status, '') <> 'deceased'
+    `select c.id, c.agency_id, c.member_id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as ends, c.criteria, c.determined_by, c.collected_by, c.language, c.child_treatment from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null and coalesce(m.status, '') <> 'deceased'
       where c.deleted_at is null and c.type in ('ascmi_ab133', 'ascmi_non_ab133') and c.signed_on is not null and coalesce(c.declined, false) = false and c.revocation_signed_on is null and c.superseded_on is null and c.ended_on is null
         and c.expires_on is not null and c.expires_on between $1::date - 1 and $1::date + 31 and ($2::uuid is null or c.agency_id = $2)
         and not exists (select 1 from o_signature_request r where r.agency_id = c.agency_id and r.payload->>'renews' = c.id::text)
@@ -36,7 +36,10 @@ export async function renewSharingForms(onlyAgency?: string): Promise<number> {
       if (!signer) throw new Error('Nobody on the record may sign it.');
       const delivery = options.agreement.state === 'withdrawn' || (!signer.email && !signer.phone) ? 'paper' as const : 'send' as const;
       const criteria = row.criteria ?? options.criteria;
-      const sent = await sendConsents(ctx, { member_id: row.member_id, forms: [row.type], criteria, delivery, signers: [{ kind: signer.kind as 'member' | 'helper', contact_id: (signer.contact_id as string | undefined) ?? undefined }], language: row.language === 'spanish' ? 'spanish' : null, english_if_missing: true });
+      // A young child: the last answer about treatment stands, and with it both sign.
+      const treatment = options.child_treatment.on_file ? true : row.child_treatment ?? null; const child = options.signers.find((x) => x.kind === 'member' && x.signs_too); const adult = open.find((x) => x.kind === 'helper');
+      const both = treatment && child && adult ? [{ kind: 'member' as const }, { kind: 'helper' as const, contact_id: adult.contact_id as string }] : undefined;
+      const sent = await sendConsents(ctx, { member_id: row.member_id, forms: [row.type], criteria, delivery, signers: both ?? [{ kind: signer.kind as 'member' | 'helper', contact_id: (signer.contact_id as string | undefined) ?? undefined }], child_treatment: treatment, language: row.language === 'spanish' ? 'spanish' : null, english_if_missing: true });
       await query(`update o_signature_request set payload = payload || jsonb_build_object('renews', $3::text) where agency_id = $1 and id = any($2::uuid[])`, [row.agency_id, sent.requests.map((r) => r.id), row.id]);
       made++;
     } catch (error) {

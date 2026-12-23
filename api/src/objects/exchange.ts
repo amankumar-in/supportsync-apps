@@ -24,6 +24,7 @@ definePicklist('exchange_profile_status', 'Plan confirmation', [
   c('reference', 'DHCS statewide layout (reference)', 'blue'), c('not_confirmed', 'Not confirmed by the plan', 'orange'), c('confirmed', 'Confirmed by the plan', 'green'),
 ], true);
 definePicklist('exchange_route', 'Submission method', [c('sftp', 'Secure file transfer (SFTP)'), c('portal', 'Upload on the plan’s portal'), c('secure_email', 'Secure email'), c('upload', 'Uploaded here by a person'), c('download', 'Downloaded by a person')], true);
+definePicklist('exchange_collect', 'File collection', [c('off', 'By hand'), c('hour', 'Every hour'), c('day', 'Every day')], true);
 definePicklist('exchange_sftp_auth', 'Authentication', [c('password', 'Password'), c('key', 'Private key')], true);
 definePicklist('exchange_mapping_direction', 'Direction', [c('import', 'Bring records in'), c('export', 'Send records out')], true);
 
@@ -97,14 +98,14 @@ defineObject({
     pick('auth', 'Authentication', 'exchange_sftp_auth', { default: 'password', required: true }),
     text('secret_name', 'Credential setting name', { help: 'Starts with EXCHANGE_SFTP_. The value is set on the server and never stored here.' }),
     text('host_fingerprint', 'Host fingerprint (SHA-256)', { help: 'The connection is refused if the server shows a different fingerprint.' }),
-    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }),
+    text('inbound_folder', 'Inbound folder', { maxLength: 400 }), text('outbound_folder', 'Outbound folder', { maxLength: 400 }), pick('collect_every', 'Collect X12 files', 'exchange_collect', { default: 'off', help: 'Acknowledgments, remittances, enrollment files and authorization answers. Each file still waits for the usual review.' }),
     datetime('last_tested_at', 'Last tested date', { readOnly: true }), bool('last_test_ok', 'Last test passed', { readOnly: true }), text('last_test_message', 'Last test result', { readOnly: true }),
     datetime('last_pull_at', 'Last pull date', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [
     { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
     { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver', 'ids_confirmed_on', 'ids_confirmed_by', 'element_separator', 'component_separator', 'segment_terminator', 'taxonomy_on'] },
-    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'endpoint_url', 'notes'] },
+    { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'collect_every', 'endpoint_url', 'notes'] },
     { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at'] },
   ],
   listColumns: ['name', 'payer_id', 'host', 'username', 'status', 'last_tested_at', 'last_test_ok'],

@@ -35,8 +35,8 @@ list('wf_credential_type', 'Credential type', [
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
   c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
 ]);
-// The license types the state lists as able to override a mental health screening result (APL 25-010), and the standings it counts with them.
-list('wf_override_license', 'License type', [c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('psych_pa', 'Psychiatric Physician Assistant'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('physician', 'Licensed Physician'), c('other', 'Other')], true);
+// The license types a decision can ask for, and the standings. Which of them count is said where the decision is made (license.ts).
+list('wf_override_license', 'License type', [c('physician', 'Licensed Physician'), c('np', 'Nurse Practitioner'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('pa', 'Physician Assistant'), c('psych_pa', 'Psychiatric Physician Assistant'), c('rn', 'Registered Nurse'), c('lvn', 'Licensed Vocational Nurse'), c('pharmacist', 'Licensed Pharmacist'), c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('lep', 'Licensed Educational Psychologist'), c('other', 'Other')], true);
 list('wf_license_standing', 'Standing', [c('licensed', 'Licensed'), c('waivered', 'Waivered'), c('registered', 'Registered'), c('clinical_trainee', 'Clinical Trainee')], true);
 list('wf_credential_subject', 'Subject', [c('staff', 'Staff member'), c('agency', 'Agency'), c('site', 'Site')], true);
 list('wf_verification_status', 'Verification', [c('not_verified', 'Not verified', 'default'), c('pending', 'Pending verification', 'gold'), c('verified', 'Verified', 'green')], true);
@@ -59,7 +59,8 @@ list('wf_proof_type', 'Proof', [c('attestation', 'Attestation'), c('certificate'
 list('wf_completion_status', 'Completion status', [c('verified', 'Verified', 'green'), c('pending_verification', 'Pending verification', 'gold'), c('rejected', 'Rejected', 'red'), c('superseded', 'Superseded', 'default')], true);
 list('wf_supervisee_type', 'Supervisee type', ['MFT trainee', 'Registered associate (AMFT, ASW, APCC)', 'Social work intern', 'Other student', 'Peer or CHW in training', 'Not a trainee']);
 list('wf_hours_category', 'Hours category', [c('direct_client', 'Direct client contact'), c('non_clinical', 'Non-clinical work'), c('individual_supervision', 'Individual or triadic supervision'), c('group_supervision', 'Group supervision'), c('training', 'Training and workshops'), c('other', 'Other')]);
-list('wf_hours_status', 'Hours status', [c('draft', 'Draft', 'default'), c('submitted', 'Submitted', 'blue'), c('approved', 'Approved', 'green', true), c('returned', 'Returned', 'orange')], true);
+list('wf_hours_status', 'Hours status', [c('draft', 'Draft', 'default'), c('submitted', 'Submitted', 'blue'), c('approved', 'Approved', 'green', true), c('returned', 'Returned', 'orange'), c('corrected', 'Corrected', 'default', true)], true);
+list('wf_supervision_kind', 'Supervision', [c('individual', 'Individual or triadic'), c('group', 'Group only')], true);
 list('wf_time_off_status', 'Request status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('declined', 'Denied', 'red', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('wf_checklist_kind', 'Checklist kind', [c('onboarding', 'Onboarding'), c('offboarding', 'Offboarding')], true);
 list('wf_checklist_status', 'Checklist status', [c('in_progress', 'In progress', 'blue'), c('completed', 'Completed', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
@@ -396,12 +397,12 @@ defineObject({
 
 // ----- Supervision -----
 defineObject({
-  key: 'supervision_assignment', label: 'Supervisor of record', plural: 'Supervisors of record', group: 'workforce', icon: 'solution', hidden: true, dateField: 'start_date', route: '/workforce/supervision',
+  key: 'supervision_assignment', label: 'Supervisor of record', plural: 'Supervisors of record', group: 'workforce', icon: 'solution', hidden: true, dateField: 'start_date', route: '/supervision',
   description: 'Supervisor of record assignment',
   nameTemplate: '{supervisee_name}',
   fields: [
     user('supervisee_id', 'Supervisee', { required: true }), text('supervisee_name', 'Supervisee name', { readOnly: true, searchable: true }), user('supervisor_id', 'Supervisor', { required: true }),
-    pick('supervisee_type', 'Supervisee type', 'wf_supervisee_type'), bool('is_primary', 'Primary supervisor', { default: true }),
+    pick('supervisee_type', 'Supervisee type', 'wf_supervisee_type'), pick('supervision_kind', 'Supervision', 'wf_supervision_kind', { default: 'individual' }), bool('is_primary', 'Primary supervisor', { default: true }), bool('is_substitute', 'Substitute'),
     date('start_date', 'Start date', { required: true, default: '$today' }), date('end_date', 'End date', { }),
     num('required_supervision_hours', 'Weekly supervision hours', { min: 0, max: 40, help: 'Confirm the requirement with the licensing board or school.' }),
     num('required_total_hours', 'Total hours target', { min: 0, max: 10000 }),
@@ -410,7 +411,7 @@ defineObject({
     text('registration_type', 'Registration type'), text('registration_number', 'Registration number'), area('notes', 'Notes'), text('change_reason', 'Change reason'),
   ],
   sections: [
-    { key: 'main', label: 'Supervision', columns: 3, fields: ['supervisee_id', 'supervisor_id', 'supervisee_type', 'is_primary', 'start_date', 'end_date', 'required_supervision_hours', 'required_total_hours'] },
+    { key: 'main', label: 'Supervision', columns: 3, fields: ['supervisee_id', 'supervisor_id', 'supervisee_type', 'supervision_kind', 'is_primary', 'is_substitute', 'start_date', 'end_date', 'required_supervision_hours', 'required_total_hours'] },
     { key: 'sup', label: 'Supervisor qualification', columns: 3, fields: ['supervisor_license_type', 'supervisor_license_number', 'board_form_filed_on'] },
     { key: 'school', label: 'Placement', columns: 3, collapsed: true, fields: ['school_name', 'school_program', 'agreement_document_id', 'agreement_start', 'agreement_end', 'registration_type', 'registration_number'] },
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'change_reason'] },
@@ -431,31 +432,35 @@ defineObject({
         const rows = await ctx.query<{ name: string }>(`select name from "user" where id = $1`, [value('supervisee_id')]);
         next.supervisee_name = rows[0]?.name ?? null;
       }
+      if (value('is_substitute') && !value('end_date')) throw badRequest('A substitute needs an end date.');
       if (existing && next.supervisee_type !== undefined && next.supervisee_type !== existing.supervisee_type && !value('change_reason')) throw badRequest('Give a reason for changing the supervisee type.');
     },
   },
 });
 
 defineObject({
-  key: 'supervision_hours', label: 'Hours entry', plural: 'Hours and supervision log', group: 'workforce', icon: 'field-time', hidden: true, dateField: 'date', route: '/workforce/supervision',
+  key: 'supervision_hours', label: 'Hours entry', plural: 'Hours and supervision log', group: 'workforce', icon: 'field-time', hidden: true, dateField: 'date', route: '/supervision',
   description: 'Trainee hours',
   nameTemplate: '{date} {category}',
   fields: [
     user('user_id', 'Staff member', { required: true, default: '$me' }), date('date', 'Date', { required: true, default: '$today' }), pick('category', 'Category', 'wf_hours_category', { required: true }),
     num('hours', 'Hours', { required: true, min: 0.25, max: 24 }), user('supervisor_id', 'Supervisor'), pick('format', 'Format', 'supervision_format'),
-    ref('supervision_session_id', 'Supervision note', 'supervision_session'), text('notes', 'Notes', { help: 'No member names.' }),
+    ref('supervision_session_id', 'Supervision session', 'supervision_session', { readOnly: true }), bool('from_session', 'From a signed session', { readOnly: true }), text('notes', 'Notes', { help: 'No member names.' }),
+    ref('corrects_id', 'Corrects', 'supervision_hours', { readOnly: true }), num('version', 'Version', { readOnly: true }), text('correction_reason', 'Correction reason', { readOnly: true }),
     pick('status', 'Status', 'wf_hours_status', { default: 'draft', readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), datetime('approved_at', 'Approval date', { readOnly: true }), text('return_note', 'Return reason', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Hours', columns: 3, fields: ['user_id', 'date', 'category', 'hours', 'supervisor_id', 'format', 'supervision_session_id', 'notes', 'status', 'approved_by', 'approved_at', 'return_note'] }],
+  sections: [{ key: 'main', label: 'Hours', columns: 3, fields: ['user_id', 'date', 'category', 'hours', 'supervisor_id', 'format', 'supervision_session_id', 'notes', 'status', 'approved_by', 'approved_at', 'return_note', 'version', 'correction_reason'] }],
   listColumns: ['date', 'user_id', 'category', 'hours', 'supervisor_id', 'status'],
   defaultSort: { field: 'date', dir: 'desc' },
   rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or t.supervisor_id = ${param(ctx.user.id)} or t.user_id in (select supervisee_id from o_supervision_assignment where agency_id = ${param(ctx.agency.id)} and supervisor_id = ${param(ctx.user.id)} and deleted_at is null))`),
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
-      const own = takeInternal(next);
-      if (existing?.status === 'approved' && !own) throw badRequest('This week was approved and is locked. Ask the supervisor to return it if something is wrong.');
+    beforeSave: (ctx, next, existing) => {
+      const own = takeInternal(next); if (own) return;
+      if (String(next.user_id ?? existing?.user_id) !== ctx.userId) throw badRequest('Everybody logs their own hours.');
+      if (existing?.status === 'approved' || existing?.status === 'corrected') throw badRequest('Approved hours are locked. Use “Correct”.');
+      if (existing?.status === 'submitted') throw badRequest('This week is waiting for approval. Ask the supervisor to return it if something is wrong.');
     },
-    beforeDelete: (_ctx, existing) => { if (existing.status === 'approved') throw badRequest('Approved hours cannot be deleted.'); },
+    beforeDelete: (_ctx, existing) => { if (['approved', 'corrected'].includes(String(existing.status))) throw badRequest('Approved hours can’t be deleted.'); },
   },
 });
 

@@ -1,6 +1,6 @@
 // How the agency answers leads: how fast, whom to tell, and what happens to closed ones. One setting per question, used by the lead record itself.
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { audit } from '../../platform/audit.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
@@ -27,8 +27,8 @@ async function checkIntake(ctx: Ctx, address: string): Promise<void> {
   if (!inbound) throw fieldError('intake_email', 'Set the inbound email under SMS and email providers first.');
   if (inbound === address) throw fieldError('intake_email', 'This address already receives messages for the Inbox. Use another one.');
   if (inbound.split('@')[1] !== address.split('@')[1]) throw fieldError('intake_email', `Use an address that ends in @${inbound.split('@')[1]}.`);
-  const taken = await query(`select 1 from agency where id <> $1 and (lower(settings->'crm'->>'intake_email') = $2 or lower(settings->'messaging'->>'inboundEmail') = $2)`, [ctx.agency.id, address]);
-  if (taken.length || (await query(`select 1 from "user" where lower(email) = $1`, [address])).length) throw fieldError('intake_email', 'This address is in use. Use another one.');
+  const taken = await queryAs('public', `select 1 from agency where id <> $1 and (lower(settings->'crm'->>'intake_email') = $2 or lower(settings->'messaging'->>'inboundEmail') = $2)`, [ctx.agency.id, address]);
+  if (taken.length || (await queryAs('sign-in', `select 1 from "user" where lower(email) = $1`, [address])).length) throw fieldError('intake_email', 'This address is in use. Use another one.');
 }
 
 const input = z.object({

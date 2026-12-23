@@ -1,5 +1,7 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { callFacts } from '../messaging/call-instead.js';
+import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
 import { teamRole } from './team.js';
 import { memberLink, memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -8,7 +10,8 @@ import { fromNodeHeaders } from 'better-auth/node';
 import type { FastifyRequest } from 'fastify';
 import { passwordProblem } from '../../auth/passwords.js';
 import { auth } from '../../auth/auth.js';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { across, enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, requireUser, type AgencyRow, type Ctx, type SessionUser } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, logFailure, notFound } from '../../lib/errors.js';
@@ -57,7 +60,7 @@ export interface PortalSettings {
   /** Youngest age for a member's own sign-in. Research default 12, a design choice, not statute. */
   min_member_age: number;
   /** Staff send member to-dos from templates only (PORT-096). */
-  todo_templates_only: boolean; show_conditions?: boolean; message_topics?: boolean; /** Days before a visit that the website asks the member to get ready. 0: off. */ prepare_days?: number;
+  todo_templates_only: boolean; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; /** Why the agency leaves these kinds out. */ notes_off_reason?: string; message_topics?: boolean; /** Days before a visit that the website asks the member to get ready. 0: off. */ prepare_days?: number;
   privacy_notice?: string;
   privacy_notice_es?: string;
   /** Sentence shown above the message box about how fast the team answers. Empty until the agency writes one. */
@@ -72,7 +75,7 @@ export interface PortalSettings {
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
-export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
+export const DEFAULT_SETTINGS: PortalSettings = { show_conditions: true, show_notes: true, notes_off_types: [], notes_off_programs: [], invite_hours: 72, assisted_minutes: 30, min_member_age: DEFAULT_MIN_MEMBER_AGE, hidden: [], two_people: true, proof_policy: {}, grant_reminder_days: 30, refills: true, response_time_text_es: '', response_time_text: '', quick_exit_url: 'https://www.weather.gov/', terms_version: 'draft-1', todo_templates_only: false };
 export const portalSettings = (agency: Pick<AgencyRow, 'settings'>): PortalSettings => ({ ...DEFAULT_SETTINGS, ...((agency.settings?.portal as Partial<PortalSettings> | undefined) ?? {}) });
 
 // ---------- Small helpers ----------
@@ -139,11 +142,11 @@ const clip = (value: unknown, max: number) => String(value ?? '').trim().slice(0
 
 export interface MemberRow extends MemberFacts {
   agency_id: string; first_name: string; last_name: string; preferred_name: string | null; phone: string | null; email: string | null;
-  care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
+  care_manager_id: string | null; backup_care_manager_id: string | null; safe_phone: string | null; unsafe_to_text: boolean | null; discreet_notices: boolean | null; staff_assisted: boolean | null; notices_off: string[] | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null;
   quiet_start: string | null; quiet_end: string | null; spoken_language: string | null; written_language: string | null; preferred_contact: string | null; best_time: string | null;
 }
 const MEMBER_COLUMNS = `id, agency_id, first_name, last_name, preferred_name, date_of_birth::text as date_of_birth, coalesce(safety_hold, false) as safety_hold, coalesce(is_minor_consent, false) as is_minor_consent,
-  phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
+  phone, email, care_manager_id, backup_care_manager_id, safe_phone, unsafe_to_text, discreet_notices, staff_assisted, notices_off, ok_voicemail, ok_text, ok_email, ok_mail, quiet_start::text as quiet_start, quiet_end::text as quiet_end, spoken_language, written_language, preferred_contact, best_time`;
 
 export async function loadMember(agencyId: string, id: string): Promise<MemberRow | null> {
   if (!isUuid(id)) return null;
@@ -216,6 +219,11 @@ export async function grantsForAccount(agencyId: string, accountId: string): Pro
  * sign-in on its own never opens member data through these routes.
  */
 export async function requireView(request: FastifyRequest): Promise<View> {
+  const view = await across('member-website', () => viewOf(request));
+  enterAgency(view.agency.id);
+  return view;
+}
+async function viewOf(request: FastifyRequest): Promise<View> {
   const user = await requireUser(request);
   const wantedAccount = request.headers['x-portal-account'];
   const accounts = await query<AccountRow & { agency: AgencyRow }>(
@@ -264,7 +272,7 @@ export async function requireView(request: FastifyRequest): Promise<View> {
 
 /** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
 async function awaitingApproval(userId: string): Promise<boolean> {
-  const rows = await query(`select 1 from portal_account pa
+  const rows = await queryAs('member-website', `select 1 from portal_account pa
     join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null and g.approved_at is null
     join o_member m on m.agency_id = g.agency_id and m.id = g.member_id and m.deleted_at is null
    where pa.user_id = $1 and pa.status = 'active' and g.expires_on > agency_day(pa.agency_id, $2::timestamptz)
@@ -287,7 +295,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
@@ -322,22 +330,15 @@ const actorKind = (view: View): 'member' | 'helper' => (view.self ? 'member' : '
 export const noPreview = (view: View) => { if (view.preview) throw badRequest('The preview is read-only.'); };
 
 /** A follow-up for the care team. One task, assigned to the member's care manager when there is one. */
-/** What staff need before they dial: the number, the language, the hours the member set and whether a voicemail may be left. */
-async function callFacts(member: MemberRow): Promise<string> {
-  const spoken = member.spoken_language ? (await picklistOptions(member.agency_id, 'language')).find((o) => o.value === member.spoken_language)?.label ?? member.spoken_language : 'Not recorded';
-  const quiet = member.quiet_start && member.quiet_end ? `Do not call between ${member.quiet_start.slice(0, 5)} and ${member.quiet_end.slice(0, 5)}` : 'No quiet hours set';
-  return [`Phone: ${member.safe_phone || member.phone || 'Not on file'}`, `Spoken language: ${spoken}`, `Hours: ${quiet}`, `Voicemail: ${member.ok_voicemail === true ? 'Allowed' : 'Do not leave one'}`].join('\n');
-}
-
 export async function followUp(view: Pick<View, 'agency' | 'member' | 'actorName' | 'self' | 'ip'>, subject: string, detail: string, type: 'follow_up' | 'call' = 'follow_up', key?: string, fallback?: string | null): Promise<string | null> {
   try {
     const who = view.self ? 'the member' : `${view.actorName} (helper), for the member`;
     if (key) { const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [view.agency.id, key]); if (open) return open.id; }
-    const facts = type === 'call' ? `\n\n${await callFacts(view.member)}` : '';
+    const facts = type === 'call' ? `\n\n${await callFacts(view.agency.id, view.member.id)}` : '';
     const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : 'Helper (member website)', view.ip, view.member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: subject.slice(0, 200), type, status: 'open', priority: 'normal', member_id: view.member.id, assignee_id: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? fallback ?? null,
-      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member app', ...(key ? { source_key: key } : {}),
+      due_date: view.agency ? todayIn(view.agency.timezone) : null, description: `${detail}${facts}\n\nEntered in the member website by ${who}. Member reported - not verified.`, source: 'Member website', ...(key ? { source_key: key } : {}),
     }, { system: true });
     return task.id;
   } catch (error) { console.error('Member website: could not create the follow-up task', error); return null; }
@@ -370,18 +371,18 @@ export async function flagOverdueTodos(): Promise<number> {
     `select t.id, t.agency_id, t.member_id, t.title, t.due_on::text as due_on, t.created_by from portal_todo t join agency a on a.id = t.agency_id
       where t.status in ('open', 'returned') and t.due_on is not null and t.overdue_task_id is null and t.due_on < agency_day(t.agency_id, $1::timestamptz) limit 500`, [now()]);
   let made = 0;
-  for (const todo of due) {
+  for (const todo of due) await inAgency(todo.agency_id, async () => {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [todo.agency_id]);
     const member = agency ? await loadMember(agency.id, todo.member_id) : null;
-    if (!agency || !member) continue;
+    if (!agency || !member) return;
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
-      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member app', source_key: todoKey(todo.id, 'overdue'),
+      due_date: todayIn(agency.timezone), description: `Reason: overdue. It was due ${todo.due_on} and has no response. No reply is not a decline: reach the member another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
-  }
+  });
   return made;
 }
 
@@ -637,18 +638,17 @@ async function textTopics(view: View): Promise<string[]> {
 export async function getPrefs(view: View) {
   if (!view.self) throw neutral();
   const m = view.member;
-  const [prefs] = view.account ? await query<{ discreet: boolean; notify: Record<string, boolean> }>(`select discreet, notify from portal_prefs where account_id = $1`, [view.account.id]) : [];
   return {
     calls_voicemail: m.ok_voicemail === true, texts: m.ok_text === true, email: m.ok_email === true, mail: m.ok_mail === true,
     quiet_start: m.quiet_start?.slice(0, 5) ?? null, quiet_end: m.quiet_end?.slice(0, 5) ?? null,
     reading_language: m.written_language ?? 'english', spoken_language: m.spoken_language ?? 'english', app_language: view.account?.lang ?? 'en',
-    discreet: prefs?.discreet ?? false, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
+    discreet: m.discreet_notices === true, unsafe_to_text: m.unsafe_to_text === true, safe_number: m.safe_phone ?? null, text_topics: await textTopics(view), text_form: Boolean(await (await import('../consents/portal.js')).visitConsentForm(view, 'text_messaging', view.lang === 'es' ? 'spanish' : 'english')),
     phone_on_file: m.phone ? `•••-•••-${m.phone.replace(/\D/g, '').slice(-4)}` : null, email_on_file: m.email ? m.email.replace(/^(.).*(@.*)$/, '$1•••$2') : null,
-    safety_hold_note: null, languages: await languageChoices(view.agency.id),
+    notices: noticeRows(m.notices_off, view.lang), safety_hold_note: null, languages: await languageChoices(view.agency.id),
   };
 }
 
-export interface PrefsInput { calls_voicemail?: boolean; texts?: boolean; email?: boolean; mail?: boolean; quiet_start?: string | null; quiet_end?: string | null; reading_language?: string; spoken_language?: string; app_language?: string; discreet?: boolean; unsafe_to_text?: boolean; safe_number?: string | null }
+export interface PrefsInput { calls_voicemail?: boolean; texts?: boolean; email?: boolean; mail?: boolean; quiet_start?: string | null; quiet_end?: string | null; reading_language?: string; spoken_language?: string; app_language?: string; discreet?: boolean; unsafe_to_text?: boolean; safe_number?: string | null; /** Per kind of notice, by text and by email. What is left out stays as it is. */ notices?: NoticeChoices }
 
 /** Only the member changes their own contact choices here; a helper is refused. No reason is ever asked. */
 export async function savePrefs(view: View, input: PrefsInput) {
@@ -665,15 +665,14 @@ export async function savePrefs(view: View, input: PrefsInput) {
   if (input.reading_language && /^[a-z_]{2,40}$/.test(input.reading_language)) patch.written_language = input.reading_language;
   if (input.spoken_language && /^[a-z_]{2,40}$/.test(input.spoken_language)) patch.spoken_language = input.spoken_language;
   if (typeof input.unsafe_to_text === 'boolean') patch.unsafe_to_text = input.unsafe_to_text;
+  if (input.notices) patch.notices_off = withChoices(m.notices_off, input.notices);
+  if (typeof input.discreet === 'boolean') patch.discreet_notices = input.discreet;
   if (input.unsafe_to_text === true) patch.ok_text = false;
   if (input.safe_number !== undefined) { const phone = input.safe_number ? normalizePhone(input.safe_number) : null; if (input.safe_number && !phone) throw badRequest(view.lang === 'es' ? 'Escriba un número de teléfono de 10 dígitos.' : 'Enter a 10-digit phone number.'); patch.safe_phone = phone; }
   if ((input.app_language === 'en' || input.app_language === 'es') && !patch.written_language) patch.written_language = readingWith(input.app_language, m.written_language);
   if (Object.keys(patch).length) await updateRecord(portalCtx(view.agency, 'Member (member website)', view.ip, view.member.care_manager_id), 'member', view.member.id, patch, { system: true, reason: 'Changed by the member in the member website' });
   const lang = input.app_language && LANGUAGE_CODES[input.app_language] ? input.app_language : view.account.lang;
   if (lang !== view.account.lang) await query(`update portal_account set lang = $2 where id = $1`, [view.account.id, lang]);
-  await query(
-    `insert into portal_prefs (account_id, agency_id, discreet, updated_at) values ($1,$2,coalesce($3,false),$4) on conflict (account_id) do update set discreet = coalesce($3, portal_prefs.discreet), updated_at = $4`,
-    [view.account.id, view.agency.id, input.discreet ?? null, now()]);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account.id, actorKind: 'member', actorName: view.actorName, action: 'contact_choices_changed', detail: { fields: Object.keys(input) } });
   return getPrefs({ ...view, member: (await loadMember(view.agency.id, view.member.id))!, account: { ...view.account, lang } });
 }
@@ -787,19 +786,20 @@ async function assertEmailFree(agencyId: string, email: string, forMemberId: str
 
 async function inviteByToken(token: string): Promise<InviteRow & { agency: AgencyRow }> {
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw expiredLink();
-  const [invite] = await query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]);
+  const [invite] = await across('public', () => query<InviteRow & { agency: AgencyRow }>(`select i.*, row_to_json(a) as agency from portal_invite i join agency a on a.id = i.agency_id where i.token_hash = $1`, [hashToken(token)]));
   // Expired, used, taken back, locked or unknown: one answer, with no personal detail (PORT-015).
   if (!invite || !inviteUsable(invite, now()) || invite.agency.status === 'suspended' || !agencyHas(invite.agency, 'portal')) throw expiredLink();
+  enterAgency(invite.agency.id);
   return invite;
 }
 
 /** Whose member website this is, for the pages before sign-in: the agency named in the address, or the only one here. An agency without a member website, a closed one
  *  and a name nobody has give the same answer: nothing. */
 export async function faceOf(slug: string | null) {
-  const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
+  const rows = await across('public', () => query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]));
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
-const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
+const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
@@ -955,8 +955,8 @@ export async function revokeAccess(ctx: Ctx, memberId: string, reason: string) {
   await query(`update portal_invite set revoked_at = $3, revoked_by = $4 where agency_id = $1 and member_id = $2 and contact_id is null and used_at is null and revoked_at is null`, [ctx.agency.id, memberId, at, ctx.user.id]);
   // End the sign-in sessions of a person who has no other use for them (not staff, no other member-app account).
   for (const row of rows) {
-    const [other] = await query(`select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
-    if (!other) await query(`delete from session where user_id = $1`, [row.user_id]);
+    const [other] = await queryAs('sign-in', `select 1 from membership where user_id = $1 union all select 1 from portal_account where user_id = $1 and status = 'active' limit 1`, [row.user_id]);
+    if (!other) await queryAs('sign-in', `delete from session where user_id = $1`, [row.user_id]);
   }
   await setPortalFlag(ctx.agency, memberId, false, ctx.ip);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Closed member website access', reason: clip(reason, 500), ip: ctx.ip, userAgent: ctx.userAgent });
@@ -1097,13 +1097,15 @@ async function helpersFor(agency: AgencyRow, member: MemberRow, todo: TodoRow): 
 }
 const NO_ACCOUNT = 'The member has no account on the member website yet, so no text or email was sent.';
 const hasAccount = async (agencyId: string, memberId: string) => (await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and status = 'active' limit 1`, [agencyId, memberId])).length > 0;
+/** Without an account there is nothing to open, so no notice goes. A staff-assisted member has none either, but the step still becomes a task to tell them. */
+const toldBySending = async (agencyId: string, memberId: string) => (await hasAccount(agencyId, memberId)) || (await query(`select 1 from o_member where agency_id = $1 and id = $2 and staff_assisted = true`, [agencyId, memberId])).length > 0;
 
 /** Tells the member that something waits, in the product's neutral words (PORT-099), through the one send function and all its
  *  rules. What happened is kept on the to-do, so staff see when they need to call instead. A failed notice never undoes the to-do. */
 async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: string): Promise<TodoNotice> {
   let notice: TodoNotice;
   try {
-    if (!(await hasAccount(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
+    if (!(await toldBySending(ctx.agency.id, memberId))) notice = { sent: false, channel: null, reasons: [NO_ACCOUNT], at: now().toISOString() };
     else {
       const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', about: { object: 'member', id: memberId }, key: `todo:${todoId}:${key}` });
       notice = { sent: answer.sent, channel: answer.sent ? answer.channel : null, reasons: answer.sent ? (answer.waits ? [answer.waits] : []) : answer.reasons, at: now().toISOString() };
@@ -1130,7 +1132,7 @@ async function tellAboutTodo(ctx: Ctx, memberId: string, todoId: string, key: st
 /** What a new to-do would send this member, asked before it is made (PORT-098). Nothing is queued or logged. */
 async function noticePreview(ctx: Ctx, memberId: string, language: string | null) {
   const words = itemWords(memberLink(ctx.agency), langOf(language));
-  if (!(await hasAccount(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
+  if (!(await toldBySending(ctx.agency.id, memberId))) return { sent: false, channel: null, reasons: [NO_ACCOUNT], words };
   const answer = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId }, channel: 'either', use: 'member_notice', ask: true }).catch((error: unknown) => { logFailure('Member website: could not ask what a to-do notice would do')(error); return null; });
   return { sent: answer?.sent === true, channel: answer?.sent ? answer.channel : null, reasons: answer && !answer.sent ? answer.reasons : [], words };
 }
@@ -1178,7 +1180,7 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
-    subject: `Ask the member: “${title}”`, assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member app', source_key: todoKey(row!.id, 'ask'),
+    subject: `Ask the member: “${title}”`, assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
     description: 'The member does not use the member website. Ask by phone or in person, then record the answer on the to-do.',
   });
   return { ok: true, id: row!.id, notice: await tellAboutTodo(ctx, memberId, row!.id, 'new') };

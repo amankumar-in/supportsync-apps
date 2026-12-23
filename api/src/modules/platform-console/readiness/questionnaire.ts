@@ -3,6 +3,7 @@
 import { DEFAULT_ZONE, dayIn } from '../../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../../db/client.js';
+import { enterAgency } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
@@ -243,6 +244,7 @@ export async function linkInfo(agencyId: string): Promise<{ token: string | null
 export async function agencyByToken(token: string): Promise<{ agencyId: string; agencyName: string }> {
   const [found] = token.length >= 20 ? await query<{ agency_id: string; name: string }>(`select q.agency_id, a.name from pc_questionnaire q join agency a on a.id = q.agency_id where q.token = $1`, [token]) : [];
   if (!found) throw notFound('This link is not valid any more. Ask SupportSync for a new one. Questionnaire');
+  enterAgency(found.agency_id);
   return { agencyId: found.agency_id, agencyName: found.name };
 }
 

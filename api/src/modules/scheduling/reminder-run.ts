@@ -31,7 +31,7 @@ export type ReminderAnswer = 'confirmed' | 'cancelled' | 'cannot_come' | 'waitin
 export interface ReminderLine {
   instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_id: string | null; staff_name: string | null; appointment_type: string | null;
   /** Ready to send, or why not. */
-  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'read_only';
+  state: 'ready' | 'already_reminded' | 'started' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'exempt' | 'member_not_found' | 'template_incomplete' | 'text_details' | 'read_only' | /** Chosen like the others: the care manager gets a task to tell the member. */ 'staff_assisted' | 'own_choice' | 'safe_contact' | 'call_only';
   channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es' | null; text: string | null; send_after: string | null;
   last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: ReminderAnswer; answered_at: string | null;
 }
@@ -134,7 +134,7 @@ export async function sendReminderRun(ctx: Ctx, input: Criteria & { instance_ids
   if (!list.length) throw badRequest('None of the chosen appointments are on this day’s list any more. Reload the list.');
   const results: Array<{ instance_id: string; sent: boolean; reason: string | null }> = [];
   for (const { line, options } of list) {
-    if (line.state !== 'ready') { results.push({ instance_id: line.instance_id, sent: false, reason: line.state }); continue; }
+    if (line.state !== 'ready' && line.state !== 'staff_assisted') { results.push({ instance_id: line.instance_id, sent: false, reason: line.state }); continue; }
     try {
       // One date of a series gets its own row, so its link confirms that date and no other.
       const ref = parseInstanceId(line.instance_id);
@@ -146,8 +146,9 @@ export async function sendReminderRun(ctx: Ctx, input: Criteria & { instance_ids
     } catch (error) { console.error('A reminder in a run failed', error); results.push({ instance_id: line.instance_id, sent: false, reason: 'failed' }); }
   }
   const sent = results.filter((r) => r.sent).length;
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'send', object: 'calendar_event', recordId: null, summary: `Reminder run for ${input.date}: ${sent} sent, ${results.length - sent} not sent`, ip: ctx.ip, userAgent: ctx.userAgent });
-  return { sent, not_sent: results.length - sent, results };
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'send', object: 'calendar_event', recordId: null, summary: `Reminder run for ${input.date}: ${sent} sent, ${results.length - sent} not sent${results.some((r) => r.reason === 'staff_assisted') ? ', with tasks to tell the staff-assisted members' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  const tasks = results.filter((r) => r.reason === 'staff_assisted').length;
+  return { sent, not_sent: results.length - sent - tasks, /** Staff-assisted members: a task to tell each of them. */ tasks, results };
 }
 
 defineAction({

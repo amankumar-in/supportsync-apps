@@ -20,7 +20,7 @@ import { diagnosesOf } from './chargeShared';
 import { AttachDialog, ATTACHMENT_KIND, ATTACHMENT_WAY, AttachmentSentDialog, ChooseWayDialog, delayWords, EditClaimDialog, PayerAnswerDialog, RecordSubmissionDialog, StatusCheckDialog } from './claimDialogs';
 import { ClaimExtra, extraFacts } from './ClaimExtra';
 import { ClaimForms, downloadInvoice } from './ClaimForms';
-import { ApproveModal, claimFindings, ClaimStages, ClaimTags, kindOf, placeName, placeOf, SENT, WAY_LABEL } from './claimShared';
+import { ApproveModal, claimFindings, ClaimStages, ClaimTags, kindOf, placeName, placeOf, rejections, SENT, WAY_LABEL } from './claimShared';
 import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings } from './data';
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
@@ -109,10 +109,11 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
 
   // ----- What is in the way, once -----
   const goes = { claimId: claim.id, onCharge: canCorrect ? (id: string, field: string | null) => { const charge = lines.find((l) => l.id === id); if (charge) setCorrecting({ charge, field }); } : undefined, onClaim: canEdit ? (field: string | null) => (field === 'facility' ? setAsk('facility') : field === 'delay_reason' ? setAsk('edit') : canCorrect && lines[0] ? setCorrecting({ charge: lines[0], field: field === 'diagnosis_codes' ? 'diagnosis_1' : field === 'authorization_number' ? 'authorization_id' : field }) : setAsk('edit')) : undefined };
-  const returned = submissions.find((s) => s.status === 'rejected'); const open = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status))); const late = filing.data?.status && filing.data.status.state !== 'on_time' ? filing.data.status : null; const changed = approved ? sources.filter((s) => s.changed) : [];
+  const turnedBack = detail.rejection ?? []; const returned = submissions.find((s) => s.status === 'rejected'); const open = workItems.filter((w) => !['resolved', 'closed'].includes(String(w.status))); const late = filing.data?.status && filing.data.status.state !== 'on_time' ? filing.data.status : null; const changed = approved ? sources.filter((s) => s.changed) : [];
   const small = 'ant-btn ant-btn-default ant-btn-sm'; const again = waiting && open.length === 1 && open[0]!.type === 'rejection' ? open[0]! : null; const newer = related.find((r) => r.relation === 'replacement');
   const situations: Array<Situation | false | null | undefined | ""> = [
-    rejected && { tone: 'bad', title: returned?.errors ?? 'The payer rejected this claim', why: open[0] ? undefined : 'Return it to draft, correct it and send it again.', action: open[0] && <Link className={small} to={paths.followUpItem(open[0].id)}>Follow-up {open[0].number}</Link>, details: [returned?.ack_999_result && `999: ${returned.ack_999_result}`, returned?.ack_277_result && `277CA: ${returned.ack_277_result}`].filter(Boolean).join('. ') || undefined },
+    ...(rejected ? rejections(turnedBack, goes) : []),
+    rejected && { tone: turnedBack.length ? 'info' : 'bad', title: turnedBack.length ? 'Return the claim to draft, correct it and send it again' : returned?.errors ?? 'The payer rejected this claim', why: open[0] || turnedBack.length ? undefined : 'Return it to draft, correct it and send it again.', action: open[0] && <Link className={small} to={paths.followUpItem(open[0].id)}>Follow-up {open[0].number}</Link>, details: [returned?.ack_999_result && `999: ${returned.ack_999_result}`, returned?.ack_277_result && `277CA: ${returned.ack_277_result}`].filter(Boolean).join('. ') || undefined },
     claim.status === 'superseded' && { tone: 'info', title: `Replaced by ${newer?.number ?? 'a corrected claim'}`, action: newer && <Link className={small} to={paths.claim(newer.id)}>Go to replacement</Link> },
     claim.status === 'voided' && { tone: 'info', title: claim.void_reason ?? 'Voided', why: claim.voided_at ? formatDateTime(claim.voided_at) : undefined },
     ...(draft ? claimFindings(findings?.errors ?? [], 'bad', goes) : []),

@@ -11,6 +11,7 @@ import { addBusinessDays, addCalendarDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { closeTask, createTask, settingsOf, sysUpdate, todayOf } from './common.js';
 import { canDiscloseMany, logDisclosure } from './consents.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 import { addDays, loopClosureReasons, loopEntryProblems, referralAging, toDay, type DisclosureCategory, type LoopEntry } from './rules.js';
 
 type Row = Record<string, unknown>;
@@ -153,7 +154,7 @@ export async function referralUpkeep(ctx: Ctx): Promise<{ reminders: number }> {
     if (!due && !aging.stale) continue;
     const before = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, `referral_out:${row.id}:follow_up`]);
     if (before.length) continue;
-    await followUpTask(ctx, row, today);
+    await followUpTask(ctx, row, due ? String(toDay(row.follow_up_date)) : today);
     reminders++;
   }
   return { reminders };
@@ -201,7 +202,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
     else if (!(r.plan_tracked === true && !decided)) {
       // A contact with the member after the referral was sent points to "Outreach Initiated".
       const [contact] = history.some((h) => h.status !== 'pending') ? [] : await query<{ on: string }>(
-        `select to_char(agency_day(agency_id, attempted_at), 'YYYY-MM-DD') as on from o_outreach_attempt where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(not_billable_reason, '') <> 'no_contact_consent' and agency_day(agency_id, attempted_at) >= $3::date order by attempted_at limit 1`, [ctx.agency.id, r.member_id, sent]);
+        `select to_char(agency_day(agency_id, attempted_at), 'YYYY-MM-DD') as on from o_outreach_attempt o where agency_id = $1 and member_id = $2 and ${attemptCountsSql('o')} and agency_day(agency_id, attempted_at) >= $3::date order by attempted_at limit 1`, [ctx.agency.id, r.member_id, sent]);
       if (contact && r.plan_tracked === true) suggestion = { status: 'outreach_initiated', why: `A contact with the member on ${contact.on} is in the contact log.` };
     }
     if (!history.some((h) => ['accepted', 'declined'].includes(h.status))) unknown.push('Whether the receiving organization accepted or declined the referral.');

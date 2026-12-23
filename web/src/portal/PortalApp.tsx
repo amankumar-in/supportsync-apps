@@ -6,6 +6,7 @@ import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { useBrand } from '../lib/brand';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -14,10 +15,13 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
+import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
+import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
+import { ProveGate } from './prove';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
@@ -26,7 +30,7 @@ import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
@@ -55,21 +59,27 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  const leave = () => leaveQuickly(me.quick_exit_url); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
+  useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
+  // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
+  useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
   // every page at every width: it is a safety control.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
   const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
-  const first = ['/my', '/my/messages', '/my/appointments', '/my/care-plan'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
+  const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   const out = <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button>;
   const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
   return (
     <div className="pt-app">
+      {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
+      <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
+        keep={() => papi('/api/portal/me')} ended={() => window.location.assign(signInFor(window.location, 'session_idle'))} />
+      <ProveGate />
       <header className="pt-head">
         <div className="pt-head-in">
-          {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
             {!phone && language}{!phone && out}
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
@@ -99,6 +109,13 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   );
 }
 
+/** The sign-in page, told where the person was headed. Only a path of the member website is kept. */
+const signInFor = (at: { pathname: string; search: string }, reason?: string) => {
+  const ask = new URLSearchParams(); if (at.pathname !== '/my') ask.set('next', `${at.pathname}${at.search}`); if (reason) ask.set('reason', reason);
+  const agency = new URLSearchParams(at.search).get('agency'); if (agency) ask.set('agency', agency);
+  return `/my/sign-in${ask.size ? `?${ask}` : ''}`;
+};
+
 function SignedIn() {
   const { t, setLang } = usePortal();
   const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
@@ -106,7 +123,8 @@ function SignedIn() {
   if (me.isLoading) return <div className="pt-center"><Skeleton active paragraph={{ rows: 6 }} /></div>;
   if (me.error) {
     const error = me.error as PortalError;
-    if (error.status === 401) return <Navigate to="/my/sign-in" replace />;
+    // Signing in comes back to the page the link was for (PORT-029).
+    if (error.status === 401) return <Navigate to={signInFor(window.location)} replace />;
     return <div className="pt-center"><Result status="info" title={error.code === 'no_portal_account' ? t.notSetUp : error.message || t.problem} extra={<Link to="/my/sign-in"><Button>{t.signIn}</Button></Link>} /></div>;
   }
   const data = me.data!;
@@ -156,8 +174,9 @@ export function PortalApp() {
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
           <Route path="forgot-password" element={<ForgotPage />} />
+          <Route path="cant-sign-in" element={<CantSignInPage />} />
           <Route path="new-password" element={<NewPasswordPage />} />
-          <Route path="connect/:id" element={<ConnectAppPage />} />
+          <Route path="connect/:id" element={<><ProveGate /><ConnectAppPage /></>} />
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />
         </Routes>

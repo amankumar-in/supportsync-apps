@@ -7,8 +7,8 @@ export default async function allTables(): Promise<void> {
   // Building the app loads every route, and with it the modules that name their own tables.
   // The first load of every route on a busy machine can take longer than Fastify's own ten seconds.
   const app = await (await import('../src/app.js')).buildApp({ logger: false, pluginTimeout: 120_000 });
+  // A step of the start can have a table of its own as well.
+  await import('../src/modules/platform-console/catalog-sync.js');
   await (await import('../src/platform/ddl.js')).syncObjectTables();
-  // These two make their own tables when their background work starts, which is off in tests.
-  await (await import('../src/modules/workflow/store.js')).ensureWorkflowTables(); await (await import('../src/modules/scheduling/tables.js')).ensureSchedulingTables();
   await app.close(); await (await import('../src/db/client.js')).pool.end();
 }

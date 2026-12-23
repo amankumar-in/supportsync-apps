@@ -2,6 +2,8 @@
 // Each entry says what it is, the value the product starts with and where that value was published. A starting value is a reminder until the agency
 // records the plan's own document (PROG-011, PROG-055, PROG-242, PROG-253). Sources: docs/requirements/13-workflows-by-program-and-plan.md and the
 // research it cites. A value nobody published starts empty and says so.
+import { isEcmType } from '../casework/program-rules.js';
+
 export type RuleType = 'number' | 'yes_no' | 'choice' | 'text';
 export type RuleLabel = 'LAW' | 'PLAN' | 'SS' | 'TV';
 export interface RuleEntry {
@@ -48,10 +50,12 @@ export const RULES: RuleEntry[] = [
   { key: 'group_size', label: 'Group counseling size per facilitator', type: 'number', unit: 'people', programs: ['capts', 'bh'], group: 'Services', start: '6', startLabel: 'TV', startSource: 'Research default', min: 1, max: 40 },
 ];
 const BY_KEY = new Map(RULES.map((r) => [r.key, r]));
+/** A rule of ECM is a rule of every program that is ECM. */
+const names = (types: string[], type: string | null | undefined) => Boolean(type) && (types.includes(type!) || (isEcmType(type) && types.includes('ecm')));
 /** The value a program starts with. */
-export const startOf = (e: RuleEntry, programType: string | null | undefined) => (e.start !== null && e.startFor && !e.startFor.includes(String(programType)) ? { value: null, label: 'TV' as RuleLabel, source: null } : { value: e.start, label: e.startLabel, source: e.startSource });
+export const startOf = (e: RuleEntry, programType: string | null | undefined) => (e.start !== null && e.startFor && !names(e.startFor, programType) ? { value: null, label: 'TV' as RuleLabel, source: null } : { value: e.start, label: e.startLabel, source: e.startSource });
 export const ruleEntry = (key: string): RuleEntry | undefined => BY_KEY.get(key);
-export const rulesForType = (type: string | null | undefined): RuleEntry[] => RULES.filter((r) => type && r.programs.includes(type));
+export const rulesForType = (type: string | null | undefined): RuleEntry[] => RULES.filter((r) => names(r.programs, type));
 
 /** The value as people read it. */
 export function ruleText(entry: RuleEntry, value: string | null): string {

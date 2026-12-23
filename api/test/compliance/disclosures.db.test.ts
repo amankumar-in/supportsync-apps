@@ -16,6 +16,11 @@ describe.skipIf(!url)('disclosure log', () => {
   }, 180_000);
   afterAll(async () => { await f?.end(); });
 
+  it('never sends an abortion or gender-affirming care record without the member’s own release for that recipient, whatever the state', async () => {
+    for (const recipientState of ['CA', 'NV', null]) for (const kind of ['reproductive_health', 'gender_affirming_care'] as const) await expect(say({ recipientName: 'ZZTEST Clinic', recipientState, categories: [kind], purpose: 'treatment', description: 'Visit' })).rejects.toThrow(/cannot be shared/);
+    expect(await db.query(`select distinct categories from o_disclosure_refusal where agency_id = $1`, [agencyId])).toHaveLength(2); await db.query(`delete from o_disclosure_refusal where agency_id = $1`, [agencyId]);
+  });
+
   it('keeps a refused try with its reason, and counts the same try once', async () => {
     const ask = { recipientName: 'ZZTEST Clinic', categories: ['sud_part2' as const], description: 'Treatment dates' };
     await expect(say(ask)).rejects.toThrow(/cannot be shared/); await expect(say(ask)).rejects.toThrow(/cannot be shared/);

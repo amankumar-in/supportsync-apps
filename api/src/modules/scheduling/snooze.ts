@@ -1,5 +1,6 @@
 // "Remind me again in 10 minutes" on a calendar reminder. Precedent: Outlook's reminder window (Snooze, Dismiss).
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { notFound } from '../../lib/errors.js';
@@ -19,6 +20,6 @@ export async function snoozeReminder(ctx: Ctx, notificationId: string, minutes: 
 /** Called every minute: reminds again and forgets the snooze. */
 export async function runSnoozed(at: Date): Promise<number> {
   const rows = await query<{ agency_id: string; user_id: string; title: string; link: string | null }>(`delete from calendar_snooze where due_at <= $1 returning agency_id, user_id, title, link`, [at]);
-  for (const r of rows) await notifyUsers(r.agency_id, [r.user_id], { kind: 'reminder', title: r.title, link: r.link });
+  for (const r of rows) await inAgency(r.agency_id, async () => { await notifyUsers(r.agency_id, [r.user_id], { kind: 'reminder', title: r.title, link: r.link }); });
   return rows.length;
 }

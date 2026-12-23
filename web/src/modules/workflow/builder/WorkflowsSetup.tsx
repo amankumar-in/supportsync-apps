@@ -1,298 +1,142 @@
-// Setup → Workflows. The library of ready-made workflows, the agency's own workflows, and the editor for each one.
-import { CopyOutlined, DownOutlined, ExportOutlined, ImportOutlined, InboxOutlined, PlusOutlined, RocketOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Col, Dropdown, Empty, Form, Input, Modal, Result, Row, Select, Skeleton, Space, Statistic, Switch, Tabs, Tag, Typography, Upload } from 'antd';
+// Admin, Workflows: the agency's workflows, the ready-made ones to start from, and what holds for all of them. Precedent: the workflow library of the leading CRM.
+import { useMutation } from '@tanstack/react-query';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Select, Skeleton, Switch, Tabs, Upload } from 'antd';
 import { lazy, Suspense, useState } from 'react';
-import { Link, Route, Routes, useNavigate } from 'react-router';
+import { Route, Routes, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
+import { count } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { LookupInput } from '../../../platform/FieldInput';
-import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
-import { downloadJson, errorText, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Count, Facts, Head, MoreActions, Nothing, Page, Section, Status } from '../../../ui/Page';
+import { Ask } from '../../programs/Ask';
+import { useWords } from '../shared/words';
+import type { DefinitionRow, TemplateSummary, WorkflowBody } from '../types';
+import { exportWorkflow, readWorkflowFile, unconfirmCopy, type ImportFile } from './files';
+import { errorText, useDefinitions, useRefreshWorkflows, useTemplates, type Detail } from './model';
+import { WorkflowSettings } from './Settings';
 
 const DefinitionEditor = lazy(() => import('./DefinitionEditor').then((m) => ({ default: m.DefinitionEditor })));
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+const NameField = () => <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }, { min: 2, message: 'Name needs at least 2 letters.' }]}><Input maxLength={120} autoFocus /></Form.Item>;
+const Scope = () => <><Form.Item name="programId" label="Program"><LookupInput object="program" placeholder="All programs" /></Form.Item><Form.Item name="payerId" label="Health plan"><LookupInput object="payer" placeholder="All health plans" /></Form.Item></>;
 
-interface ImportFile { name?: string; subjectObject?: string; description?: string | null; body: WorkflowBody }
+interface NewWorkflow { mode: 'blank' | 'copy' | 'import'; source?: DefinitionRow; file?: ImportFile }
 
-/** Reads a workflow file saved with "Export". Accepts the whole export or a bare definition body. */
-export async function readWorkflowFile(file: File): Promise<ImportFile> {
-  let parsed: unknown;
-  try { parsed = JSON.parse(await file.text()); } catch { throw new Error('Not a workflow export. Select a .json file saved with Export.'); }
-  const data = parsed as Record<string, unknown>;
-  const body = (data.body ?? data) as WorkflowBody;
-  if (!body || !Array.isArray(body.steps) || !Array.isArray(body.phases)) throw new Error('This file has no steps or phases.');
-  return { name: typeof data.name === 'string' ? data.name : undefined, subjectObject: typeof data.subjectObject === 'string' ? data.subjectObject : undefined, description: typeof data.description === 'string' ? data.description : null, body };
-}
-
-/** A copy made for another plan or program: every deadline starts as "not confirmed" until the agency confirms it for that plan. */
-export function unconfirmCopy(body: WorkflowBody): WorkflowBody {
-  return {
-    ...body,
-    clocks: body.clocks.map((clock) => ({ ...clock, confirmed: false, confirmationNote: undefined })),
-    steps: body.steps.map((step) => ({ ...step, deadline: step.deadline && !step.deadline.clock && step.deadline.amount !== undefined ? { ...step.deadline, confirmed: false } : step.deadline })),
-  };
-}
-
-function InstallDialog({ template, onClose }: { template: TemplateSummary | null; onClose: (definitionId?: string) => void }) {
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  const publish = Form.useWatch('publish', form) as boolean | undefined;
-  if (!template) return null;
-  const install = async () => {
-    const values = await form.validateFields();
-    setBusy(true);
-    try {
-      const result = await api<{ definition: DefinitionRow; published: boolean; alreadyInstalled: boolean; started: { started: number; skipped: unknown[] } | null }>(`/api/workflow/templates/${template.key}/install`, {
-        json: { name: values.name || undefined, programId: values.programId || undefined, payerId: values.payerId || undefined, publish: Boolean(values.publish), autoStart: Boolean(values.autoStart), startExisting: Boolean(values.publish && values.startExisting) },
-      });
-      if (result.alreadyInstalled) message.info('Already installed for that program and plan');
-      else message.success(result.published ? `Installed and published${result.started ? ` · Started on ${result.started.started} existing ${result.started.started === 1 ? 'record' : 'records'}` : ''}` : 'Installed as draft');
-      onClose(result.definition.id);
-    } catch (error) { message.error(errorText(error, 'Could not install workflow.')); } finally { setBusy(false); }
-  };
+function NewDialog({ of: { mode, source, file }, onClose }: { of: NewWorkflow; onClose: () => void }) {
+  const { meta } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const objects = meta.objects.filter((o) => !o.hidden).map((o) => ({ value: o.key, label: o.label }));
+  const ok = mode === 'copy' ? 'Copy workflow' : mode === 'import' ? 'Import workflow' : 'New workflow';
   return (
-    <Modal open title={`Install “${template.name}”`} okText="Install" onOk={() => void install()} confirmLoading={busy} onCancel={() => onClose()} destroyOnHidden>
-      {template.unconfirmedSteps + template.unconfirmedClocks > 0 && (
-        <Alert type="warning" showIcon className="ss-gap-bottom" title={`${template.unconfirmedSteps} ${template.unconfirmedSteps === 1 ? 'step' : 'steps'} and ${template.unconfirmedClocks} ${template.unconfirmedClocks === 1 ? 'deadline is' : 'deadlines are'} not confirmed with the plan`} description="Unconfirmed deadlines never become due dates." />
-      )}
-      <Form form={form} layout="vertical" initialValues={{ name: template.name, publish: template.status === 'full', autoStart: true, startExisting: false }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input /></Form.Item>
-        <Row gutter={12}>
-          <Col xs={24} sm={12}><Form.Item name="programId" label="Program"><LookupInput object="program" placeholder="Program" /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="payerId" label="Health plan"><LookupInput object="payer" placeholder="Health plan" /></Form.Item></Col>
-        </Row>
-        <Form.Item name="autoStart" valuePropName="checked" className="ss-tight"><Checkbox>Auto-start on new {template.subject}</Checkbox></Form.Item>
-        <Form.Item name="publish" valuePropName="checked" className="ss-tight"><Checkbox>Publish immediately</Checkbox></Form.Item>
-        <Form.Item name="startExisting" valuePropName="checked" className="ss-tight"><Checkbox disabled={!publish}>Start on existing {template.subject}s</Checkbox></Form.Item>
-      </Form>
-    </Modal>
+    <Ask title={ok} ok={mode === 'blank' ? 'Create workflow' : ok} done="Workflow created as a draft" onClose={onClose}
+      initial={{ name: mode === 'copy' ? `Copy of ${source?.name}` : file?.name ?? '', subjectObject: source?.subject_object ?? file?.subjectObject ?? 'episode', description: source?.description ?? file?.description ?? '', autoStart: mode === 'blank', keepConfirmed: false }}
+      run={async (v) => {
+        let body: WorkflowBody | null = file?.body ?? null;
+        if (mode === 'copy' && source) { const from = await api<Detail>(`/api/workflow/definitions/${source.id}`); const steps = from.draft?.body ?? from.published?.body; if (!steps) throw new Error('This workflow has no steps to copy.'); body = v.keepConfirmed ? steps : unconfirmCopy(steps); }
+        const made = await api<{ definition: DefinitionRow }>('/api/workflow/definitions', { json: { name: v.name, description: v.description || null, subjectObject: v.subjectObject, programId: v.programId || null, payerId: v.payerId || null, autoStart: Boolean(v.autoStart) } });
+        // The workflow exists by now: a refused copy is said on its page, where it can be tried again with Import.
+        if (body) try { await api(`/api/workflow/definitions/${made.definition.id}/draft`, { method: 'PUT', json: { body, notes: mode === 'copy' ? `Copied from “${source?.name}”.` : 'Imported from a file.' } }); } catch (e) { message.error(`The steps could not be copied. ${errorText(e)}`, 8); }
+        navigate(`/setup/workflows/${made.definition.id}`);
+      }}>
+      {mode === 'import' && file && <p className="wfb-say">The file has {count(file.body.steps.length, 'step')} in {count(file.body.phases.length, 'phase')}.</p>}
+      <NameField />
+      <Form.Item name="subjectObject" label="Record type" rules={[{ required: true, message: 'Record type is required.' }]}><Select placeholder="Record type" showSearch={{ optionFilterProp: 'label' }} options={objects} disabled={mode === 'copy'} /></Form.Item>
+      <Scope />
+      <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start by itself for each new record, once it is in use</Checkbox></Form.Item>
+      {mode === 'copy' && <Form.Item name="keepConfirmed" valuePropName="checked" className="wfb-tick" extra="Leave this off for another health plan. Its deadlines are then confirmed one by one."><Checkbox>Keep deadlines confirmed</Checkbox></Form.Item>}
+    </Ask>
   );
 }
 
-function TemplateLibrary({ onInstalled }: { onInstalled: (id: string) => void }) {
-  const { data, isLoading, error, refetch } = useTemplates();
-  const refresh = useRefreshWorkflows();
-  const { message, modal } = App.useApp();
-  const [installing, setInstalling] = useState<TemplateSummary | null>(null);
-  const [starterBusy, setStarterBusy] = useState(false);
-  const starter = () => modal.confirm({
-    title: 'Install starter set?',
-    content: 'Installs the CenCal Health ECM workflow (published and started on existing episodes), outline workflows as drafts, and starter automation rules and approvals. Nothing already installed is changed.',
-    okText: 'Install starter set',
-    onOk: async () => {
-      setStarterBusy(true);
-      try { await api('/api/workflow/starter', { json: {} }); message.success('Starter set installed'); await refresh(); }
-      catch (e) { message.error(errorText(e, 'Could not install starter set.')); } finally { setStarterBusy(false); }
-    },
-  });
-  if (isLoading) return <Skeleton active />;
-  if (error) return <Empty description={errorText(error, 'Could not load the library.')}><Button onClick={() => void refetch()}>Retry</Button></Empty>;
+function InstallDialog({ template, onClose }: { template: TemplateSummary; onClose: () => void }) {
+  const { message } = App.useApp(); const navigate = useNavigate(); const words = useWords(); const type = lower(words.typeName(template.subject));
+  return (
+    <Ask title="Install workflow" ok="Install workflow" done="Workflow installed" onClose={onClose} initial={{ name: template.name, publish: template.status === 'full', autoStart: true, startExisting: false }}
+      run={async (v) => {
+        const r = await api<{ definition: DefinitionRow; alreadyInstalled: boolean; started: { started: number } | null }>(`/api/workflow/templates/${template.key}/install`, { json: { name: v.name || undefined, programId: v.programId || undefined, payerId: v.payerId || undefined, publish: Boolean(v.publish), autoStart: Boolean(v.autoStart), startExisting: Boolean(v.publish && v.startExisting) } });
+        if (r.alreadyInstalled) throw new Error('This workflow is already installed for that program and health plan.');
+        if (r.started?.started) message.info(`Started for ${count(r.started.started, 'record')} on file`); navigate(`/setup/workflows/${r.definition.id}`);
+      }}>
+      <NameField /><Scope />
+      <Form.Item name="autoStart" valuePropName="checked" className="wfb-tick"><Checkbox>Start by itself for each new {type}</Checkbox></Form.Item>
+      <Form.Item name="publish" valuePropName="checked" className="wfb-tick"><Checkbox>Use it at once</Checkbox></Form.Item>
+      <Form.Item noStyle dependencies={['publish']}>{({ getFieldValue }) => getFieldValue('publish') && <Form.Item name="startExisting" valuePropName="checked" className="wfb-tick"><Checkbox>Start it for {lower(words.typeName(template.subject))} records on file too</Checkbox></Form.Item>}</Form.Item>
+    </Ask>
+  );
+}
+
+function Library() {
+  const templates = useTemplates(); const words = useWords(); const navigate = useNavigate(); const [open, setOpen] = useState<TemplateSummary | null>(null); const [install, setInstall] = useState<TemplateSummary | null>(null);
+  if (templates.isLoading) return <Skeleton active />;
+  if (templates.error) return <Nothing title="The library could not be loaded" action={<Button onClick={() => void templates.refetch()}>Try again</Button>}>{errorText(templates.error)}</Nothing>;
+  const kind = (t: TemplateSummary) => (t.status === 'full' ? 'Complete' : 'Outline'); const doubts = (t: TemplateSummary) => [t.unconfirmedSteps && count(t.unconfirmedSteps, 'step'), t.unconfirmedClocks && count(t.unconfirmedClocks, 'deadline')].filter(Boolean).join(' and ');
   return (
     <>
-      <div className="wfb-bar">
-        <span className="ss-toolbar-spacer" />
-        <Button icon={<RocketOutlined />} loading={starterBusy} onClick={starter}>Install starter set</Button>
-      </div>
-      {!data?.templates.length ? <Empty description="No templates" /> : (
-        <Row gutter={[16, 16]}>
-          {data.templates.map((template) => (
-            <Col key={template.key} xs={24} md={12} xl={8}>
-              <Card className="wfb-template" title={<span className="wfb-template-title">{template.name}</span>} extra={<Tag color={template.status === 'full' ? 'green' : 'default'} variant="filled">{template.status === 'full' ? 'Full workflow' : 'Outline'}</Tag>}
-                actions={[<Button key="install" type="link" icon={<PlusOutlined />} onClick={() => setInstalling(template)}>{template.installed.length ? 'Install for another plan' : 'Install'}</Button>]}>
-                <Typography.Paragraph type="secondary" ellipsis={{ rows: 3, tooltip: template.description }}>{template.description}</Typography.Paragraph>
-                <div className="wfb-template-facts">
-                  <Statistic title="Phases" value={template.phases} /><Statistic title="Steps" value={template.steps} /><Statistic title="Deadlines" value={template.clocks} />
-                </div>
-                <div className="wfb-chips">
-                  <Tag>Record type: {template.subject}</Tag>
-                  {template.payerName && <Tag color="blue" variant="filled">{template.payerName}</Tag>}
-                  <Tag>Version {template.version}</Tag>
-                  {template.unconfirmedSteps > 0 && <Tag color="orange" variant="filled">{template.unconfirmedSteps} steps not confirmed</Tag>}
-                  {template.unconfirmedClocks > 0 && <Tag color="orange" variant="filled">{template.unconfirmedClocks} deadlines not confirmed</Tag>}
-                </div>
-                {template.installed.length > 0 && (
-                  <div className="wfb-installed">
-                    <Typography.Text type="secondary">Installed: </Typography.Text>
-                    {template.installed.map((item, index) => <span key={item.definitionId}>{index > 0 && ', '}<Link to={`/setup/workflows/${item.definitionId}`}>{item.name}</Link>{item.publishedVersion ? '' : ' (draft)'}</span>)}
-                  </div>
-                )}
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      )}
-      <InstallDialog key={installing?.key ?? 'none'} template={installing} onClose={(id) => { setInstalling(null); if (id) { void refresh(); onInstalled(id); } }} />
+      <DataTable<TemplateSummary> opens={{ run: setOpen }} rowKey="key" dataSource={templates.data?.templates ?? []} pagination={false} cards={['kind', 'installed']} locale={{ emptyText: <Nothing title="No workflows in the library" /> }} columns={[
+        { title: 'Workflow', key: 'name', width: '34%', render: (_, t) => <b>{t.name}</b> },
+        { title: 'Record type', key: 'type', render: (_, t) => words.typeName(t.subject) },
+        { title: 'Health plan', key: 'plan', render: (_, t) => t.payerName ?? 'Any' },
+        { title: 'Content', key: 'kind', render: (_, t) => kind(t) },
+        { title: 'Steps', key: 'steps', align: 'right', render: (_, t) => t.steps },
+        { title: 'Installed', key: 'installed', render: (_, t) => (t.installed.length ? <Status tone="good">{t.installed.length === 1 ? 'Installed' : `${t.installed.length} times`}</Status> : <span className="wfb-quiet">No</span>) },
+      ]} />
+      {open && <Drawer open size={640} title={open.name} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button><Button type="primary" onClick={() => { setInstall(open); setOpen(null); }}>{open.installed.length ? 'Install again' : 'Install workflow'}</Button></div>}>
+        <p className="wfb-say">{open.description}</p>
+        <Facts items={[['Record type', words.typeName(open.subject)], ['Health plan', open.payerName ?? 'Any'], ['Content', open.status === 'full' ? 'Complete' : 'Outline: its steps are named, details are for the agency to add'], ['Size', `${count(open.phases, 'phase')}, ${count(open.steps, 'step')}, ${count(open.clocks, 'deadline')}`], ['Edition', open.version], doubts(open) && ['Not confirmed with the health plan', `${doubts(open)}. They remind, but are never due dates.`]]} />
+        {open.installed.length > 0 && <Section title="Installed as" className="wfb-gap"><ul className="wfb-links">{open.installed.map((i) => <li key={i.definitionId}><button type="button" className="wf-link-button" onClick={() => navigate(`/setup/workflows/${i.definitionId}`)}>{i.name}</button>{!i.publishedVersion && ' (draft)'}</li>)}</ul></Section>}
+      </Drawer>}
+      {install && <InstallDialog template={install} onClose={() => setInstall(null)} />}
     </>
   );
 }
 
-interface NewDialogState { mode: 'blank' | 'clone' | 'import'; source?: DefinitionRow; file?: ImportFile }
-
-function NewDefinitionDialog({ state, onClose }: { state: NewDialogState | null; onClose: (definitionId?: string) => void }) {
-  const { meta } = useMeta();
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  if (!state) return null;
-  const { mode, source, file } = state;
-  const objects = meta.objects.filter((o) => !o.hidden).map((o) => ({ value: o.key, label: o.label }));
-  const create = async () => {
-    const values = await form.validateFields();
-    setBusy(true);
-    try {
-      let body: WorkflowBody | null = null;
-      if (mode === 'clone' && source) {
-        const detail = await api<Detail>(`/api/workflow/definitions/${source.id}`);
-        const from = detail.draft?.body ?? detail.published?.body;
-        if (!from) throw new Error('The source workflow has no steps.');
-        body = values.keepConfirmed ? from : unconfirmCopy(from);
-      }
-      if (mode === 'import' && file) body = file.body;
-      const created = await api<{ definition: DefinitionRow }>('/api/workflow/definitions', { json: { name: values.name, description: values.description || null, subjectObject: values.subjectObject, programId: values.programId || null, payerId: values.payerId || null, autoStart: Boolean(values.autoStart) } });
-      if (body) {
-        try {
-          const saved = await api<{ problems: string[] }>(`/api/workflow/definitions/${created.definition.id}/draft`, { method: 'PUT', json: { body, notes: mode === 'clone' ? `Copied from “${source?.name}”.` : `Imported from a file${file?.name ? ` (“${file.name}”)` : ''}.` } });
-          message.success(saved.problems.length ? `Created as draft. ${saved.problems.length} ${saved.problems.length === 1 ? 'issue' : 'issues'} to fix before publishing.` : 'Created as draft');
-        } catch (error) {
-          message.warning(`Workflow created. Steps could not be copied: ${errorText(error)}`);
-        }
-      } else message.success('Workflow created as draft');
-      onClose(created.definition.id);
-    } catch (error) { message.error(errorText(error, 'Could not create workflow.')); } finally { setBusy(false); }
-  };
-  const title = mode === 'clone' ? `Clone “${source?.name}”` : mode === 'import' ? 'Import workflow' : 'New workflow';
-  return (
-    <Modal open title={title} okText={mode === 'clone' ? 'Clone' : mode === 'import' ? 'Import' : 'Create'} onOk={() => void create()} confirmLoading={busy} onCancel={() => onClose()} destroyOnHidden>
-      {mode === 'clone' && <Alert type="info" showIcon className="ss-gap-bottom" title="Cloned deadlines start as Not confirmed. Confirm each against the new plan’s documents." />}
-      {mode === 'import' && file && <Alert type="info" showIcon className="ss-gap-bottom" title={`${file.body.steps.length} ${file.body.steps.length === 1 ? 'step' : 'steps'} in ${file.body.phases.length} ${file.body.phases.length === 1 ? 'phase' : 'phases'}`} />}
-      <Form form={form} layout="vertical" initialValues={{ name: mode === 'clone' ? `${source?.name} (clone)` : file?.name ?? '', subjectObject: source?.subject_object ?? file?.subjectObject ?? 'episode', description: source?.description ?? file?.description ?? '', autoStart: mode === 'blank', keepConfirmed: false }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input autoFocus /></Form.Item>
-        <Form.Item name="subjectObject" label="Record type" rules={[{ required: true, message: 'Record type is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={objects} disabled={mode === 'clone'} /></Form.Item>
-        <Row gutter={12}>
-          <Col xs={24} sm={12}><Form.Item name="programId" label="Program"><LookupInput object="program" placeholder="Program" /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="payerId" label="Health plan"><LookupInput object="payer" placeholder="Health plan" /></Form.Item></Col>
-        </Row>
-        <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 5 }} maxLength={1000} /></Form.Item>
-        <Form.Item name="autoStart" valuePropName="checked" className="ss-tight"><Checkbox>Auto-start on new records after publishing</Checkbox></Form.Item>
-        {mode === 'clone' && <Form.Item name="keepConfirmed" valuePropName="checked" className="ss-tight"><Checkbox>Keep confirmed deadlines (same plan, different program)</Checkbox></Form.Item>}
-      </Form>
-    </Modal>
-  );
-}
-
-function DefinitionsList() {
-  const { data, isLoading, error, refetch } = useDefinitions();
-  const refresh = useRefreshWorkflows();
-  const navigate = useNavigate();
-  const { meta } = useMeta();
-  const { message, modal } = App.useApp();
-  const [dialog, setDialog] = useState<NewDialogState | null>(null);
-  const [showArchived, setShowArchived] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
-  const objectLabel = (key: string) => meta.objects.find((o) => o.key === key)?.label ?? key;
-
-  const patch = async (row: DefinitionRow, json: Record<string, unknown>, done: string) => {
-    setBusyId(row.id);
-    try { await api(`/api/workflow/definitions/${row.id}`, { method: 'PATCH', json }); message.success(done); await refresh(); }
-    catch (e) { message.error(errorText(e)); } finally { setBusyId(null); }
-  };
-  const archive = (row: DefinitionRow) => modal.confirm({
-    title: `Archive “${row.name}”?`, okText: 'Archive',
-    content: row.running ? `${row.running} running ${row.running === 1 ? 'case continues' : 'cases continue'}. No new cases will start.` : 'No new cases will start.',
-    onOk: () => patch(row, { status: 'archived' }, 'Workflow archived'),
-  });
-  const exportOne = async (row: DefinitionRow) => {
-    try {
-      const detail = await api<Detail>(`/api/workflow/definitions/${row.id}`);
-      const source = detail.draft ?? detail.published;
-      if (!source) throw new Error('This workflow has no steps.');
-      downloadJson(`${row.key}-v${source.version}.json`, { format: 'supportsync.workflow', exportedAt: new Date().toISOString(), name: row.name, description: row.description, subjectObject: row.subject_object, version: source.version, body: source.body });
-    } catch (e) { message.error(errorText(e, 'Could not export.')); }
-  };
-  const pickFile = async (file: File) => {
-    try { setDialog({ mode: 'import', file: await readWorkflowFile(file) }); } catch (e) { message.error(errorText(e)); }
-    return false;
-  };
-
-  if (isLoading) return <Skeleton active />;
-  if (error) return <Empty description={errorText(error, 'Could not load workflows.')}><Button onClick={() => void refetch()}>Retry</Button></Empty>;
-  const rows = (data?.definitions ?? []).filter((d) => showArchived || d.status !== 'archived');
-  const archivedCount = (data?.definitions ?? []).filter((d) => d.status === 'archived').length;
+function Mine({ rows, query, onNew }: { rows: DefinitionRow[]; query: ReturnType<typeof useDefinitions>; onNew: (n: NewWorkflow) => void }) {
+  const refresh = useRefreshWorkflows(); const words = useWords(); const { message, modal } = App.useApp(); const [search, setSearch] = useState(''); const [archived, setArchived] = useState(false); const gone = rows.filter((d) => d.status === 'archived').length; const term = search.trim().toLowerCase();
+  const patch = useMutation({ mutationFn: ({ row, json }: { row: DefinitionRow; json: Record<string, unknown>; done: string }) => api(`/api/workflow/definitions/${row.id}`, { method: 'PATCH', json }), onSuccess: (_, v) => { message.success(v.done); return refresh(); }, onError: (e) => { message.error(errorText(e)); } });
+  const save = async (row: DefinitionRow) => { try { const d = await api<Detail>(`/api/workflow/definitions/${row.id}`); const from = d.draft ?? d.published; if (!from) throw new Error('This workflow has no steps.'); exportWorkflow(row, from.version, from.body, Boolean(d.draft)); } catch (e) { message.error(errorText(e)); } };
+  const archive = (row: DefinitionRow) => modal.confirm({ title: `Archive “${row.name}”?`, content: `No new cases start with it.${row.running ? ` ${count(row.running, 'active case')} ${row.running === 1 ? 'goes' : 'go'} on.` : ''}`, okText: 'Archive workflow', onOk: () => patch.mutateAsync({ row, json: { status: 'archived' }, done: 'Workflow archived' }) });
+  if (query.isLoading) return <Skeleton active />;
+  if (query.error) return <Nothing title="The workflows could not be loaded" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{errorText(query.error)}</Nothing>;
   return (
     <>
-      <div className="wfb-bar">
-        <span className="ss-toolbar-spacer" />
-        {archivedCount > 0 && <Space size={6}><Switch size="small" checked={showArchived} onChange={setShowArchived} aria-label="Show archived" /><Typography.Text type="secondary">Show archived ({archivedCount})</Typography.Text></Space>}
-        <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => pickFile(file)}><Button icon={<ImportOutlined />}>Import</Button></Upload>
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button>
-      </div>
-      <DataTable<DefinitionRow> opens={{ to: (row) => `/setup/workflows/${row.id}` }}
-        rowKey="id" dataSource={rows} pagination={false} scroll={{ x: 1000 }} className="wfb-table"
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No workflows"><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog({ mode: 'blank' })}>New workflow</Button></Empty> }}
-        columns={[
-          { title: 'Name', dataIndex: 'name', width: 300, render: (name: string, row) => <div className="wfb-name-cell"><Link to={`/setup/workflows/${row.id}`} className="ss-row-link">{name}</Link>{row.status === 'archived' && <Tag>Archived</Tag>}{row.description && <Typography.Text type="secondary" ellipsis className="wfb-name-desc">{row.description}</Typography.Text>}</div> },
-          { title: 'Record type', dataIndex: 'subject_object', render: (v: string) => objectLabel(v) },
-          { title: 'Program', dataIndex: 'program_name', render: (v: string | null) => v ?? <span className="ss-empty">Any</span> },
-          { title: 'Health plan', dataIndex: 'payer_name', render: (v: string | null) => v ?? <span className="ss-empty">Any</span> },
-          { title: 'Versions', render: (_, row) => <span className="wfb-chips">{row.published_version ? <Tag color="green" variant="filled">Published v{row.published_version}</Tag> : <Tag>Unpublished</Tag>}{row.draft_version ? <Tag color="gold" variant="filled">Draft v{row.draft_version}</Tag> : null}</span> },
-          { title: 'Active cases', dataIndex: 'running', align: 'right', render: (v: number, row) => <span className="ss-num">{v}{row.running_on_older_version > 0 && <Tag color="orange" variant="filled" className="wfb-gap-left">{row.running_on_older_version} older</Tag>}</span> },
-          { title: 'Auto-start', dataIndex: 'auto_start', render: (v: boolean, row) => <Switch size="small" checked={v} loading={busyId === row.id} aria-label={`Auto-start ${row.name}`} onChange={(checked) => void patch(row, { autoStart: checked }, checked ? 'Auto-start turned on' : 'Auto-start turned off')} /> },
-          { title: 'Last modified', dataIndex: 'updated_at', responsive: ['xxl'], render: (v: string | undefined) => <Typography.Text type="secondary">{formatDateTime(v)}</Typography.Text> },
-          {
-            key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56,
-            render: (_, row) => (
-              <Dropdown trigger={['click']} menu={{ items: [
-                { key: 'open', label: 'Open', onClick: () => navigate(`/setup/workflows/${row.id}`) },
-                { key: 'clone', icon: <CopyOutlined />, label: 'Clone', onClick: () => setDialog({ mode: 'clone', source: row }) },
-                { key: 'export', icon: <ExportOutlined />, label: 'Export', onClick: () => void exportOne(row) },
-                { type: 'divider' },
-                row.status === 'archived' ? { key: 'restore', icon: <InboxOutlined />, label: 'Restore', onClick: () => void patch(row, { status: 'active' }, 'Workflow restored') } : { key: 'archive', icon: <InboxOutlined />, label: 'Archive', danger: true, onClick: () => archive(row) },
-              ] }}>
-                <Button type="text" size="small" aria-label={`Actions for ${row.name}`}>⋯ <DownOutlined className="ss-sr-only" /></Button>
-              </Dropdown>
-            ),
-          },
-        ]}
-      />
-      <NewDefinitionDialog key={dialog ? `${dialog.mode}-${dialog.source?.id ?? dialog.file?.name ?? ''}` : 'none'} state={dialog} onClose={(id) => { setDialog(null); if (id) { void refresh(); navigate(`/setup/workflows/${id}`); } }} />
+      <div className="ss-list-toolbar"><Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search workflows" aria-label="Search workflows" value={search} onChange={(e) => setSearch(e.target.value)} />{gone > 0 && <Checkbox checked={archived} onChange={(e) => setArchived(e.target.checked)}>Show archived ({gone})</Checkbox>}</div>
+      <DataTable<DefinitionRow> opens={{ to: (r) => `/setup/workflows/${r.id}` }} rowKey="id" pagination={false} cards={['status', 'running']} dataSource={rows.filter((d) => (archived || d.status !== 'archived') && (!term || `${d.name} ${d.program_name ?? ''} ${d.payer_name ?? ''}`.toLowerCase().includes(term)))} locale={{ emptyText: <Nothing title={term ? 'No workflows found' : 'No workflows'} /> }} columns={[
+        { title: 'Workflow', key: 'name', width: '30%', render: (_, r) => <b>{r.name}</b> },
+        { title: 'Record type', key: 'type', render: (_, r) => words.typeName(r.subject_object) },
+        { title: 'Program', key: 'program', render: (_, r) => r.program_name ?? 'All' },
+        { title: 'Health plan', key: 'plan', render: (_, r) => r.payer_name ?? 'All' },
+        { title: 'Status', key: 'status', render: (_, r) => (r.status === 'archived' ? <Status tone="none">Archived</Status> : <>{r.published_version ? <Status tone="good">In use</Status> : null}{r.draft_version ? <>{r.published_version ? ' ' : ''}<Status tone="info">Draft</Status></> : null}{!r.published_version && !r.draft_version ? <Status tone="none">Empty</Status> : null}</>) },
+        { title: 'Active cases', key: 'running', align: 'right', render: (_, r) => r.running },
+        { title: 'Starts by itself', key: 'auto', render: (_, r) => <Switch size="small" checked={r.auto_start} disabled={r.status === 'archived'} loading={patch.isPending && patch.variables?.row.id === r.id} aria-label={`${r.name} starts by itself`} onChange={(on) => patch.mutate({ row: r, json: { autoStart: on }, done: on ? 'Starts by itself for new records' : 'No longer starts by itself' })} /> },
+        { key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [
+          { key: 'copy', label: 'Copy', onClick: () => onNew({ mode: 'copy', source: r }) }, { key: 'export', label: 'Export', onClick: () => void save(r) }, { type: 'divider' },
+          r.status === 'archived' ? { key: 'restore', label: 'Restore', onClick: () => patch.mutate({ row: r, json: { status: 'active' }, done: 'Workflow restored' }) } : { key: 'archive', label: 'Archive', onClick: () => archive(r) },
+        ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} /></Dropdown> },
+      ]} />
     </>
   );
 }
 
-function LibraryPage() {
-  const navigate = useNavigate();
-  const definitions = useDefinitions();
-  const [tab, setTab] = useState<string>();
-  const active = tab ?? (definitions.data && !definitions.data.definitions.length ? 'library' : 'mine');
+function Home() {
+  const query = useDefinitions(); const refresh = useRefreshWorkflows(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [creating, setCreating] = useState<NewWorkflow | null>(null);
+  const rows = query.data?.definitions ?? []; const asked = params.get('tab'); const tab = asked === 'library' || asked === 'settings' || asked === 'mine' ? asked : query.data && !rows.length ? 'library' : 'mine';
+  const pick = async (file: File) => { try { setCreating({ mode: 'import', file: await readWorkflowFile(file) }); } catch (e) { message.error(errorText(e)); } return false; };
+  const starter = () => modal.confirm({ title: 'Install the starter set?', content: 'It has the ECM workflow, outlines of other workflows as drafts, and starter automation rules and approvals. What is installed already stays as it is.', okText: 'Install starter set', onOk: async () => { try { await api('/api/workflow/starter', { json: {} }); message.success('Starter set installed'); await refresh(); } catch (e) { message.error(errorText(e)); } } });
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div>
-          <Typography.Title level={3} className="ss-page-title">Workflows</Typography.Title>
-        </div>
-      </header>
-      <Card>
-        <Tabs activeKey={active} onChange={setTab} items={[
-          { key: 'mine', label: `My workflows${definitions.data ? ` (${definitions.data.definitions.filter((d) => d.status !== 'archived').length})` : ''}`, children: <DefinitionsList /> },
-          { key: 'library', label: 'Library', children: <TemplateLibrary onInstalled={(id) => navigate(`/setup/workflows/${id}`)} /> },
-        ]} />
-      </Card>
-    </div>
+    <Page>
+      <Head title="Workflows" actions={<><MoreActions items={[{ key: 'import', label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={pick}><span>Import workflow</span></Upload> }, { key: 'starter', label: 'Install starter set', onClick: starter }]} />{tab !== 'settings' && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setCreating({ mode: 'blank' })}>New workflow</Button>}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(key) => setParams({ tab: key }, { replace: true })} items={[
+        { key: 'mine', label: <>Your workflows{query.data ? <Count n={rows.filter((d) => d.status !== 'archived').length} /> : null}</>, children: <Mine rows={rows} query={query} onNew={setCreating} /> },
+        { key: 'library', label: 'Library', children: <Library /> }, { key: 'settings', label: 'Settings', children: <WorkflowSettings /> },
+      ]} />
+      {creating && <NewDialog of={creating} onClose={() => setCreating(null)} />}
+    </Page>
   );
 }
 
 export function WorkflowsSetup() {
   const { can } = useMeta();
-  if (!can('setup.customize')) return <Result status="403" title="Access denied" subTitle="You don't have permission to open this page. Ask your administrator for access." extra={<Link to="/"><Button type="primary">Home</Button></Link>} />;
-  return (
-    <Suspense fallback={<div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>}>
-      <Routes>
-        <Route index element={<LibraryPage />} />
-        <Route path=":id" element={<DefinitionEditor />} />
-        <Route path="*" element={<LibraryPage />} />
-      </Routes>
-    </Suspense>
-  );
+  if (!can('setup.customize')) return <Page><Head title="Workflows" /><Nothing title="You cannot open this page">Ask your administrator for access.</Nothing></Page>;
+  return <Suspense fallback={<Page><Head title="Workflows" /><Skeleton active paragraph={{ rows: 8 }} /></Page>}><Routes><Route index element={<Home />} /><Route path=":id" element={<DefinitionEditor />} /><Route path="*" element={<Home />} /></Routes></Suspense>;
 }

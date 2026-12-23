@@ -1,8 +1,8 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from './api';
-import type { Filter, ListResult, RecordRow, Sort } from './types';
+import type { Filter, FilterSet, ListResult, RecordRow, Sort } from './types';
 
-export interface ListParams { q?: string; filters?: Filter[]; match?: 'and' | 'or'; sort?: Sort[]; page?: number; pageSize?: number; deleted?: boolean; current?: boolean }
+export interface ListParams { q?: string; filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; sort?: Sort[]; page?: number; pageSize?: number; deleted?: boolean; current?: boolean }
 
 export const listRecords = (object: string, params: ListParams) => api<ListResult>(`/api/o/${object}/query`, { json: params });
 

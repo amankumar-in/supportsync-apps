@@ -1,5 +1,6 @@
 // A lead nobody has answered by its due time, and a lead nobody has accepted from its queue. Each is told once, with the lead number and no name.
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -21,20 +22,20 @@ export async function alertLateLeads(at: Date = now()): Promise<number> {
   const waiting = await query<Late>(
     `select ${COLUMNS} ${FROM} where l.deleted_at is null and l.owner_id is null and l.status = 'new' and q.accept_hours > 0 and coalesce(l.queued_at, l.created_at) < $1::timestamptz - q.accept_hours * interval '1 hour'
         and not exists (select 1 from crm_lead_wait_alert x where x.lead_id = l.id and x.queue_id = l.queue_id) limit 500`, [at]);
-  for (const lead of waiting) {
-    if (!(await query(`insert into crm_lead_wait_alert (lead_id, queue_id, at) values ($1,$2,$3) on conflict do nothing returning 1`, [lead.id, lead.queue_id, at])).length) continue;
+  for (const lead of waiting) await inAgency(lead.agency_id, async () => {
+    if (!(await query(`insert into crm_lead_wait_alert (lead_id, queue_id, at) values ($1,$2,$3) on conflict do nothing returning 1`, [lead.id, lead.queue_id, at])).length) return;
     const to = [lead.queue_owner, lead.backup, lead.queue_owner ? await supervisorOf(lead.agency_id, lead.queue_owner) : null].filter((v): v is string => Boolean(v));
     await notifyUsers(lead.agency_id, to.length ? to : await adminsOf(lead.agency_id), { kind: 'lead', title: `Lead ${lead.number} not accepted`, body: `Waiting in ${lead.queue_name}.`, link: `/o/lead/${lead.id}` });
     sent++;
-  }
+  });
   const late = await query<Late>(
     `select ${COLUMNS} ${FROM} where l.deleted_at is null and l.status = 'new' and l.first_response_at is null and l.response_due_at < $1 and not exists (select 1 from crm_lead_alert x where x.lead_id = l.id) limit 500`, [at]);
-  for (const lead of late) {
-    if (!(await query(`insert into crm_lead_alert (lead_id, at) values ($1,$2) on conflict do nothing returning 1`, [lead.id, at])).length) continue;
+  for (const lead of late) await inAgency(lead.agency_id, async () => {
+    if (!(await query(`insert into crm_lead_alert (lead_id, at) values ($1,$2) on conflict do nothing returning 1`, [lead.id, at])).length) return;
     const first = lead.owner_id ?? lead.queue_owner;
     const to = first ? [first, await supervisorOf(lead.agency_id, first), lead.owner_id ? null : lead.backup] : await adminsOf(lead.agency_id);
     await notifyUsers(lead.agency_id, [...new Set(to)], { kind: 'lead', title: `Lead ${lead.number} not answered`, body: 'The first response is past due.', link: `/o/lead/${lead.id}` });
     sent++;
-  }
+  });
   return sent;
 }

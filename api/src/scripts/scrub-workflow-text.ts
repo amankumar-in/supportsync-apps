@@ -2,6 +2,7 @@
 // definition names and descriptions, every version body, step titles and event details. Names come from SCRUB_NAMES.
 //   SCRUB_NAMES="Short name,Legal name" npx tsx --env-file-if-exists=.env src/scripts/scrub-workflow-text.ts [--apply]
 // Without --apply it only counts what would change.
+import '../db/as-script.js';
 import { pool, query } from '../db/client.js';
 import { makeScrub, namesFromEnv, scrubDeep } from '../modules/workflow/scrub.js';
 

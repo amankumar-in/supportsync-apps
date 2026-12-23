@@ -1,185 +1,117 @@
-// Edits a group of conditions for one record type ("only when…"). Simple conditions on the record's own
-// fields use the same filter builder as every list. Conditions the filter builder cannot show (a field on a
-// related record such as referral.origin, or "changed to") get their own row, and groups can be nested.
-// Nothing the editor cannot show is ever dropped.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { AutoComplete, Button, Dropdown, Input, Segmented, Select, Typography } from 'antd';
+// "Only when…": conditions on the record, on the records it links to and on the ones a workflow reads. Every condition is the same row: a field by its
+// name, a question that fits the kind of field, and an answer chosen from what the field can hold (the shared filter's inputs). An answer can also be today,
+// the person who made the change, or another field. Precedent: the condition rows of the leading CRM automation builders.
+import { Button, Dropdown, Segmented, Select } from 'antd';
+import { useMemo } from 'react';
 import { useMeta } from '../../../lib/meta';
-import type { Filter, FilterOp, ObjectDef } from '../../../lib/types';
-import { FilterBuilder, filterableFields, opKind, RELATIVE_DATES } from '../../../platform/FilterBuilder';
+import type { FieldDef, Filter, FilterOp } from '../../../lib/types';
+import { filterableFields, opKind, OPS, ValueInput } from '../../../platform/FilterBuilder';
+import { Icon } from '../../../ui/Icon';
 import { isGroup, type Condition, type ConditionGroup, type ConditionOp } from '../types';
+import { GONE, NO_VALUE, opWords, pathIn, useWords, type Alias } from './words';
 
 export interface ConditionEditorProps {
-  object: string; value: ConditionGroup | undefined; onChange: (value: ConditionGroup | undefined) => void; emptyText?: string;
+  object: string; value: ConditionGroup | undefined; onChange: (value: ConditionGroup | undefined) => void;
+  /** Said when there is no condition: "Always". */
+  emptyText?: string;
   /** Offer "changed", "changed to" and "changed from" (only meaningful when a record was just saved). Default true. */
   allowChanged?: boolean;
-  /** Extra field paths to suggest, for example aliases a workflow declares ("authorization.status"). */
-  extraFields?: Array<{ value: string; label: string }>;
-  depth?: number;
+  /** Only the record's own fields: what a workflow step waits for is read from the record that was saved. */
+  own?: boolean;
+  /** Records a workflow reads besides its own. */
+  aliases?: Alias[];
+  /** Mark what is missing: set when somebody tried to save. */
+  check?: boolean;
+  disabled?: boolean; depth?: number;
+}
+const NONE: Alias[] = [];
+const isBlank = (v: unknown): boolean => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.some((x) => !isBlank(x)));
+
+/** The field choices: the record's own first, then those of each record it leads to. A member group is asked for in lists only: a rule has one record at hand. */
+export function useFieldChoices(object: string, aliases: Alias[] = NONE, keep: (f: FieldDef) => boolean = () => true) {
+  const { object: def } = useMeta(); const words = useWords(aliases);
+  return useMemo(() => {
+    const own = def(object); if (!own) return [];
+    const usable = (key: string) => { const d = def(key); return d ? filterableFields(d).filter((f) => f.key !== 'member_group' && keep(f)) : []; };
+    const linked = own.fields.filter((f) => f.type === 'lookup' && f.ref && f.key.endsWith('_id') && def(f.ref)).map((f) => ({ alias: f.key.slice(0, -3), object: f.ref! }));
+    const others = [...aliases, ...linked.filter((l) => !aliases.some((a) => a.alias === l.alias))];
+    return [{ label: own.label, options: usable(object).map((f) => ({ value: f.key, label: f.label })) },
+      ...others.map((o) => { const name = words.aliasName(object, o.alias); return { label: name, options: usable(o.object).map((f) => ({ value: `${o.alias}.${f.key}`, label: `${name}: ${f.label}` })) }; })].filter((g) => g.options.length);
+    // `keep` is a fixed test at every caller.
+  }, [def, object, aliases, words]); // eslint-disable-line react-hooks/exhaustive-deps
 }
 
-const LIST_OPS = new Set<string>(['eq', 'ne', 'contains', 'not_contains', 'starts_with', 'in', 'not_in', 'gt', 'gte', 'lt', 'lte', 'between', 'is_empty', 'is_not_empty', 'relative']);
-export const OP_WORDS: Record<ConditionOp, string> = {
-  eq: 'equals', ne: 'does not equal', contains: 'contains', not_contains: 'does not contain', starts_with: 'starts with', in: 'is any of', not_in: 'is none of', gt: 'is greater than', gte: 'is greater than or equal to',
-  lt: 'is less than', lte: 'is less than or equal to', between: 'is between', is_empty: 'is empty', is_not_empty: 'is not empty', relative: 'is in', changed: 'changed', changed_to: 'changed to', changed_from: 'changed from',
-};
-const NO_VALUE = new Set<string>(['is_empty', 'is_not_empty', 'changed']);
-
-export const humanize = (key: string) => key.replace(/^subject\./, '').replace(/_id\b/g, '').replace(/[._]/g, ' ').replace(/\s+/g, ' ').trim();
-
-function showValue(value: unknown): string {
-  if (value === undefined || value === null) return '';
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value) && value.every((v) => typeof v === 'string' || typeof v === 'number')) return value.join(', ');
-  return JSON.stringify(value);
-}
-function readValue(text: string, op: ConditionOp): unknown {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  if (['in', 'not_in', 'between'].includes(op)) return trimmed.split(',').map((part) => part.trim()).filter(Boolean);
-  if (/^[[{]/.test(trimmed)) { try { return JSON.parse(trimmed); } catch { return text; } }
-  if (trimmed === 'true') return true;
-  if (trimmed === 'false') return false;
-  if (/^-?\d+(\.\d+)?$/.test(trimmed) && ['gt', 'gte', 'lt', 'lte'].includes(op)) return Number(trimmed);
-  return text;
+/** How a stored condition reads in the row: a list of one stands for a single choice. */
+function shown(c: Condition, field: FieldDef | null): Condition {
+  if (!field || opKind(field) !== 'choice') return c;
+  const op = c.op === 'eq' ? 'in' : c.op === 'ne' ? 'not_in' : c.op;
+  return NO_VALUE.has(op) || pathIn(c.value) || c.value === '$me' ? { ...c, op } : { ...c, op, value: isBlank(c.value) ? [] : Array.isArray(c.value) ? c.value : [c.value] };
 }
 
-/** True when the list filter builder can show this condition without losing anything. */
-function isSimple(condition: Condition, def: ObjectDef | undefined, known: Set<string>): boolean {
-  if (!def || !known.has(condition.field) || !LIST_OPS.has(condition.op)) return false;
-  return !(typeof condition.value === 'string' && condition.value.includes('{{'));
-}
+type From = 'value' | 'today' | 'me' | 'field';
+const fromOf = (v: unknown): From => { const first = Array.isArray(v) && v.length === 1 ? v[0] : v; return first === '$today' || first === '{{today}}' ? 'today' : first === '$me' || first === 'me' ? 'me' : pathIn(v) !== null || (typeof v === 'string' && v === '{{}}') ? 'field' : 'value'; };
 
-function SpecialRow({ condition, onChange, onRemove, fieldOptions, allowChanged }: { condition: Condition; onChange: (next: Condition) => void; onRemove: () => void; fieldOptions: Array<{ value: string; label: string }>; allowChanged: boolean }) {
-  const ops = (Object.keys(OP_WORDS) as ConditionOp[]).filter((op) => allowChanged || !op.startsWith('changed') || op === condition.op);
+function ConditionRow({ object, condition, onChange, onRemove, choices, aliases, allowChanged, check, disabled }: { object: string; condition: Condition; onChange: (next: Condition) => void; onRemove: () => void; choices: ReturnType<typeof useFieldChoices>; aliases: Alias[]; allowChanged: boolean; check?: boolean; disabled?: boolean }) {
+  const words = useWords(aliases); const place = condition.field ? words.place(object, condition.field) : null; const field = place?.field ?? null; const c = shown(condition, field);
+  const kind = field ? opKind(field) : 'text'; const from = fromOf(c.value);
+  const base = OPS[kind]!.map((o) => ({ value: o.value as ConditionOp, label: opWords(o.value, field) }));
+  const dates: ConditionOp[] = kind === 'date' ? ['gte', 'lte'] : []; const moved: ConditionOp[] = allowChanged && (!place || place.own) ? ['changed', 'changed_to', 'changed_from'] : [];
+  const ops = [...base, ...[...dates, ...moved].map((op) => ({ value: op, label: opWords(op, field) }))]; if (!ops.some((o) => o.value === c.op)) ops.push({ value: c.op, label: opWords(c.op, field) });
+  const compares = !NO_VALUE.has(c.op) && c.op !== 'relative' && c.op !== 'between'; const starts: From[] = kind === 'date' ? ['value', 'today', 'field'] : field?.type === 'user' ? ['value', 'me', 'field'] : ['value', 'field'];
+  const pickFrom = (next: From) => onChange({ ...c, value: next === 'today' ? '$today' : next === 'me' ? '$me' : next === 'field' ? '{{}}' : undefined });
+  const same = useFieldChoices(object, aliases, (f) => Boolean(field) && opKind(f) === kind && (kind !== 'choice' || (f.type === field!.type && f.picklist === field!.picklist && f.ref === field!.ref)));
+  const gone = Boolean(condition.field) && !field; const empty = !NO_VALUE.has(c.op) && (isBlank(c.value) || c.value === '{{}}');
+  const wrong = check ? (!condition.field ? 'Field is required.' : gone ? 'This field no longer exists. Choose another one.' : empty ? 'Value is required.' : null) : gone ? 'This field no longer exists. Choose another one.' : null;
+  const all = choices.flatMap((g) => g.options); const at = place && field ? place.path : condition.field || undefined;
+  const fieldOptions = at && !all.some((o) => o.value === at) ? [...choices, { label: 'Not in use', options: [{ value: at, label: place?.label ?? GONE.field }] }] : choices;
   return (
     <div className="au-cond-row">
-      <AutoComplete
-        className="au-cond-field" value={condition.field} options={fieldOptions} aria-label="Field"
-        showSearch={{ filterOption: (input, option) => `${option?.value ?? ''} ${option?.label ?? ''}`.toLowerCase().includes(input.toLowerCase()) }}
-        onChange={(field) => onChange({ ...condition, field })} placeholder="Field"
-      />
-      <Select className="au-cond-op" value={condition.op} aria-label="Condition" options={ops.map((op) => ({ value: op, label: OP_WORDS[op] }))} onChange={(op) => onChange({ ...condition, op, value: NO_VALUE.has(op) ? undefined : condition.value })} />
-      {!NO_VALUE.has(condition.op) && (
-        condition.op === 'relative'
-          ? <Select className="au-cond-value" value={condition.value as string} aria-label="Period" options={RELATIVE_DATES.map(([value, label]) => ({ value, label }))} onChange={(value) => onChange({ ...condition, value })} placeholder="Select period" />
-          : <Input className="au-cond-value" aria-label="Value" value={showValue(condition.value)} onChange={(e) => onChange({ ...condition, value: readValue(e.target.value, condition.op) })} placeholder={['in', 'not_in'].includes(condition.op) ? 'Values separated by commas' : condition.op === 'between' ? 'From, to' : 'Value ($today, $me)'} allowClear />
-      )}
-      <Button type="text" icon={<DeleteOutlined />} aria-label="Remove condition" onClick={onRemove} />
+      <Select className="au-cond-field" aria-label="Field" placeholder="Field" disabled={disabled} popupMatchSelectWidth={320} status={wrong && (!condition.field || gone) ? 'error' : undefined} showSearch={{ optionFilterProp: 'label' }} value={at} options={fieldOptions}
+        onChange={(path) => { const next = words.place(object, path).field; onChange({ field: path, op: next ? (OPS[opKind(next)]![0]!.value as ConditionOp) : 'is_not_empty' }); }} />
+      {condition.field && !gone && <Select className="au-cond-op" aria-label="Condition" disabled={disabled} popupMatchSelectWidth={false} value={c.op} options={ops} onChange={(op) => onChange({ field: condition.field, op, ...(op === 'relative' || op === 'between' || NO_VALUE.has(op) || ['relative', 'between'].includes(c.op) ? {} : { value: c.value }) })} />}
+      {field && compares && (starts.length > 2 || from !== 'value') && <Select className="au-cond-from" aria-label="Compared with" disabled={disabled} popupMatchSelectWidth={false} value={from} onChange={pickFrom} options={starts.map((f) => ({ value: f, label: { value: kind === 'date' ? 'A date' : field.type === 'user' ? 'Chosen people' : 'A value', today: 'Today', me: 'The person who made the change', field: 'Another field' }[f] }))} />}
+      {field && !NO_VALUE.has(c.op) && (from === 'field'
+        ? <Select className="au-cond-value" aria-label="Other field" placeholder="Field" disabled={disabled} popupMatchSelectWidth={320} status={wrong ? 'error' : undefined} showSearch={{ optionFilterProp: 'label' }} value={pathIn(c.value) || undefined} options={same} onChange={(path) => onChange({ ...c, value: `{{${path}}}` })} />
+        : from === 'value' && <div role="group" className={`au-cond-value${wrong ? ' is-wrong' : ''}`} aria-label="Value"><ValueInput field={field} filter={{ field: c.field, op: (['changed_to', 'changed_from'].includes(c.op) ? OPS[kind]!.find((o) => o.value !== 'relative')!.value : c.op) as FilterOp, value: c.value } as Filter} onChange={(value) => onChange({ ...c, value })} /></div>)}
+      {!disabled && <Dropdown trigger={['click']} menu={{ items: [...(field && compares && starts.length === 2 && from === 'value' ? [{ key: 'field', label: 'Compare with another field', onClick: () => pickFrom('field') }] : []), { key: 'remove', label: 'Remove condition', onClick: onRemove }] }}><Button type="text" icon={<Icon name="more" />} aria-label="Condition actions" /></Dropdown>}
+      {wrong && <div className="au-cond-wrong" role="alert">{wrong}</div>}
     </div>
   );
 }
 
-export function ConditionEditor({ object, value, onChange, emptyText, allowChanged = true, extraFields, depth = 0 }: ConditionEditorProps) {
-  const { object: getObject } = useMeta();
-  const def = getObject(object);
+export function ConditionEditor({ object, value, onChange, emptyText = 'Always', allowChanged = true, aliases = NONE, own, check, disabled, depth = 0 }: ConditionEditorProps) {
+  const all = useFieldChoices(object, aliases); const choices = useMemo(() => (own ? all.slice(0, 1) : all), [own, all]); const words = useWords(aliases);
   const group: ConditionGroup = value ?? { match: 'all', conditions: [] };
-  const known = new Set(def ? filterableFields(def).map((f) => f.key) : []);
-
-  const simple: Condition[] = [];
-  const special: Array<{ index: number; condition: Condition }> = [];
-  const groups: Array<{ index: number; group: ConditionGroup }> = [];
-  group.conditions.forEach((item, index) => {
-    if (isGroup(item)) groups.push({ index, group: item });
-    else if (isSimple(item, def, known)) simple.push(item);
-    else special.push({ index, condition: item });
-  });
-
-  const emit = (next: ConditionGroup) => onChange(next.conditions.length === 0 && depth === 0 ? undefined : next);
-  const rebuild = (nextSimple: Condition[], match = group.match) => emit({ match, conditions: [...nextSimple, ...special.map((s) => s.condition), ...groups.map((g) => g.group)] });
-  const replaceAt = (index: number, item: Condition | ConditionGroup | null) => emit({ ...group, conditions: group.conditions.flatMap((c, i) => (i === index ? (item ? [item] : []) : [c])) });
-  const add = (item: Condition | ConditionGroup) => emit({ ...group, conditions: [...group.conditions, item] });
-
-  // Suggestions for a field on a related record: every lookup on this record type, by its name without "_id".
-  const related = (def?.fields ?? []).filter((f) => f.type === 'lookup' && f.ref && getObject(f.ref)).flatMap((f) => {
-    const alias = f.key.replace(/_id$/, '');
-    return getObject(f.ref!)!.fields.filter((rf) => rf.type !== 'json' && !rf.sensitive).slice(0, 40).map((rf) => ({ value: `${alias}.${rf.key}`, label: `${f.label}: ${rf.label}` }));
-  });
-  const fieldOptions = [...(extraFields ?? []), ...(def ? filterableFields(def).map((f) => ({ value: f.key, label: f.label })) : []), ...related];
-  const total = group.conditions.length;
-  const first = def?.fields.find((f) => f.type !== 'json' && !f.sensitive);
-  const firstField = first?.key ?? 'owner_id';
-  const firstOp: ConditionOp = first ? ({ text: 'contains', number: 'eq', date: 'relative', choice: 'in', boolean: 'eq' } as const)[opKind(first) as 'text' | 'number' | 'date' | 'choice' | 'boolean'] : 'in';
-
+  if (disabled) return <p className="au-cond-said">{words.conditions(object, value) || emptyText}</p>;
+  const emit = (conditions: ConditionGroup['conditions'], match = group.match) => onChange(conditions.length || depth ? { match, conditions } : undefined);
+  const put = (index: number, item: Condition | ConditionGroup | null) => emit(group.conditions.flatMap((c, i) => (i === index ? (item ? [item] : []) : [c])));
+  const blank: Condition = { field: '', op: 'eq' };
   return (
-    <div className={depth ? 'au-cond au-cond-nested' : 'au-cond'}>
-      {total > 1 && (
-        <div className="au-cond-match">
-          <Typography.Text type="secondary">Match</Typography.Text>
-          <Segmented size="small" value={group.match} onChange={(match) => emit({ ...group, match: match as 'all' | 'any' })} options={[{ value: 'all', label: 'All conditions' }, { value: 'any', label: 'Any condition' }]} />
-        </div>
-      )}
-      {total === 0 && <Typography.Text type="secondary">{emptyText ?? 'No conditions'}</Typography.Text>}
-      {def && simple.length > 0 && (
-        <FilterBuilder
-          object={object} filters={simple as Filter[]} match={group.match === 'any' ? 'or' : 'and'}
-          onChange={(filters) => rebuild(filters.map((f) => ({ field: f.field, op: f.op as FilterOp, ...(f.value !== undefined ? { value: f.value } : {}) })))}
-        />
-      )}
-      {special.map(({ index, condition }) => (
-        <SpecialRow key={index} condition={condition} fieldOptions={fieldOptions} allowChanged={allowChanged} onChange={(next) => replaceAt(index, next)} onRemove={() => replaceAt(index, null)} />
-      ))}
-      {groups.map(({ index, group: inner }) => (
-        <div className="au-cond-group" key={index}>
-          <div className="au-cond-group-head">
-            <Typography.Text type="secondary">{group.match === 'all' ? 'And' : 'Or'} group</Typography.Text>
-            <Button type="text" size="small" icon={<DeleteOutlined />} aria-label="Remove group" onClick={() => replaceAt(index, null)}>Remove group</Button>
-          </div>
-          <ConditionEditor object={object} value={inner} depth={depth + 1} allowChanged={allowChanged} extraFields={extraFields} emptyText="Empty group" onChange={(next) => replaceAt(index, next ?? { match: 'all', conditions: [] })} />
-        </div>
-      ))}
+    <div className={depth ? 'au-cond is-inner' : 'au-cond'}>
+      {group.conditions.length > 1 && <Segmented className="au-cond-match" size="small" aria-label="How the conditions count" value={group.match} onChange={(match) => emit(group.conditions, match as 'all' | 'any')} options={[{ value: 'all', label: 'All must be true' }, { value: 'any', label: 'One is enough' }]} />}
+      {!group.conditions.length && <span className="au-cond-none">{emptyText}</span>}
+      {group.conditions.map((item, index) => (isGroup(item)
+        ? <ConditionEditor key={index} object={object} value={item} depth={depth + 1} allowChanged={allowChanged} aliases={aliases} own={own} check={check} emptyText="No conditions in this group" onChange={(next) => put(index, next && next.conditions.length ? next : null)} />
+        : <ConditionRow key={index} object={object} condition={item} choices={choices} aliases={aliases} allowChanged={allowChanged} check={check} onChange={(next) => put(index, next)} onRemove={() => put(index, null)} />))}
       <div className="au-cond-actions">
-        <Dropdown
-          trigger={['click']}
-          menu={{
-            items: [
-              ...(def ? [{ key: 'field', label: `${def.label} field`, onClick: () => rebuild([...simple, { field: firstField, op: firstOp }]) }] : []),
-              { key: 'related', label: 'Related record field', onClick: () => add({ field: related[0]?.value ?? '', op: 'eq' }) },
-              ...(allowChanged ? [{ key: 'changed', label: 'Field changed', onClick: () => add({ field: def?.stageField ?? firstField, op: 'changed' }) }] : []),
-              ...(depth < 2 ? [{ type: 'divider' as const }, { key: 'group', label: 'Condition group', onClick: () => add({ match: group.match === 'all' ? 'any' : 'all', conditions: [] }) }] : []),
-            ],
-          }}
-        >
-          <Button icon={<PlusOutlined />} size={depth ? 'small' : 'middle'}>Add condition</Button>
-        </Dropdown>
-        {total > 0 && depth === 0 && <Button type="link" onClick={() => onChange(undefined)}>Clear conditions</Button>}
+        <Button size="small" icon={<Icon name="plus" />} onClick={() => emit([...group.conditions, blank])}>Add condition</Button>
+        {depth < 2 && group.conditions.length > 0 && <Button size="small" type="text" onClick={() => emit([...group.conditions, { match: group.match === 'all' ? 'any' : 'all', conditions: [blank] }])}>Add group</Button>}
       </div>
     </div>
   );
 }
 
-/** Removes half-filled rows and empty groups so the server is never sent an unfinished condition. */
+/** Whether a condition is not finished: a row without a field or without an answer is said and marked, never left out in silence. */
+export function conditionProblem(value: ConditionGroup | undefined | null): string | null {
+  for (const item of value?.conditions ?? []) {
+    if (isGroup(item)) { const inner = conditionProblem(item); if (inner) return inner; } else if (!item.field) return 'Field is required in every condition.';
+    else if (!NO_VALUE.has(item.op) && (isBlank(item.value) || item.value === '{{}}')) return 'Value is required in every condition.';
+  }
+  return null;
+}
+
+/** Without groups that hold nothing. */
 export function cleanConditions(value: ConditionGroup | undefined): ConditionGroup | undefined {
-  if (!value) return undefined;
-  const conditions = value.conditions.flatMap((item): Array<Condition | ConditionGroup> => {
-    if (isGroup(item)) { const inner = cleanConditions(item); return inner ? [inner] : []; }
-    if (!item.field.trim()) return [];
-    if (NO_VALUE.has(item.op)) return [{ field: item.field, op: item.op }];
-    const empty = item.value === undefined || item.value === null || item.value === '' || (Array.isArray(item.value) && !item.value.some((v) => v !== undefined && v !== null && v !== ''));
-    return empty ? [] : [item];
-  });
-  return conditions.length ? { match: value.match, conditions } : undefined;
-}
-
-const RELATIVE_WORDS = new Map<string, string>(RELATIVE_DATES.map(([key, label]) => [key, label.toLowerCase()]));
-function valueWords(value: unknown): string {
-  if (value === '$today') return 'today';
-  if (value === '$me' || value === 'me') return 'me';
-  if (Array.isArray(value)) return value.map(valueWords).join(', ');
-  if (typeof value === 'boolean') return value ? 'yes' : 'no';
-  if (typeof value === 'string') return /^[a-z0-9_]+$/.test(value) ? value.replace(/_/g, ' ') : value;
-  return value === undefined || value === null ? '' : String(value);
-}
-
-/** One sentence describing a condition group in plain words, for read-only summaries. */
-export function describeConditions(_object: string, value: ConditionGroup | undefined): string {
-  if (!value || !value.conditions.length) return '';
-  const parts = value.conditions.map((item) => {
-    if (isGroup(item)) { const inner = describeConditions(_object, item); return inner ? `(${inner})` : ''; }
-    const words = OP_WORDS[item.op] ?? item.op;
-    if (NO_VALUE.has(item.op)) return `${humanize(item.field)} ${words}`;
-    if (item.op === 'relative') return `${humanize(item.field)} is in ${RELATIVE_WORDS.get(String(item.value)) ?? valueWords(item.value)}`;
-    return `${humanize(item.field)} ${words} ${valueWords(item.value)}`;
-  }).filter(Boolean);
-  return parts.join(value.match === 'all' ? ' and ' : ' or ');
+  const conditions = (value?.conditions ?? []).flatMap((item): Array<Condition | ConditionGroup> => { if (!isGroup(item)) return [item]; const inner = cleanConditions(item); return inner ? [inner] : []; });
+  return conditions.length ? { match: value!.match, conditions } : undefined;
 }

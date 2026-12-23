@@ -79,8 +79,8 @@ describe.skipIf(!url)('recording a session', () => {
     r.host.send({ t: 'recording_pause' }); expect(await r.guest.until(state('paused'))).toMatchObject({ why: 'host' }); r.host.send({ t: 'recording_resume' }); await r.guest.until(state('on'));
     // A new person: recording waits, and stays paused while somebody who said no is there.
     const late = await visits.publicJoin(r.room, { name: 'Late Guest' }); const g = await connect(late.ticket); r.host.send({ t: 'admit', seat: late.seatId });
-    expect(await r.guest.until(state('paused', 'joined'))).toMatchObject({ who: 'Late Guest', waitingFor: ['Late Guest'] });
-    g.send({ t: 'recording_answer', agree: false }); await r.host.until(state('paused', 'new_declined')); r.host.send({ t: 'recording_resume' }); expect((await r.host.until((x) => x.t === 'error')).message).toMatch(/Late Guest has not agreed/);
+    expect(await r.host.until(state('paused', 'joined'))).toMatchObject({ who: 'Late Guest', waitingFor: ['Late Guest'] }); expect(await r.guest.until(state('paused', 'joined'))).toMatchObject({ waitingFor: [], refusedBy: [] });
+    g.send({ t: 'recording_answer', agree: false }); expect(await r.host.until(state('paused', 'new_declined'))).toMatchObject({ refusedBy: ['Late Guest'] }); expect(JSON.stringify(r.guest.got.filter((x) => x.t === 'recording'))).not.toMatch(/Late Guest/); r.host.send({ t: 'recording_resume' }); expect((await r.host.until((x) => x.t === 'error')).message).toMatch(/Late Guest has not agreed/);
     g.send({ t: 'leave' }); await r.host.until((x) => state('paused')(x) && !x.refusedBy.length); r.host.send({ t: 'recording_resume' }); await r.guest.until(state('on'));
     // Another one who agrees: it goes on by itself.
     const third = await visits.publicJoin(r.room, { name: 'Ivy Interpreter' }); const i = await connect(third.ticket); r.host.send({ t: 'admit', seat: third.seatId }); await r.guest.until(state('paused', 'joined')); i.send({ t: 'recording_answer', agree: true }); await r.guest.until(state('on'));
@@ -89,7 +89,7 @@ describe.skipIf(!url)('recording a session', () => {
     const [c] = await db.query<{ consents: any[]; pauses: any[] }>(`select consents, pauses from visit_capture where visit_id = $1`, [r.id]); expect(c!.pauses).toHaveLength(3); expect(c!.pauses.every((p) => p.to)).toBe(true); expect(c!.consents.map((x) => x.name)).toContain('Ivy Interpreter');
     for (const a of ['start', 'pause', 'resume', 'stop']) expect(await trail(`visit.recording_${a}`)).toBeGreaterThan(0);
 
-    await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'video/webm', seconds: 3 })).rejects.toThrow(/Only a sound recording/);
+    await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'video/webm', seconds: 3 })).rejects.toThrow(/Only an audio recording/);
     const saved = await rec.saveRecording(ana, r.id, { audio: Buffer.from('ZZTEST not real audio'), mime: 'audio/webm', seconds: 42 });
     const [raw] = await db.query<{ bytes: Buffer }>(`select bytes from visit_recording where id = $1`, [saved.id]); expect(raw!.bytes.includes('ZZTEST')).toBe(false);
     const list = (await rec.recordings(ana, r.id)).recordings[0]!; expect(list).toMatchObject({ transcript_source: 'simulator', transcript_version: 1 }); expect(list.transcript![0]!.text).toMatch(/does not come from the recording/); expect(list.transcript!.map((s) => s.speaker)).toEqual(expect.arrayContaining(['Ana Ortiz', 'Zed R.']));
@@ -111,8 +111,8 @@ describe.skipIf(!url)('recording a session', () => {
     await engine.updateRecord(ana, 'note', note.id, { sensitive: true, restriction_reason: 'other' }, { system: true }); const plain: Ctx = { ...admin, can: (p) => p !== 'phi.sensitive' && admin.can(p) };
     expect((await rec.recordings(plain, r.id)).recordings).toHaveLength(0); await engine.updateRecord(ana, 'note', note.id, { sensitive: false }, { system: true });
     // A legal hold stops deletion; afterwards sound and words can go one by one.
-    const hold = await engine.createRecord(admin, 'legal_hold', { member_id: m, matter: 'ZZTEST hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
-    await expect(rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked')).rejects.toThrow(/legal hold/); await db.query(`update o_legal_hold set released_on = '2027-04-21' where id = $1`, [hold.id]);
+    const hold = await engine.createRecord(admin, 'legal_hold', { scope: 'member', ordered_by: 'ZZTEST Counsel', member_id: m, matter: 'ZZTEST hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
+    await expect(rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked')).rejects.toThrow(/cannot be deleted. Ask your Privacy Officer/); await db.query(`update o_legal_hold set released_on = '2027-04-21' where id = $1`, [hold.id]);
     await expect(rec.deleteRecording(ana, r.id, saved.id!, '')).rejects.toThrow(/Reason is required/);
     expect((await rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked', 'audio')).recordings[0]).toMatchObject({ has_audio: false, transcript_version: 2 }); expect((await rec.deleteRecording(ana, r.id, saved.id!, 'ZZTEST asked', 'transcript')).recordings).toHaveLength(0);
     expect(await kinds(r.id)).toEqual(expect.arrayContaining(['recording_asked', 'recording_agreed', 'recording_started', 'recording_paused', 'recording_resumed', 'recording_declined', 'recording_stopped', 'recording_saved', 'transcript_made', 'recording_deleted', 'transcript_deleted']));
@@ -124,7 +124,7 @@ describe.skipIf(!url)('recording a session', () => {
     await expect.poll(async () => (await visits.refreshVisit(r.id))!.capture_declined?.name).toBe('Zed R.'); r.host.send({ t: 'recording_ask' }); expect((await r.host.until((m) => m.t === 'error')).message).toMatch(/said no to recording/);
     await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'audio/webm', seconds: 3 })).rejects.toThrow(/everyone’s consent/); r.host.close(); r.guest.close();
     const w = await inRoom(await member(), '2027-04-23T17:00:00Z'); await agree(w); w.guest.send({ t: 'recording_stop' }); await w.host.until(state('off', 'withdrawn')); await w.guest.until((m) => m.t === 'withdrawn_ask');
-    const saved = await rec.saveRecording(ana, w.id, { audio: Buffer.from('ZZTEST part'), mime: 'audio/webm', seconds: 9 }); expect((await rec.recordings(ana, w.id)).recordings[0]).toMatchObject({ waits_for_member: true, transcript: null }); await expect(rec.recordingAudio(ana, w.id, saved.id!)).rejects.toThrow(/took back their agreement/);
+    const saved = await rec.saveRecording(ana, w.id, { audio: Buffer.from('ZZTEST part'), mime: 'audio/webm', seconds: 9 }); expect((await rec.recordings(ana, w.id)).recordings[0]).toMatchObject({ waits_for_member: true, transcript: null }); await expect(rec.recordingAudio(ana, w.id, saved.id!)).rejects.toThrow(/withdrew consent/);
     w.guest.send({ t: 'withdrawn_answer', choice: 'delete' }); await w.host.until((m) => m.t === 'withdrawn_done'); expect((await rec.recordings(ana, w.id)).recordings).toHaveLength(0); expect((await db.query<{ n: number }>(`select octet_length(bytes) as n from visit_recording where id = $1`, [saved.id]))[0]!.n).toBe(0);
     // The sound arrives after the answer: nothing is kept.
     expect(await rec.saveRecording(ana, w.id, { audio: Buffer.from('ZZTEST late'), mime: 'audio/webm', seconds: 9 })).toMatchObject({ id: null, discarded: true }); w.host.close(); w.guest.close();
@@ -177,7 +177,7 @@ describe.skipIf(!url)('recording a session', () => {
     expect(keepRule([rule(90, null, null), rule(30, 'p', null), rule(10, 'p', 'intake')], 'audio', 'p', 'intake')!.days).toBe(10); expect(keepRule([rule(90, null, null), rule(30, 'p', null)], 'audio', 'x', 'intake')!.days).toBe(90); expect(keepRule([], 'audio', null, null)).toBeNull(); expect(dueAt(rule(5, null, null), new Date(), null)).toBeNull();
     await run(admin, 'save_recording_rules', { keep: [{ what: 'audio', from: 'made', days: 30, program: null, noteType: null }, { what: 'transcript', from: 'signed', days: 0, program: null, noteType: null }] }); await fresh(ana, admin);
     const before = (await db.query(`select 1 from visit_recording where agency_id = $1 and deleted_at is null and audio_deleted_at is null`, [ana.agency.id])).length; expect(before).toBeGreaterThan(0); const s = await rec.storage(admin); expect(s).toMatchObject({ count: before, due: { audio: before } }); expect(s.bytes).toBeGreaterThan(0);
-    expect(await rec.deleteDue(ana.agency, new Date('2027-06-20T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); const hold = await engine.createRecord(admin, 'legal_hold', { matter: 'ZZTEST agency hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
+    expect(await rec.deleteDue(ana.agency, new Date('2027-06-20T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); const hold = await engine.createRecord(admin, 'legal_hold', { scope: 'agency', ordered_by: 'ZZTEST Counsel', matter: 'ZZTEST agency hold', reason: 'ZZTEST' } as never, { system: true, skipHooks: true });
     expect(await rec.deleteDue(ana.agency, new Date('2027-09-01T00:00:00Z'))).toEqual({ audio: 0, transcripts: 0 }); await db.query(`update o_legal_hold set released_on = '2027-06-21' where id = $1`, [hold.id]); expect((await rec.deleteDue(ana.agency, new Date('2027-09-01T00:00:00Z'))).audio).toBe(before);
   });
 

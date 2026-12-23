@@ -22,6 +22,7 @@ import type { Answers } from '../clinical/forms-eval.js';
 import { imageToPdf, textToPdf } from '../documents/pdf.js';
 import { readBlob } from '../documents/storage.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
+import { letterheadOf } from '../setup/brand.js';
 
 /** The member's own secure messages. A representative has a conversation of their own and never sees these. */
 const OWN_MESSAGES = `exists (select 1 from msg_message m join msg_participant p on p.thread_id = m.thread_id and p.ref_object = 'member' and p.ref_id = t.member_id where m.thread_id = t.id and m.channel = 'secure' and m.deleted_at is null and (m.author_ref_id = p.ref_id or m.recipient_participant_id = p.id))`;
@@ -95,7 +96,7 @@ export async function gather(ctx: Ctx, r: RecordRow): Promise<{ found: number; d
     });
   }
   // What is no longer on file, or has moved to another item, leaves the list. An answer that was given or released stays.
-  await query(`delete from records_request_item where agency_id = $1 and request_id = $2 and not (object || ':' || record_id = any($3::text[])) and not released and state <> 'withheld'`, [ctx.agency.id, r.id, seen]);
+  await query(`delete from records_request_item where agency_id = $1 and request_id = $2 and not (object || ':' || record_id = any($3::text[])) and not released and state <> 'withheld' and object <> 'grievance'`, [ctx.agency.id, r.id, seen]);
   if ((helper || (own && age !== null)) && minor && !member.is_minor_consent) {
     const now_ = (await itemsOf(ctx, r.id)).filter((i) => i.state === 'included' && !i.decided_at); const alone: string[] = [];
     // The parent's copy leaves out the care a minor can agree to alone; the minor's own copy holds only that care.
@@ -161,6 +162,15 @@ function guard(member: RecordRow, own: boolean): (text: string) => string {
   return (t) => hide.reduce((x, re) => x.replace(re, '[removed]'), t);
 }
 
+/** A grievance goes out only when the Privacy Officer adds it: what the member said and the answer, never the review behind it or the staff member it is about. */
+const GRIEVANCE_FIELDS = new Set(['number', 'kind', 'received_on', 'category', 'own_words', 'wanted_outcome', 'decision_type', 'service_appealed', 'notice_on', 'outcome', 'resolved_on', 'resolution', 'plan_filed_on', 'plan_reference']);
+/** The member's grievances that are not in the packet yet. One about the person asking is left out without a word. */
+export const grievancesToAdd = (ctx: Ctx, r: RecordRow) => query<{ id: string; number: string; kind: string; category: string | null; received_on: string }>(`select g.id, g.number, g.kind, g.category, g.received_on::text as received_on from o_grievance g where g.agency_id = $1 and g.member_id = $2 and g.deleted_at is null and g.subject_user_id is distinct from $4 and not exists (select 1 from records_request_item i where i.request_id = $3 and i.object = 'grievance' and i.record_id = g.id) order by g.received_on desc`, [ctx.agency.id, r.member_id, r.id, ctx.user.id]);
+export async function addGrievances(ctx: Ctx, r: RecordRow, ids: string[], reason: string): Promise<string[]> {
+  const chosen = (await grievancesToAdd(ctx, r)).filter((g) => ids.includes(g.id));
+  for (const g of chosen) await query(`insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, state_reason, decided_at) values ($1,$2,'grievance',$3,'document',$4,$5,true,'included',$6,$7) on conflict do nothing`, [ctx.agency.id, r.id, g.id, `${g.kind === 'appeal' ? 'Appeal' : 'Grievance'} ${g.number}`, g.received_on, reason, now()]);
+  return chosen.map((g) => g.number);
+}
 async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, member: RecordRow, episodes: string[]): Promise<string> {
   const source = SOURCES.find((s) => s.object === item.object); const { from, to, own } = windowOf(request);
   if (source?.rolled) {
@@ -174,6 +184,7 @@ async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, 
   const def = await resolveObject(ctx.agency.id, item.object);
   const lines: string[] = []; const address = !own && item.object === 'member' && member.confidential_address === true; const phones = !own && item.object === 'member' && member.confidential_phone === true;
   for (const f of def.fields) {
+    if (item.object === 'grievance' && !GRIEVANCE_FIELDS.has(f.key)) continue;
     if (SKIP.has(f.key) || (!own && PRIVATE_FIELDS.test(f.key)) || (address && ['street', 'unit', 'city', 'state', 'zip', 'county'].includes(f.key)) || (phones && f.key.startsWith('phone'))) continue;
     const text = show(ctx, f, r, labels); if (text !== null) lines.push(text.length > 90 || text.includes('\n') ? `**${f.label}**\n${plain(text)}` : `${f.label}: ${plain(text)}`);
   }
@@ -254,7 +265,7 @@ export async function buildPacket(ctx: Ctx, r: RecordRow, memberName: string, pa
   }
   const withheld = all.some((i) => i.state === 'withheld') && r.requester === 'member';
   const listed = [...new Set(items.map((i) => i.section))].map((s) => `## ${sections.get(s) ?? s}\n${items.filter((i) => i.section === s).map((i) => `- ${plain(i.label)}${i.item_date ? `, ${day(i.item_date)}` : ''}${separate.includes(i.label) ? ' (separate file)' : ''}`).join('\n')}`).join('\n');
-  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
+  await append(await textToPdf({ title: 'Records', agencyName: ctx.agency.name, letterhead: { ...await letterheadOf(ctx.agency), footer: null }, noFooter: true, body: `# Records of ${memberName}\nRequest: ${r.number}\nReceived: ${day(r.received_on)}\nPrepared: ${day(dayIn(ctx.agency.timezone, now()))}\nPrepared by: ${ctx.agency.name}${ctx.agency.phone ? `, ${phoneText(ctx.agency.phone)}` : ''}\n${withheld ? `\n**${WITHHELD_NOTICE}**\n` : ''}\n# Contents\n${count(items.length, 'record')}\n${listed}` }));
   marks.push({ title: 'Contents', page: 0, level: 0 });
   // Substance use treatment records leave with the federal notice and the scope of the consent (42 CFR 2.32).
   if (part2ConsentId) { marks.push({ title: 'Notice to the recipient', page: doc.getPageCount(), level: 0 }); await append(await part2Page(ctx, String(r.member_id), part2ConsentId)); }

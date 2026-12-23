@@ -181,7 +181,7 @@ export function StaffPage() {
         </section>
       )}
       <Notice of={[(p.restrictions.length > 0) && { tone: 'info', title: 'Trainee restrictions', why: <ul className="wf-org">{p.restrictions.map((r) => <li key={r}>{r}</li>)}</ul> }]} />
-      <Link to={`/workforce/supervision?person=${userId}`}>Supervision hours</Link>
+      <Link to={`/supervision?tab=hours&person=${userId}`}>Supervision hours</Link>
     </div>
   );
 

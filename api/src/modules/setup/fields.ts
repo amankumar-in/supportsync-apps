@@ -12,7 +12,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { agencyObjects, invalidateAgencySetup, listRecords, resolveObject, triedSetup, visibleNames, type CustomFieldRow, type ObjectConfig } from '../../platform/engine.js';
-import { FIELD_SETTINGS, OPEN_ROLE, STANDARD_SETTINGS } from '../../platform/fields.js';
+import { columnExpr, FIELD_SETTINGS, OPEN_ROLE, STANDARD_SETTINGS } from '../../platform/fields.js';
 import { FormulaError, FUNCTIONS, toKeys, toLabels, type FormulaObject } from '../../platform/formula.js';
 import { getObject, getPicklist, slug } from '../../platform/registry.js';
 import { latestNumber, recordSetupChange, refuseStale, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
@@ -160,7 +160,8 @@ defineAction({
     const numbers = new Map((await query<{ item: string; n: number }>(`select item, max(number)::int as n from setup_change where agency_id = $1 and kind = 'field' and item like $2 group by item`, [ctx.agency.id, `${object}.%`])).map((r) => [split(r.item)[1], r.n]));
     return {
       object: { key: object, label: resolved.label, plural: resolved.plural }, sections: resolved.sections.map((x) => ({ key: x.key, label: x.label })),
-      roles: await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and key <> $2 order by system desc, name`, [ctx.agency.id, OPEN_ROLE]),
+      // The most a role can do with the field: what it can do with the record.
+      roles: (await query<{ key: string; name: string; permissions: string[] }>(`select key, name, permissions from role where agency_id = $1 and key <> $2 order by system desc, name`, [ctx.agency.id, OPEN_ROLE])).map((r) => ({ key: r.key, name: r.name, most: r.permissions.includes(`${object}.edit`) || r.permissions.includes(`${object}.create`) ? 'edit' as const : base.everyoneViews || r.permissions.includes(`${object}.view`) ? 'read' as const : 'none' as const })),
       // What a total can count: the record types that link here and are open to the same people.
       linked: (await agencyObjects(ctx.agency.id)).flatMap((o) => o.fields.filter((f) => f.type === 'lookup' && f.ref === object && !f.listOf).map((f) => ({ object: o.key, field: f.key, label: o.plural, by: f.label, numbers: o.fields.filter((x) => [...NUMBERS, ...DATES].includes(x.type) && !x.sensitive).map((x) => ({ key: x.key, label: x.label, type: x.type })) }))),
       fields: [
@@ -235,7 +236,10 @@ defineAction({
     const field = (await tryIt(ctx, i.object, key, { object: i.object, key, label: 'Result', type: i.type, config, section: null, position: 1 }))!; if (!ctx.can(`${i.object}.view`)) return { rows: [] };
     const recent = await listRecords(ctx, i.object, { pageSize: 5, sort: [{ field: 'updated_at', dir: 'desc' }] }); const hidden = field.sensitive && !ctx.can('phi.sensitive');
     const values = new Map((await query<{ id: string; v: unknown }>(`select t.id, ${field.sql!('t')} as v from ${tableOf(i.object)} t where t.agency_id = $1 and t.id = any($2::uuid[])`, [ctx.agency.id, recent.records.map((r) => r.id)])).map((r) => [r.id, r.v]));
-    return { rows: recent.records.map((r) => ({ id: r.id, name: String(r._name ?? 'Untitled'), value: hidden ? '•••••' : values.get(r.id) ?? null })) };
+    // Without a result: which of its fields have no value. A wrong formula and missing data must not look alike.
+    const own = (await resolveObject(ctx.agency.id, i.object)).fieldMap; const inputs = [...new Set([...String(config.formula ?? '').matchAll(/\[([^\].]+)[^\]]*\]/g)].map((m) => own.get(m[1]!)))].filter((f): f is FieldDef => Boolean(f)); const blank = new Map<string, string[]>();
+    if (inputs.length && !hidden) for (const f of inputs) for (const row of await query<{ id: string }>(`select t.id from ${tableOf(i.object)} t where t.agency_id = $1 and t.id = any($2::uuid[]) and coalesce((${columnExpr(f)})::text, '') in ('', '{}', '[]')`, [ctx.agency.id, recent.records.map((r) => r.id)])) blank.set(row.id, [...(blank.get(row.id) ?? []), f.label]);
+    return { rows: recent.records.map((r) => { const value = hidden ? '•••••' : values.get(r.id) ?? null; return { id: r.id, name: String(r._name ?? 'Untitled'), value, empty: value === null ? blank.get(r.id) ?? [] : [] }; }) };
   },
 });
 defineAction({ name: 'list_formula_functions', title: 'View formula functions', effect: 'read', permission: ['setup.customize'], description: 'The functions a formula can use, with how each is written.', input: z.object({}), run: async () => ({ functions: Object.entries(FUNCTIONS).map(([name, f]) => ({ name, help: f.help })) }) });

@@ -24,7 +24,7 @@ import '../../styles/clinical.css';
 const FormPdf = lazy(() => import('./FormPdf'));
 
 const TEXT: Record<Lang, Record<string, string>> = {
-  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'not answered', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', signRecord: 'Signed through e-signature', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
+  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'not answered', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', signRecord: 'Collected by e-signature', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
   es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.', other: 'Especifique', accept: 'Acepto', signLater: 'Usted firma después de enviar el formulario', signStaff: 'Se firma cuando el personal firma el formulario', signRecord: 'Se firma con firma electrónica', up: 'Subir', down: 'Bajar', front: 'Frente', back: 'Espalda', mark: 'Toque el dibujo para marcar un lugar', note: '¿Qué hay allí?', scan: 'Escanear una foto', noCode: 'No se encontró un código en esa foto.', from: 'Desde', to: 'Hasta', first: 'Nombre', middle: 'Segundo nombre', last: 'Apellido', prefix: 'Tratamiento', suffix: 'Sufijo', photo: 'Tomar una foto', audio: 'Grabar audio', video: 'Grabar video', filesStaff: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', filesNone: 'No se puede adjuntar un archivo aquí.', saveFail: 'No se pudo guardar el archivo.', lines: 'Pregunta' },
 };
 
@@ -99,7 +99,7 @@ export interface FileValue { id?: string; name: string; size?: number; type?: st
 const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** A saved copy, not the form being filled. */ record?: boolean }) => <div className="cl-sign-later"><Icon name="signature" />{field.signer === 'staff' ? TEXT[lang].signStaff : record ? TEXT[lang].signRecord : TEXT[lang].signLater}</div>;
 
 // ----- Record lookup (stores the id and the name shown) -----
-function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
+function FormLookup({ object, value, onChange, id, lang, labelledBy }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang; labelledBy?: string }) {
   const [search, setSearch] = useState('');
   const picked = typeof value === 'object' && value !== null ? (value as { id: string; name?: string }) : typeof value === 'string' && value ? { id: value, name: undefined } : null;
   const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/forms/lookup/${object}?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
@@ -107,7 +107,7 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (
     <Select
-      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} aria-label={TEXT[lang].search} loading={query.isFetching}
+      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : TEXT[lang].search} loading={query.isFetching}
       value={picked?.id} options={options.map((o) => ({ value: o.id, label: o.name }))} notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
       onChange={(next) => onChange(next ? { id: next, name: options.find((o) => o.id === next)?.name } : null)}
     />
@@ -391,7 +391,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     }
     case 'slider': {
       const scale = field.scale ?? { min: 0, max: 10 };
-      return <div className="cl-scale-slider"><Slider aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} step={scale.step ?? 1} value={value === undefined ? undefined : Number(value)} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} value={value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} /></div>;
+      return <div className="cl-scale-slider"><Slider ariaLabelledByForHandle={labelledBy} disabled={disabled} min={scale.min} max={scale.max} step={scale.step ?? 1} value={value === undefined ? undefined : Number(value)} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} value={value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} /></div>;
     }
     case 'ranking': return <Ranking field={field} value={value} onChange={onChange} c={c} id={id} />;
     case 'grid': return <CellGrid field={field} value={value} onChange={onChange} c={c} id={id} />;
@@ -427,7 +427,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
         <div className="cl-scale">
           {count <= 11
             ? <Radio.Group id={id} aria-labelledby={labelledBy} className="cl-scale-buttons" size="large" optionType="button" buttonStyle="solid" value={current} onChange={(e) => onChange(e.target.value)} options={Array.from({ length: count }, (_, i) => { const n = Math.round((scale.min + i * step) * 100) / 100; return { value: n, label: String(n) }; })} />
-            : <div className="cl-scale-slider"><Slider aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current ?? null} onChange={(v) => onChange(v)} /></div>}
+            : <div className="cl-scale-slider"><Slider ariaLabelledByForHandle={labelledBy} min={scale.min} max={scale.max} step={step} value={current} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current ?? null} onChange={(v) => onChange(v)} /></div>}
           {(scale.minLabel || scale.maxLabel) && <div className="cl-scale-ends"><span>{scale.min}: {tr(scale.minLabel, c.lang)}</span><span>{scale.max}: {tr(scale.maxLabel, c.lang)}</span></div>}
         </div>
       );
@@ -440,7 +440,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'signature': case 'initials': return <SignLater field={field} lang={c.lang} />;
     case 'file': return <FileAnswer field={field} value={value} onChange={onChange} id={id} size={size} disabled={disabled} c={c} />;
     case 'lookup':
-      return c.signedIn && field.lookup ? <FormLookup object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
+      return c.signedIn && field.lookup ? <FormLookup labelledBy={labelledBy} object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
     case 'address': {
       const a = (typeof value === 'object' && value !== null ? value : {}) as Record<string, string>;
       const set = (key: string, v: string) => onChange({ ...a, [key]: v });
@@ -539,12 +539,13 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'divider') return <hr key={field.key} className="cl-ff-divider cl-span-4" />;
     if (field.type === 'pdf') {
       if (!field.document) return null;
-      if (readOnly && assets) return <div key={field.key} className="cl-ff-pdf cl-span-4">{label}</div>;
+      // The member's check of their own answers, and their copy: a page to read is not an answer, and its name alone would look like an empty one.
+      if (readOnly && assets) return null;
       const href = assets ? assets.pdf(field.key) : `${API_URL}/api/forms/documents/${field.document.id}`;
       return (
         <div key={field.key} className="cl-ff-pdf cl-span-4">
           <div className="cl-ff-pdf-head"><span>{label}</span><a href={href} target="_blank" rel="noreferrer">{lang === 'es' ? 'Abrir el PDF' : 'Open the PDF'}</a></div>
-          <Suspense fallback={null}><FormPdf href={href} label={label} /></Suspense>
+          <Suspense fallback={null}><FormPdf href={href} label={label} lang={lang} /></Suspense>
         </div>
       );
     }

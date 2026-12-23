@@ -4,7 +4,7 @@ import type { Tone } from '../../ui/Page';
 
 export interface Fix { label: string; path: string }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string; asks?: string; /** The heading it stands under on the form. */ section?: string;
+  key: string; name: string; on?: string; page: number; type: 'text' | 'check' | 'signature'; x: number; y: number; w: number; h: number; label: string; asks?: string; /** The heading it stands under on the form. */ section?: string; /** A box for one date, and how the form writes it. */ date?: 'MM/DD/YYYY' | 'MM/DD/YY' | 'DD/MM/YY'; /** That day has already been. */ past?: true; /** The question that several separate boxes answer together: only one may be ticked. */ one?: string;
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
 }
 export interface Todo { control: string; page: number; label: string; message: string; fix?: Fix; kind: 'conflict' | 'record' | 'entry' | 'print'; fact?: string }

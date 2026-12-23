@@ -11,6 +11,7 @@ import { BackLink, Card } from './parts';
 import { Loading, Trouble } from './pages';
 import { say } from './say';
 import { Row, Upload } from './todos';
+import { PdfFile } from './pdf';
 import { formatPhone } from '../lib/format';
 
 const useDocuments = () => useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
@@ -51,19 +52,21 @@ export function DocumentPage() {
   // A saved copy leaves the protection of this website, so the member is told first (PORT-152).
   const save = () => modal.confirm({ title: t.saveCopy, content: t.saveCopyWarning, okText: t.download, cancelText: t.cancel, onOk: () => portalDownload(`/api/portal/documents/${id}/download`).catch((e: unknown) => void message.error(say(e, t))) });
   const image = file.data?.type.startsWith('image/'); const pdf = file.data?.type === 'application/pdf';
-  const print = () => { const frame = document.querySelector<HTMLIFrameElement>('.pt-doc-pdf'); if (frame?.contentWindow) frame.contentWindow.print(); else window.print(); };
+  // A drawn page does not print well: the file itself opens, where the browser or phone prints it.
+  const print = () => { if (pdf && url) window.open(url, '_blank', 'noopener'); else window.print(); };
   return (
     <>
       <BackLink to="/my/documents" label={t.backDocuments} />
       <h1 className="pt-hello">{doc.name}</h1>
       <p className="pt-meta">{longDate(doc.date, lang)}</p>
+      {/* Before the pages: a long document would otherwise hide them. */}
+      <Button type="primary" size="large" block onClick={save}>{t.download}</Button>
+      {(image || pdf) && <Button size="large" block onClick={print}>{t.print}</Button>}
       {file.isLoading && <Loading />}
       {file.error && <Trouble error={file.error} retry={() => void file.refetch()} />}
       {url && image && <img className="pt-doc-image" src={url} alt={doc.name} />}
-      {url && pdf && <><iframe className="pt-doc-pdf" src={url} title={doc.name} /><a className="pt-link" href={url} target="_blank" rel="noreferrer">{t.openFull}</a></>}
+      {url && pdf && <><PdfFile url={url} pageLabel={t.pageOf} problem={t.docNoPreview} /><a className="pt-link" href={url} target="_blank" rel="noreferrer">{t.openFull}</a></>}
       {url && !image && !pdf && <Alert type="info" showIcon title={t.docNoPreview} />}
-      <Button type="primary" size="large" block onClick={save}>{t.download}</Button>
-      {(image || pdf) && <Button size="large" block onClick={print}>{t.print}</Button>}
     </>
   );
 }

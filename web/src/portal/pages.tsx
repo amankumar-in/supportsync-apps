@@ -1,6 +1,6 @@
 // The member website's screens (the home screen and each thing to do are in todos.tsx): messages, appointments, documents, care plan, and settings.
 import type { Strings } from './strings';
-import { CalendarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CarOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleOutlined, DownOutlined, EditOutlined, EnvironmentOutlined, GlobalOutlined, PhoneOutlined, UpOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useState } from 'react';
@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router';
 import { useChoices } from './booking';
 import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
+import { PasskeyCard, SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
 import { papi, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Prefs } from './api';
 import { clockTime, longDate, usePortal } from './context';
@@ -72,7 +73,7 @@ function saveToCalendar(a: Appointment, title: string) {
 function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This card holds the page's one solid button. */ main: boolean; onDone: () => void }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
-  const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | null>(null);
+  const [asking, setAsking] = useState<'cancel' | 'change' | 'call' | 'ride' | 'interpreter' | null>(null);
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [calendarName, setCalendarName] = useState<string | null>(null);
@@ -120,6 +121,8 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
           {a.can_ask && <Button size="large" type="text" block icon={<EditOutlined />} onClick={() => setAsking('change')}>{t.askChange}</Button>}
           {a.can_ask && <Button size="large" type="text" block icon={<CloseCircleOutlined />} onClick={() => setAsking('cancel')}>{t.askCancel}</Button>}
           {a.can_ask && <Button size="large" type="text" block icon={<PhoneOutlined />} onClick={() => setAsking('call')}>{t.askCall}</Button>}
+          {a.can_ask && !['telehealth', 'video', 'phone'].includes(a.how ?? '') && <Button size="large" type="text" block icon={<CarOutlined />} onClick={() => setAsking('ride')}>{t.askRide}</Button>}
+          {a.can_ask && <Button size="large" type="text" block icon={<GlobalOutlined />} onClick={() => setAsking('interpreter')}>{t.askInterpreter}</Button>}
           {!a.waiting_for_approval && <Button size="large" type="text" block icon={<CalendarOutlined />} aria-expanded={calendarName !== null} onClick={() => setCalendarName(calendarName === null ? t.calendarWord : null)}>{t.addCalendar}</Button>}
           {a.earlier === 'can' && <Button size="large" type="text" block icon={<ClockCircleOutlined />} loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: true } }), t.earlierAdded)}>{t.earlierAsk}</Button>}
         </div>
@@ -134,8 +137,8 @@ function VisitCard({ a, me, main, onDone }: { a: Appointment; me: Me; /** This c
       {a.earlier === 'waiting' && <p className="pt-quiet">{t.earlierOn} <Button type="link" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/earlier`, { json: { on: false } }), t.earlierRemoved)}>{t.earlierOff}</Button></p>}
       {asking && (
         <div className="pt-ask">
-          <Input.TextArea value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} placeholder={t.noteOptional} aria-label={t.noteOptional} />
-          <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/ask`, { json: { ask: asking, note: note.trim() || null } }), t.asked)}>{asking === 'cancel' ? t.askCancel : asking === 'change' ? t.askChange : t.askCall}</Button><Button size="large" onClick={() => setAsking(null)}>{t.cancel}</Button></div>
+          <Input.TextArea autoFocus value={note} onChange={(e) => setNote(e.target.value)} autoSize={{ minRows: 2 }} maxLength={1000} placeholder={asking === 'ride' ? t.rideNote : asking === 'interpreter' ? t.interpreterNote : t.noteOptional} aria-label={asking === 'ride' ? t.rideNote : asking === 'interpreter' ? t.interpreterNote : t.noteOptional} />
+          <div className="pt-actions"><Button type="primary" size="large" loading={busy} onClick={() => void run(() => papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/ask`, { json: { ask: asking, note: note.trim() || null } }), t.asked)}>{asking === 'cancel' ? t.askCancel : asking === 'change' ? t.askChange : asking === 'ride' ? t.askRide : asking === 'interpreter' ? t.askInterpreter : t.askCall}</Button><Button size="large" onClick={() => setAsking(null)}>{t.cancel}</Button></div>
         </div>
       )}
     </Card>
@@ -256,6 +259,13 @@ export function CarePlanPage() {
           ))}
         </>
       )}
+      {Boolean(p?.referrals?.length) && (
+        <Card title={t.referralsTitle}>
+          <ul className="pt-list">
+            {p!.referrals!.map((r) => <li key={r.id}><span className="pt-list-main"><strong>{t.referralService[r.service] ?? t.referralService.other}</strong><span className="pt-meta">{[r.organization, longDate(r.sent_on, lang)].filter(Boolean).join(' · ')}</span><span>{t.referralStatus[r.status]}</span></span></li>)}
+          </ul>
+        </Card>
+      )}
       {team.data && (team.data.office || team.data.people.length > 0) && (
         <Card title={t.yourTeam}>
           <ul className="pt-list">
@@ -285,6 +295,31 @@ function TextChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: Partial<P
       <Input id="pt-safe" size="large" type="tel" autoComplete="off" maxLength={30} value={safe} onChange={(e) => setSafe(e.target.value)} />
       {safe.trim() !== (p.safe_number ?? '') && <Button size="large" onClick={() => void save({ safe_number: safe.trim() || null })}>{t.save}</Button>}
     </>
+  );
+}
+
+/** Which kinds of notices may come by text and by email, and whether they say anything about who sends them. It only takes notices
+ *  away: a way turned off above stays off. Precedent: the communication preferences of a patient portal, one row per kind. */
+function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object) => Promise<unknown> }) {
+  const { t } = usePortal();
+  const ways = [['text', t.noticeText, p.texts], ['email', t.noticeEmail, p.email]] as const;
+  return (
+    <Card title={t.noticesTitle}>
+      <p className="pt-quiet">{t.noticesWhat}</p>
+      <table className="pt-notices">
+        <thead><tr><th scope="col"><span className="ss-sr-only">{t.noticeKind}</span></th>{ways.map(([way, label]) => <th key={way} scope="col">{label}</th>)}</tr></thead>
+        <tbody>
+          {p.notices.map((n) => (
+            <tr key={n.key}>
+              <th scope="row">{n.label}</th>
+              {ways.map(([way, label, on]) => <td key={way}><Switch aria-label={`${n.label}: ${label}`} disabled={!on} checked={on && n[way]} onChange={(checked) => void save({ notices: { [n.key]: { [way]: checked } } })} /></td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {ways.some(([, , on]) => !on) && <p className="pt-quiet">{t.noticesWayOff}</p>}
+      <ul className="pt-switches"><li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li></ul>
+    </Card>
   );
 }
 
@@ -320,6 +355,7 @@ export function SettingsPage({ me }: { me: Me }) {
           <p className="pt-quiet">{[p.phone_on_file ? `${t.phoneOnFile}: ${p.phone_on_file}` : null, p.email_on_file ? `${t.emailOnFile}: ${p.email_on_file}` : null].filter(Boolean).join(' · ')}</p>
         </Card>
       ))}
+      {self && p && <NoticeChoices prefs={p} save={save} />}
       {self && helpers.data && (
         <Card title={t.helpers}>
           {helpers.data.helpers.length === 0 ? <p className="pt-quiet">{t.helpersNone}</p> : (
@@ -338,9 +374,12 @@ export function SettingsPage({ me }: { me: Me }) {
       {self && <Card title={t.consents}><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></Card>}
       <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
-      {self && <GrievanceCard />}
+      <GrievanceCard helper={!self} />
+      <PasskeyCard />
+      <SecurityCard />
+      {self && <StopServiceCard />}
       <Card>
-        <Button danger onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
+        <Button danger size="large" onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
       </Card>
     </>
   );

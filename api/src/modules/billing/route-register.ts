@@ -3,6 +3,7 @@
 // route the onboarding evidence behind it. A real claim cannot go out, and a submission cannot be recorded, without an
 // approved route; the refusal names the entry that is missing. Test files do not need one. Nothing here stores a
 // sign-in name or a password, and the product never signs in to a payer's website.
+import { codeProgramOf } from './checks.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -203,7 +204,7 @@ export async function billingReadiness(ctx: Ctx) {
     need(provider?.npi && provider.tax_id && provider.street, 'Billing provider', provider ? 'The billing provider needs an NPI, a tax ID and a street address.' : 'No billing provider is set for this contract and there is no default one.', 'Billing providers');
     const rates = await query<{ amount: number | null }>(`select amount from o_rate where agency_id = $1 and contract_id = $2 and deleted_at is null and (effective_to is null or effective_to >= $3::date)`, [ctx.agency.id, c.id, agencyToday(ctx)]);
     need(rates.length && rates.every((r) => Number(r.amount ?? 0) > 0), 'Rates', rates.length ? `${rates.filter((r) => !(Number(r.amount ?? 0) > 0)).length} of ${count(rates.length, 'rate')} have no amount.` : 'The contract has no rates.', 'Payer contracts and rates');
-    const [codes] = c.program_type ? await query<{ n: number }>(`select count(*)::int as n from o_service_code where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and (program_type = $2 or program_type is null)`, [ctx.agency.id, c.program_type]) : [{ n: 0 }];
+    const [codes] = c.program_type ? await query<{ n: number }>(`select count(*)::int as n from o_service_code where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' and (program_type = $2 or program_type is null)`, [ctx.agency.id, codeProgramOf(c.program_type)]) : [{ n: 0 }];
     need((codes?.n ?? 0) > 0, 'Coding profile', 'No service codes are set up for this program.', 'Service codes');
     need(c.unit_rule, 'Unit rule', 'The contract does not say how minutes become units.', 'Payer contracts and rates');
     need(c.filing_rule && (c.filing_months || c.timely_filing_days), 'Deadline rules', 'The contract has no filing deadline.', 'Payer contracts and rates');

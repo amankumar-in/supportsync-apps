@@ -31,6 +31,17 @@ describe.skipIf(!url)('the record behind a claim', () => {
     expect(boxes.find((b) => b.box === '5')!.messages[0]!.message).toContain('address'); expect(boxes.find((b) => b.box === '24')!.messages.some((x) => x.message.includes('units'))).toBe(true);
   });
 
+  it('tells what changed on a claim and its charges, with the old and the new value', async () => {
+    const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!; const of = async () => (await t.act(t.ctx, 'get_claim_history', { claim_id: claim.id })).items.filter((x: any) => x.kind === 'changed');
+    expect(await of()).toEqual([]);
+    await t.engine.updateRecord(t.ctx, 'claim', claim.id, { authorization_number: 'ZZAUTH9', service_to: '2026-11-30' }, { system: true, reason: 'ZZTEST: the plan gave a new number' });
+    await t.engine.updateRecord(t.ctx, 'claim', claim.id, { total_charge: 123.5, total_paid: 9 }, { system: true }); await (await import('../../src/modules/billing/store.js')).update(t.ctx, 'service_line', line!.id, { units: 7, modifier_4: 'GQ' });
+    const found = await of(); const words = found.map((x: any) => `${x.text}: ${x.detail}`).join('\n');
+    expect(words).toMatch(/Service to: .+ to Nov 30, 2026/); expect(words).toMatch(/Authorization number: .* to ZZAUTH9/); expect(words).toContain('Reason: ZZTEST: the plan gave a new number'); expect(words).toMatch(/Total charge: \$[\d.]+ to \$123\.50/); expect(words).toMatch(/Units: \d+ to 7/); expect(words).toContain('Modifier 4: empty to GQ');
+    // A payment is told by its posting, not as a changed field.
+    expect(words).not.toContain('Paid'); expect(found.every((x: any) => x.by === 'Avery Admin')).toBe(true);
+  });
+
   it('tells the whole story of a claim in order and changes nothing', async () => {
     await t.useRoute(t.payer.id, 'portal'); const { claim } = await t.approvedClaim(); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'portal', payerClaimNumber: 'ZZTEST5' }); expect(await t.claims.isCopy(t.ctx, claim.id)).toBe('Copy of submitted claim');
     const day = String((await t.sql("select to_char(submitted_at at time zone 'America/Los_Angeles', 'YYYY-MM-DD') as d from o_claim where id = $1", [claim.id]))[0]!.d); await t.act(t.approver, 'record_payer_answer', { claim_id: claim.id, answer: 'accepted', on: day });

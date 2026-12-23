@@ -13,8 +13,9 @@ import { FIELD_SETTINGS } from '../../../platform/fields.js';
 import { allPermissionKeys } from '../../../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
-import { installLibrary } from '../../reports/library.js';
+import { installLibrary, UNTOUCHED } from '../../reports/library.js';
 import { createReport, deleteReport, updateReport } from '../../reports/store.js';
+import { saveView } from '../../reports/views.js';
 import { checkRule, forgetRules, saveRule } from '../../workflow/automation.js';
 import { checkBody, createDefinition, getVersion, publishDraft, saveDraft, updateDefinition } from '../../workflow/definitions.js';
 import type { Actor } from '../../workflow/runtime.js';
@@ -430,23 +431,36 @@ async function currentForm(env: Env, key: string) {
 
 // ---------- Shared reports ----------
 
-interface ReportLite { id: string; kind: string; name: string; description: string | null; definition: Row; shared_roles: string[]; library_key: string | null }
-const reportKey = (r: Pick<ReportLite, 'library_key' | 'kind' | 'name'>) => r.library_key ?? `${r.kind}:${slug(r.name)}`;
-const sharedReports = (agencyId: string) => query<ReportLite>(`select id, kind, name, description, definition, shared_roles, library_key from report where agency_id = $1 and deleted_at is null and visibility = 'shared' order by name`, [agencyId]);
+interface ReportLite { view_of: string | null; preset_of: string | null; preset: Row | null; id: string; kind: string; name: string; description: string | null; definition: Row; shared_roles: string[]; library_key: string | null }
+/** Items are put in place in the order of their keys: “report:” comes before the saved views, and those before the packs that hold them. */
+const ownKey = (r: Pick<ReportLite, 'library_key' | 'kind' | 'name'>) => r.library_key ?? `${r.kind === 'pack' ? 'reports' : 'report'}:${slug(r.name)}`;
+const sharedReports = (agencyId: string) => query<ReportLite>(`select id, kind, name, description, definition, shared_roles, library_key, view_of, preset_of, preset from report where agency_id = $1 and deleted_at is null and visibility = 'shared' order by name`, [agencyId]);
+/** Every shared report with its key. A view that somebody saved is named with its report, since two reports may each have a view “My team”. */
+async function keyedReports(agencyId: string): Promise<Array<ReportLite & { key: string }>> {
+  const rows = await sharedReports(agencyId); const byId = new Map(rows.map((r) => [r.id, r]));
+  return rows.map((r) => ({ ...r, key: r.preset && r.view_of && byId.has(r.view_of) ? `report_view:${ownKey(byId.get(r.view_of)!)}:${slug(r.name)}` : ownKey(r) }));
+}
+
+const packOf = (definition: Row, idOf: (key: unknown) => string | undefined): Row => { const ids = (list: unknown) => (Array.isArray(list) ? list.map(idOf).filter(Boolean) : []); return { ...definition, items: ids(definition.items), ...(definition.yearItems ? { yearItems: ids(definition.yearItems) } : {}) }; };
 
 const reports: Handler = {
   key: 'reports', about: 'Reports shared with the agency (the definition only: what to count and how to group it). Private reports, results, schedules and folders are never copied.',
-  async standard(env) { return new Set((await query<{ library_key: string }>(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null and version = 1`, [env.agencyId])).map((r) => r.library_key)); },
+  async standard(env) { return new Set((await query<{ library_key: string }>(`select r.library_key from report r where r.agency_id = $1 and r.deleted_at is null and r.library_key is not null and ${UNTOUCHED}`, [env.agencyId])).map((r) => r.library_key)); },
   async read(env) {
     // The standard reports come first, so that a pack never adds a second one beside them.
-    await installLibrary(env.agencyId, null); const rows = await sharedReports(env.agencyId);
-    return sift('reports', rows.map((r) => ({ key: reportKey(r), label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition: r.definition ?? {}, sharedRoles: [...(r.shared_roles ?? [])].sort() } })));
+    await installLibrary(env.agencyId, null); const rows = await keyedReports(env.agencyId); const keys = new Map(rows.map((r) => [r.id, r.key])); const named = (ids: unknown) => (Array.isArray(ids) ? ids.map((x) => keys.get(String(x))).filter(Boolean) : []);
+    // A pack names its reports, a saved view its report: the other agency has them under IDs of its own. A view of one person's work stays here.
+    const people = (r: ReportLite) => ((r.preset?.careManager as string[] | undefined) ?? []).some((x) => x !== 'me'); const stays = rows.filter((r) => r.preset && (people(r) || !keys.has(r.view_of ?? '') || !keys.has(r.preset_of ?? '')));
+    return sift('reports', rows.filter((r) => !stays.includes(r)).map((r) => {
+      const definition = r.kind === 'pack' ? { ...r.definition, items: named(r.definition?.items), ...(r.definition?.yearItems ? { yearItems: named(r.definition.yearItems) } : {}) } : r.preset ? { object: r.definition?.object } : r.definition ?? {};
+      return { key: r.key, label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition, sharedRoles: [...(r.shared_roles ?? [])].sort(), ...(r.preset ? { view: { of: keys.get(r.view_of!), like: keys.get(r.preset_of!), filters: r.preset } } : {}) } };
+    }), stays.map((r) => ({ section: 'reports', label: r.name, reason: 'It is a view of named people or of a report that is not shared.' })));
   },
   check(item, _existing, env, pack) {
     const out = ok(); const d = item.data;
     if (!['report', 'pack'].includes(text(d.kind))) out.problems.push('It is neither a report nor a report pack.');
     const object = text((d.definition as Row | undefined)?.object);
-    if (object && !getObject(object) && !SOURCES.has(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
+    if (object && object !== 'pack' && !getObject(object) && !SOURCES.has(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
     const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
     const missing = (Array.isArray(d.sharedRoles) ? d.sharedRoles.map(String) : []).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
     if (missing.length) out.warnings.push(`It is shared with ${missing.length === 1 ? 'a role' : 'roles'} this agency does not have (${missing.join(', ')}).`);
@@ -454,14 +468,19 @@ const reports: Handler = {
   },
   async apply(env, item) {
     const d = item.data;
-    const existing = (await sharedReports(env.agencyId)).find((r) => reportKey(r) === item.key);
-    const input = { name: text(d.name), description: (d.description as string | undefined) ?? null, definition: d.definition ?? {}, visibility: 'shared', sharedRoles: (d.sharedRoles ?? []) as string[], note: 'Installed from a SupportSync configuration pack.' };
+    const rows = await keyedReports(env.agencyId); const existing = rows.find((r) => r.key === item.key); const idOf = (key: unknown) => rows.find((r) => r.key === key)?.id;
+    const view = d.view as { of: string; like: string; filters: Row } | undefined;
+    if (view) {
+      const on = idOf(view.like); if (!on || !idOf(view.of)) throw badRequest(`The report of the view “${text(d.name)}” is not in this agency.`);
+      await saveView(env.ctx, on, { name: text(d.name), filters: view.filters, shared: true, viewId: existing?.id ?? null }); return;
+    }
+    const input = { name: text(d.name), description: (d.description as string | undefined) ?? null, definition: d.kind === 'pack' ? packOf(d.definition as Row, idOf) : d.definition ?? {}, visibility: 'shared', sharedRoles: (d.sharedRoles ?? []) as string[], note: 'Installed from a SupportSync configuration pack.' };
     if (existing) await updateReport(env.ctx, existing.id, input);
     else await createReport(env.ctx, { ...input, kind: d.kind === 'pack' ? 'pack' : 'report', ownerId: null });
   },
   async restore(env, key, before) {
     if (before) return reports.apply(env, before);
-    const existing = (await sharedReports(env.agencyId)).find((r) => reportKey(r) === key);
+    const existing = (await keyedReports(env.agencyId)).find((r) => r.key === key);
     if (existing) await deleteReport(env.ctx, existing.id);
   },
 };

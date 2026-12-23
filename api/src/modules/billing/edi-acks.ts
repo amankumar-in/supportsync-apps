@@ -129,7 +129,7 @@ export interface Ack277 {
 const rejectedCategories = new Set(['A3', 'A4', 'A6', 'A7', 'A8']);
 /** HL levels that carry a claim: PT in a 277CA (X214); 22 subscriber and 23 dependent in a 277 status response (X212). */
 const PATIENT_LEVELS = new Set(['PT', '22', '23']);
-const entityWords: Record<string, string> = { '41': 'submitter', '40': 'receiver', '85': 'billing provider', '82': 'rendering provider', IL: 'subscriber', QC: 'patient', PR: 'payer', '77': 'service location', DN: 'referring provider', '87': 'pay-to provider', '1P': 'provider' };
+export const entityWords: Record<string, string> = { '41': 'submitter', '40': 'receiver', '85': 'billing provider', '82': 'rendering provider', IL: 'subscriber', QC: 'patient', PR: 'payer', '77': 'service location', DN: 'referring provider', '87': 'pay-to provider', '1P': 'provider' };
 
 function readStc(el: string[], component: string): ClaimStatusEntry[] {
   const out: ClaimStatusEntry[] = [];

@@ -75,7 +75,8 @@ describe.skipIf(!url)('transitional care, worked through', () => {
     expect((await step(cm, 'transition_event', id, 'screen', all(CRITERIA, 'no', { pregnancy: 'no', ecm_ccm: 'yes' }))).detail).toMatchObject({ path: 'high' }); expect(await steps(`transition:${id}:screen`)).toEqual([]);
     await expect(step(cm, 'transition_event', id, 'screen', all(CRITERIA, 'no', { pregnancy: 'no' }))).rejects.toThrow('Note is required');
     // Attempts are kept and change nothing.
-    let d = (await step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02' })).detail; expect(d.clocks[0]).toMatchObject({ state: 'due', due: '2026-12-08' }); expect(d.contacts).toHaveLength(1);
+    await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02' })).rejects.toThrow('has not agreed to voicemail');
+    let d = (await step(cm, 'transition_event', id, 'contact', { outcome: 'voicemail', method: 'phone', happened_on: '2026-12-02', details: 'ZZTEST asked for one on the last call.' })).detail; expect(d.clocks[0]).toMatchObject({ state: 'due', due: '2026-12-08' }); expect(d.contacts).toHaveLength(1);
     await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'member', method: 'text', happened_on: '2026-12-02' })).rejects.toThrow('in person, phone or video'); await expect(step(cm, 'transition_event', id, 'contact', { outcome: 'completed', method: 'phone', happened_on: '2026-12-02' })).rejects.toThrow('choose one of the options');
     d = (await step(cm, 'transition_event', id, 'contact', { outcome: 'member', method: 'phone', happened_on: '2026-12-02' })).detail; expect(d.clocks[0]).toMatchObject({ state: 'met', done: '2026-12-02' }); expect(await steps(`transition:${id}:follow_up`)).toEqual([]);
     // An entry made in error stays in the log and gives the deadline back.

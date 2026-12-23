@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
 import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
@@ -16,6 +17,7 @@ import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { checkTaskLinks } from '../modules/tasks/rules.js';
 import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
@@ -34,9 +36,10 @@ defineObject({
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
+    bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target'] },
     { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
   ],
@@ -118,7 +121,7 @@ defineObject({
     text('ssn', 'Social Security number', { format: 'ssn', sensitive: true, offByDefault: true }), text('plan_member_id', 'Health plan member ID', { searchable: true }), text('mrn', 'External record number'),
     phone('phone', 'Main phone', { searchable: true }), pick('phone_type', 'Main phone type', 'phone_type'), bool('phone_no_calls', 'Do not call the main phone'),
     phone('phone_alt', 'Alternate phone'), pick('phone_alt_type', 'Alternate phone type', 'phone_type'), bool('phone_alt_no_calls', 'Do not call the alternate phone'), bool('phone_alt_ok_voicemail', 'OK to leave voicemail on the alternate phone'), bool('phone_alt_ok_text', 'OK to text the alternate phone'),
-    bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { requiredWhen: [{ field: 'confidential_address', in: [true] }, { field: 'confidential_phone', in: [true] }], maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'),
+    bool('confidential_phone', 'Confidential phone numbers'), text('confidential_reason', 'Why it is confidential', { requiredWhen: [{ field: 'confidential_address', in: [true] }, { field: 'confidential_phone', in: [true] }], maxLength: 300 }), user('confidential_by', 'Marked confidential by', { readOnly: true }), date('confidential_on', 'Marked confidential on', { readOnly: true }), phone('safe_phone', 'Safe phone number'), bool('unsafe_to_text', 'Unsafe to text'), bool('discreet_notices', 'Discreet notifications'), bool('staff_assisted', 'No app: staff-assisted'), multi('notices_off', 'Notices turned off', 'notice_choice'),
     email('email', 'Email', { searchable: true, visibleWhen: { field: 'email_declined', in: [false, null] } }), bool('email_declined', 'Declined to give an email address'),
     pick('preferred_contact', 'Preferred contact method', 'contact_method'), text('best_time', 'Best time to contact'),
     /* No default: empty means nobody has asked, which is not the same as no. Sending needs a yes either way. */
@@ -145,7 +148,7 @@ defineObject({
   sections: [
     { key: 'identity', label: 'Identity', columns: 3, fields: ['number', 'prefix', 'first_name', 'middle_name', 'last_name', 'suffix', 'preferred_name', 'former_names', 'date_of_birth', 'status', 'inactive_reason', 'inactive_on', 'sex_at_birth', 'gender_identity', 'pronouns', 'sexual_orientation', 'marital_status', 'race', 'ethnicity', 'date_of_death', 'death_source'] },
     { key: 'ids', label: 'Identifiers', columns: 3, fields: ['cin', 'plan_member_id', 'mbi', 'ssn', 'mrn'] },
-    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
+    { key: 'contact', label: 'Contact and permissions', columns: 3, fields: ['phone', 'phone_type', 'phone_no_calls', 'ok_voicemail', 'ok_text', 'phone_alt', 'phone_alt_type', 'phone_alt_no_calls', 'phone_alt_ok_voicemail', 'phone_alt_ok_text', 'confidential_phone', 'confidential_reason', 'confidential_by', 'confidential_on', 'safe_phone', 'unsafe_to_text', 'discreet_notices', 'staff_assisted', 'notices_off', 'email', 'email_declined', 'preferred_contact', 'best_time', 'ok_email', 'ok_mail', 'reminder_channel', 'reminders_exempt', 'quiet_start', 'quiet_end', 'spoken_language', 'written_language', 'interpreter_needed'] },
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
@@ -182,6 +185,8 @@ defineObject({
         const name = `${String(next.first_name ?? existing?.first_name ?? '')} ${String(next.last_name ?? existing?.last_name ?? '')}`;
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
       }
+      // A safety hold turns discreet notifications on. Lifting it leaves them on until the member or staff turn them off.
+      if (next.safety_hold === true && existing?.safety_hold !== true) next.discreet_notices = true;
       // Emancipation and consent to own care are facts about a minor: they are not put on an adult.
       if (!ctx.system && (next.emancipated_basis && next.emancipated_basis !== existing?.emancipated_basis || next.lives_apart_self_supporting === true && existing?.lives_apart_self_supporting !== true)) {
         const born = String(next.date_of_birth ?? existing?.date_of_birth ?? '').slice(0, 10); const today = await todayAt(ctx.query, ctx.agencyId);
@@ -735,12 +740,12 @@ defineObject({
     user('cosigner_id', 'Co-signer'), datetime('cosigned_at', 'Co-signed date', { readOnly: true }), datetime('entered_late_at', 'Late entry date', { readOnly: true }),
     { key: 'amendments', label: 'Amendments', type: 'json', readOnly: true },
     ref('service_line_id', 'Charge', 'service_line', { readOnly: true }),
-    text('visit_id', 'Video visit', { readOnly: true }), { key: 'visit_facts', label: 'Video visit details', type: 'json', readOnly: true },
+    /* An ID in words: a shared appointment names its first member, and this note may be about another one of them. */ text('appointment_id', 'Appointment ID', { readOnly: true }), text('visit_id', 'Video visit', { readOnly: true }), { key: 'visit_facts', label: 'Video visit details', type: 'json', readOnly: true },
     // Clinical documentation workflow (modules/clinical/notes.ts).
     pick('encounter_status', 'Encounter status', 'encounter_status', { default: 'completed' }),
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
-    ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
+    ref('from_task_id', 'From task', 'task'), ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
     { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
     { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),
     text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
@@ -757,7 +762,7 @@ defineObject({
     multi('interventions', 'Interventions used', 'clinical_intervention'), multi('responses', 'Response', 'member_response_type'), ref('funding_source_id', 'Funding source', 'funding_source'),
     { key: 'billing_diagnosis_codes', label: 'Billing diagnosis codes', type: 'tags', readOnly: true }, { key: 'social_need_codes', label: 'Social need codes', type: 'tags', readOnly: true },
     datetime('coded_at', 'Coded on', { readOnly: true }), user('coded_by', 'Coded by', { readOnly: true }), datetime('units_confirmed_at', 'Units confirmed on', { readOnly: true }), user('units_confirmed_by', 'Units confirmed by', { readOnly: true }),
-    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }), pick('portal_withheld_reason', 'Not shared because', 'note_withhold_reason', { readOnly: true }),
+    datetime('frozen_at', 'Frozen on', { readOnly: true }), datetime('reopened_at', 'Reopened on', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Note', columns: 3, fields: ['number', 'member_id', 'episode_id', 'program_id', 'type', 'status', 'service_date', 'start_time', 'end_time', 'duration_minutes', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services'] },
@@ -826,7 +831,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', stageField: 'status', dateField: 'due_date', route: '/tasks',
+  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', numberPrefix: 'T', stageField: 'status', dateField: 'due_date', route: '/tasks',
   description: 'Tasks',
   nameField: 'subject',
   fields: [
@@ -838,7 +843,7 @@ defineObject({
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
-    num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }),
+    num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
@@ -874,7 +879,7 @@ defineObject({
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Say why the task is canceled.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;
-      if (!existing && next.source_key) plainWords('A task', next.subject as string, next.description as string);
+      if (!existing && next.source_key) { plainWords('A task', next.subject as string, next.description as string); for (const k of ['subject', 'description'] as const) if (typeof next[k] === 'string') next[k] = await inOwnWords(ctx.agencyId, next[k]); }
       // Every task says where it came from (TASK-004): a person, unless a workflow, rule or file set it.
       if (!existing && !next.source) next.source = 'person';
       await taskDefaults(ctx, next, existing);
@@ -890,6 +895,7 @@ defineObject({
       if (next.remind_at !== undefined && next.remind_at !== existing?.remind_at) next.reminded_at = null;
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
+      await checkTaskLinks(ctx, next, existing);
     },
   },
 });

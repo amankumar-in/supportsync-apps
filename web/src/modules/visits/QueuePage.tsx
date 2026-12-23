@@ -42,7 +42,7 @@ export function VisitQueuePage() {
     <Page>
       <Head title="Visits" tab={waiting ? `(${waiting}) Visits` : 'Visits'} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/dictations')}>Dictations</Button>}</>} />
       <Tabs activeKey={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} items={[
-        { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>To finish{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
+        { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>Incomplete{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
       ]} />
       {tab === 'today' ? <Today pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
       {link && <MyLink url={room.data?.url ?? ''} onClose={() => setLink(false)} onNew={() => void room.refetch()} />}
@@ -66,14 +66,14 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
   if (pending) return <Skeleton active />;
   return (
     <>
-      {others && <div className="vv-tools"><Choose label="Whose visits" options={[{ value: 'mine', label: 'Mine' }, { value: 'all', label: 'Everyone’s' }]} value={scope} onChange={setScope} /></div>}
-      <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'In the waiting room']} locale={{ emptyText: 'No visits today' }} columns={[
+      {others && <div className="vv-tools"><Choose label="Staff" options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All' }]} value={scope} onChange={setScope} /></div>}
+      <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'Wait time']} locale={{ emptyText: 'No visits today' }} columns={[
         { title: 'Member', key: 'member', render: (_, v) => <strong>{v.memberName ?? v.title}</strong> },
         { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },
         { title: 'Type', key: 'type', render: (_, v) => placeWord[v.place] },
         ...(scope === 'all' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, v: QueueVisit) => v.staffName ?? '' }] : []),
         { title: 'Status', key: 'status', render: (_, v) => stateOf(v, now) },
-        ...(waits ? [{ title: 'In the waiting room', key: 'waiting', render: (_: unknown, v: QueueVisit) => v.waiting.map((w) => w.name).join(', ') }] : []),
+        ...(waits ? [{ title: 'Wait time', key: 'waiting', render: (_: unknown, v: QueueVisit) => v.waiting.map((w) => w.name).join(', ') }] : []),
         { title: '', key: 'go', align: 'right', render: (_, v) => (v.outcome || v.window === 'expired' ? null : <Button type={v.waiting.length ? 'primary' : 'default'} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Set outcome' : v.status === 'open' ? 'Join visit' : v.window === 'early' ? 'Prepare' : 'Start visit'}</Button>) },
       ]} />
     </>
@@ -82,7 +82,7 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
 /** The person's own link: the same for every visit, until they replace it. */
 function MyLink({ url, onClose, onNew }: { url: string; onClose: () => void; onNew: () => void }) {
   const { message } = App.useApp(); const [renew, setRenew] = useState(false);
-  if (renew) return <Ask title="Replace my video link" ok="Replace link" danger onClose={onClose} onOk={async () => { await act('renew_my_video_room', {}); onNew(); void message.success('Link replaced'); }}><p>The old link stops working at once, also where you gave it to somebody.</p></Ask>;
+  if (renew) return <Ask title="Replace video link" ok="Replace link" danger onClose={onClose} onOk={async () => { await act('renew_my_video_room', {}); onNew(); void message.success('Link replaced'); }}><p>The old link stops working immediately, including where you already shared it.</p></Ask>;
   const copy = () => navigator.clipboard.writeText(url).then(() => message.success('Link copied'), () => message.error('The link could not be copied. Select it and copy it yourself.'));
-  return <Ask title="My video link" onClose={onClose} third={<Button onClick={() => setRenew(true)}>Replace link</Button>}><p>It leads each member to the visit they have with you at that time.</p><div className="vv-copy"><Input readOnly value={url} aria-label="My video link" onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => void copy()}>Copy</Button></div></Ask>;
+  return <Ask title="My video link" onClose={onClose} third={<Button onClick={() => setRenew(true)}>Replace link</Button>}><p>Members with a visit at that time join it with this link.</p><div className="vv-copy"><Input readOnly value={url} aria-label="My video link" onFocus={(e) => e.target.select()} /><Button icon={<Icon name="copy" />} onClick={() => void copy()}>Copy</Button></div></Ask>;
 }

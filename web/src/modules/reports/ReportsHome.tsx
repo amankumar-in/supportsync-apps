@@ -13,9 +13,9 @@ import { useReportsHome, type DashboardSummary, type ReportSummary } from './api
 import { FoldersDialog, LibraryDialog, NewBoardDialog, OutsideDialog, SettingsDialog, UsualDialog } from './HomeDialogs';
 import { pathOf, useShelf, type ShelfItem } from './shelf';
 
-type Item = ShelfItem & { description: string | null; object: string | null; folder: string | null; mine: boolean; opened: string | null; used: string | null; usual: number | null; owner: string | null; outside: boolean; roles: string[] };
-const fromReport = (r: ReportSummary, me: string, build: boolean): Item => ({ kind: r.kind, id: r.id, name: r.name, description: r.description, object: r.object, folder: r.folder_id, mine: r.owner_id === me, favorite: r.favorite, opened: r.opened_at, used: r.last_used_at, usual: r.usual, owner: r.owner_name, outside: r.outside_sharing, library: Boolean(r.library_key), archived: Boolean(r.archived_at), official: Boolean(r.official_at), shared: r.visibility === 'shared', canChange: build && (r.owner_id === me || r.visibility === 'shared'), roles: [] });
-const fromBoard = (d: DashboardSummary, me: string, build: boolean): Item => ({ kind: 'dashboard', id: d.id, name: d.name, description: d.description, object: null, folder: null, mine: d.owner_id === me, favorite: d.favorite, opened: d.opened_at, used: d.last_used_at, usual: null, owner: d.owner_name, outside: false, library: Boolean(d.library_key), archived: Boolean(d.archived_at), official: Boolean(d.official_at), shared: d.visibility === 'shared', canChange: build && (d.owner_id === me || d.visibility === 'shared'), isHome: d.is_home, roles: d.default_roles });
+type Item = ShelfItem & { description: string | null; object: string | null; folder: string | null; mine: boolean; opened: string | null; used: string | null; usual: number | null; owner: string | null; outside: boolean; roles: string[]; /** The report it is a view of. */ viewOf: string | null; also: string | null };
+const fromReport = (r: ReportSummary, me: string, build: boolean): Item => ({ kind: r.kind, id: r.id, name: r.view_of ? r.full_name : r.name, viewOf: r.view_of, also: r.also, filtersOnly: r.filters_only, description: r.description, object: r.object, folder: r.folder_id, mine: r.owner_id === me, favorite: r.favorite, opened: r.opened_at, used: r.last_used_at, usual: r.usual, owner: r.owner_name, outside: r.outside_sharing, library: Boolean(r.library_key), archived: Boolean(r.archived_at), official: Boolean(r.official_at), shared: r.visibility === 'shared', canChange: (build || r.filters_only) && (r.owner_id === me || (build && r.visibility === 'shared')), roles: [] });
+const fromBoard = (d: DashboardSummary, me: string, build: boolean): Item => ({ kind: 'dashboard', id: d.id, name: d.name, viewOf: null, also: null, description: d.description, object: null, folder: null, mine: d.owner_id === me, favorite: d.favorite, opened: d.opened_at, used: d.last_used_at, usual: null, owner: d.owner_name, outside: false, library: Boolean(d.library_key), archived: Boolean(d.archived_at), official: Boolean(d.official_at), shared: d.visibility === 'shared', canChange: build && (d.owner_id === me || d.visibility === 'shared'), isHome: d.is_home, roles: d.default_roles });
 
 const EMPTY: Record<string, string> = { reports: 'No reports', dashboards: 'No dashboards', packs: 'No report packs', archived: 'Nothing archived' };
 
@@ -31,7 +31,8 @@ export function ReportsHomePage() {
   const items = useMemo(() => [...(data?.reports ?? []).map((r) => fromReport(r, me, build)), ...(data?.dashboards ?? []).map((d) => fromBoard(d, me, build))], [data, me, build]);
   const live = items.filter((i) => !i.archived);
   const groups: Record<string, Item[]> = {
-    reports: live.filter((i) => i.kind === 'report'), dashboards: live.filter((i) => i.kind === 'dashboard'), packs: live.filter((i) => i.kind === 'pack'), archived: items.filter((i) => i.archived),
+    // A view is found on the page of its report and by searching, so the list stays short.
+    reports: live.filter((i) => i.kind === 'report' && !i.viewOf), dashboards: live.filter((i) => i.kind === 'dashboard'), packs: live.filter((i) => i.kind === 'pack'), archived: items.filter((i) => i.archived),
   };
   // What this person is likely to have come for: their favorites, what they opened last, and what people in their role usually read.
   const favorites = live.filter((i) => i.favorite); const recent = live.filter((i) => i.opened && !i.favorite).sort((a, b) => b.opened!.localeCompare(a.opened!)).slice(0, 5); const usual = live.filter((i) => i.usual !== null).sort((a, b) => a.usual! - b.usual!);
@@ -42,14 +43,15 @@ export function ReportsHomePage() {
 
   const folders = data.folders.map((f) => ({ value: f.id, label: `${f.name} (${groups.reports!.filter((i) => i.folder === f.id).length})`, name: f.name })); const unfiled = groups.reports!.filter((i) => !i.folder).length;
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean); const filed = tab === 'reports'; const you = tab === 'you';
-  const shown = (you ? live : groups[tab]!).filter((i) => (!filed || !folder || (folder === 'none' ? !i.folder : i.folder === folder)) && (!filed || !mine || i.mine) && words.every((w) => `${i.name} ${i.description ?? ''} ${getObject(i.object ?? '')?.plural ?? ''} ${data.folders.find((f) => f.id === i.folder)?.name ?? ''}`.toLowerCase().includes(w)));
+  const pool = you ? live : filed && (words.length > 0 || mine) ? live.filter((i) => i.kind === 'report') : groups[tab]!; const nameOf = new Map(items.map((i) => [i.id, i.name]));
+  const shown = pool.filter((i) => (!filed || !folder || (folder === 'none' ? !i.folder : i.folder === folder)) && (!filed || !mine || i.mine) && words.every((w) => `${i.name} ${i.also ?? ''} ${i.description ?? ''} ${getObject(i.object ?? '')?.plural ?? ''} ${data.folders.find((f) => f.id === i.folder)?.name ?? ''}`.toLowerCase().includes(w)));
   const mixed = you || tab === 'archived'; const roleName = (key: string) => data.roles.find((r) => r.key === key)?.name ?? key;
   const kindName = (i: Item) => (i.kind === 'dashboard' ? 'Dashboard' : i.kind === 'pack' ? 'Report pack' : 'Report');
   const status = (i: Item) => (i.official ? <Status tone="good">Official</Status> : i.outside ? <Status tone="warn">For outside readers</Status> : !i.shared ? <Status tone="none">Private</Status> : null);
   const own = (i: Item) => [
-    ...(i.kind === 'report' && i.canChange ? [{ key: 'edit', label: 'Edit', onClick: () => navigate(`/reports/${i.id}/edit`) }] : []),
-    ...(i.kind === 'report' && data.can.customize && i.shared ? [{ key: 'usual', label: 'Usual for roles', onClick: () => setUsual(data.reports.find((r) => r.id === i.id) ?? null) }] : []),
-    ...(i.kind !== 'dashboard' && i.canChange && data.folders.length ? [{ key: 'move', label: 'Move to folder', children: [...data.folders.map((f) => ({ id: f.id as string | null, name: f.name })), { id: null, name: 'No folder' }].filter((f) => f.id !== i.folder).map((f) => ({ key: `move:${f.id}`, label: f.name, onClick: () => void shelf.run(() => api(`/api/reports/${i.id}`, { method: 'PATCH', json: { folderId: f.id } }), 'Report moved') })) }] : []),
+    ...(i.kind === 'report' && i.canChange && !i.filtersOnly ? [{ key: 'edit', label: 'Edit', onClick: () => navigate(`/reports/${i.id}/edit`) }] : []),
+    ...(i.kind === 'report' && data.can.customize && i.shared && !i.filtersOnly ? [{ key: 'usual', label: 'Usual for roles', onClick: () => setUsual(data.reports.find((r) => r.id === i.id) ?? null) }] : []),
+    ...(i.kind !== 'dashboard' && i.canChange && !i.viewOf && data.folders.length ? [{ key: 'move', label: 'Move to folder', children: [...data.folders.map((f) => ({ id: f.id as string | null, name: f.name })), { id: null, name: 'No folder' }].filter((f) => f.id !== i.folder).map((f) => ({ key: `move:${f.id}`, label: f.name, onClick: () => void shelf.run(() => api(`/api/reports/${i.id}`, { method: 'PATCH', json: { folderId: f.id } }), 'Report moved') })) }] : []),
   ];
 
   return (
@@ -86,7 +88,7 @@ export function ReportsHomePage() {
       </> : <DataTable<Item> key={tab} opens={{ to: pathOf }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page of' : 'Folder', 'Last used']}
         locale={{ emptyText: words.length || folder || mine ? 'No results' : EMPTY[tab] }}
         columns={[
-          { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, i) => <div className="rp-name"><Link to={pathOf(i)} className="ss-row-link">{i.name}</Link>{status(i)}{i.description && <small>{i.description}</small>}</div> },
+          { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, i) => <div className="rp-name"><Link to={pathOf(i)} className="ss-row-link">{i.name}</Link>{status(i)}{i.viewOf && !i.filtersOnly ? <small>View of {nameOf.get(i.viewOf)}</small> : i.description && <small>{i.description}</small>}</div> },
           ...(mixed ? [{ title: 'Type', key: 'kind', width: 130, render: (_: unknown, i: Item) => kindName(i) }] : []),
           ...(filed || mixed ? [{ title: 'Folder', key: 'folder', width: 180, render: (_: unknown, i: Item) => data.folders.find((f) => f.id === i.folder)?.name ?? '' }] : []),
           ...(filed ? [{ title: 'Records', key: 'object', width: 170, render: (_: unknown, i: Item) => getObject(i.object ?? '')?.plural ?? (i.object === 'audit_entry' ? 'Audit log' : '') }] : []),

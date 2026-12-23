@@ -12,6 +12,7 @@ export const specialPermissions = [
   { key: 'plan_form.attest', group: 'Documents', label: 'Tick and attest populations of focus and exclusions (referrals and plan forms)' },
   { key: 'plan_form.finalize', group: 'Documents', label: 'Finalize plan forms and record what was sent to the plan' },
   { key: 'data.export', group: 'Data', label: 'Export lists and reports' },
+  { key: 'lead.export_health', group: 'Data', label: 'Export leads with health information' },
   { key: 'data.import', group: 'Data', label: 'Import records from files' },
   { key: 'data.bulk_edit', group: 'Data', label: 'Change many records at once' },
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },

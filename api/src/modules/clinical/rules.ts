@@ -1,6 +1,7 @@
 // Clinical rules as plain functions, so they can be tested without a database: note signing,
 // locking, late entry and co-signature; consent expiry, revocation and the may-share check;
 // closed-loop referral statuses; care plan comparison; small health calculations.
+import { OWN_SUD_CONSENT, rules as minorRules, SUD_HOLD_WORDS, underOwnAge, type SudHold } from '../documents/minor-rules.js';
 import { createHash } from 'node:crypto';
 
 // ---------------------------------------------------------------------------------------------
@@ -57,6 +58,10 @@ export interface ClinicalSettings {
   referralStaleDays: number;
   /** Default days until the first follow-up on a referral out. */
   referralFollowUpDays: number;
+  /** The parts of the health record each program uses, by program. A program without a line uses all of them (CLIN-212). */
+  healthSections: Record<string, string[]>;
+  /** The agency's own normal ranges. Null: the shipped list with its sources (vital-ranges.ts). */
+  vitalRanges: unknown[] | null;
   /** The plan has designated the agency in writing to use the DHCS screening tools for real referrals. */
   screeningDesignated: boolean;
   crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
@@ -69,7 +74,7 @@ export type PlanLevel = 'need' | 'goal' | 'objective' | 'action';
 export const defaultClinicalSettings: ClinicalSettings = {
   noteLateEntryHours: 24, noteSignDueHours: 72, cosignDays: null, signWithoutPlan: 'warn', cosignRoles: ['trainee'], cosignNoteTypes: [],
   copyForwardFields: ['type', 'contact_method', 'place_of_service', 'site_id', 'participants', 'core_services', 'plan', 'service_code', 'modifiers', 'diagnosis_code', 'template_form_id'],
-  noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
+  healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [],
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
   housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
@@ -83,6 +88,8 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   cosignDays: { label: 'Days a note may wait for a co-signature', confirmed: false, source: 'Agency policy. No standard was found.' },
   noteSignDueHours: { label: 'Hours after a service by which the note should be signed', confirmed: false, source: 'Agency policy. Not confirmed.' },
   noteFreezeDays: { label: 'Days after a service before an unsigned note is frozen', confirmed: false, source: 'Agency policy. Not confirmed. Freezing is never a signature.' },
+  healthSections: { label: 'Parts of the health record by program', confirmed: false, source: 'Agency policy.' },
+  vitalRanges: { label: 'Normal ranges of vital signs', confirmed: false, source: 'MedlinePlus (adults) and PALS 2015 (children to 15 years). A clinician of the agency confirms them.' },
   templatesNeedApproval: { label: 'Note templates need an administrator’s approval before staff use them', confirmed: false, source: 'Agency policy.' },
   requireNoteTimes: { label: 'Start and end time are required to sign', confirmed: false, source: 'Research default for units of time. Not confirmed with the plan.' },
   logNoteTimes: { label: 'Start and end time are logged', confirmed: false, source: 'Agency policy.' },
@@ -342,6 +349,7 @@ export interface ConsentFacts {
   revocation_signed_on?: string | null; revocation_received_on?: string | null;
   superseded_on?: string | null; ended_on?: string | null; ended_reason?: string | null;
   recipient_name?: string | null; recipient_organization_id?: string | null; categories?: string[] | null;
+  /** Why its permission for substance use information is not in force (minor-rules.ts). */ sud_hold?: SudHold | null;
 }
 
 /**
@@ -351,8 +359,8 @@ export interface ConsentFacts {
 export function consentExpiry(input: { type: string; signed_on: string; date_of_birth?: string | null; guardianship_changed_on?: string | null; expires_on?: string | null }): string | null {
   if (!isAscmi(input.type)) return input.expires_on ?? null;
   let expiry = addYears(input.signed_on, 1);
-  if (input.date_of_birth && ageOn(input.date_of_birth, input.signed_on) < 18) {
-    const eighteenth = addYears(input.date_of_birth, 18);
+  if (input.date_of_birth && ageOn(input.date_of_birth, input.signed_on) < minorRules.adultAge) {
+    const eighteenth = addYears(input.date_of_birth, minorRules.adultAge);
     if (eighteenth < expiry) expiry = eighteenth;
   }
   if (input.guardianship_changed_on && input.guardianship_changed_on >= input.signed_on && input.guardianship_changed_on < expiry) expiry = input.guardianship_changed_on;
@@ -383,6 +391,7 @@ export const consentInEffect = (consent: ConsentFacts, on: string) => ['active',
 export interface AscmiInput {
   type: string; choices: Record<string, string>; contact_choice: string; contact_phone?: string | null;
   signers: string[]; determined_by?: string | null; method: string; signed_on: string; date_of_birth?: string | null;
+  /** A child under the age of own consent gets substance use treatment (staff’s answer). */ sud_treatment?: boolean | null; minor_consent?: boolean;
   legal_rep_authority?: boolean; criteria?: { managed_care?: unknown; bh_services?: unknown; ji_prerelease?: unknown };
 }
 /** Checks an ASCMI record against the form's own rules. Returns plain-language problems; empty means it can be saved. */
@@ -409,8 +418,12 @@ export function ascmiProblems(input: AscmiInput, /** Whether the member's health
   if (!isDay(input.signed_on)) problems.push('Enter the date signed.');
   if (input.date_of_birth && isDay(input.signed_on)) {
     const age = ageOn(input.date_of_birth, input.signed_on);
-    if (age >= 18 && !signers.includes('member') && !input.legal_rep_authority) problems.push('An adult signs for themself unless a legal representative’s authority is on file.');
-    if (age < 12 && input.choices?.SUD_PART2 === 'Yes' && !(signers.includes('member') && signers.includes('representative'))) problems.push('For a child under 12, permission to share Part 2 substance use information needs both the child and the parent or guardian to sign.');
+    if (age >= minorRules.adultAge && !signers.includes('member') && !input.legal_rep_authority) problems.push('An adult signs for themself unless a legal representative’s authority is on file.');
+    // A young child signs only beside the parent, and only when in substance use treatment (minor-rules.ts).
+    if (underOwnAge(age) && !input.minor_consent) {
+      if (!signers.includes('representative')) problems.push('The parent or guardian signs for a child this young.');
+      else if (input.sud_treatment === false && signers.includes('member')) problems.push('A child this young does not sign. The parent or guardian signs.');
+    }
   }
   if (!['written', 'electronic', 'verbal'].includes(input.method)) problems.push('Choose how the form was signed.');
   if (input.method === 'verbal') {
@@ -447,9 +460,10 @@ export function mayShare(consents: ConsentFacts[], request: {
   const no = (reason: string, next: ShareDecision['next'] = 'offer_consent'): ShareDecision => ({ allowed: false, reason, basis: 'none', consent_id: null, next });
 
   // A release of information signed for this recipient and this kind of information.
-  const release = consents.find((c) => c.type === 'release_of_information' && consentInEffect(c, on) && (c.categories ?? []).includes(category)
+  const release = consents.find((c) => c.type === 'release_of_information' && consentInEffect(c, on) && (c.categories ?? []).includes(category) && !(category === 'sud_part2' && c.sud_hold)
     && ((c.recipient_organization_id && c.recipient_organization_id === request.recipient_organization_id)
       || (c.recipient_name && request.recipient_name && c.recipient_name.trim().toLowerCase() === request.recipient_name.trim().toLowerCase())));
+  const heldBack = category === 'sud_part2' ? consents.find((c) => c.type === 'release_of_information' && c.sud_hold && consentInEffect(c, on) && (c.categories ?? []).includes(category)) : undefined;
   if (release) return { allowed: true, reason: 'A signed release of information covers this recipient and this kind of information.', basis: 'release_of_information', consent_id: release.id ?? null, next: null };
 
   if (category === 'minor_consent_service') return no('This is a record of a service the minor consented to on their own. It is shared only with the minor’s own signed release. Ask the privacy officer.', 'privacy_review');
@@ -465,7 +479,16 @@ export function mayShare(consents: ConsentFacts[], request: {
   }
 
   const ascmi = consents.filter((c) => isAscmi(c.type) && c.signed_on && c.signed_on <= on && !c.declined).sort((a, b) => (a.signed_on! < b.signed_on! ? 1 : -1))[0];
-  if (!ascmi) return no('No signed consent (ASCMI form) is on file.');
+  // Substance use information of a member who permits it on a paper of their own: that paper decides, unless a later form that
+  // counts for it (signed as an adult) has replaced it. The parent's form decides the rest (minor-rules.ts).
+  const own = category === 'sud_part2' ? consents.filter((c) => c.type === OWN_SUD_CONSENT && c.signed_on && c.signed_on <= on && !c.declined).sort((a, b) => (a.signed_on! < b.signed_on! ? 1 : -1))[0] : undefined;
+  if (own && (!ascmi || ascmi.sud_hold || own.signed_on! >= ascmi.signed_on!)) {
+    if (!consentInEffect(own, on)) return no(consentStatus(own, on, 0) === 'revoked' ? 'The member took back their own permission.' : 'The member’s own permission is no longer in effect. A new one is needed.');
+    if (own.choices?.SUD_PART2 !== 'Yes') return no('The member answered “No / Does not apply to me” for this kind of information.');
+    if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
+    return { allowed: true, reason: `The member gave their own permission, signed ${own.signed_on}.`, basis: 'ascmi_permission', consent_id: own.id ?? null, next: null };
+  }
+  if (!ascmi) return no(heldBack ? SUD_HOLD_WORDS[heldBack.sud_hold!] : 'No signed consent (ASCMI form) is on file.', heldBack ? 'privacy_review' : 'offer_consent');
   const status = consentStatus(ascmi, on, 0);
   if (status === 'superseded') return no('The consent on file was replaced. Check the newer form.');
   if (status === 'revoked') return no(`The member took back consent. It stopped applying on ${revocationEffective(ascmi.revocation_signed_on, ascmi.revocation_received_on)}.`);
@@ -482,6 +505,7 @@ export function mayShare(consents: ConsentFacts[], request: {
   if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
   const answer = ascmi.choices?.[permission];
   if (answer !== 'Yes') return no(answer ? 'The member answered “No / Does not apply to me” for this kind of information.' : 'The form on file has no answer for this kind of information.');
+  if (permission === 'SUD_PART2' && ascmi.sud_hold) return no(SUD_HOLD_WORDS[ascmi.sud_hold], 'privacy_review');
   return { allowed: true, reason: `The member gave permission on the ${ascmiForms[type].number} form signed ${ascmi.signed_on}.`, basis: 'ascmi_permission', consent_id: ascmi.id ?? null, next: null };
 }
 

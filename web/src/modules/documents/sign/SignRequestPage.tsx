@@ -1,11 +1,11 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, Tooltip, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
+import { formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { UserInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
@@ -64,6 +64,7 @@ type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'explain' | 'ver
 
 function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail; onChanged: () => void; onCorrectFields: () => void }) {
   const { request, signers } = detail;
+  const treatment = (request as { child_treatment?: { answer: boolean; from: string; name: string } | null }).child_treatment;
   const { can, option, personName, meta } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -152,7 +153,8 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],
             ['Signing order', request.order_mode === 'parallel' ? 'All at once' : 'In order'],
             checked.length > 0 && ['Identity check', checked.map((v) => option('signer_identity_check', v)?.label ?? 'Password').join(', ')],
-            detail.authority && ['Who may sign', <Tooltip key="who" title={detail.authority.why}><span tabIndex={0}>{detail.authority.short}</span></Tooltip>],
+            treatment && ['Substance use treatment', `${treatment.answer ? 'Yes' : 'No'}, ${treatment.from === 'records' ? 'from the records' : `answered by ${treatment.name}`}`],
+            detail.basis.length > 0 && ['Consent basis', <>{detail.basis.map((x) => <div key={x.signer_id}>{detail.basis.length > 1 ? `${x.name}: ` : ''}{x.words}{x.signed ? '' : ' (not signed yet)'}</div>)}</>],
           ]} />
         </Side>
       )}>
@@ -165,7 +167,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className={`ss-sig-dot ss-sig-c${index % 6}`} aria-hidden />
                   <span className="sg-name">
                     <b>{s.name}</b>
-                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, s.phone].filter(Boolean).join(' · ')}</small>
+                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, formatPhone(s.phone)].filter(Boolean).join(' · ')}</small>
                     {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
                     {!s.signed_at && !s.viewed_at && s.last_notified_at && <small>Sent {formatDateTime(s.last_notified_at)}</small>}

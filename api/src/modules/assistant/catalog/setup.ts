@@ -1,7 +1,8 @@
 // Assistant catalog: agency setup routes (/api/setup).
 import { route, skip } from '../catalog.js';
 
-route('PATCH /api/setup/agency', 'update_agency_details', 'Change agency details', 'final', 'Changes the agency\'s name, NPI, tax ID, time zone, address, phone, branding or settings. Needs the permission to set up the agency.', { fields: { npi: '10 digits', taxId: '9 digits', settings: 'agency settings keys to replace' } });
+route('PATCH /api/setup/agency', 'update_agency_settings', 'Change agency settings', 'final', 'Changes settings of the agency that have no page of their own, such as eligibility. The name, numbers, addresses and logo are changed with save_agency_profile.', { fields: { settings: 'agency settings keys to replace' } });
+skip('a file the person picks on the screen', 'POST /api/setup/agency/logo');
 route('DELETE /api/setup/invitations/:id', 'cancel_staff_invitation', 'Cancel a staff invitation', 'final', 'Cancels an invitation so the person can no longer join with it. id: the invitation.');
 route('PATCH /api/setup/users/:id', 'update_staff_access', 'Change a staff member\'s access', 'final', 'Changes a person\'s role, team, supervisor, email, credentials or whether they are active; deactivating signs them out. id: the staff membership.', { fields: { roleId: 'id of the role', teamId: 'id of the team', supervisorUserId: 'user id of the supervisor', status: 'active or deactivated', npi: '10 digits' } });
 route('GET /api/setup/roles', 'list_roles', 'List staff roles', 'read', 'Lists roles; people who manage users or roles also see their permissions.');

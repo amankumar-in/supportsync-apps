@@ -8,18 +8,19 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, ifMissing, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { fieldError } from '../../platform/actions.js';
+import { fieldError, runAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerNotificationEvent } from '../messaging/notify.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import { readerOf } from '../ai/generate.js';
 import { memberFor } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import type { FormDefinition } from '../clinical/forms-eval.js';
 import { createTask } from '../clinical/common.js';
 import { publishedForm } from '../clinical/forms.js';
 import { createNote, noteTemplatesFor, saveDraft } from '../clinical/notes.js';
-import { askerOf, capturesOf, openJson, sealJson, sessionGate, sessionOf, type Stop } from './capture.js';
+import { askerOf, byHand, capturesOf, openJson, sealJson, sessionGate, sessionOf, type Stop } from './capture.js';
 import { startVisitNote, visitFacts } from './care.js';
 import { linesOf, wordsOf } from './recordings.js';
 import { editClass, habitWords, learn, passagesFrom, render, SCRIBE_VERSION, sectionsOf, SPOKEN_FIELDS, writeDraft, type Ask, type Content, type Habits, type Look, type Passage, type Section, type SpokenField } from './scribe-write.js';
@@ -104,6 +105,7 @@ async function finish(reader: Ctx, c: Content, memberId: string | null): Promise
 }
 
 async function compose(ctx: Ctx, d: DraftRow, visit: VisitRow | null, words: { passages: Passage[]; simulated: boolean }, only?: { section: string; member: string | null; look: Look }): Promise<Content> {
+  if (leftover(ctx, words.simulated)) throw conflict(TEST_TEXT);
   const reader = readerOf(ctx); const s = visitSettings(ctx.agency).scribe; const { def } = await definitionOf(ctx, d.template_form_id, d.template_version); const look = only?.look ?? lookFor(ctx, d.options); const leave = s.leaveOut[d.template_form_id ?? 'none'] ?? [];
   const members = visit ? (await sessionOf(visit)).members.map((m) => m.id) : d.member_id ? [d.member_id] : []; const stage = async (x: string) => { if (!only) await query(`update visit_scribe set stage = $2 where id = $1`, [d.id, x]); };
   const facts = visit ? await visitFacts(ctx, visit) : null; const session = facts ? { session: { date: facts.service_date, kind: { video: 'video visit', phone: 'phone call', in_person: 'in person' }[facts.place as 'video'], minutes: facts.minutes, people: facts.attendees.map((a) => `${a.name} (${a.role})`) } } : { dictated_on: dayIn(ctx.agency.timezone, d.created_at) };
@@ -150,11 +152,13 @@ async function begin(ctx: Ctx, i: { visit: VisitRow | null; dictation: string | 
 }
 
 export const openFor = async (ctx: Ctx, visit: VisitRow): Promise<Stop[]> => (await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id))).notes;
+/** Who staff already matched with a member in the visit (group.ts), so that nobody is asked twice who was speaking. */
+const matched = async (visitId: string): Promise<Record<string, string>> => Object.fromEntries((await query<{ seat_name: string; member_id: string }>(`select seat_name, member_id::text from visit_member_check where visit_id = $1 and seat_name is not null`, [visitId])).map((x) => [x.seat_name, x.member_id]));
 /** Starts a draft for a session that was recorded, or writes it anew with another template or look. */
 export async function makeDraft(ctx: Ctx, visitId: string, i: { template_form_id?: string | null; speakers?: Record<string, string> } & Partial<Look> = {}) {
   const { visit } = await hostVisit(ctx, visitId); if (!ctx.can('note.create')) throw forbidden('Your role does not allow you to write notes.');
-  const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(`${stop.text} Write the note by hand.`);
-  const members = (await sessionOf(visit)).members; const speakers = i.speakers ?? {};
+  const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(byHand(stop.text));
+  const members = (await sessionOf(visit)).members; const speakers = { ...(await matched(visit.id)), ...i.speakers };
   if (members.length > 1) { const heard = [...new Set((await passagesOf(visit)).passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))]; const open = heard.filter((h) => !speakers[h]); if (open.length) throw fieldError('speakers', `Say who these people are: ${open.join(', ')}.`); if (Object.values(speakers).some((m) => !members.some((x) => x.id === m))) throw fieldError('speakers', 'Select a member of this session.'); }
   const d = await begin(ctx, { visit, dictation: null, member: visit.member_id, template: await templateFor(ctx, visit, i.template_form_id), options: { length: i.length, style: i.style, person: i.person, speakers }, words: () => passagesOf(visit) });
   await Promise.race([running.get(d.id), new Promise((r) => setTimeout(r, 1200))]); return draftView(ctx, visitId);
@@ -180,11 +184,14 @@ const keep = async (d: DraftRow, c: Content) => query(`update visit_scribe set s
 /** Only its writer sees a draft. Nobody else learns that one exists. */
 export async function draftOf(ctx: Ctx, id: string, open = true): Promise<DraftRow> {
   const [d] = await query<DraftRow>(`select * from visit_scribe where id = $1 and agency_id = $2 and owner_id = $3`, [id, ctx.agency.id, ctx.user.id]); if (!d) throw notFound('Draft'); if (d.member_id) await getRecord(ctx, 'member', d.member_id, { audit: false });
-  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft was deleted because nobody approved it in time.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); return d;
+  if (open && d.status !== 'ready') throw conflict({ approved: 'This draft was already approved.', rejected: 'This draft was already set aside.', expired: 'This draft expired and was deleted.', replaced: 'A newer draft took its place.', making: 'The draft is still being written.', failed: d.problem ?? 'The draft could not be made.', ready: '' }[d.status]); if (open && leftover(ctx, (await contentOf(d))?.simulated)) throw conflict(TEST_TEXT); return d;
 }
 const banner = (d: DraftRow, c: Content | null) => (d.status !== 'ready' ? null : c?.simulated ? 'AI draft, not reviewed. Made from simulated text, not from the recording.' : 'AI draft, not reviewed');
-export async function shownDraft(ctx: Ctx, d: DraftRow) {
-  const c = await contentOf(d); const all = c ? [...c.sections, ...c.people.flatMap((p) => p.sections)] : []; const [t] = d.template_form_id ? await query<{ name: string }>(`select name from o_form_definition where id = $1 and agency_id = $2`, [d.template_form_id, ctx.agency.id]) : [];
+/** Text of the simulator is for practice agencies only. What is left of it once an agency has real members is no draft. */
+const TEST_TEXT = 'This draft came from test text, not from a session. Write the note yourself.';
+const leftover = (ctx: Ctx, simulated: boolean | undefined) => simulated === true && !isFictionalOnly(ctx.agency);
+export async function shownDraft(ctx: Ctx, row: DraftRow) {
+  const kept = await contentOf(row); const gone = leftover(ctx, kept?.simulated) && row.status === 'ready'; const c = gone ? null : kept; const d = gone ? { ...row, status: 'failed' as DraftRow['status'], problem: TEST_TEXT } : row; const all = c ? [...c.sections, ...c.people.flatMap((p) => p.sections)] : []; const [t] = d.template_form_id ? await query<{ name: string }>(`select name from o_form_definition where id = $1 and agency_id = $2`, [d.template_form_id, ctx.agency.id]) : [];
   return {
     id: d.id, kind: d.kind, status: d.status, stage: d.stage, problem: d.problem, started_at: d.created_at, made_at: d.made_at, expires_at: d.status === 'ready' ? d.expires_at : null, member_id: d.member_id, template: d.template_form_id ? { id: d.template_form_id, name: t?.name ?? 'Note template' } : null, look: lookFor(ctx, d.options), banner: banner(d, c), content: c,
     /** Read first: what the AI was not sure of. */ check: all.flatMap((s) => s.items.filter((i) => i.flag && s.text.includes(i.text)).map((i) => ({ section: s.key, label: s.label, text: i.text, why: i.flag, from: i.from }))),
@@ -196,8 +203,9 @@ export async function shownDraft(ctx: Ctx, d: DraftRow) {
 export async function draftView(ctx: Ctx, visitId: string) {
   const { visit } = await staffVisit(ctx, visitId); const stops = ctx.can('note.create') ? await openFor(ctx, visit) : [{ key: 'role', text: 'Your role does not allow you to write notes.' } as Stop]; const s = visitSettings(ctx.agency).scribe;
   const [d] = await query<DraftRow>(`select * from visit_scribe where visit_id = $1 and agency_id = $2 and owner_id = $3 and kind = 'note' and status <> 'replaced' order by created_at desc limit 1`, [visit.id, ctx.agency.id, ctx.user.id]); const [sum] = await query<DraftRow>(`select * from visit_scribe where visit_id = $1 and agency_id = $2 and owner_id = $3 and kind = 'summary' and status <> 'replaced' order by created_at desc limit 1`, [visit.id, ctx.agency.id, ctx.user.id]);
-  const mine = d ? await shownDraft(ctx, d) : null; const sess = await sessionOf(visit); const group = sess.members.length > 1; const { passages } = !d && group ? await passagesOf(visit) : { passages: [] as Passage[] };
-  return { visit_id: visit.id, stops, can_make: !stops.length && visit.status === 'ended', draft: mine, summary: sum ? await shownDraft(ctx, sum) : null, templates: await draftTemplates(ctx), look: lookFor(ctx, {}), wishes: wishesOf(ctx), reasons: s.reasons, member_summary: s.memberSummary, group, speakers: [...new Set(passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))],
+  const mine = d ? await shownDraft(ctx, d) : null; const sess = await sessionOf(visit); const group = sess.members.length > 1; const { passages } = !d ? await passagesOf(visit) : { passages: [] as Passage[] }; const known = group ? await matched(visit.id) : {};
+  if (!d && !stops.length && !passages.length && !(await query(`select 1 from visit_recording where visit_id = $1 and deleted_at is null limit 1`, [visit.id])).length) stops.push({ key: 'nothing', text: 'This visit was not recorded.' });
+  return { visit_id: visit.id, stops, can_make: !stops.length && visit.status === 'ended', draft: mine, summary: sum ? await shownDraft(ctx, sum) : null, templates: await draftTemplates(ctx), look: lookFor(ctx, {}), wishes: wishesOf(ctx), reasons: s.reasons, member_summary: s.memberSummary, group, speakers: [...new Set(passages.filter((p) => !['host', 'staff'].includes(p.role ?? '')).map((p) => p.speaker))].filter((x) => !known[x]),
     members: group ? await query(`select id::text, trim(coalesce(preferred_name, first_name) || ' ' || last_name) as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, sess.members.map((m) => m.id)]) : [] };
 }
 
@@ -226,7 +234,8 @@ export async function approveDraft(ctx: Ctx, id: string, i: { goals?: string[] }
   const all = [...c.sections, ...c.people.flatMap((p) => p.sections)]; if (!all.some((s) => s.text.trim())) throw badRequest('The draft is empty. Write the note by hand.');
   const before = all.map((s) => s.original).join('\n'); const after = all.map((s) => s.text).join('\n'); const edit = editClass(before, after); const origin = { draft_id: d.id, model: d.model, config: d.config, made_at: d.made_at, approved_at: now().toISOString(), approved_by: ctx.user.name, edits: edit.kind, simulated: c.simulated };
   let noteId: string | null = null; let groupId: string | null = null;
-  if (c.people.length) groupId = await intoGroup(ctx, d, c, visit!);
+  if (c.people.length && (await isGroup(ctx, visit!))) groupId = await intoGroup(ctx, d, c, visit!);
+  else if (c.people.length) noteId = await intoNotes(ctx, d, c, visit!, origin);
   else {
     if (!d.member_id) throw badRequest('Choose the member first.');
     noteId = visit ? (await startVisitNote(ctx, visit.id)).id : (await createNote(ctx, { member_id: d.member_id, type: d.note_type ?? 'care_coordination', service_date: dayIn(ctx.agency.timezone, d.created_at) })).note.id;
@@ -241,11 +250,25 @@ export async function approveDraft(ctx: Ctx, id: string, i: { goals?: string[] }
   if (wishesOf(ctx).learn) await keepWishes(ctx, { habits: learn(wishesOf(ctx).habits, all.filter((s) => !s.own).map((s) => s.text).join('\n')) }); const [n] = noteId ? await query<{ number: string }>(`select number from o_note where id = $1`, [noteId]) : [];
   return { note_id: noteId, note_number: n?.number ?? null, group_session_id: groupId, edits: edit.kind };
 }
-/** A group goes to the group session: the shared part once, each person's part on their own line. Their notes are made there. */
+const isGroup = async (ctx: Ctx, visit: VisitRow): Promise<boolean> => (await query<{ is_group: boolean | null }>(`select is_group from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]))[0]?.is_group === true;
+/** An appointment with several members that is not a group: a note for each of them, with the shared part and only their own part. The first is the appointment's own note. */
+async function intoNotes(ctx: Ctx, d: DraftRow, c: Content, visit: VisitRow, origin: Record<string, unknown>): Promise<string> {
+  const first = (await startVisitNote(ctx, visit.id)).id; const main = await getRecord(ctx, 'note', first); if (main.status !== 'draft') throw conflict('The note is already signed. Add an amendment in the note instead.'); if (main.author_id !== ctx.user.id) throw forbidden('Only the person who writes the note can put a draft in it.');
+  for (const p of c.people) {
+    const [had] = p.member_id === main.member_id ? [{ id: first }] : await query<{ id: string }>(`select id::text from o_note where agency_id = $1 and visit_id = $2 and member_id = $3 and author_id = $4 and status = 'draft' and deleted_at is null limit 1`, [ctx.agency.id, visit.id, p.member_id, ctx.user.id]);
+    const id = had?.id ?? (await createNote(ctx, { member_id: p.member_id, type: main.type, service_date: main.service_date, contact_method: main.contact_method, place_of_service: main.place_of_service })).note.id; const note = await getRecord(ctx, 'note', id); if (!had) await updateRecord(ctx, 'note', id, { visit_id: visit.id }, { system: true, reason: 'Started from the session' });
+    const texts = new Map<string, string>(); for (const s of [...c.sections, ...p.sections]) if (s.text.trim()) texts.set(s.key, joined(texts.get(s.key), s.text.trim())); const answers = (note.content ?? {}) as Record<string, unknown>;
+    await saveDraft(ctx, id, d.template_form_id ? { template_form_id: d.template_form_id, content: { ...answers, ...Object.fromEntries([...texts].map(([k, t]) => [k, joined(answers[k], t)])) } } : Object.fromEntries([...texts].map(([k, t]) => [k, joined(note[k], t)])), { keepVersion: true }); await updateRecord(ctx, 'note', id, { ai_origin: origin }, { system: true, reason: 'Draft approved' });
+  }
+  return first;
+}
+/** A group goes to its group notes (clinical/group-notes.ts): the shared part once, each person's part on their own line. What somebody wrote there already stays above it. */
 async function intoGroup(ctx: Ctx, d: DraftRow, c: Content, visit: VisitRow): Promise<string> {
-  const f = await visitFacts(ctx, visit); const fill = (s: Section[]) => (d.template_form_id ? Object.fromEntries(s.filter((x) => x.text.trim()).map((x) => [x.key, x.text.trim()])) : null); const text = (s: Section[]) => s.filter((x) => x.text.trim()).map((x) => x.text.trim()).join('\n\n') || null; const [e] = await query<{ title: string; program_id: string | null }>(`select title, program_id from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]);
-  const row = await createRecord(ctx, 'group_session', { title: e?.title || 'Group session', program_id: e?.program_id ?? null, session_date: f.service_date, start_time: f.start_time, end_time: f.end_time, duration_minutes: f.minutes || null, contact_method: visit.place === 'in_person' ? 'in_person' : visit.place === 'phone' ? 'phone' : 'video', template_form_id: d.template_form_id, shared_narrative: text(c.sections), shared_content: fill(c.sections),
-    attendees: c.people.map((p) => ({ member_id: p.member_id, attendance: 'attended', minutes: f.minutes || null, individual_narrative: text(p.sections), individual_content: fill(p.sections) })) }); return row.id;
+  const { startGroupNote } = await import('./group.js'); const { id } = await startGroupNote(ctx, visit.id); const there = (await runAction(ctx, 'get_group_notes', { id })) as { shared: { narrative: string | null; content: Record<string, unknown> }; template_form_id: string | null; people: Array<{ member_id: string; narrative: string | null; content: Record<string, unknown> | null }> };
+  const form = d.template_form_id; if (form && there.template_form_id && there.template_form_id !== form && Object.values(there.shared.content).some((v) => v !== null && v !== '')) throw conflict('The group note was started with another template. Write the draft again with that one.');
+  const texts = (s: Section[]) => s.filter((x) => x.text.trim()); const fill = (s: Section[], was: Record<string, unknown>) => ({ ...was, ...Object.fromEntries(texts(s).map((x) => [x.key, joined(was[x.key], x.text.trim())])) }); const text = (s: Section[], was: string | null) => { const t = texts(s).map((x) => x.text.trim()).join('\n\n'); return t ? joined(was, t) : was; };
+  await runAction(ctx, 'save_group_notes', { id, ...(form ? { template_form_id: form, content: fill(c.sections, there.shared.content) } : { narrative: text(c.sections, there.shared.narrative) }), people: c.people.map((p) => { const was = there.people.find((x) => x.member_id === p.member_id); return { member_id: p.member_id, ...(form ? { content: fill(p.sections, was?.content ?? {}) } : { narrative: text(p.sections, was?.narrative ?? null) }) }; }) });
+  return id;
 }
 export async function rejectDraft(ctx: Ctx, id: string) { const d = await draftOf(ctx, id); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2, decided_by = $3, decided_by_name = $4 where id = $1 and status = 'ready'`, [d.id, now(), ctx.user.id, ctx.user.name]); await trail(ctx, d, 'draft_rejected', 'Set an AI note draft aside'); return { ok: true }; }
 export async function rateDraft(ctx: Ctx, id: string, i: { good: boolean; reasons?: string[]; text?: string | null }) {

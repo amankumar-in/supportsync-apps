@@ -25,7 +25,7 @@ export type SourceLabel = (typeof sourceLabels)[number];
 export const labelDefinitions: Record<SourceLabel, string> = {
   LAW: 'A statute, regulation, All Plan Letter or DHCS policy document is the source. Counsel should review.',
   PLAN: 'A health plan public document is the source. To be confirmed against the agency’s executed contract.',
-  SS: 'A SupportSync design choice.',
+  SS: 'A choice made in the design of this software.',
   TV: 'To verify: not confirmed. The software does not present it as a rule.',
   AGENCY: 'Set by the agency.',
 };
@@ -172,7 +172,8 @@ export type Action =
   | { type: 'queue_message'; channel: 'email' | 'sms'; to: string; templateId?: string; templateName?: string; onlyIf?: ConditionGroup }
   | { type: 'create_record'; object: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
   | { type: 'start_workflow'; definitionKey: string; onlyIf?: ConditionGroup }
-  | { type: 'generate_document'; templateKey: string; title?: string; onlyIf?: ConditionGroup }
+  /** `templateKey` is how older rules named the letter; new ones keep the template itself. */
+  | { type: 'generate_document'; templateId?: string; templateKey?: string; title?: string; onlyIf?: ConditionGroup }
   | { type: 'webhook'; url: string; event?: string; onlyIf?: ConditionGroup }
   | { type: 'wait'; duration: Duration };
 
@@ -180,7 +181,7 @@ const onlyIf = { onlyIf: conditionGroupSchema.optional() };
 const text = (max: number) => z.string().min(1).max(max);
 /** What is still missing in the messages among these actions. A saved draft may have gaps; a rule or a published workflow may not. */
 export function messageProblems(actions: Action[] | undefined): string[] {
-  return (actions ?? []).flatMap((a) => (a.type !== 'queue_message' ? [] : a.to === 'owner' ? ['Use “Send notification” to tell a colleague. Messages go to people outside the staff.'] : a.templateId || a.templateName ? [] : ['Choose a message template for each message.']));
+  return (actions ?? []).flatMap((a) => (a.type === 'generate_document' ? (a.templateId || a.templateKey ? [] : ['Choose a document template for each document.']) : a.type !== 'queue_message' ? [] : a.to === 'owner' ? ['Use “Send notification” to tell a colleague. Messages go to people outside the staff.'] : a.templateId || a.templateName ? [] : ['Choose a message template for each message.']));
 }
 export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('create_task'), subject: text(255), description: z.string().max(5000).optional(), assignTo: assigneeRuleSchema.optional(), dueIn: durationSchema.optional(), priority: z.string().max(40).optional(), taskType: z.string().max(40).optional(), ...onlyIf }),
@@ -192,7 +193,7 @@ export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('queue_message'), channel: z.enum(['email', 'sms']), to: text(200), templateId: z.uuid().optional(), templateName: z.string().max(120).optional(), ...onlyIf }),
   z.object({ type: z.literal('create_record'), object: text(60), values: z.record(z.string(), z.unknown()), ...onlyIf }),
   z.object({ type: z.literal('start_workflow'), definitionKey: text(120), ...onlyIf }),
-  z.object({ type: z.literal('generate_document'), templateKey: text(120), title: z.string().max(200).optional(), ...onlyIf }),
+  z.object({ type: z.literal('generate_document'), templateId: z.uuid().optional(), templateKey: z.string().max(120).optional(), title: z.string().max(200).optional(), ...onlyIf }),
   z.object({ type: z.literal('webhook'), url: z.string().url().max(500), event: z.string().max(80).optional(), ...onlyIf }),
   z.object({ type: z.literal('wait'), duration: durationSchema }),
 ]);
@@ -408,28 +409,28 @@ export function validateBody(body: WorkflowBody): string[] {
   const clocks = new Set(body.clocks.map((c) => c.key));
   const roles = new Set(body.responsibilities.map((r) => r.key));
   const lanes = new Set(body.lanes.map((l) => l.key));
-  if (steps.size !== body.steps.length) problems.push('Two steps share the same key.');
-  if (phases.size !== body.phases.length) problems.push('Two phases share the same key.');
+  if (steps.size !== body.steps.length) problems.push('Two steps are the same step. Remove one of them.');
+  if (phases.size !== body.phases.length) problems.push('Two phases are the same phase. Remove one of them.');
   for (const phase of body.phases) {
-    for (const entry of phase.entry) if (steps.get(entry)?.phase !== phase.key) problems.push(`Phase "${phase.title}" starts at a step that is not in it (${entry}).`);
-    if (phase.startsWith && !phases.has(phase.startsWith)) problems.push(`Phase "${phase.title}" starts with a phase that does not exist.`);
+    for (const entry of phase.entry) if (steps.get(entry)?.phase !== phase.key) problems.push(`The phase “${phase.title}” starts at a step that is not in it${steps.has(entry) ? `: “${steps.get(entry)!.title}”` : ''}.`);
+    if (phase.startsWith && !phases.has(phase.startsWith)) problems.push(`The phase “${phase.title}” starts with a phase that does not exist.`);
   }
   for (const step of body.steps) {
-    const name = `Step "${step.title}"`;
+    const name = `“${step.title}”`;
     if (!phases.has(step.phase)) problems.push(`${name} is in a phase that does not exist.`);
     if (!lanes.has(step.lane)) problems.push(`${name} is in a lane that does not exist.`);
-    if (step.role && !roles.has(step.role)) problems.push(`${name} names a responsibility that does not exist (${step.role}).`);
-    for (const branch of step.next) if (!steps.has(branch.to)) problems.push(`${name} leads to a step that does not exist (${branch.to}).`);
+    if (step.role && !roles.has(step.role)) problems.push(`${name} names a responsibility that does not exist. Choose who is responsible.`);
+    for (const branch of step.next) if (!steps.has(branch.to)) problems.push(`${name} leads to a step that does not exist${branch.label ? ` on the outcome “${branch.label}”` : ''}.`);
     const clock = step.deadline?.clock ?? step.clock;
-    if (clock && !clocks.has(clock)) problems.push(`${name} uses a deadline that does not exist (${clock}).`);
-    for (const variant of step.deadline?.variants ?? []) if (!clocks.has(variant.clock)) problems.push(`${name} uses a deadline that does not exist (${variant.clock}).`);
+    if (clock && !clocks.has(clock)) problems.push(`${name} uses a deadline that does not exist.`);
+    for (const variant of step.deadline?.variants ?? []) if (!clocks.has(variant.clock)) problems.push(`${name} uses a deadline that does not exist.`);
     if ((step.kind === 'decision' || step.exclusive) && !step.informational && step.next.filter((b) => b.kind !== 'reference').length < 2) problems.push(`${name} is a decision with fewer than two outcomes.`);
     if (step.completion.mode === 'record_event' && !step.completion.event) problems.push(`${name} waits for a record event but none is chosen.`);
     if (step.completion.mode === 'field_value' && !step.completion.field) problems.push(`${name} waits for a field value but none is chosen.`);
     if (step.completion.mode === 'form_signed' && !step.completion.form) problems.push(`${name} waits for a signed form but none is chosen.`);
     if (step.escalation && !roles.has(step.escalation.to)) problems.push(`${name} escalates to a responsibility that does not exist.`);
   }
-  for (const rule of body.start) if (rule.step && !steps.has(rule.step)) problems.push(`A starting point names a step that does not exist (${rule.step}).`);
+  for (const rule of body.start) if (rule.step && !steps.has(rule.step)) problems.push(`A starting point names a step that does not exist.`);
   if (!body.start.some((r) => !r.when)) problems.push('Add a default starting point (one with no condition).');
   return problems;
 }

@@ -54,7 +54,9 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
     case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
     case 'phone': {
-      const link = <a href={`tel:${String(value)}`} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
+      if (/fax/.test(field.key)) return <span className="ss-keep">{formatPhone(value)}</span>;
+      // A record page asks how the call went as soon as its own number is dialed (ActivityTimeline).
+      const link = <a href={`tel:${String(value)}`} data-dial={record.id} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
       const notes = phoneNotes(record, field.key);
       return notes.length ? <span>{link} <span className="ss-phone-note">{notes.join(', ')}</span></span> : link;
     }

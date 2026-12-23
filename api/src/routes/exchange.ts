@@ -6,6 +6,7 @@ import { now } from '../lib/clock.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
+import { inAgency } from '../db/scope.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
@@ -142,7 +143,7 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
     if (has) continue;
     const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
-      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due < today ? today : item.due, assignee_id: assignee, type: 'follow_up',
+      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
       description: `Due ${words(item.due)}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
       source: 'Plan data files', source_key: key,
     });
@@ -159,7 +160,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const tick = async () => {
       try {
         const { systemCtx } = await import('../modules/workflow/store.js');
-        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await followUpSentFiles(ctx); }
+        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null and ${moduleOpen('agency_id', 'exchange')}`)) await inAgency(a.id, async () => { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await followUpSentFiles(ctx); });
       } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
     };
     reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();

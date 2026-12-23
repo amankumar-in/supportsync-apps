@@ -1,6 +1,7 @@
 // The project itself: who approved it, who is let in, who signs, the change of system and the end of the copies.
 // Four owners sign from their own accounts; SupportSync's staff never sign for an agency. Research: digest 03 §3.16, PL-230 to PL-232, MIG-04.
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { addDays, dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -16,7 +17,7 @@ import { CATEGORIES, DEFAULTS, loadProject, log, openProject, reach, SLOTS, slot
 
 const note = (ctx: Ctx, p: Pick<Project, 'id' | 'name'>, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'migration', object: 'migration', recordId: p.id, recordLabel: p.name, summary, ip: ctx.ip, userAgent: ctx.userAgent });
 const isStaff = async (agencyId: string, id: string) => (await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, id])).length > 0;
-const isOperator = async (id: string) => (await query(`select 1 from platform_admin where user_id = $1`, [id])).length > 0;
+const isOperator = async (id: string) => (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [id])).length > 0;
 
 const CHECKLIST = [['old_read_only', 'Prior system set to read-only'], ['final_delta', 'Final changes imported'], ['open_items', 'Open items from the prior system reviewed'], ['fallback_readers', 'Fallback readers named'], ['staff_start', 'Start date sent to staff']] as const;
 const JOBS = [['schedule', 'Schedule'], ['document', 'Document'], ['amend', 'Amend'], ['supervise', 'Supervise'], ['report', 'Report'], ['bill', 'Bill'], ['reconcile', 'Reconcile']] as const;
@@ -141,11 +142,11 @@ export async function dispose(p: Project, by: string): Promise<number> {
 export async function disposeNow(ctx: Ctx, id: string): Promise<{ files: number }> { const p = await openProject(ctx, id, { slot: 'privacy' }); if (!p.signed_off_at) throw badRequest('The copies are needed until the four approvals are complete.'); const files = await dispose(p, ctx.user.name); await log(ctx, p.id, 'dispose', `${files} files`); await note(ctx, p, `Destroyed ${files} staging copies`); return { files }; }
 /** Once an hour: warns the owners ahead of the day, and destroys the copies when it has come. */
 export async function disposalUpkeep(): Promise<void> {
-  for (const row of await query<{ id: string; agency_id: string }>(`select id, agency_id from mig_project p where signed_off_at is not null and exists (select 1 from mig_file f where f.project_id = p.id and f.state = 'staged')`)) {
+  for (const row of await query<{ id: string; agency_id: string }>(`select id, agency_id from mig_project p where signed_off_at is not null and exists (select 1 from mig_file f where f.project_id = p.id and f.state = 'staged')`)) await inAgency(row.agency_id, async () => {
     const p = await loadProject(row.agency_id, row.id); const due = disposalDue(p)!; const today = dayOfValue(p.source_zone, now())!; const lead = p.settings.warn_days ?? 7; const { notifyMany } = await import('../messaging/notify.js'); const people = [...new Set([...Object.values(p.approvers), p.lead_id])];
-    if (today >= due) { if (await held(p.agency_id)) continue; const n = await dispose(p, 'SupportSync'); await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) values ($1,$2,$3,'SupportSync','dispose',$4)`, [p.agency_id, p.id, now(), `${n} files`]); await notifyMany(p.agency_id, people, { kind: 'info', title: 'Staging copies of a migration were destroyed', body: `${n} files`, link: `/migrations/${p.id}` }); }
+    if (today >= due) { if (await held(p.agency_id)) return; const n = await dispose(p, 'SupportSync'); await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) values ($1,$2,$3,'SupportSync','dispose',$4)`, [p.agency_id, p.id, now(), `${n} files`]); await notifyMany(p.agency_id, people, { kind: 'info', title: 'Staging copies of a migration were destroyed', body: `${n} files`, link: `/migrations/${p.id}` }); }
     else if (today >= addDays(due, -lead) && !(await query(`select 1 from mig_log where project_id = $1 and action = 'warned' and detail = $2`, [p.id, due])).length) { await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) values ($1,$2,$3,'SupportSync','warned',$4)`, [p.agency_id, p.id, now(), due]); await notifyMany(p.agency_id, people, { kind: 'warning', title: `Staging copies of a migration are destroyed on ${due.slice(5, 7)}/${due.slice(8)}/${due.slice(0, 4)}`, body: null, link: `/migrations/${p.id}?tab=signoff` }); }
-  }
+  });
 }
 
 // ---------- Templates ----------

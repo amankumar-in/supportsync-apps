@@ -1,5 +1,6 @@
 // What a plan form may be prefilled with. A control is prefilled only from a record a person has verified; a fact that
 // is missing, unverified or in conflict stays blank and is listed with where to fix it. Nothing is inferred.
+import { isEcmSql, isEcmType } from '../casework/program-rules.js';
 import { powerProblem } from '../documents/who-signs.js';
 import { contactProblem } from '../portal/access.js';
 import { CONFIDENTIAL_ADDRESS_WHY, memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
@@ -22,7 +23,7 @@ export interface Fact { value: string | boolean | null; ok: boolean; why?: strin
 
 export interface Subject {
   member: RecordRow | null; referral: RecordRow | null; episode: RecordRow | null; payer: RecordRow | null; authorization: RecordRow | null;
-  set: FormSet | null; sets: FormSet[]; /** The type of the case's program. */ program: string | null; today: string; referralDate: string; age: number | null;
+  set: FormSet | null; sets: FormSet[]; /** The type of the case's program, as forms name it: every kind of ECM is ecm. */ program: string | null; today: string; referralDate: string; age: number | null;
   identity: { ok: boolean; why: string; fix?: Fix };
   facts: Record<string, Fact>;
   /** Why no parent, guardian or caregiver can be named, and who it would be. */ helper?: { name: string | null; why: string } | null;
@@ -67,12 +68,12 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   if (!episode && referral?.episode_id) episode = await first<RecordRow>(`select * from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [referral.episode_id, A]);
   if (!episode && member && !referral) {
     episode = await first<RecordRow>(
-      `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'ecm' order by (e.stage = 'closed'), e.created_at desc limit 1`, [A, member.id]);
+      `select e.* from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')} order by (e.stage = 'closed'), e.created_at desc limit 1`, [A, member.id]);
   }
   // A member opened on their own: their latest referral into ECM says which plan and which referrer.
   if (!referral && !episode && member) {
     referral = await first<RecordRow>(
-      `select r.* from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out' and p.type = 'ecm'
+      `select r.* from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and coalesce(r.direction, 'in') <> 'out' and ${isEcmSql('p')}
         order by r.received_at desc limit 1`, [A, member.id]);
   }
   if (!referral && episode?.referral_id) referral = await first<RecordRow>(`select * from o_referral where id = $1 and agency_id = $2 and deleted_at is null`, [episode.referral_id, A]);
@@ -83,7 +84,8 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
   const payer = payerId ? await first<RecordRow>(`select * from o_payer where id = $1 and agency_id = $2`, [payerId, A]) : null;
   await freshLibrary(); const planId = payer ? await planOfPayer(ctx.agency, String(payer.id)) : null;
   const set = formSetFor(payer as Row | null, planId);
-  const programId = str(episode?.program_id) ?? str(referral?.program_id); const program = programId ? (await first<{ type: string | null }>(`select type from o_program where id = $1 and agency_id = $2`, [programId, A]))?.type ?? null : null;
+  const programId = str(episode?.program_id) ?? str(referral?.program_id); const program = programId ? (await first<{ type: string | null }>(`select type from o_program where id = $1 and agency_id = $2`, [programId, A]))?.type ?? null : null; // Care management after a release from custody is ECM too, on the same forms (casework/program-rules.ts).
+  const formProgram = isEcmType(program) ? 'ecm' : program;
 
   const authorization = member && payer ? await first<RecordRow>(
     `select * from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(type, 'initial') <> 'outreach' and status in ('approved', 'partial')
@@ -103,7 +105,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
 
   const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;
   const dob = day(member?.date_of_birth) ?? day(referral?.person_dob);
-  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
+  const subject: Subject = { member, referral, episode, payer, authorization, set, sets: formSetsFor(payer as Row | null, planId), program: formProgram, today, referralDate, age: dob ? ageOn(dob, referralDate) : null, identity, facts: {} };
   subject.facts = await facts(ctx, subject);
   return subject;
 }

@@ -1,6 +1,7 @@
 // The rules a charge must pass before it can go on a claim, and how a code is chosen for a note.
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
+import { isEcmType } from '../casework/program-rules.js';
 import { REVIEWED, type Limit } from '../benefits/rules.js';
 import { count, usMonth } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
@@ -100,7 +101,7 @@ export function selectCode(codes: CodeRow[], f: CodingFacts): CodeRow | null {
     return forCode.find((c) => c.telehealth === f.telehealth && c.outreach === f.outreach && (!c.staff_classification || c.staff_classification === f.classification)) ?? (forCode.length === 1 ? forCode[0]! : null);
   }
   if (!f.classification) return null;
-  const match = active.filter((c) => c.auto_select && (!f.programType || c.program_type === f.programType) && c.staff_classification === f.classification && c.telehealth === f.telehealth && c.outreach === f.outreach);
+  const match = active.filter((c) => c.auto_select && (!f.programType || c.program_type === codeProgramOf(f.programType)) && c.staff_classification === f.classification && c.telehealth === f.telehealth && c.outreach === f.outreach);
   return match.length === 1 ? match[0]! : null;
 }
 
@@ -158,6 +159,8 @@ export interface LineFacts {
   placeOfService?: string | null;
   /** The charge is an ECM service on a case that has not reached Enrolled. */
   notEnrolled?: boolean;
+  /** The program is about a release from custody (CUSTODY_TYPES). */
+  custody?: boolean;
   /** Unmet Medi-Cal share of cost for the month of service (0 when none). */
   shareOfCost?: number;
   /** Where the billed charge came from; 'fee_schedule_missing' when the agency bills its fee schedule and it has no row (BILL-013). */
@@ -167,7 +170,7 @@ export interface LineFacts {
   /** Present only for a charge in a Community Supports program. */
   cs?: CommunitySupportsFacts | null;
   /** The rendering staff member's credentials and payer enrollment on the date of service, from Workforce. */
-  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null } | null;
+  workforce?: { credential: { blocks: Array<{ name: string; expiredOn: string }>; warnings: Array<{ name: string; expiredOn: string }> }; enrollment: { active: boolean; known: boolean } | null; /** The code lies outside what the agency lists for the person's license level. */ scope?: string | null } | null;
   /** Set when the claim would carry a member’s CIN that does not have the usual form. */
   cinProblem?: string | null;
   /** Present only for a Medicare Part B charge. */
@@ -191,6 +194,10 @@ export interface LineCheckResult {
 }
 
 export const overridableCodes = [...REVIEWED, 'cin_format', 'bill_medicare_first', 'possible_duplicate', 'possible_overlap', 'past_timely_filing', 'daily_maximum', 'monthly_maximum', 'share_of_cost_unmet', 'trainee_review', 'edition_review', 'units_changed', 'unit_rule_missing'];
+/** Programs around a release from custody. Two published sources disagree about their billing, so nothing is billed until the rule is confirmed (PROG-185). */
+export const CUSTODY_TYPES: readonly string[] = ['reentry', 'prerelease'];
+/** The kind of program that service codes are listed under: care after a release is ECM and uses the ECM codes. */
+export const codeProgramOf = (type: string | null | undefined): string | null => (isEcmType(type) ? 'ecm' : type ?? null);
 /** Findings a person clears through a step of their own, never by accepting the check. */
 const CLEARED_ELSEWHERE = ['sensitive_disclosure'];
 
@@ -205,6 +212,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   let authCounted = false;
   if (f.manualHold) add('manual_hold', 'hold', f.manualHold.reason, `${f.manualHold.label}${f.manualHold.note ? `: ${f.manualHold.note}` : ''}. Put on hold by ${f.manualHold.by_name}.`, 'Billing specialist');
   for (const x of f.extra ?? []) add(x.code, x.level, x.reason, x.message, x.owner);
+  if (f.custody) add('custody_billing_unconfirmed', 'hold', 'payer_rule_missing', 'How Medi-Cal pays for care around a release from custody is not confirmed yet, so this charge waits. Nothing is needed from you.', 'SupportSync');
   if (f.fundedElsewhere) add('funding_conflict', 'hold', 'funding_source_conflict', `${f.fundedElsewhere} pays for this service, so it is not billed to the plan as well. Correct what pays for it.`, 'Billing specialist');
   // HCPCS J codes are drugs given by a clinician; Medi-Cal and most payers want the NDC with them.
   if (/^J\d/.test(String(L.service_code ?? '')) && !f.hasDrug) add('ndc_missing', 'warning', 'other', `${L.service_code} is a drug code and the charge has no NDC. Add the drug from its package.`, 'Billing specialist');
@@ -213,6 +221,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.workforce) {
     for (const b of f.workforce.credential.blocks) add('provider_credential_expired', 'hold', 'provider_credential_expired', `The rendering provider’s ${b.name} expired on ${readableDay(b.expiredOn)}, before the date of service. Renew it under Staff > Credentials.`, 'Credentialing');
     for (const w of f.workforce.credential.warnings) add('provider_credential_warning', 'warning', 'other', `The rendering provider’s ${w.name} expired on ${readableDay(w.expiredOn)}, before the date of service.`, 'Credentialing');
+    if (f.workforce.scope) add('outside_scope', 'warning', 'other', f.workforce.scope, 'Credentialing');
     if (f.workforce.enrollment?.known && !f.workforce.enrollment.active) add('provider_not_enrolled', 'hold', 'provider_not_enrolled', `The rendering provider’s payer enrollment is not active on ${L.service_date}. Check Staff > Credentials > Payer enrollment.`, 'Credentialing');
   }
 

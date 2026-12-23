@@ -2,9 +2,12 @@
 // queued texts and emails for members), snoozed reminders and the opt-in daily agenda email. Every 2 minutes the
 // connected outside calendars; every 15 minutes subscribed iCal addresses and old trash.
 // Not started when DISABLE_JOBS is set or under test.
+import { callFacts } from '../messaging/call-instead.js';
 import { logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { query, transaction } from '../../db/client.js';
+import { query } from '../../db/client.js';
+import { type LockName, onOneServer } from '../../db/locks.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { audit } from '../../platform/audit.js';
@@ -17,9 +20,8 @@ import { askMembersForFeedback } from './feedback.js';
 import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
-import { titleOutside } from './access.js';
+import { titleInEmail, titleOutside } from './access.js';
 import { askSafeContact } from '../programs/groups.js';
-import { isDvService } from '../programs/services-list.js';
 import { outsideRules } from './outside-rules.js';
 import { runSnoozed } from './snooze.js';
 import { emptyOldTrash } from './trash.js';
@@ -68,7 +70,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
         if (!sent.queued && sent.reason === 'quiet_hours' && row.member_id) {
           const { createTask } = await import('../clinical/common.js');
           const { systemCtxFor } = await import('../workflow/store.js');
-          await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: 'The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.', assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(logFailure('Task for a reminder that did not go out'));
+          await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: `The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.\n\n${await callFacts(agency.id, row.member_id)}`, assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(logFailure('Task for a reminder that did not go out'));
         }
         if (!sent.queued && sent.reason === 'safe_contact') { const { systemCtxFor } = await import('../workflow/store.js'); await askSafeContact(systemCtxFor(agency), row.member_id!, row.staff_id ?? row.organizer_id ?? null); }
         if (sent.queued) { run.queued++; await audit({ agencyId: agency.id, userName: 'SupportSync', action: 'send', object: 'calendar_event', recordId: row.id, recordLabel: row.title, summary: `Reminder to the member by ${reminder.channel === 'sms' ? 'text' : 'email'}` }); } else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }
@@ -86,7 +88,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           const person = emails.get(userId);
           if (!person) { run.skipped++; continue; }
           // Email leaves the agency's systems, so it names the kind of entry and the time, never the member.
-          const label = row.kind === 'appointment' ? type?.name ?? 'Appointment' : 'Calendar entry';
+          const label = titleInEmail(row);
           await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Reminder: ${label} ${when.text}`, body: `${label}\n${when.text}\n\nOpen it: ${publicBaseUrl()}${eventLink({ id: row.id, start_at: instance.start }, agency.timezone)}`, eventId: row.id, userId, kind: 'staff_reminder', at });
           run.queued++;
         }
@@ -114,13 +116,19 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
     const rows = await loadRows(agency.id, from, to, { staffIds: [person.user_id], where: `t.status not in ('cancelled_by_member', 'cancelled_by_agency', 'rescheduled')` });
     const todays = (await expandRows(agency.id, rows, from, to, agency.timezone)).instances.filter((i: Instance) => localDate(i.start, tz) === day || (i.start < from && i.end > from));
     if (!todays.length) continue;
-    const types = new Map((await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1`, [agency.id])).map((t) => [t.id, t.name]));
-    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${isDvService(i.row.group_service) ? titleOutside(i.row) : i.row.kind === 'appointment' ? (i.row.appointment_type_id && types.get(i.row.appointment_type_id)) || 'Appointment' : i.row.title}`);
+    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${titleInEmail(i.row)}`);
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Your day: ${formatWhen(from, tz, true).date}`, userId: person.user_id, kind: 'daily_agenda', at,
       body: `Hello ${person.name.split(' ')[0]},\n\nYou have ${todays.length === 1 ? '1 entry' : `${count(todays.length, 'entry', 'entries')}`} today:\n\n${lines.join('\n')}\n\nOpen your calendar: ${publicBaseUrl()}/calendar?date=${day}` });
     sent++;
   }
   return sent;
+}
+
+/** The appointment began and nobody answered the reminder that reached the phone: "No reply". It says nothing about whether the member came. */
+export async function markNoReply(agency: AgencyRow, at: Date = now()): Promise<number> {
+  return (await query(`update o_calendar_event e set confirmation_status = 'no_reply' where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.rrule is null and e.status in ('scheduled', 'completed', 'no_show') and e.start_at <= $2 and e.start_at > $3
+      and coalesce(e.confirmation_status, 'not_requested') in ('not_requested', 'requested')
+      and exists (select 1 from outbox_message o where o.agency_id = e.agency_id and o.related_event_id = e.id and o.member_id = e.member_id and o.kind in ('member_reminder', 'member_confirm') and o.status = 'delivered' and coalesce(o.sent_at, o.created_at) < e.start_at) returning e.id`, [agency.id, at, new Date(at.getTime() - 3 * 86_400_000)])).length;
 }
 
 async function activeAgencies(): Promise<AgencyRow[]> {
@@ -129,10 +137,10 @@ async function activeAgencies(): Promise<AgencyRow[]> {
 
 export async function runMinuteJobs(at: Date = now()): Promise<void> {
   await ensureSchedulingTables();
-  for (const agency of await activeAgencies()) {
-    try { await runRemindersFor(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
+  for (const agency of await activeAgencies()) await inAgency(agency.id, async () => {
+    try { await runRemindersFor(agency, at); await markNoReply(agency, at); await runGuestMessagesFor(agency, at); await askMembersForFeedback(agency); await runAgendaEmailsFor(agency, at); }
     catch (error) { console.error('Scheduling reminders failed for agency', agency.id, error); }
-  }
+  });
   await runSnoozed(at).catch((error) => console.error('Snoozed reminders failed', error));
   await import('../crm/lead-response.js').then((m) => m.alertLateLeads(at)).catch((error) => console.error('Lead alerts failed', error));
   const [{ closeFinishedVisits }, { __rooms }] = await Promise.all([import('../visits/service.js'), import('../visits/hub.js')]);
@@ -143,14 +151,14 @@ export async function runMinuteJobs(at: Date = now()): Promise<void> {
 export async function runOutsideCalendarJobs(): Promise<void> {
   await ensureSchedulingTables();
   await emptyOldTrash().catch((error) => console.error('Emptying the calendar trash failed', error));
-  for (const agency of await activeAgencies()) {
-    if (!outsideRules(agency).ics.on) continue;
+  for (const agency of await activeAgencies()) await inAgency(agency.id, async () => {
+    if (!outsideRules(agency).ics.on) return;
     const calendars = (await loadCalendars(agency.id)).filter((c) => c.type === 'external' && c.external_url && c.status !== 'inactive');
     for (const calendar of calendars) {
       if (calendar.external_synced_at && now().getTime() - calendar.external_synced_at.getTime() < schedulingSettings(agency).feed_refresh_minutes * 60000) continue;
       await refreshSubscription(systemCtx(agency, 'Calendar subscription', '', calendar.staff_id ?? calendar.owner_id ?? calendar.created_by), calendar).catch(logFailure('Refreshing a calendar subscription'));
     }
-  }
+  });
 }
 
 let started = false;
@@ -159,21 +167,16 @@ let started = false;
 export function startSchedulingJobs(log: { error: (o: object, m: string) => void }): void {
   if (started || process.env.NODE_ENV === 'test' || ['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) return;
   started = true;
-  const guarded = (lock: number, work: () => Promise<void>) => async () => {
-    try {
-      await transaction(async (q) => {
-        const [got] = await q<{ ok: boolean }>(`select pg_try_advisory_xact_lock($1) as ok`, [lock]);
-        if (got?.ok) await work();
-      });
-    } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
+  const guarded = (lock: LockName, work: () => Promise<void>) => async () => {
+    try { await onOneServer(lock, work); } catch (error) { log.error({ err: String(error) }, 'Scheduling job failed'); }
   };
-  setInterval(guarded(81501, () => runMinuteJobs()), 60_000).unref();
-  setInterval(guarded(81503, async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
-  setInterval(guarded(81502, () => runOutsideCalendarJobs()), 15 * 60_000).unref();
-  setInterval(guarded(81507, async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
-  setInterval(guarded(81505, async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }), 60 * 60_000).unref();
-  setInterval(guarded(81506, async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await fileRecordCopies(typeof x === 'string' ? x : x.id); }), 60_000).unref();
-  setInterval(guarded(81508, async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }), 60 * 60_000).unref();
-  setInterval(guarded(81519, async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
-  setInterval(guarded(81504, async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
+  setInterval(guarded('calendar every minute', () => runMinuteJobs()), 60_000).unref();
+  setInterval(guarded('calendar sync', async () => { await ensureSchedulingTables(); await syncAll(); }), 2 * 60_000).unref();
+  setInterval(guarded('outside calendars', () => runOutsideCalendarJobs()), 15 * 60_000).unref();
+  setInterval(guarded('follow-ups', async () => { await import('../crm/follow-ups.js').then((m) => m.runFollowUps()); await import('../crm/retention.js').then((m) => m.removeOldLeadDetails()); await import('../crm/partners.js').then((m) => m.refreshVolume()); }), 15 * 60_000).unref();
+  setInterval(guarded('required reports', async () => { const [{ remindRequiredReports }, { systemCtxFor }] = await Promise.all([import('../reports/required.js'), import('../workflow/store.js')]); for (const x of await activeAgencies()) await inAgency(x.id, async () => { if ((await query(`select 1 from required_report where agency_id = $1 and active limit 1`, [x.id])).length) await remindRequiredReports(systemCtxFor(x)).catch((e) => console.error('Required reports:', e)); }); }), 60 * 60_000).unref();
+  setInterval(guarded('record copies', async () => { const { fileRecordCopies } = await import('../documents/record-copies.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await fileRecordCopies(typeof x === 'string' ? x : x.id); }); }), 60_000).unref();
+  setInterval(guarded('form reminders', async () => { const { runFormJobs } = await import('../forms/assign.js'); for (const x of await activeAgencies()) await inAgency(x.id, async () => { await runFormJobs(x.id).catch((e) => console.error('Form reminders:', e)); }); }), 60 * 60_000).unref();
+  setInterval(guarded('assistant drafts', async () => { await import('../ai/index.js').then((m) => m.prepareDraftsEverywhere()); await import('../visits/scribe.js').then((m) => m.draftsDue()); }), 3 * 60_000).unref();
+  setInterval(guarded('visit recordings', async () => { await import('../visits/recordings.js').then((m) => m.tendRecordings()); await import('../visits/scribe.js').then((m) => m.tendDrafts()); await import('../visits/scribe-more.js').then((m) => m.tendDictations()); }), 3_600_000).unref();
 }

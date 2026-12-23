@@ -1,0 +1,46 @@
+// Ready-made reports that ask the same question in another way are one report with named views. A view keeps its own definition, name and id, so a favorite, a dashboard,
+// a schedule or a link that was made on it goes on working and shows the same figures. The Reports page lists the report; its views are on its page and in the search.
+// Precedent: Salesforce list views and saved views of a Looker report.
+import type { LibraryReport } from './library-parts.js';
+
+interface Family { /** The report that is listed. */ of: string; /** What its own cut is called in the list of views. */ first: string; views: Array<[key: string, label: string]>; name?: string; description?: string }
+
+export const FAMILIES: Family[] = [
+  { of: 'outreach_summary', first: 'By staff member', name: 'Outreach summary', views: [['outreach_attempts_success', 'By method'], ['outreach_by_outcome', 'By outcome']] },
+  { of: 'referrals_by_organization', first: 'All figures', views: [['partner_leaderboard', 'Leaderboard']] },
+  { of: 'service_intensity', first: 'All enrolled members', views: [['members_without_contact', 'Without a contact']] },
+  { of: 'plan_forms_by_status', first: 'All forms', views: [['plan_forms_waiting', 'Waiting for the plan']] },
+  { of: 'outcomes_by_program', first: 'By program', views: [['closure_reasons', 'By reason']] },
+  { of: 'members_by_age_band', first: 'By age', name: 'Members by demographics', description: 'Active members by age, county, gender identity, housing status, language, race and ethnicity.',
+    views: [['members_by_county', 'By county'], ['members_by_gender', 'By gender identity and age'], ['members_by_housing', 'By housing status'], ['members_by_language', 'By language'], ['members_by_race', 'By race and ethnicity']] },
+  { of: 'ar_aging', first: 'By payer', views: [['ar_aging_by_procedure', 'By service code'], ['ar_summary', 'Billed, paid and adjusted']] },
+  { of: 'daily_payments', first: 'By day', views: [['payment_detail', 'Every entry']] },
+  { of: 'top_denial_reasons', first: 'Denials and rejections', views: [['rejection_analysis', 'Rejections only']] },
+  { of: 'procedure_utilization', first: 'By service code', views: [['drug_code_use', 'By drug code']] },
+  { of: 'services_per_staff', first: 'Notes and time', views: [['billable_units_per_staff_week', 'Billable units by week']] },
+  { of: 'appointments_by_site', first: 'By site and staff member', name: 'Appointments', views: [['appointments_by_type_status', 'By type and status'], ['appointments_kept_missed', 'Kept and missed by staff member']] },
+  { of: 'missed_by_type', first: 'Missed, by type', name: 'Missed and canceled appointments', description: 'Which appointments did not take place, and why.', views: [['missed_reasons', 'Missed, by reason'], ['cancellation_reasons', 'Canceled, by reason']] },
+  { of: 'notes_signed_on_time', first: 'Signatures', views: [['cosign_turnaround', 'Co-signatures']] },
+  { of: 'unsigned_notes_aging', first: 'All unsigned notes', views: [['cosign_waiting', 'Waiting for a co-signature']] },
+  { of: 'training_status', first: 'Completed and overdue', views: [['training_on_time', 'Completed on time']] },
+  { of: 'source_roi_by_campaign', first: 'By campaign', name: 'Lead sources and campaigns', views: [['leads_by_source', 'By source']] },
+];
+
+/** Reports whose name covers all their views, so that the name alone does not say which one it is. */
+export const NAMED_WIDER = new Set(FAMILIES.filter((f) => f.name).map((f) => f.of));
+
+/** Reports of earlier editions that nobody acts on. They are not installed any more, and an agency that never used one finds it under Archived. */
+export const RETIRED = ['task_activity_counts', 'blood_pressure'];
+
+/** Quarterly and annual were the same pack for another period. */
+export const JOINED_PACKS: Array<{ key: string; into: string; period: string }> = [{ key: 'pack_quarterly', into: 'pack_monthly', period: 'last_quarter' }, { key: 'pack_annual', into: 'pack_monthly', period: 'last_year' }];
+
+/** The library with every report told what it is a view of. Families stand together, the listed report first. */
+export function withViews(reports: LibraryReport[]): LibraryReport[] {
+  const byKey = new Map(reports.filter((r) => !RETIRED.includes(r.key)).map((r) => [r.key, r]));
+  for (const family of FAMILIES) {
+    const lead = byKey.get(family.of)!; byKey.set(lead.key, { ...lead, formerly: family.name ? lead.name : undefined, name: family.name ?? lead.name, description: family.description ?? lead.description, viewName: family.first });
+    family.views.forEach(([key, label], i) => { byKey.set(key, { ...byKey.get(key)!, viewOf: family.of, viewName: label, viewPos: i + 1 }); });
+  }
+  return [...byKey.values()];
+}

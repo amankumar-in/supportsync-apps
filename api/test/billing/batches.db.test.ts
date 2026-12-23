@@ -12,7 +12,7 @@ describe.skipIf(!url)('claim batches', () => {
   const make = async (n: number, transport?: 'download' | 'stedi') => { const list = []; for (let i = 0; i < n; i++) list.push((await t.approvedClaim()).claim); return { claims: list, batch: await t.claims.createBatch(t.approver, { claimIds: list.map((c) => c.id), transport }) }; };
   const state = async (id: string) => work.batchState(t.approver, await t.read('billing_batch', id));
 
-  it('locks its claims until it is sent or cancelled', async () => {
+  it('locks its claims until it is sent or canceled', async () => {
     const { claims: [claim], batch } = await make(1);
     for (const run of [
       () => t.claims.returnToDraft(t.ctx, claim!.id, 'ZZTEST change'), () => t.claims.voidClaim(t.ctx, claim!.id, 'ZZTEST drop'), () => t.act(t.approver, 'set_claim_way', { claim_id: claim!.id, way: 'paper', reason: 'ZZTEST paper' }),
@@ -24,7 +24,7 @@ describe.skipIf(!url)('claim batches', () => {
     await expect(t.act(t.approver, 'cancel_batch', { batch_id: batch.id, reason: '' })).rejects.toThrow('Reason is required');
     expect(await t.act(t.approver, 'cancel_batch', { batch_id: batch.id, reason: 'ZZTEST wrong units' })).toMatchObject({ claims: 1, batch: { status: 'cancelled' } });
     expect(await t.read('claim', claim!.id)).toMatchObject({ status: 'approved', batch_id: null });
-    await expect(t.claims.transmitBatch(t.approver, batch.id)).rejects.toThrow('was cancelled'); await expect(t.act(t.approver, 'cancel_batch', { batch_id: batch.id, reason: 'ZZTEST twice' })).rejects.toThrow('already cancelled');
+    await expect(t.claims.transmitBatch(t.approver, batch.id)).rejects.toThrow('was canceled'); await expect(t.act(t.approver, 'cancel_batch', { batch_id: batch.id, reason: 'ZZTEST twice' })).rejects.toThrow('already canceled');
     // Free again: it can be corrected and go in a new batch.
     await t.claims.returnToDraft(t.ctx, claim!.id, 'ZZTEST change'); await t.claims.approveClaim(t.approver, claim!.id, again); const next = await t.claims.createBatch(t.approver, { claimIds: [claim!.id] }); expect(next.id).not.toBe(batch.id);
     expect((await t.claims.transmitBatch(t.approver, next.id)).batch.status).toBe('transmitted'); expect(await state(next.id)).toMatchObject({ waiting: 0, can_send: false, can_cancel: false });

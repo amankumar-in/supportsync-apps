@@ -9,11 +9,12 @@ import { audit } from '../../platform/audit.js';
 import { CONTENT_TYPES, describeFilters, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
-import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
-import { namedRange, previousRange, todayIn } from './period.js';
+import { ATTEMPT_COUNTS, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
+import { addDays, namedRange, previousRange, todayIn } from './period.js';
+import { ECM_TYPES } from '../casework/program-rules.js';
 import { reportPicklists } from './sources.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
-import { getReport, getSettings, type DashboardRow, type ReportRow } from './store.js';
+import { fullName, getReport, getSettings, type DashboardRow, type ReportRow } from './store.js';
 import type { DashboardFilters, ReportDefinition, ReportFilter, ReportResult } from './types.js';
 
 const PERIOD_NAMES: Record<string, string> = {
@@ -52,8 +53,9 @@ export async function checkAudience(ctx: Ctx, definition: ReportDefinition, audi
   assertTotals(definition, objects); await runReport(totalsCtx(ctx), definition, { suppress: (await getSettings(ctx.agency.id)).suppressThreshold, details: false });
 }
 
-/** Runs a saved report for the caller. */
+/** Runs a saved report for the caller. A view with filters of its own uses them unless the caller brings others. */
 export async function runSaved(ctx: Ctx, report: ReportRow, options: RunOptions = {}): Promise<ReportResult> {
+  if (report.preset && !options.dashboard) options = { ...options, dashboard: report.preset };
   const as = await readAs(ctx, report, options);
   if (as.totalsOnly && options.drill) throw forbidden('Your role sees the totals of this report, not the records behind them.');
   const result = await runReport(as.ctx, report.definition, as.options);
@@ -105,18 +107,18 @@ export async function exportReport(ctx: Ctx, report: ReportRow, format: ExportFo
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
   if (report.kind === 'pack') return exportPack(ctx, report, options.dashboard?.date ?? null);
   if (report.audience === 'outside') throw forbidden('This report is for readers outside the agency, so only an approved copy of it can be downloaded. Ask for approval first.');
-  const settings = await getSettings(ctx.agency.id);
-  const result = await runSaved(ctx, report, { dashboard: options.dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
+  const settings = await getSettings(ctx.agency.id); const name = fullName(report); const dashboard = options.dashboard ?? report.preset;
+  const result = await runSaved(ctx, report, { dashboard, extraFilters: options.extraFilters, details: { page: 1, pageSize: 50_000 } });
   if (result.missing) throw badRequest(result.missing.message);
-  const meta = await metaFor(ctx, report.name, report.description, report.definition, result, periodText(ctx, options.dashboard?.date, settings.fiscalStart));
+  const meta = await metaFor(ctx, name, report.description, report.definition, result, periodText(ctx, dashboard?.date, settings.fiscalStart));
   const buffer = await build(format, result, report.definition, meta);
   const rowCount = result.details?.total ?? result.rows.length;
   await audit({
-    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: report.id, recordLabel: report.name,
-    summary: `Exported report "${report.name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
+    agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'report', recordId: report.id, recordLabel: name,
+    summary: `Exported report "${name}" as ${format.toUpperCase()} (${count(rowCount.toLocaleString('en-US'), 'row')}${options.scheduled ? ', scheduled' : ''})`,
     reason: [...meta.filters].join(' | ').slice(0, 1000) || null, ip: ctx.ip, userAgent: ctx.userAgent,
   });
-  return { buffer, fileName: `${slugName(report.name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
+  return { buffer, fileName: `${slugName(name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
 }
 
 /** An unsaved report (the builder's "export what I see"). Never allowed for outside sharing, which needs a saved, approved report. */
@@ -132,6 +134,9 @@ export async function exportDefinition(ctx: Ctx, name: string, definition: Repor
   return { buffer, fileName: `${slugName(name)}-${todayIn(ctx.agency.timezone, now())}.${format}`, contentType: CONTENT_TYPES[format], rowCount, format };
 }
 
+/** A period of a year or longer; without a first day it is all time. */
+export const isYear = (range: readonly [string | null, string | null] | null): boolean => !range?.[0] || !range[1] ? true : addDays(range[0], 364) <= range[1];
+
 /** Several reports in one PDF behind a cover page, all for the same period. */
 export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFilters['date'] | null): Promise<ExportedFile> {
   if (!ctx.can('data.export')) throw forbidden('Your role cannot export reports.');
@@ -139,20 +144,21 @@ export async function exportPack(ctx: Ctx, pack: ReportRow, period: DashboardFil
   const date = period ?? pack.definition.period ?? 'last_month';
   const sections = [];
   let rows = 0;
-  for (const id of (pack.definition.items ?? []).slice(0, 40)) {
+  const range = Array.isArray(date) ? date : namedRange(String(date), todayIn(ctx.agency.timezone, now()), settings.fiscalStart);
+  for (const id of [...(pack.definition.items ?? []), ...(isYear(range) ? pack.definition.yearItems ?? [] : [])].slice(0, 40)) {
     let report: ReportRow;
     try { report = await getReport(ctx, id); } catch { continue; }
     if (report.kind !== 'report') continue;
     if (report.audience === 'outside') continue;
     try {
-      const result = await runSaved(ctx, report, { dashboard: { date }, details: false });
-      const meta = await metaFor(ctx, report.name, report.description, report.definition, result, null);
-      sections.push({ title: report.name, description: report.description, filters: meta.filters, notes: meta.notes, result, def: report.definition });
+      const result = await runSaved(ctx, report, { dashboard: { ...report.preset, date }, details: false });
+      const meta = await metaFor(ctx, fullName(report), report.description, report.definition, result, null);
+      sections.push({ title: fullName(report), description: report.description, filters: meta.filters, notes: meta.notes, result, def: report.definition });
       rows += result.rows.length;
     } catch (error) {
       // One report the person may not open does not stop the pack; the page says why it is empty.
       const empty = await runReport(ctx, normalizeDefinition({ object: '__none__' }), {});
-      sections.push({ title: report.name, description: report.description, filters: [], notes: [], result: { ...empty, missing: { object: '', module: '', message: (error as Error).message } }, def: report.definition });
+      sections.push({ title: fullName(report), description: report.description, filters: [], notes: [], result: { ...empty, missing: { object: '', module: '', message: (error as Error).message } }, def: report.definition });
     }
   }
   if (!sections.length) throw badRequest('This pack has no reports you can open. Add reports to it first.');
@@ -178,7 +184,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
         const report = saved = await getReport(ctx, widget.reportId);
         if (report.audience === 'outside') continue;
         definition = report.definition;
-        title = title ?? report.name;
+        title = title ?? fullName(report);
         description = report.description;
       }
       if (!definition) continue;
@@ -203,6 +209,8 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   const scope: ReportFilter[] = [];
   if (input.programId) scope.push({ field: 'program_id', op: 'in', value: [input.programId] });
   if (input.payerId) scope.push({ field: 'payer_id', op: 'in', value: [input.payerId] });
+  // An agency runs other programs beside ECM; their cases, contacts and charges are not in this summary.
+  scope.push({ field: 'program_id.type', op: 'in', value: [...ECM_TYPES] });
   const viaEpisode = scope.map((s) => ({ ...s, field: `episode_id.${s.field}` }));
   const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
   const run = async (title: string, help: string, partial: Parameters<typeof normalizeDefinition>[0]) => {
@@ -215,15 +223,15 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
   };
   const within = (field: string) => f(field, 'between', period);
   const sections = await Promise.all([
-    run('Members served', 'Different members with an episode that was open at any time in the period (enrolled on or before the last day, and not closed before the first day).', {
-      object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: scope.length ? `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}` : '1 AND 2 AND (3 OR 4)',
-      rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members served' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
+    run('Members enrolled', 'Different members whose case was enrolled at any time in the period, with or without a service.', {
+      object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}`,
+      rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members enrolled' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
     run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Members with at least one outreach attempt', 'Different members who had an outreach attempt in the period, and how many of those were reached.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED],
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode],
       measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Enrollments', 'Episodes whose enrollment date falls in the period.', {
@@ -232,8 +240,8 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
     run('Enrollments by population of focus', 'A member in two populations is counted in both.', {
       object: 'episode', filters: [within('enrolled_on'), ...scope], rows: [{ field: 'populations' }], measures: [{ id: 'enrollments', fn: 'count', label: 'Enrollments' }],
     }),
-    run('Discontinuations by DHCS reason code', 'Episodes closed in the period, by the reason services ended.', {
-      object: 'episode', filters: [within('closed_on'), f('stage', 'in', ['closed']), ...scope], rows: [{ field: 'closure_reason' }], measures: [{ id: 'closed', fn: 'count', label: 'Episodes closed' }, { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }],
+    run('Closed cases by reason', 'Cases closed in the period, by the reason services ended. Some were closed before the member enrolled.', {
+      object: 'episode', filters: [within('closed_on'), f('stage', 'in', ['closed']), ...scope], rows: [{ field: 'closure_reason' }], measures: [{ id: 'closed', fn: 'count', label: 'Cases closed' }, { id: 'enrolled', fn: 'count', label: 'After enrollment', filters: [f('enrolled_on', 'is_not_empty')] }, { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }],
     }),
     run('Encounters by procedure code and modifier', 'Charges with a service date in the period (billable and encounter-only), by code and modifiers.', {
       object: 'service_line', filters: [within('service_date'), f('status', 'not_in', ['non_billable', 'written_off']), ...scope], rows: [{ field: 'service_code' }, { field: 'modifier_1' }, { field: 'modifier_2' }],

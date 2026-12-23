@@ -17,11 +17,11 @@ export const useForm1 = (key: string) => useQuery({ queryKey: ['consent-forms', 
 
 export interface Criteria { managed_care: boolean; bh_services: boolean; ji_prerelease: boolean }
 export interface WaitingConsent { id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: string | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean }
-export interface OptionForm { key: string; name: string; number: string | null; consent_type: string; types: string[]; state: boolean; on_file: boolean; expected: boolean; waiting: WaitingConsent | null; languages: Record<FormLanguage, { problem: string | null; approved: boolean }> }
-export interface OptionSigner { kind: 'member' | 'helper'; name: string; email?: string | null; phone?: string | null; contact_id?: string | null; relationship?: string | null; blocked?: string | null; /** A child under 12, who signs the sharing form beside the parent. */ signs_too?: boolean }
+export interface OptionForm { key: string; name: string; number: string | null; consent_type: string; types: string[]; state: boolean; on_file: boolean; expected: boolean; waiting: WaitingConsent | null; languages: Record<FormLanguage, { problem: string | null; approved: boolean; blanks: string[] }> }
+export interface OptionSigner { kind: 'member' | 'helper'; name: string; email?: string | null; phone?: string | null; contact_id?: string | null; relationship?: string | null; own_part2?: boolean; basis?: string | null; blocked?: string | null; /** A child under 12, who signs the sharing form beside the parent. */ signs_too?: boolean }
 export interface ConsentOptions {
   member: { id: string; name: string; phone: string | null; email: string | null; language: FormLanguage; other_language: boolean; interpreter_needed: boolean };
-  safety_hold: boolean; agreement: { state: 'given' | 'withdrawn' | 'none'; on: string | null }; forms: OptionForm[]; waiting: WaitingConsent[]; criteria: Criteria | null; signers: OptionSigner[];
+  safety_hold: boolean; member_only: string | null; /** A safety hold on a child leaves nobody who may sign: one sentence with the next step. */ nobody: string | null; own_contact: { problem: string | null; note: string | null } | null; child_treatment: { ask: boolean; on_file: string | null }; agreement: { state: 'given' | 'withdrawn' | 'none'; on: string | null }; forms: OptionForm[]; waiting: WaitingConsent[]; criteria: Criteria | null; signers: OptionSigner[];
 }
 export const useConsentOptions = (memberId: string | undefined, enabled = true) => useQuery({ queryKey: ['consent-options', memberId], enabled: Boolean(memberId) && enabled, queryFn: () => act<ConsentOptions>('get_consent_options', { member_id: memberId! }) });
 export interface SentConsents { requests: Array<{ id: string; number: string; form: string; language: FormLanguage }>; sign_path: string | null; link: string | null; delivered: boolean }
@@ -30,6 +30,6 @@ export const LANGUAGE_NAME: Record<FormLanguage, string> = { english: 'English',
 export const STATUS_TAG: Record<WordingStatus, { label: string; color: string }> = { missing: { label: 'No translation', color: 'default' }, draft: { label: 'Not approved', color: 'gold' }, changed: { label: 'Changed since approval', color: 'orange' }, approved: { label: 'Approved', color: 'green' } };
 /** The fields a consent form may print. */
 export const CONSENT_FIELDS: Group[] = [
-  { key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }, { path: 'agency.address', label: 'Full address' }] },
+  { key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }, { path: 'agency.address', label: 'Full address' }, { path: 'agency.mailing_address', label: 'Mailing address' }, { path: 'agency.fax', label: 'Fax' }, { path: 'agency.website', label: 'Website' }] },
   { key: 'member', label: 'Member', fields: [{ path: 'member.full_name', label: 'Full name' }, { path: 'member.date_of_birth | date', label: 'Date of birth' }] },
 ];

@@ -50,7 +50,7 @@ export async function holdForSending(ctx: Ctx, batchId: string): Promise<() => P
 defineAction({
   names: { batch_id: 'billing_batch' }, name: 'cancel_batch', title: 'Cancel a claim batch', effect: 'final', permission: ['billing.submit'],
   description: 'Cancels a batch that has not been sent. Its file can no longer be sent, and its claims stay approved and can go in a new batch or another way. When part of a batch was sent, only the claims that did not go are taken out.',
-  input: z.object({ batch_id: z.uuid().describe('The batch.'), reason: z.string().trim().min(3, 'Reason is required.').max(300).describe('Why it is cancelled.') }),
+  input: z.object({ batch_id: z.uuid().describe('The batch.'), reason: z.string().trim().min(3, 'Reason is required.').max(300).describe('Why it is canceled.') }),
   run: async (ctx, i) => {
     const { batch, claimIds } = await cancelBatch(ctx, i.batch_id, i.reason); const { file_content: _file, ...rest } = batch; return { batch: rest, claims: claimIds.length };
   },
@@ -59,11 +59,11 @@ async function cancelBatch(ctx: Ctx, batchId: string, reason: string): Promise<{
   const batch = await get(ctx, 'billing_batch', batchId); const release = await holdForSending(ctx, batch.id);
   try {
     const waiting = await waitingIn(ctx, batch.id);
-    if (!waiting.length || !CAN_LEAVE.includes(String(batch.status))) throw conflict(batch.status === 'cancelled' ? 'This batch is already cancelled.' : 'Nothing in this batch waits to be sent.');
+    if (!waiting.length || !CAN_LEAVE.includes(String(batch.status))) throw conflict(batch.status === 'cancelled' ? 'This batch is already canceled.' : 'Nothing in this batch waits to be sent.');
     for (const s of waiting) {
-      await update(ctx, 'claim_submission', s.id, { status: 'cancelled', errors: `Batch cancelled: ${reason}` });
+      await update(ctx, 'claim_submission', s.id, { status: 'cancelled', errors: `Batch canceled: ${reason}` });
       const claim = await get(ctx, 'claim', s.claim_id);
-      if (claim.batch_id === batch.number && claim.status === 'approved') await update(ctx, 'claim', claim.id, { batch_id: null }, `Batch ${batch.number} cancelled: ${reason}`);
+      if (claim.batch_id === batch.number && claim.status === 'approved') await update(ctx, 'claim', claim.id, { batch_id: null }, `Batch ${batch.number} canceled: ${reason}`);
     }
     const part = Boolean(batch.sent_at);
     const saved = await update(ctx, 'billing_batch', batch.id, part ? { error: null } : { status: 'cancelled', error: reason }, reason);
@@ -107,7 +107,7 @@ export interface PayerFile { source: 'batch' | 'answer' | 'status_out' | 'status
 /** One line for each kind of file and where it is kept. $1 is the agency. Eligibility files stand here only for a person who may run checks. */
 const filesSql = (eligibility: boolean) => `
   select 'batch' as source, b.id, '837' as kind, 'out' as direction, b.file_name as name, b.number, coalesce(b.sent_at, b.created_at) as at, coalesce(b.sent_by, b.created_by)::text as who, b.payer_id,
-         case when b.sent_at is not null and b.usage_indicator = 'Test' then 'Test file sent' when b.sent_at is not null then 'Sent' when b.status = 'cancelled' then 'Cancelled, not sent' when b.status = 'simulated' then 'Simulated, not sent' else 'Not sent' end as result, 0 as attention, 'batch' as about, b.id::text as about_id
+         case when b.sent_at is not null and b.usage_indicator = 'Test' then 'Test file sent' when b.sent_at is not null then 'Sent' when b.status = 'cancelled' then 'Canceled, not sent' when b.status = 'simulated' then 'Simulated, not sent' else 'Not sent' end as result, 0 as attention, 'batch' as about, b.id::text as about_id
     from o_billing_batch b where b.agency_id = $1 and b.deleted_at is null and b.file_content is not null
   union all
   select 'answer', f.id, f.kind, 'in', f.file_name, f.number, f.received_at, f.imported_by::text,

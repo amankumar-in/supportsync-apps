@@ -82,3 +82,6 @@ export function agencyToday(): string {
   try { return new Intl.DateTimeFormat('en-CA', { timeZone: displayZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date()); }
   catch { return new Date().toISOString().slice(0, 10); }
 }
+
+/** A number with its word: "1 day", "3 days". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en-US')} ${n === 1 ? one : many}`;

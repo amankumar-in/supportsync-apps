@@ -2,10 +2,11 @@
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, fieldError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { NEVER_TRAINEE } from '../../platform/default-roles.js';
 import { allPermissionKeys } from '../../platform/permissions.js';
+import { type Branding, checkColor } from './brand.js';
 import { recordSetupChange, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 
 type How = { source: SetupSource; note?: string | null };
@@ -14,6 +15,7 @@ const profile = async (agencyId: string) => (await query<Record<string, unknown>
 /** Saves the parts that are given. `settings` holds only the settings that change. */
 export async function applyAgency(ctx: Ctx, _item: string, state: SetupState, how: How): Promise<void> {
   if (!state) throw badRequest('The agency profile cannot be empty.'); const id = ctx.agency.id; const live = await profile(id); const parts = AGENCY.filter((k) => state[k] !== undefined); const settings = (state.settings ?? {}) as Record<string, unknown>; const all = live.settings as Record<string, unknown>;
+  const color = (state.branding as Branding | undefined)?.primaryColor; if (color && color.toLowerCase() !== ((live.branding as Branding | null)?.primaryColor ?? '').toLowerCase()) { const c = checkColor(color); if (!c.passes) throw fieldError('color', `White text on ${color} is hard to read. The nearest color that works is ${c.nearest}.`); }
   const pick = (from: Record<string, unknown>, own: Record<string, unknown>) => ({ ...Object.fromEntries(parts.map((k) => [k, from[k] ?? null])), ...(Object.keys(settings).length ? { settings: Object.fromEntries(Object.keys(settings).map((k) => [k, own[k] ?? null])) } : {}) });
   await transaction(async (q) => {
     const value = (k: (typeof AGENCY)[number]) => (k === 'address' || k === 'branding' ? JSON.stringify(state[k] ?? (k === 'branding' ? {} : null)) : state[k]);
@@ -22,7 +24,7 @@ export async function applyAgency(ctx: Ctx, _item: string, state: SetupState, ho
   });
   await audit({ agencyId: id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'setup_change', summary: 'Changed the agency profile', ip: ctx.ip });
 }
-registerSetupItem({ kind: 'agency', label: 'Agency profile', permission: 'setup.agency', read: async (ctx) => { const { settings: _s, ...rest } = await profile(ctx.agency.id); return rest; }, apply: applyAgency });
+registerSetupItem({ kind: 'agency', label: 'Agency profile', permission: 'setup.agency', read: async (ctx) => { const { settings: _s, ...rest } = await profile(ctx.agency.id); return { ...rest, settings: { contact: ((_s ?? {}) as Record<string, unknown>).contact ?? null } }; }, apply: applyAgency });
 
 interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: string; system: boolean }
 const roleOf = async (agencyId: string, id: string) => (await query<Role>(`select id, key, name, description, permissions, record_access, system from role where id = $1 and agency_id = $2`, [id, agencyId]))[0];

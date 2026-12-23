@@ -3,6 +3,7 @@
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { enterAgency } from '../../db/scope.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -143,7 +144,7 @@ defineAction({
 const publicForm = async (token: string) => {
   const [form] = await query<FormRow & { agency: string; branding: Record<string, unknown> }>(`select f.*, a.name as agency, a.branding from lead_form f join agency a on a.id = f.agency_id and a.status = 'active' where f.token = $1 and f.active`, [token]);
   if (!form) throw notFound('Form');
-  return form;
+  enterAgency(form.agency_id); return form;
 };
 export async function showForm(token: string) {
   const form = await publicForm(token); const c = form.config; const fields = await fieldsFor(form.agency_id, kindOf(c));

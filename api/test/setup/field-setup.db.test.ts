@@ -23,6 +23,9 @@ describe.skipIf(!url)('setup of fields', () => {
   it('writes formulas by name, tries them, and refuses what would break one', async () => {
     const beds = await add('Beds', 'number'); const used = await add('Used beds', 'number'); const o = await org('Harbor', { [beds]: 8, [used]: 3 });
     expect((await act('try_formula', { type: 'number', settings: { formula: '[Beds] - [Used beds]' } })).rows.find((r: { id: string }) => r.id === o.id).value).toBe(5); expect(await words(act('try_formula', { type: 'number', settings: { formula: '[Bed] - 1' } }))).toBe('Organization has no field “Bed”.');
+    // A record without a value says which field is empty.
+    const bare = await org('No beds yet', { [used]: 1 }); expect((await act('try_formula', { type: 'number', settings: { formula: '[Beds] - [Used beds]' } })).rows.find((r: { id: string }) => r.id === bare.id)).toMatchObject({ value: null, empty: ['Beds'] });
+    const { roles } = (await act('get_record_fields', {})) as { roles: Array<{ key: string; most: string }> }; const most = (k: string) => roles.find((r) => r.key === k)?.most; expect([most('auditor'), most('outreach_marketing')]).toEqual(['read', 'edit']);
     const free = await add('Free beds', 'number', { formula: '[Beds] - [Used beds]' }); expect((await field(free)).settings.formula).toBe('[Beds] - [Used beds]'); expect((await s.engine.resolveObject(s.agency.id, O)).fieldMap.get(free)!.formula).toBe('[c_beds] - [c_used_beds]');
     await act('change_record_field', { key: beds, label: 'All beds' }); expect((await field(free)).settings.formula).toBe('[All beds] - [Used beds]'); expect((await read(o.id))[free]).toBe(5);
     expect(await words(act('delete_record_field', { key: beds }))).toBe('“All beds” is used in 1 other place. Take it out there first.'); expect((await act('find_field_uses', { key: beds })).uses).toEqual([expect.objectContaining({ kind: 'Formula', name: 'Organization: Free beds' })]);

@@ -14,7 +14,7 @@ export interface RosterEntry { member_id: string; status: 'enrolled' | 'waitlist
   evidence?: 'signature' | 'remote_identity' | 'staff_verified'; evidence_at?: string; makeup_for?: { event_id: string; date: string }; makeup_event_id?: string }
 export interface EventLabels {
   staff_id?: string | null; organizer_id?: string | null; member_id?: string | null; member_phones?: string[]; appointment_type_id?: string | null; site_id?: string | null; room_id?: string | null;
-  payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null;
+  payer_id?: string | null; payer_2_id?: string | null; payer_3_id?: string | null; referring_provider_id?: string | null; lead_id?: string | null; opportunity_id?: string | null; contact_id?: string | null; organization_id?: string | null;
   program_id?: string | null; calendar_id?: string | null; resources?: Record<string, string>; members?: Record<string, string | null>; users?: Record<string, string>;
 }
 
@@ -84,7 +84,7 @@ export interface AgencySchedulingSettings {
   week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; feedback_after_visit?: boolean; check_in_details?: boolean; search_scope?: 'own' | 'team' | 'agency'; contact_from?: string; contact_to?: string;
   map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
-  reminder_templates: Record<string, { sms?: string; email_subject?: string; email_body?: string; confirm_sms?: string }>; not_confirmed: string[];
+  not_confirmed: string[];
   outside_detail?: { allowed: boolean; agreement: string | null; by: string | null; at: string | null };
 }
 type Crud = { view: boolean; create: boolean; edit: boolean; delete: boolean };

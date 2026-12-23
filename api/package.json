@@ -17,6 +17,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@better-auth/passkey": "^1.7.31",
     "@cantoo/pdf-lib": "^2.11.1",
     "@fastify/cors": "^11.4.3",
     "@fastify/helmet": "^13.2.1",
@@ -25,6 +26,7 @@
     "@signpdf/placeholder-pdf-lib": "^4.1.0",
     "@signpdf/signer-p12": "^4.1.0",
     "@signpdf/signpdf": "^4.1.0",
+    "@simplewebauthn/server": "^13.3.3",
     "@tesseract.js-data/eng": "^1.0.0",
     "better-auth": "^1.7.31",
     "drizzle-orm": "^0.45.4",

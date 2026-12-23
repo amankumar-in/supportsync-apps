@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
@@ -7,27 +8,33 @@ import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { query, queryAs } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
 import { audit } from './audit.js';
+import { keepDraft, noteDraft, noteMarks, readNote, tellMentioned, withFiles } from './notes.js';
 import { changeLines, structureWords } from './readable.js';
 import {
-  readsStaffPrivate, aggregate, agencyPicklists, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
+  readsStaffPrivate, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
+  agencyWords,
 } from './engine.js';
+import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
 
 const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
+/** Filters in brackets, up to three deep. */
+const setSchema = (deep: number): z.ZodType => z.object({ filters: z.array(filterSchema).max(30), match: z.enum(['and', 'or']).optional(), ...(deep ? { within: z.array(setSchema(deep - 1)).max(10).optional() } : {}) });
 const listSchema = z.object({
   q: z.string().max(200).optional(),
   filters: z.array(filterSchema).max(30).optional(),
   match: z.enum(['and', 'or']).optional(),
+  within: z.array(setSchema(2)).max(10).optional(),
   sort: z.array(z.object({ field: z.string(), dir: z.enum(['asc', 'desc']) })).max(5).optional(),
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(500).optional(),
@@ -68,11 +75,12 @@ export async function platformRoutes(app: FastifyInstance) {
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
-      query(`select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
+      queryAs('sign-in', `select a.id, a.name, a.slug from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' order by a.name`, [ctx.user.id]),
     ]);
     return {
       user: ctx.user,
       agency: ctx.agency,
+      words: await agencyWords(ctx.agency.id),
       agencies,
       membership: ctx.membership,
       role: ctx.role,
@@ -82,20 +90,26 @@ export async function platformRoutes(app: FastifyInstance) {
       people,
       teams,
       /** SupportSync staff also get a way into the console. */
-      platformOperator: (await query(`select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
+      platformOperator: (await queryAs('sign-in', `select 1 from platform_admin where user_id = $1`, [ctx.user.id])).length > 0,
       serverTime: now().toISOString(),
     };
   });
 
   app.get('/api/permissions/catalog', async (request) => {
-    await requireMember(request);
-    return permissionCatalog();
+    const words = await agencyWords((await requireMember(request)).agency.id); const own = <T extends { label: string }>(list: T[]) => list.map((x) => ({ ...x, label: withOwnWords(words, x.label) })); const c = permissionCatalog();
+    return { ...c, objects: own(c.objects), special: own(c.special), recordAccess: own(c.recordAccess) };
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
     const ctx = await requireMember(request);
     const body = listSchema.parse(request.body ?? {});
     const found = await listRecords(ctx, request.params.object, body as ListOptions); return { ...found, records: withoutOwnScreen(ctx, request.params.object, found.records) };
+  });
+
+  /** All records of a list, to choose every one of them. */
+  app.post<{ Params: { object: string } }>('/api/o/:object/ids', async (request) => {
+    const ctx = await requireMember(request);
+    return listIds(ctx, request.params.object, listSchema.parse(request.body ?? {}) as ListOptions);
   });
 
   // Pickers. The words can be a member's name, so the web app sends them in the body, never in the address (which servers log).
@@ -123,7 +137,8 @@ export async function platformRoutes(app: FastifyInstance) {
     assertCan(ctx, 'data.export');
     const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
     const object = await objectFor(ctx, request.params.object);
-    const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
+    if (await heldFromExport(ctx, object.key, body as ListOptions)) throw forbidden(object.base.exportNeeds!.message);
+    const { records: all, total } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); if (total > all.length) throw badRequest(`This list has ${count(total, object.label.toLowerCase(), object.plural.toLowerCase())}. An export holds 10,000, so narrow the list first.`); const records = mayHoldCodes(request.url) ? await hideRestricted(async () => ctx, request.url, withoutOwnScreen(ctx, object.key, all)) : withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
     // The record ID is the last column, so that an edited file can be imported again and finds its records.
     columns.push('id');
@@ -174,7 +189,8 @@ export async function platformRoutes(app: FastifyInstance) {
         results.push({ id, ok: false, message: (error as Error).message });
       }
     }
-    return { results };
+    const names = await visibleNames(ctx, request.params.object, results.filter((r) => !r.ok).map((r) => r.id));
+    return { results: results.map((r) => (r.ok ? r : { ...r, name: names.get(r.id) || undefined })) };
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
@@ -241,25 +257,29 @@ export async function platformRoutes(app: FastifyInstance) {
     also: z.array(z.object({ object: z.string().max(40), id: z.string().uuid() })).max(20).optional(),
     next_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
     hold: z.boolean().optional(),
+    /** A formatted note: its words with simple marks. The plain text is made from it. With it, files of the record and the colleagues it names. */
+    rich: z.string().max(200_000).optional().nullable(),
+    files: z.array(z.string().uuid()).max(20).optional(),
+    mentions: z.array(z.string().max(64)).max(20).optional(),
   });
 
   const byTime = (a: Record<string, unknown>, b: Record<string, unknown>) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(String(b.occurred_at)).getTime() - new Date(String(a.occurred_at)).getTime();
-  app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request) => {
-    const ctx = await requireMember(request);
-    await getRecord(ctx, request.params.object, request.params.id);
-    if (CRM_OBJECTS.includes(request.params.object)) return (await import('../modules/crm/timeline.js')).crmTimeline(ctx, request.params.object, request.params.id);
+  /** Newest first. A busy record hands over the newest part; the whole list is asked for when somebody searches in it. */
+  const PART = 500; const WHOLE = 20_000;
+  const timeline = async (ctx: Ctx, request: { params: { object: string; id: string } }, most: number): Promise<{ entries: unknown[]; upcoming?: unknown[] }> => {
+    if (CRM_OBJECTS.includes(request.params.object)) return (await import('../modules/crm/timeline.js')).crmTimeline(ctx, request.params.object, request.params.id, most);
     const entries = await query(
       `select a.id, a.type, a.subject, a.body, a.meta, a.pinned, a.occurred_at, a.user_id, u.name as user_name, a.created_at, a.updated_at
          from activity a left join "user" u on u.id = a.user_id
-        where a.agency_id = $1 and a.object = $2 and a.record_id = $3 and a.deleted_at is null order by a.pinned desc, a.occurred_at desc limit 500`,
-      [ctx.agency.id, request.params.object, request.params.id],
+        where a.agency_id = $1 and a.object = $2 and a.record_id = $3 and a.deleted_at is null order by a.pinned desc, a.occurred_at desc limit $4`,
+      [ctx.agency.id, request.params.object, request.params.id, most],
     );
     // A member's contact attempts are part of the same log: a call logged anywhere shows here once.
     if (request.params.object === 'member' && ctx.can('outreach_attempt.view')) {
       const TYPE: Record<string, string> = { phone: 'call', text: 'sms', email: 'email', in_person: 'meeting', video: 'meeting', street: 'meeting', mail: 'email', collateral: 'call' };
       const attempts = await query<{ id: string; method: string; outcome: string; comment: string | null; duration_minutes: number | null; contact_used: string | null; next_attempt_on: string | null; attempted_at: Date; staff_id: string | null; user_name: string | null; created_at: Date }>(
         `select t.id, t.method, t.outcome, t.comment, t.duration_minutes, t.contact_used, to_char(t.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, t.attempted_at, t.staff_id, u.name as user_name, t.created_at
-           from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.member_id = $2 and t.deleted_at is null order by t.attempted_at desc limit 300`, [ctx.agency.id, request.params.id]);
+           from o_outreach_attempt t left join "user" u on u.id = t.staff_id where t.agency_id = $1 and t.member_id = $2 and t.deleted_at is null order by t.attempted_at desc limit $3`, [ctx.agency.id, request.params.id, most]);
       const merged = [...(entries as Array<Record<string, unknown>>), ...attempts.map((t) => ({
         id: `attempt:${t.id}`, type: TYPE[t.method] ?? 'call', subject: null, body: t.comment, pinned: false, occurred_at: t.attempted_at, user_id: t.staff_id, user_name: t.user_name, created_at: t.created_at, updated_at: t.created_at,
         meta: { attempt: true, attempt_id: t.id, method: t.method, outcome: t.outcome, minutes: t.duration_minutes, contact_used: t.contact_used, next_attempt_on: t.next_attempt_on },
@@ -267,24 +287,34 @@ export async function platformRoutes(app: FastifyInstance) {
       const { relatedActivity } = await import('../modules/casework/activity.js');
       merged.push(...(await relatedActivity(ctx, 'member', request.params.id)) as unknown as Array<Record<string, unknown>>);
       merged.sort(byTime);
-      return { entries: merged.slice(0, 600) };
+      return { entries: merged };
     }
     if (request.params.object === 'member' || request.params.object === 'episode') {
       const { relatedActivity } = await import('../modules/casework/activity.js');
       const merged = [...(entries as Array<Record<string, unknown>>), ...(await relatedActivity(ctx, request.params.object, request.params.id)) as unknown as Array<Record<string, unknown>>];
       merged.sort(byTime);
-      return { entries: merged.slice(0, 600) };
+      return { entries: merged };
     }
     return { entries };
+  };
+  app.get<{ Params: { object: string; id: string }; Querystring: { all?: string } }>('/api/o/:object/:id/activity', async (request) => {
+    const ctx = await requireMember(request); const { object, id } = request.params; await getRecord(ctx, object, id);
+    const most = request.query.all ? WHOLE : PART; const { entries, ...rest } = await timeline(ctx, request, most);
+    return { ...rest, entries: await withFiles(ctx, entries.slice(0, most) as Array<{ meta?: unknown }>), more: entries.length >= most, draft: ctx.can(`${object}.edit`) ? await noteDraft(ctx, object, id) : null };
+  });
+  /** Keeps what a person is writing, so that it is still there when they come back. */
+  app.put<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity/draft', async (request) => {
+    const ctx = await requireMember(request); const { object, id } = request.params; await getRecord(ctx, object, id); if (!ctx.can(`${object}.edit`)) throw forbidden();
+    await keepDraft(ctx, object, id, z.object({ rich: z.string().max(200_000) }).parse(request.body).rich); return { ok: true };
   });
 
   app.post<{ Params: { object: string; id: string } }>('/api/o/:object/:id/activity', async (request, reply) => {
     const ctx = await requireMember(request);
     const record = await getRecord(ctx, request.params.object, request.params.id);
     if (!ctx.can(`${request.params.object}.edit`)) throw forbidden();
-    const body = activitySchema.parse(request.body);
-    if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome) throw badRequest('Write something first.');
-    const at = now(); const meta = await checkEntry(ctx, request.params.object, record, body);
+    const body = activitySchema.parse(request.body); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
+    if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
+    const at = now(); const meta = { ...await checkEntry(ctx, request.params.object, record, body), ...await noteMarks(ctx, request.params.object, record.id, body.body ?? '', note?.html ?? null, body) };
     const rows = await query<{ id: string }>(
       `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) returning id`,
       [ctx.agency.id, request.params.object, record.id, body.type, body.subject ?? null, body.body ?? null, JSON.stringify(meta), body.pinned ?? false, body.occurredAt ?? at, ctx.user.id, at],
@@ -292,6 +322,8 @@ export async function platformRoutes(app: FastifyInstance) {
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: request.params.object, recordId: record.id, recordLabel: String(record._name ?? ''), summary: `Logged a ${body.type}`, ip: ctx.ip, userAgent: ctx.userAgent });
     for (const on of [{ object: request.params.object, id: record.id }, ...(CRM_OBJECTS.includes(request.params.object) ? body.also ?? [] : [])]) for (const listener of activityListeners) await listener(ctx.agency.id, on.object, on.id, body.type, body.occurredAt ?? at);
     await afterEntry(ctx, request.params.object, record, rows[0]!.id, body, meta);
+    if (note) await keepDraft(ctx, request.params.object, record.id, '');
+    await tellMentioned(ctx, request.params.object, (await objectFor(ctx, request.params.object)).label, record, meta.mentions);
     reply.code(201);
     return rows[0];
   });
@@ -300,16 +332,20 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!isUuid(request.params.id)) throw notFound('Entry');
     const body = activitySchema.partial().parse(request.body);
-    const rows = await query<{ user_id: string; object: string; record_id: string }>(`select user_id, object, record_id from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
+    const note = body.rich ? readNote(body.rich) : null; if (note) { body.body = note.text; if (!note.text) throw badRequest('Write something first.'); }
+    const rows = await query<{ user_id: string; object: string; record_id: string; meta: Record<string, unknown> | null }>(`select user_id, object, record_id, meta from activity where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
     if (!rows[0]) throw notFound('Entry');
     const about = await getRecord(ctx, rows[0].object, rows[0].record_id, { deleted: true }); // Only for people who may open the record.
     if (body.subject || body.body) await checkEntry(ctx, rows[0].object, about, { ...body, type: body.type ?? 'note', hold: false });
     const onlyPin = Object.keys(body).every((k) => k === 'pinned');
     if (!onlyPin && rows[0].user_id !== ctx.user.id) throw forbidden('Only the person who wrote this can change it.');
+    const marks = note ? await noteMarks(ctx, rows[0].object, rows[0].record_id, note.text, note.html, { mentions: body.mentions }) : null;
     await query(
-      `update activity set subject = coalesce($3, subject), body = coalesce($4, body), pinned = coalesce($5, pinned), occurred_at = coalesce($6, occurred_at), updated_at = $7 where id = $1 and agency_id = $2`,
-      [request.params.id, ctx.agency.id, body.subject ?? null, body.body ?? null, body.pinned ?? null, body.occurredAt ?? null, now()],
+      `update activity set subject = coalesce($3, subject), body = coalesce($4, body), pinned = coalesce($5, pinned), occurred_at = coalesce($6, occurred_at), updated_at = $7,
+         meta = case when $8::jsonb is null then meta else (coalesce(meta, '{}'::jsonb) - 'rich' - 'mentions') || $8::jsonb end where id = $1 and agency_id = $2`,
+      [request.params.id, ctx.agency.id, body.subject ?? null, body.body ?? null, body.pinned ?? null, body.occurredAt ?? null, now(), marks && JSON.stringify(marks)],
     );
+    if (marks) await tellMentioned(ctx, rows[0].object, (await objectFor(ctx, rows[0].object)).label, about, marks.mentions, rows[0].meta?.mentions);
     return { ok: true };
   });
 
@@ -326,49 +362,27 @@ export async function platformRoutes(app: FastifyInstance) {
 
   // ----- Saved views -----
 
-  const viewSchema = z.object({ name: z.string().min(1).max(80), config: z.record(z.string(), z.unknown()), shared: z.boolean().optional(), position: z.number().int().optional() });
-
-  app.get<{ Params: { object: string } }>('/api/o/:object/views', async (request) => {
-    const ctx = await requireMember(request);
-    const views = await query(
-      `select id, name, config, position, user_id is null as shared, user_id from saved_view where agency_id = $1 and object = $2 and (user_id is null or user_id = $3) order by position, created_at`,
-      [ctx.agency.id, request.params.object, ctx.user.id],
-    );
-    return { views };
-  });
+  app.get<{ Params: { object: string } }>('/api/o/:object/views', async (request) => ({ views: await listViews(await requireMember(request), request.params.object) }));
 
   app.post<{ Params: { object: string } }>('/api/o/:object/views', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = viewSchema.parse(request.body);
-    if (body.shared) assertCan(ctx, 'setup.customize');
-    const rows = await query(
-      `insert into saved_view (agency_id, user_id, object, name, config, position, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$7) returning id, name, config, position, user_id is null as shared`,
-      [ctx.agency.id, body.shared ? null : ctx.user.id, request.params.object, body.name, JSON.stringify(body.config), body.position ?? 0, now()],
-    );
+    const body = viewInput.parse(request.body);
     reply.code(201);
-    return rows[0];
+    return createView(ctx, request.params.object, body);
   });
 
   app.patch<{ Params: { id: string } }>('/api/views/:id', async (request) => {
     const ctx = await requireMember(request);
-    const body = viewSchema.partial().parse(request.body);
-    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!rows[0]) throw notFound('View');
-    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
-    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
-    await query(`update saved_view set name = coalesce($3, name), config = coalesce($4, config), position = coalesce($5, position), updated_at = $6 where id = $1 and agency_id = $2`, [
-      request.params.id, ctx.agency.id, body.name ?? null, body.config ? JSON.stringify(body.config) : null, body.position ?? null, now(),
-    ]);
+    const body = viewInput.partial().parse(request.body);
+    if (!isUuid(request.params.id)) throw notFound('View');
+    await changeView(ctx, request.params.id, body);
     return { ok: true };
   });
 
   app.delete<{ Params: { id: string } }>('/api/views/:id', async (request, reply) => {
     const ctx = await requireMember(request);
-    const rows = await query<{ user_id: string | null }>(`select user_id from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!rows[0]) throw notFound('View');
-    if (rows[0].user_id === null) assertCan(ctx, 'setup.customize');
-    else if (rows[0].user_id !== ctx.user.id) throw forbidden();
-    await query(`delete from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    if (!isUuid(request.params.id)) throw notFound('View');
+    await deleteView(ctx, request.params.id);
     return reply.code(204).send();
   });
 }

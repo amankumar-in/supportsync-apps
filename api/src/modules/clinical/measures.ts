@@ -19,9 +19,9 @@ import { addDays, toDay } from './rules.js';
 async function tell(ctx: Ctx, assignment: RecordRow, responseId: string, reminder: boolean): Promise<boolean> {
   const memberId = String(assignment.member_id);
   const channel = String(assignment.channel);
-  const [member] = await query<{ portal_enabled: boolean | null; date_of_death: string | null; reminders_exempt: boolean | null }>(`select portal_enabled, date_of_death, reminders_exempt from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
+  const [member] = await query<{ portal_enabled: boolean | null; date_of_death: string | null; reminders_exempt: boolean | null; staff_assisted: boolean | null }>(`select portal_enabled, date_of_death, reminders_exempt, staff_assisted from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
   if (member?.date_of_death) return false;
-  if (channel !== 'none' && member?.portal_enabled && !member.reminders_exempt) {
+  if (channel !== 'none' && member?.portal_enabled && !member.reminders_exempt && !member.staff_assisted) {
     // The words are the product's own and never say what the form is about (messaging/send.ts).
     const sent = await sendToPerson({ agencyId: ctx.agency.id, userId: ctx.user.id.startsWith('system') ? null : ctx.user.id, to: { memberId }, channel: channel as 'sms' | 'email', use: 'member_notice', count: 1, about: { object: 'form_response', id: responseId }, key: `measure:${assignment.id}:${responseId}:${reminder ? todayOf(ctx) : 'first'}` });
     if (sent.sent) return true;

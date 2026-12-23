@@ -66,6 +66,11 @@ describe('charge checks and holds', () => {
   const run = (change: (f: LineFacts) => void) => { const f = good(); change(f); return checkLine(f); };
   const codesOf = (r: ReturnType<typeof checkLine>) => r.findings.filter((x) => x.level === 'hold' || x.level === 'refuse').map((x) => x.code);
 
+  it('holds every charge around a release from custody until its billing rule is confirmed, whoever accepts it', () => {
+    const facts = { ...good(), custody: true }; facts.line.overrides = ['custody_billing_unconfirmed'];
+    expect(checkLine(facts).findings.find((f) => f.code === 'custody_billing_unconfirmed')).toMatchObject({ level: 'hold', overridable: false, overridden: false });
+    expect(checkLine(good()).findings.some((f) => f.code === 'custody_billing_unconfirmed')).toBe(false);
+  });
   it('holds a charge as pending authorization while a request is with the plan, and as no authorization when none is', () => {
     expect(codesOf(run((f) => { f.authorization = { ...f.authorization, found: true, inDates: false, pending: true }; }))).toEqual(['pending_authorization']);
     expect(codesOf(run((f) => { f.authorization = { ...f.authorization, found: false, inDates: false, pending: true }; }))).toEqual(['pending_authorization']);

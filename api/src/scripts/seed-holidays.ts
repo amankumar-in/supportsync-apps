@@ -1,5 +1,6 @@
 // Adds the federal holidays to an agency that has none yet (default: the demonstration agency).
 //   npx tsx --env-file-if-exists=.env src/scripts/seed-holidays.ts [agency-slug]
+import '../db/as-script.js';
 import { pool, query } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
 import { now } from '../lib/clock.js';

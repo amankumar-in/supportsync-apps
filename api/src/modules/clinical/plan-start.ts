@@ -1,9 +1,11 @@
 // Starting a care plan: from the signed assessment, from a template, or from what the AI finds in signed notes, transcripts and the assessment.
 // All three propose goals with their source on one page; the person keeps, changes or removes each one, and only then is the draft made. The member's own
 // words are never filled in (CLIN-142). Whole-plan templates have versions: a published one never changes, and it says which clinician reviewed it.
+import { isEcmType } from '../casework/program-rules.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -163,7 +165,7 @@ defineAction({
   name: 'save_care_plan_template', title: 'Save a care plan template', effect: 'change', permission: ['care_plan_template.edit'], description: 'Saves a whole-plan template as a draft. Changing a published template makes the next version as a draft and leaves the published one in use until the new one is published.',
   input: z.object({ id: z.uuid().nullish().describe('The template that is changed.'), name: words(160).describe('Name.'), program_type: z.string().max(40).nullish().describe('Program.'), population: z.string().max(60).nullish().describe('ECM population of focus.'), condition: z.string().trim().max(160).nullish().describe('Condition.'), summary: z.string().trim().max(300).nullish().describe('One line.'), source: z.string().trim().max(400).nullish().describe('Where the content comes from.'), change_note: z.string().trim().max(400).nullish().describe('What changed.'), goals: z.array(Goal).min(1, 'Add at least one goal.').max(40).describe('Goals with their objectives and actions.') }),
   run: async (ctx, i) => {
-    mayEdit(ctx); const { id, ...v } = i; const have = new Set(v.goals.map((g) => g.domain)); const values: Row = { ...v, consider: i.program_type === 'ecm' ? carePlanDomains.filter(([d]) => !have.has(d)).map(([d]) => d) : [] };
+    mayEdit(ctx); const { id, ...v } = i; const have = new Set(v.goals.map((g) => g.domain)); const values: Row = { ...v, consider: isEcmType(i.program_type) ? carePlanDomains.filter(([d]) => !have.has(d)).map(([d]) => d) : [] };
     if (!id) return { id: String((await sysCreate(ctx, 'care_plan_set', { ...values, version: 1, status: 'draft', lineage_id: randomUUID() })).id) };
     const t = await getRecord(ctx, 'care_plan_set', id); if (t.status === 'draft') { await sysUpdate(ctx, 'care_plan_set', id, { ...values, reviewed_by_name: null, reviewed_on: null }); return { id }; }
     const [open] = await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'draft' and deleted_at is null`, [ctx.agency.id, t.lineage_id]); if (open) throw conflict('A draft of the next version is already open. Change that one.');
@@ -188,13 +190,13 @@ const EDITION = 1;
 /** Gives every agency the starter goals and plan templates once. What an agency changed or retired is never touched or brought back. */
 export async function ensurePlanLibrary(agencyId?: string): Promise<number> {
   const agencies = await query<{ id: string }>(`select id from agency where coalesce((settings->>'planLibraryEdition')::int, 0) < $1 ${agencyId ? 'and id = $2' : ''}`, agencyId ? [EDITION, agencyId] : [EDITION]);
-  for (const a of agencies) {
+  for (const a of agencies) await inAgency(a.id, async () => {
     const ctx = await systemCtx(a.id); const have = new Set((await query<{ k: string }>(`select library_key as k from o_care_plan_template where agency_id = $1 and library_key is not null union all select library_key from o_care_plan_set where agency_id = $1 and library_key is not null`, [a.id])).map((x) => x.k));
     // The first starter goals (before editions) spoke in the member's voice. They go, unless somebody changed them.
     await query(`update o_care_plan_template set status = 'inactive' where agency_id = $1 and library_key is null and updated_at = created_at and title = any($2::text[])`, [a.id, ['Connect with a primary care provider', 'Stable housing', 'Take medications as prescribed', 'Connect with mental health services', 'Enough food at home', 'Reliable transportation to care']]);
     for (const { key, ...g } of LIBRARY_GOALS) if (!have.has(key)) await sysCreate(ctx, 'care_plan_template', { ...g, kind: 'goal', status: 'active', library_key: key });
     for (const p of LIBRARY_PLANS) if (!have.has(`plan:${p.key}`)) await sysCreate(ctx, 'care_plan_set', { name: p.name, version: 1, status: 'active', lineage_id: randomUUID(), program_type: p.program, population: p.population, condition: p.condition, summary: p.summary, source: p.source, consider: p.consider, library_key: `plan:${p.key}`, published_on: todayOf(ctx), goals: p.goals.map((k) => { const { key: _k, source: _s, ...g } = LIBRARY_GOALS.find((x) => x.key === k)!; return g; }) });
     await query(`update agency set settings = coalesce(settings, '{}'::jsonb) || jsonb_build_object('planLibraryEdition', $2::int) where id = $1`, [a.id, EDITION]);
-  }
+  });
   return agencies.length;
 }

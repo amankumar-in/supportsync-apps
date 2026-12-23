@@ -1,0 +1,6 @@
+/* Admin, Integrations. */
+.ig-find { max-width: var(--ss-side); }
+.ig-does { color: var(--ss-ink-2); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
+.ig-needs { margin: 0; padding-inline-start: var(--ss-16); display: grid; gap: var(--ss-4); }
+.ig-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); }
+@media (max-width: 760px) { .ig-find { max-width: none; } }

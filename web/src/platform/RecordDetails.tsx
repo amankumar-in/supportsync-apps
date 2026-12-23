@@ -21,30 +21,34 @@ export function sectionsOf(def: ObjectDef, record: RecordRow, can: (permission: 
 }
 const isLong = (field: FieldDef) => field.type === 'textarea' || field.type === 'richtext' || field.type === 'json';
 
-/** One value and its pencil. A save that fails keeps what was typed, with the reason under it. */
+/** One value and its pencil. */
 function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field: FieldDef; record: RecordRow; onOwner: () => void }) {
-  const { message } = App.useApp(); const save = useSaveRecord(def.key);
-  const [value, setValue] = useState<unknown>(); const [open, setOpen] = useState(false); const [error, setError] = useState<string | null>(null);
-  const start = () => { if (field.key === 'owner_id') { onOwner(); return; } setValue(record[field.key] ?? undefined); setError(null); setOpen(true); };
-  if (!open) return (
+  const [open, setOpen] = useState(false); const start = () => { if (field.key === 'owner_id') onOwner(); else setOpen(true); };
+  if (open) return <FieldEditor def={def} field={field} record={record} onClose={() => setOpen(false)} />;
+  return (
     <div className="rd-value" onDoubleClick={start}>
       <FieldValue field={field} record={record} />
       <button type="button" className="rd-pencil" aria-label={`Edit ${field.label}`} onClick={start}><Icon name="edit" size={16} /></button>
     </div>
   );
+}
+
+/** The input for one value, with Save and Cancel. A save that fails keeps what was typed, with the reason under it. */
+export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; field: FieldDef; record: RecordRow; onClose: () => void }) {
+  const { message } = App.useApp(); const save = useSaveRecord(def.key); const [value, setValue] = useState<unknown>(record[field.key] ?? undefined); const [error, setError] = useState<string | null>(null);
   const parent = field.dependsOn && def.fields.find((f) => f.key === field.dependsOn!.field); const at = parent ? record[parent.key] : undefined;
   const among = !parent ? {} : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
   const apply = async () => {
     const next = value === undefined || value === '' ? null : value;
     if (isNeeded(field, record) && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
-    if (JSON.stringify(record[field.key] ?? null) === JSON.stringify(next)) { setOpen(false); return; }
+    if (JSON.stringify(record[field.key] ?? null) === JSON.stringify(next)) { onClose(); return; }
     // A choice that goes with this one and no longer fits is taken out with it.
     const values: Record<string, unknown> = { [field.key]: next, _version: record.updated_at };
     for (const child of def.fields) if (child.dependsOn?.field === field.key && isFilled(record, child)) { const fits = next === null ? [] : child.dependsOn.map[String(next)]; const had = record[child.key]; if (!fits) continue; const left = Array.isArray(had) ? had.filter((v) => fits.includes(String(v))) : fits.includes(String(had)) ? had : null; if (JSON.stringify(left) !== JSON.stringify(had)) values[child.key] = left; }
     try {
       const saved = await save.mutateAsync({ id: record.id, values }); const pending = (saved as { _pending?: unknown })._pending;
       if (typeof pending === 'string') message.info(pending, 8); else message.success(`${field.label} saved`);
-      setOpen(false);
+      onClose();
     } catch (e) {
       const own = e instanceof ApiError ? e.fields.find((f) => f.path === field.key)?.message.replace(/^[^:]+:\s*/, '') : undefined;
       setError((own ?? (e instanceof Error ? e.message : 'Could not save.')).replace(/^./, (c) => c.toUpperCase()));
@@ -52,14 +56,14 @@ function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field:
   };
   const keys = (e: KeyboardEvent) => {
     const el = e.target as HTMLElement; if (el.closest('.ant-picker, .ant-select, button')) return;
-    if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); }
+    if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
     if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') { e.preventDefault(); void apply(); }
   };
   return (
-    <div className="rd-edit" onKeyDown={keys} role="group" aria-label={field.label}>
+    <div className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label}>
       <FieldInput id={`rd-${field.key}`} field={field} {...among} value={value as never} initialLabel={record._labels?.[field.key]} onChange={(v: unknown) => { setValue(v); setError(null); }} />
       {error && <p className="rd-error" role="alert">{error}</p>}
-      <div><Button size="small" type="primary" loading={save.isPending} onClick={() => void apply()}>Save</Button><Button size="small" disabled={save.isPending} onClick={() => setOpen(false)}>Cancel</Button></div>
+      <div><Button size="small" type="primary" loading={save.isPending} onClick={() => void apply()}>Save</Button><Button size="small" disabled={save.isPending} onClick={onClose}>Cancel</Button></div>
     </div>
   );
 }
