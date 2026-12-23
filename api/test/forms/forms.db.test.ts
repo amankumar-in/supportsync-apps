@@ -11,7 +11,7 @@ describe.skipIf(!url)('forms', () => {
   const request = async (who: string, method: string, path: string, payload?: unknown) => { const r = await app.inject({ method: method as 'GET', url: path, headers: { cookie: people[who]!.cookie, 'x-agency-id': agencyId }, ...(payload === undefined ? {} : { payload: payload as object }) }); return { s: r.statusCode, b: r.payload && String(r.headers['content-type']).includes('json') ? JSON.parse(r.payload) : r.payload, raw: r }; };
   const open = async (method: string, path: string, payload?: unknown, proof?: string) => { const r = await app.inject({ method: method as 'GET', url: `/api/public/forms/${path}`, headers: { 'x-forwarded-for': `10.9.0.${++n % 250}`, ...(proof ? { 'x-form-proof': proof } : {}) }, ...(payload === undefined ? {} : { payload: payload as object }) }); return { s: r.statusCode, b: JSON.parse(r.payload) }; };
   const act = (who: string, name: string, input: unknown) => request(who, 'POST', `/api/actions/${name}`, input);
-  const make = (object: string, v: Record<string, unknown>) => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string) => engine.getRecord(sys, object, id, { system: true });
+  const make = (object: string, v: Record<string, unknown>): Promise<any> => engine.createRecord(sys, object, v, { system: true }); const read = (object: string, id: string): Promise<any> => engine.getRecord(sys, object, id, { system: true });
   const definition = (fields: FormField[], more: Partial<FormDefinition> = {}): FormDefinition => ({ schema: 1, key: 'x', title: 'ZZTEST form', languages: ['en'], pages: [{ key: 'p1', sections: [{ key: 's1', fields }] }], settings: { whoMayFill: ['staff', 'member'] }, ...more });
   let k = 0;
   const newForm = async (fields: FormField[], more: Partial<FormDefinition> = {}, who = 'admin') => {
@@ -100,9 +100,9 @@ describe.skipIf(!url)('forms', () => {
     expect(packet.s, JSON.stringify(packet.b)).toBe(200);
     // No recorded agreement to email, so nothing is emailed.
     expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' })).b.message).toMatch(/has not agreed to email/);
-    await engine.updateRecord(sys, 'member', member.id, { ok_email: true, ok_text: true, safety_hold: true }, { system: true });
+    await db.query(`update o_member set ok_email = true, ok_text = true, safety_hold = true where id = $1`, [member.id]);
     expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'text' })).b.message).toMatch(/safety hold/);
-    await engine.updateRecord(sys, 'member', member.id, { safety_hold: false }, { system: true });
+    await db.query(`update o_member set safety_hold = false where id = $1`, [member.id]);
     await db.query(`delete from o_form_assignment where agency_id = $1`, [agencyId]);
     const sent = await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' });
     expect(sent.s, JSON.stringify(sent.b)).toBe(200);
@@ -117,9 +117,8 @@ describe.skipIf(!url)('forms', () => {
 
     const again = await act('ana', 'assign_forms', { member_id: member.id, form_id: a, send: 'portal', due_date: '2026-01-01', reminder_days: 1 });
     const { runFormJobs, cancelMemberAssignments } = await import('../../src/modules/forms/assign.js');
-    clock.setClockOffset(2 * 86_400_000); const round = await runFormJobs(agencyId); clock.setClockOffset(0);
+    await db.query(`update o_form_assignment set created_at = created_at - interval '2 days' where agency_id = $1 and status = 'open'`, [agencyId]); const round = await runFormJobs(agencyId);
     expect(round).toMatchObject({ reminded: 1, overdue: 1 });
-    await (await import('../../src/modules/casework/care-rules.js')).closeAfterDeath;
     expect(await cancelMemberAssignments(sys, member.id, 'The member died')).toBe(1);
     const gone = await read('form_assignment', again.b.assignment.id); expect(gone.status).toBe('cancelled');
     expect((await db.query(`select 1 from o_form_response where id = $1 and deleted_at is null`, [gone.items[0].response_id])).length).toBe(0);
@@ -130,8 +129,8 @@ describe.skipIf(!url)('forms', () => {
     const id = await published(name);
     await act('admin', 'save_form_settings', { sendOnBooking: true });
     const type = await make('appointment_type', { name: 'ZZTEST Visit', default_duration: 30, required_forms: [id], required_consents: [] });
-    const calendar = await make('calendar', { name: 'ZZTEST Cal', type: 'staff', owner_id: people.ana!.id }).catch(() => null);
-    const event = await make('calendar_event', { title: 'ZZTEST visit', kind: 'appointment', member_id: member.id, appointment_type_id: type.id, ...(calendar ? { calendar_id: calendar.id } : {}), start_at: '2027-01-15T18:00:00Z', end_at: '2027-01-15T18:30:00Z', status: 'scheduled', location_type: 'office' });
+    const calendar = await make('calendar', { name: 'ZZTEST Cal', type: 'personal', staff_id: people.ana!.id });
+    const event = await make('calendar_event', { title: 'ZZTEST visit', kind: 'appointment', member_id: member.id, appointment_type_id: type.id, calendar_id: calendar.id, start_at: '2027-01-15T18:00:00Z', end_at: '2027-01-15T18:30:00Z', status: 'scheduled' });
     await expect.poll(async () => (await db.query(`select 1 from o_form_assignment where agency_id = $1 and source_key = $2`, [agencyId, `visit:${event.id}`])).length, { timeout: 5000 }).toBe(1);
     await act('admin', 'save_form_settings', { sendOnBooking: false });
   });
@@ -141,7 +140,7 @@ describe.skipIf(!url)('forms', () => {
     await act('admin', 'save_form_rules', { form_id: id, rules: { schedule: { points: [{ label: 'Start', months: 0 }, { label: '3 months', months: 3 }] } } });
     await db.query(`update o_form_definition set category = 'assessment' where id = $1`, [id]);
     const grid = await request('ana', 'GET', `/api/forms/${id}/grid?memberId=${member.id}`);
-    expect(grid.b.rows[0].points.map((p: any) => [p.due, p.state])).toEqual([['2026-10-01', 'missed'], ['2027-01-01', 'due']].map(([d, s]) => [d, d! < '2026-12-20' ? 'missed' : s]));
+    expect(grid.s, JSON.stringify(grid.b)).toBe(200); expect(grid.b.rows[0].points.map((p: any) => [p.due, p.state])).toEqual([['2026-10-01', 'missed'], ['2027-01-01', 'due']].map(([d, s]) => [d, d! < '2026-12-20' ? 'missed' : s]));
     const r = (await start(id)).b.response; await complete(r.id, { story: 'x' }, 'ana');
     const due = await request('ana', 'GET', '/api/clinical/assessments/due?withinDays=400');
     expect(due.s, JSON.stringify(due.b)).toBe(200);

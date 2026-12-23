@@ -1,18 +1,25 @@
 // The form builder: design, logic, scoring, preview and test, settings and versions for one form or note template.
 // The working copy saves itself; people only ever fill in a published version.
-import { CheckCircleOutlined, CloudSyncOutlined, DownOutlined, ExclamationCircleOutlined, EyeOutlined, LockOutlined, RedoOutlined, UndoOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Skeleton, Tabs, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { ApiError } from '../../../lib/api';
 import { fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { cPost, cPut, errorText, useClinical, type FormDetail } from '../api';
+import { cGet, cPost, cPut, errorText, useClinical, type FormDetail } from '../api';
+import { download } from '../../../lib/api';
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../../lib/api';
+import { Icon } from '../../../ui/Icon';
+import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../../ui/Page';
+import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
+import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal, TranslatorModal } from './Extras';
+import { ImportModal } from './Import';
 import { checkDefinition, pendingWording, type FormDefinition } from '../forms-eval';
-import { LoadError, PageHead, PickTag, useAsk } from '../shared';
+import { LoadError } from '../shared';
 import { BuildView, type Selection } from './BuildView';
-import { CATEGORY_LABELS, downloadJson, findField, text } from './defs';
+import { downloadJson, findField, text } from './defs';
 import type { Mutate } from './FieldProperties';
 import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
 import { PreviewPanel } from './PreviewPanel';
@@ -24,11 +31,10 @@ type SaveState = 'saved' | 'waiting' | 'saving' | 'blocked' | 'error';
 const sameDef = (a: FormDefinition | null, b: FormDefinition | null) => JSON.stringify(a) === JSON.stringify(b);
 
 function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
-  const { can } = useMeta();
+  const { can, meta, option } = useMeta();
   const { message, modal } = App.useApp();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const ask = useAsk();
   const [detail, setDetail] = useState(initial);
   const [def, setDef] = useState<FormDefinition>(() => structuredClone(initial.form.draft!) as FormDefinition);
   const [past, setPast] = useState<FormDefinition[]>([]);
@@ -41,6 +47,11 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const [copyOpen, setCopyOpen] = useState(false);
   const [licenseOpen, setLicenseOpen] = useState(false);
   const [wordingOpen, setWordingOpen] = useState(false);
+  const [publishOpen, setPublishOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [translatorOpen, setTranslatorOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ requireApproval: boolean }>('/api/forms/settings') });
   const saved = useRef<FormDefinition>(structuredClone(initial.form.draft!) as FormDefinition);
   const version = useRef(initial.form.updated_at);
   const lastEdit = useRef(0);
@@ -49,9 +60,14 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const saving = useRef<Promise<boolean> | null>(null);
 
   const form = detail.form;
-  const manage = can('setup.customize');
+  const manage = can('forms.build');
+  const mayPublish = can('forms.publish');
   const locked = Boolean(form.locked_content);
-  const readOnly = !manage || locked;
+  const reload = useCallback(() => cGet<FormDetail>(`/forms/${formId}`).then((next) => { setDetail(next); version.current = next.form.updated_at; if (next.form.draft && sameDef(defRef.current, saved.current)) { saved.current = next.form.draft; defRef.current = next.form.draft; setDef(next.form.draft); } }), [formId]);
+  // One window writes a form at a time; the others read along.
+  const writer = useDocumentPen('form_definition', formId, manage && !locked, reload, form.updated_at);
+  const readOnly = !manage || locked || writer.reading;
+  const categoryLabel = option('form_category', form.category)?.label ?? form.category;
   const problems = useMemo(() => checkDefinition(def), [def]);
   const pending = useMemo(() => pendingWording(def), [def]);
   const fieldCount = useMemo(() => def.pages.reduce((n, p) => n + p.sections.reduce((m, s) => m + s.fields.length, 0), 0), [def]);
@@ -94,10 +110,10 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         return true;
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) {
-          setState('error'); setSaveError('Form was changed by another user.');
+          setState('error'); setSaveError(e.message);
           modal.confirm({
-            title: 'Form changed by another user', content: 'Your latest changes were not saved. Loading their version discards your unsaved changes.', okText: 'Load latest version', cancelText: 'Keep my version',
-            onOk: async () => { const fresh = await client.fetchQuery<FormDetail>({ queryKey: ['clinical', 'form', formId], queryFn: () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: form.status === 'retired' }), staleTime: 0 }).catch(() => null); if (fresh?.form.draft) { accept(fresh); saved.current = fresh.form.draft; defRef.current = fresh.form.draft; setDef(fresh.form.draft); setPast([]); setFuture([]); setState('saved'); } },
+            title: 'Form changed by another person', content: 'Your last changes were not saved. Loading the saved copy discards them.', okText: 'Load saved copy', cancelText: 'Keep my copy',
+            onOk: async () => { const fresh = await cGet<FormDetail>(`/forms/${formId}`); if (fresh.form.draft) { accept(fresh); saved.current = fresh.form.draft; defRef.current = fresh.form.draft; setDef(fresh.form.draft); setPast([]); setFuture([]); setState('saved'); } },
           });
         } else { setState('error'); setSaveError(errorText(e)); }
         return false;
@@ -105,7 +121,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
     })();
     saving.current = run;
     return run;
-  }, [accept, client, form.status, formId, modal]);
+  }, [accept, formId, modal]);
 
   // Saves a moment after the last change.
   useEffect(() => {
@@ -144,86 +160,92 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
     finally { setBusy(false); }
   };
   const publish = async () => {
-    if (!locked && !(await save())) { message.warning('Resolve the listed problems before publishing.'); return; }
-    const note = await ask({ title: form.published_version ? `Publish v${form.published_version + 1}` : 'Publish form', label: 'Change note', okText: 'Publish', intro: <Typography.Paragraph type="secondary">A published version can’t be edited. Forms in progress keep their version.</Typography.Paragraph>, rows: 3 });
-    if (note === null) return;
-    await act('Published', () => cPost<FormDetail>(`/forms/${formId}/publish`, { changeNote: note || undefined }));
+    if (!locked && !(await save())) { message.warning('Fix the listed problems before publishing.'); return; }
+    setPublishOpen(true);
   };
-  const importInto = () => {
-    const input = document.createElement('input');
-    input.type = 'file'; input.accept = '.json,application/json';
-    input.onchange = async () => {
-      const file = input.files?.[0]; if (!file) return;
-      try {
-        const parsed = JSON.parse(await file.text()) as { definition?: FormDefinition } & FormDefinition;
-        const incoming = { ...(parsed.definition ?? parsed), key: def.key } as FormDefinition;
-        const found = checkDefinition(incoming);
-        if (found.length) { modal.error({ title: 'File cannot be imported', content: found.slice(0, 5).join(' ') }); return; }
-        modal.confirm({ title: 'Replace draft with this file?', content: 'You can undo this.', okText: 'Replace', onOk: () => { mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, incoming); }); setSelection(null); } });
-      } catch { modal.error({ title: 'Not a form file', content: 'Select a file saved with Export.' }); }
-    };
-    input.click();
+  const doPublish = async (changeNote: string, effectiveOn: string | null) => {
+    try {
+      const next = await cPost<FormDetail>(`/forms/${formId}/publish`, { changeNote: changeNote || undefined, effectiveOn });
+      accept(next);
+      message.success((next.form as unknown as { publish_request?: unknown }).publish_request ? 'Sent for approval' : 'Published');
+      return true;
+    } catch (e) { message.error(errorText(e)); return false; }
   };
-
+  const file = (path: string) => void download(path).catch((e: unknown) => void message.error(errorText(e)));
   const indicator = readOnly ? null
-    : state === 'saved' ? <span className="clb-save clb-save-ok" role="status"><CheckCircleOutlined /> Saved {fromNow(form.updated_at)}</span>
-      : state === 'blocked' ? <span className="clb-save clb-save-warn" role="status"><ExclamationCircleOutlined /> Not saved: {problems.length} problem{problems.length === 1 ? '' : 's'}</span>
-        : state === 'error' ? <span className="clb-save clb-save-bad" role="alert"><ExclamationCircleOutlined /> Not saved. {saveError} <Button type="link" size="small" onClick={() => void save()}>Retry</Button></span>
-          : <span className="clb-save" role="status"><CloudSyncOutlined spin={state === 'saving'} /> {state === 'saving' ? 'Saving…' : 'Unsaved changes'}</span>;
+    : state === 'saved' ? <span role="status">Saved {fromNow(form.updated_at)}</span>
+      : state === 'blocked' ? <span role="status">Not saved</span>
+        : state === 'error' ? <span role="alert">Not saved</span>
+          : <span role="status">{state === 'saving' ? 'Saving…' : 'Unsaved changes'}</span>;
 
-  // "saved" means the working copy equals the last saved version, so it also covers unsaved edits.
   const unpublished = !form.published_version || state !== 'saved' || new Date(form.updated_at) > new Date(form.published_at ?? 0);
-  const canPublish = manage && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired';
+  const asked = (form as unknown as { publish_request?: { by: string; byName: string; checksum: string } | null }).publish_request;
+  const approving = Boolean(asked && asked.by !== meta.user.id);
+  const canPublish = mayPublish && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired' && !(asked && asked.by === meta.user.id && !unpublished);
+  const unlicensed = Boolean(form.license_confirm_needed && !form.license_confirmed_at);
   const menu = [
-    ...(manage ? [{ key: 'copy', label: 'Clone', onClick: () => setCopyOpen(true) }] : []),
-    { key: 'export', label: 'Export', onClick: () => downloadJson(`${form.key}.json`, def) },
-    ...(!readOnly ? [{ key: 'import', label: 'Import and replace…', onClick: importInto }] : []),
-    ...(manage && form.license_confirm_needed && !form.license_confirmed_at ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicenseOpen(true) }] : []),
+    { key: 'preview', label: 'Preview', onClick: () => setTab('preview') },
+    ...(!readOnly ? [{ key: 'library', label: 'Question library', onClick: () => setLibraryOpen(true) }] : []),
+    ...(manage ? [{ key: 'copy', label: 'Clone', onClick: () => setCopyOpen(true) }, { key: 'template', label: 'Save as template', onClick: () => void runAction('save_form_block', { name: text(def.title), kind: 'form', content: def }).then(() => message.success('Saved as a template')).catch((e: unknown) => void message.error(errorText(e))) }] : []),
+    ...(!readOnly ? [{ key: 'import', label: 'Import questions', onClick: () => setImportOpen(true) }] : []),
+    { type: 'divider' as const },
+    { key: 'export', label: 'Download as JSON', onClick: () => downloadJson(`${form.key}.json`, def) },
+    { key: 'csv', label: 'Download questions (CSV)', onClick: () => file(`/api/forms/${formId}/questions-file?format=csv`) },
+    { key: 'xlsx', label: 'Download questions (Excel)', onClick: () => file(`/api/forms/${formId}/questions-file?format=xlsx`) },
+    ...(form.published_version ? [{ key: 'blank', label: 'Download blank PDF', onClick: () => file(`/api/forms/${formId}/blank-pdf`) }] : []),
+    ...(mayPublish && def.languages.includes('es') ? [{ type: 'divider' as const }, { key: 'translator', label: 'Record translator review', onClick: () => void save().then((ok) => { if (ok) setTranslatorOpen(true); }) }] : []),
+    ...(mayPublish && unlicensed ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicenseOpen(true) }] : []),
     ...(manage && locked && form.wording_pending ? [{ key: 'wording', label: 'Load wording', onClick: () => setWordingOpen(true) }] : []),
-    ...(manage && form.status === 'published' ? [{ type: 'divider' as const }, { key: 'retire', danger: true, label: 'Retire', onClick: () => modal.confirm({ title: 'Retire form?', content: 'Staff can no longer start this form. Completed forms are kept.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => act('Retired', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: true })) }) }] : []),
-    ...(manage && form.status === 'retired' ? [{ key: 'unretire', label: 'Reactivate', onClick: () => void act('Reactivated', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: false })) }] : []),
+    ...(mayPublish && form.status === 'published' ? [{ type: 'divider' as const }, { key: 'retire', danger: true, label: 'Retire', onClick: () => modal.confirm({ title: 'Retire form?', content: 'Staff can no longer start this form. Completed forms are kept.', okText: 'Retire', okButtonProps: { danger: true }, onOk: () => act('Retired', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: true })) }) }] : []),
+    ...(mayPublish && form.status === 'retired' ? [{ key: 'unretire', label: 'Reactivate', onClick: () => void act('Reactivated', () => cPost<FormDetail>(`/forms/${formId}/retire`, { retire: false })) }] : []),
   ];
   const ruleCount = (def.skips?.length ?? 0) + (def.stops?.length ?? 0) + (def.validations?.length ?? 0) + def.pages.reduce((n, p) => n + (p.showIf ? 1 : 0) + p.sections.reduce((m, s) => m + (s.showIf ? 1 : 0) + s.fields.filter((f) => f.showIf || f.requiredIf).length, 0), 0);
 
   return (
-    <div className="ss-page clb-page-root">
-      <PageHead
-        back="/setup/forms" kind={CATEGORY_LABELS[form.category]?.replace(/s$/, '') ?? 'Form'} title={text(def.title) || form.name}
-        tags={<><PickTag list="form_status" value={form.status} />{form.published_version ? <Tag variant="outlined">v{form.published_version} published</Tag> : null}{locked && <Tag icon={<LockOutlined />} variant="outlined">Standard form</Tag>}</>}
-        sub={indicator}
-        extra={(
+    <DocumentPage pen={writer} me={meta.user.id} inside>
+    <Page className="clb-page-root">
+      <Head
+        back={{ to: '/setup/forms', label: 'Forms' }} title={text(def.title) || form.name}
+        status={<Status tone={form.status === 'published' ? 'good' : 'none'}>{form.status === 'published' ? `Version ${form.published_version}` : form.status === 'retired' ? 'Retired' : 'Draft'}</Status>}
+        about={<><span>{categoryLabel}</span>{indicator}{locked && <span>Standard form</span>}</>}
+        actions={(
           <>
-            {!readOnly && <Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<UndoOutlined />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>}
-            {!readOnly && <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<RedoOutlined />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip>}
-            <Button icon={<EyeOutlined />} onClick={() => setTab('preview')}>Preview</Button>
-            {manage && !(locked && form.published_version) && <Tooltip title={!canPublish ? (pending.length ? 'Load the wording first.' : !fieldCount ? 'Add a question first.' : problems.length ? 'Resolve the listed problems first.' : form.status === 'retired' ? 'Reactivate the form first.' : '') : ''}><Button type="primary" loading={busy} disabled={!canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{form.published_version ? 'Publish changes' : 'Publish'}</Button></Tooltip>}
-            <Dropdown trigger={['click']} menu={{ items: menu }}><Button aria-label="More actions">More <DownOutlined /></Button></Dropdown>
+            <MoreActions items={menu}>
+              {!readOnly && <Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<Icon name="undo" />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>}
+              {!readOnly && <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<Icon name="refresh" />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip>}
+            </MoreActions>
+            {mayPublish && !(locked && form.published_version) && <Button type="primary" loading={busy} disabled={!canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
           </>
         )}
       />
-      {locked && <Alert type="info" showIcon className="clb-gap-bottom" title="Standard form: wording, order, and scoring are locked." action={manage ? <Button type="primary" onClick={() => setCopyOpen(true)}>Clone form</Button> : undefined} />}
-      {!manage && <Alert type="warning" showIcon className="clb-gap-bottom" title="Read-only" />}
-      {pending.length > 0 && <Alert type="warning" showIcon className="clb-gap-bottom" title={`Wording not loaded for ${pending.length} question${pending.length === 1 ? '' : 's'}`} description={`Load the licensed wording before publishing. Questions: ${pending.join(', ')}`} action={manage ? <div className="cl-row">{form.license_confirm_needed && !form.license_confirmed_at && <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button>}<Button onClick={() => setWordingOpen(true)}>Load wording</Button></div> : undefined} />}
-      {form.license_confirm_needed && !form.license_confirmed_at && !pending.length && <Alert type="warning" showIcon className="clb-gap-bottom" title="License not confirmed" description="Staff can’t start this form until an administrator confirms the license." action={manage ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined} />}
-      {problems.length > 0 && !readOnly && (
-        <Alert type="error" showIcon className="clb-gap-bottom" title={`${problems.length} problem${problems.length === 1 ? '' : 's'} block saving and publishing`}
-          description={<ul className="clb-list">{problems.slice(0, 8).map((p) => { const key = /"([a-z][a-z0-9_]*)"/.exec(p)?.[1]; const isField = key ? Boolean(findField(def, key)) : false; return <li key={p}>{isField ? <Button type="link" className="clb-link" onClick={() => { setTab('build'); setSelection({ kind: 'field', key: key! }); }}>{p}</Button> : p}</li>; })}{problems.length > 8 && <li>{problems.length - 8} more</li>}</ul>} />
-      )}
+      <Notice of={[
+        problems.length > 0 && !readOnly && { tone: 'bad', title: `${problems.length} problem${problems.length === 1 ? ' stops' : 's stop'} saving`, why: <ul className="clb-list">{problems.slice(0, 6).map((p) => { const key = /"([a-z][a-z0-9_]*)"/.exec(p)?.[1]; return <li key={p}>{key && findField(def, key) ? <button type="button" className="clb-map-name" onClick={() => { setTab('build'); setSelection({ kind: 'field', key }); }}>{p}</button> : p}</li>; })}</ul> },
+        state === 'error' && { tone: 'bad', title: saveError, action: <Button onClick={() => void save()}>Retry</Button> },
+        pending.length > 0 && { tone: 'warn', title: `Wording is not loaded for ${pending.length} question${pending.length === 1 ? '' : 's'}`, action: manage ? <Button onClick={() => (unlicensed ? setLicenseOpen(true) : setWordingOpen(true))}>{unlicensed ? 'Confirm license' : 'Load wording'}</Button> : undefined },
+        !pending.length && unlicensed && { tone: 'warn', title: 'License not confirmed', why: 'Staff can’t start or publish this form until it is.', action: mayPublish ? <Button onClick={() => setLicenseOpen(true)}>Confirm license</Button> : undefined },
+        Boolean(asked) && { tone: 'info', title: `Waiting for approval. Sent by ${asked!.byName}.` },
+        locked && manage && { tone: 'info', title: 'The wording and scoring of this standard form can’t be changed', action: <Button onClick={() => setCopyOpen(true)}>Clone form</Button> },
+      ]} />
       <Tabs
         activeKey={tab} onChange={setTab} className="clb-tabs" destroyOnHidden
         items={[
           { key: 'build', label: `Questions (${fieldCount})`, children: <BuildView def={def} mutate={mutate} selection={selection} setSelection={setSelection} disabled={readOnly} published={Boolean(form.published_version)} /> },
-          { key: 'logic', label: `Logic${ruleCount ? ` (${ruleCount})` : ''}`, children: <LogicPanel def={def} mutate={mutate} disabled={readOnly} onSelect={(s) => { setTab('build'); setSelection(s); }} /> },
+          { key: 'logic', label: `Logic${ruleCount ? ` (${ruleCount})` : ''}`, children: <><LogicMap def={def} onSelect={(key) => { setTab('build'); setSelection({ kind: 'field', key }); }} /><LogicPanel def={def} mutate={mutate} disabled={readOnly} onSelect={(s) => { setTab('build'); setSelection(s); }} /></> },
           { key: 'scoring', label: `Scoring and alerts${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0) ? ` (${(def.scoring?.length ?? 0) + (def.alerts?.length ?? 0)})` : ''}`, children: <ScoringPanel def={def} mutate={mutate} disabled={readOnly} /> },
           { key: 'preview', label: 'Preview', children: <PreviewPanel def={def} formId={formId} canUseServer={manage} /> },
-          { key: 'settings', label: 'Settings', children: <SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage} onRecordSaved={() => void client.fetchQuery<FormDetail>({ queryKey: ['clinical', 'form', formId, 'reload'], queryFn: () => import('../api').then((m) => m.cGet<FormDetail>(`/forms/${formId}`)), staleTime: 0 }).then(accept)} /> },
+          { key: 'settings', label: 'Settings', children: <><SettingsPanel def={def} mutate={mutate} form={form} disabled={readOnly} canManage={manage && !writer.reading} onRecordSaved={() => void reload()} /><FormRulesPanel form={form} disabled={!manage} onSaved={accept} /></> },
           { key: 'versions', label: `Versions (${detail.versions.length})`, children: <VersionsPanel detail={detail} def={def} saveNow={save} disabled={readOnly} onRestore={(definition) => mutate((draft) => { for (const k of Object.keys(draft)) delete (draft as unknown as Record<string, unknown>)[k]; Object.assign(draft, { ...definition, key: form.key }); })} /> },
         ]}
       />
       <NewFormModal open={copyOpen} copyFrom={form} onClose={() => setCopyOpen(false)} onCreated={(created) => { setCopyOpen(false); navigate(`/setup/forms/${created.form.id}`); }} />
       <LicenseModal form={licenseOpen ? form : null} onClose={() => setLicenseOpen(false)} onDone={(next) => { setLicenseOpen(false); accept(next); }} />
+      <PublishModal open={publishOpen} version={(form.published_version ?? 0) + 1} needsApproval={Boolean(settings.data?.requireApproval) && !approving} onClose={() => setPublishOpen(false)} onPublish={doPublish} />
+      <TranslatorModal open={translatorOpen} formId={formId} onClose={() => setTranslatorOpen(false)} onDone={accept} />
+      <LibraryDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} def={def} mutate={mutate} selected={{ field: selection?.kind === 'field' ? selection.key : undefined, section: selection?.kind === 'section' ? { page: selection.page, key: selection.key } : undefined }} />
+      <ImportModal open={importOpen} onClose={() => setImportOpen(false)} formId={formId} def={def} mutate={mutate} onSaved={accept} />
       <LoadWordingModal form={wordingOpen ? form : null} onClose={() => setWordingOpen(false)} onDone={(next) => { setWordingOpen(false); accept(next); if (next.form.draft) { saved.current = next.form.draft; defRef.current = next.form.draft; setDef(next.form.draft); } }} />
-    </div>
+    </Page>
+    </DocumentPage>
   );
 }
 
@@ -231,9 +253,9 @@ export function FormBuilderPage() {
   const { id } = useParams();
   const { can } = useMeta();
   const query = useClinical<FormDetail>(['form', id], id ? `/forms/${id}` : null);
-  if (!can('setup.customize') && !can('form_definition.view')) return <Result status="403" title="Access denied" />;
-  if (query.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 12 }} /></div>;
-  if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
-  if (!query.data.form.draft) return <div className="ss-page"><Result status="warning" title="Form has no content" /></div>;
+  if (!can('form_definition.view')) return <Page><Nothing title="Access denied">Ask your agency administrator for access to forms.</Nothing></Page>;
+  if (query.isLoading) return <Page><Skeleton active paragraph={{ rows: 12 }} /></Page>;
+  if (query.error || !query.data) return <Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page>;
+  if (!query.data.form.draft) return <Page><Nothing title="This form has no content" /></Page>;
   return <Builder key={query.data.form.id} initial={query.data} formId={query.data.form.id} />;
 }

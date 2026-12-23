@@ -1,7 +1,7 @@
 // The page tools of a PDF, as a PDF editor has them: arrange (order, turn, take out, split), mark up, and redact. Every
 // one makes a new document or version; the original is never changed. For redaction this browser draws each redacted page
 // with its boxes burned in, and the server builds the new file from those pictures, so what was under a box is gone.
-import { App, Button, Input, Modal, Segmented, Skeleton } from 'antd';
+import { App, Button, Input, Segmented, Skeleton } from 'antd';
 import { getDocument, GlobalWorkerOptions, type PDFDocumentProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';

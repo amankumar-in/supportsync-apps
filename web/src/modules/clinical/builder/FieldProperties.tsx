@@ -1,13 +1,14 @@
 // The settings panel for the selected question, section or page.
-import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, PlusOutlined, SnippetsOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Collapse, Input, InputNumber, Modal, Popover, Segmented, Select, Switch, Tag, Tooltip, Typography } from 'antd';
+import { Icon } from '../../../ui/Icon';
+import { searchBox } from '../../../ui/Choose';
+import { Alert, App, Button, Checkbox, Collapse, Input, InputNumber, Modal, Popover, Segmented, Select, Switch, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { allFields, formulaRefs, parseFormula, type FormDefinition, type FormField, type FormFieldType, type FormOption, type FormPage, type FormSection } from '../forms-eval';
 import { FIELD_TYPES, FORMULA_FUNCTIONS, LOOKUP_OBJECTS, PREFILL_SOURCES, WRITEBACK_TARGETS, findField, hasSpanish, moveItem, newField, renameFieldKey, text, toKey, typeLabel, uniqueKey } from './defs';
 import { ConditionEditor, Row, TextField } from './pieces';
 
 export type Mutate = (change: (draft: FormDefinition) => void) => void;
-const CHOICE_TYPES: FormFieldType[] = ['single_choice', 'multi_choice', 'dropdown', 'matrix'];
+const CHOICE_TYPES: FormFieldType[] = ['single_choice', 'multi_choice', 'dropdown', 'matrix', 'ranking', 'grid'];
 const TEXT_TYPES: FormFieldType[] = ['short_text', 'long_text', 'number', 'phone', 'email', 'dropdown'];
 const COLUMN_TYPES: FormFieldType[] = ['short_text', 'long_text', 'number', 'date', 'time', 'yes_no', 'dropdown', 'phone', 'email'];
 
@@ -40,7 +41,7 @@ function parseBulk(source: string, existing: FormOption[]): FormOption[] {
   return out;
 }
 
-export function OptionsEditor({ options, onChange, spanish, exclusive, disabled, scores = true }: { options: FormOption[]; onChange: (options: FormOption[]) => void; spanish: boolean; exclusive?: boolean; disabled?: boolean; scores?: boolean }) {
+export function OptionsEditor({ options, onChange, spanish, exclusive, disabled, others, scores = true }: { options: FormOption[]; onChange: (options: FormOption[]) => void; spanish: boolean; exclusive?: boolean; disabled?: boolean; others?: boolean; scores?: boolean }) {
   const [bulk, setBulk] = useState<string | null>(null);
   const [replace, setReplace] = useState(false);
   const set = (index: number, patch: Partial<FormOption>) => onChange(options.map((o, i) => (i === index ? { ...o, ...patch } : o)));
@@ -56,21 +57,22 @@ export function OptionsEditor({ options, onChange, spanish, exclusive, disabled,
             <Input disabled={disabled} aria-label={`Choice ${index + 1} label`} placeholder="Choice" value={text(option.label)} onChange={(e) => set(index, { label: spanish && typeof option.label === 'object' ? { ...option.label, en: e.target.value } : e.target.value })} />
             {spanish && <Input disabled={disabled} lang="es" aria-label={`Choice ${index + 1} in Spanish`} placeholder="Spanish text" value={typeof option.label === 'object' ? option.label.es ?? '' : ''} onChange={(e) => set(index, { label: e.target.value ? { en: text(option.label), es: e.target.value } : text(option.label) })} />}
             {exclusive && <Checkbox disabled={disabled} checked={Boolean(option.exclusive)} onChange={(e) => set(index, { exclusive: e.target.checked || undefined })}>Exclusive (clears other choices)</Checkbox>}
+            {others && <Checkbox disabled={disabled} checked={Boolean(option.other)} onChange={(e) => set(index, { other: e.target.checked || undefined })}>Asks “Please specify”</Checkbox>}
           </div>
           <Input disabled={disabled} aria-label={`Choice ${index + 1} value`} value={String(option.value)} onChange={(e) => { const v = e.target.value; set(index, { value: v !== '' && !Number.isNaN(Number(v)) && typeof option.value === 'number' ? Number(v) : v !== '' && /^-?\d+(\.\d+)?$/.test(v) ? Number(v) : v }); }} />
           {scores && <InputNumber disabled={disabled} aria-label={`Choice ${index + 1} points`} className="clb-points" placeholder="—" value={option.score ?? null} onChange={(v) => set(index, { score: v ?? undefined })} />}
           <span className="clb-option-tools">
-            <Tooltip title="Move up"><Button type="text" size="small" disabled={disabled || index === 0} icon={<ArrowUpOutlined />} aria-label="Move choice up" onClick={() => move(index, index - 1)} /></Tooltip>
-            <Tooltip title="Move down"><Button type="text" size="small" disabled={disabled || index === options.length - 1} icon={<ArrowDownOutlined />} aria-label="Move choice down" onClick={() => move(index, index + 1)} /></Tooltip>
-            <Tooltip title="Remove"><Button type="text" size="small" danger disabled={disabled} icon={<DeleteOutlined />} aria-label="Remove choice" onClick={() => onChange(options.filter((_, i) => i !== index))} /></Tooltip>
+            <Tooltip title="Move up"><Button type="text" size="small" disabled={disabled || index === 0} icon={<Icon name="up" />} aria-label="Move choice up" onClick={() => move(index, index - 1)} /></Tooltip>
+            <Tooltip title="Move down"><Button type="text" size="small" disabled={disabled || index === options.length - 1} icon={<Icon name="down" />} aria-label="Move choice down" onClick={() => move(index, index + 1)} /></Tooltip>
+            <Tooltip title="Remove"><Button type="text" size="small" danger disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove choice" onClick={() => onChange(options.filter((_, i) => i !== index))} /></Tooltip>
           </span>
         </div>
       ))}
       {duplicates && <div className="clb-row-error">Choice values must be unique.</div>}
       {!disabled && (
         <div className="clb-rule-add">
-          <Button size="small" icon={<PlusOutlined />} onClick={add}>Add a choice</Button>
-          <Button size="small" icon={<SnippetsOutlined />} onClick={() => { setBulk(''); setReplace(false); }}>Paste a list</Button>
+          <Button size="small" icon={<Icon name="plus" />} onClick={add}>Add a choice</Button>
+          <Button size="small" icon={<Icon name="list" />} onClick={() => { setBulk(''); setReplace(false); }}>Paste a list</Button>
         </div>
       )}
       <Modal
@@ -120,11 +122,11 @@ function ColumnsEditor({ columns, onChange, spanish, disabled }: { columns: Form
           {column.type === 'dropdown' && <Input disabled={disabled} aria-label={`Column ${index + 1} choices`} placeholder="Choices, separated by commas" value={(column.options ?? []).map((o) => text(o.label)).join(', ')} onChange={(e) => set(index, { options: e.target.value.split(',').map((s) => s.trim()).filter(Boolean).map((label) => ({ value: toKey(label, 'option'), label })) })} />}
           <span className="clb-column-tools">
             <Checkbox disabled={disabled} checked={Boolean(column.required)} onChange={(e) => set(index, { required: e.target.checked || undefined })}>Required</Checkbox>
-            <Button type="text" size="small" danger disabled={disabled || columns.length === 1} icon={<DeleteOutlined />} aria-label="Remove column" onClick={() => onChange(columns.filter((_, i) => i !== index))} />
+            <Button type="text" size="small" danger disabled={disabled || columns.length === 1} icon={<Icon name="trash" />} aria-label="Remove column" onClick={() => onChange(columns.filter((_, i) => i !== index))} />
           </span>
         </div>
       ))}
-      {!disabled && <Button size="small" icon={<PlusOutlined />} onClick={() => onChange([...columns, { key: uniqueKey(`column_${columns.length + 1}`, columns.map((c) => c.key)), type: 'short_text', label: '' }])}>Add a column</Button>}
+      {!disabled && <Button size="small" icon={<Icon name="plus" />} onClick={() => onChange([...columns, { key: uniqueKey(`column_${columns.length + 1}`, columns.map((c) => c.key)), type: 'short_text', label: '' }])}>Add a column</Button>}
     </div>
   );
 }
@@ -136,16 +138,19 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
   const flag = (key: keyof typeof v, label: string) => <Checkbox disabled={disabled} checked={Boolean(v[key])} onChange={(e) => put({ [key]: e.target.checked })}>{label}</Checkbox>;
   const type = field.type;
   const dates = allFields(def).filter((f) => f.type === 'date' && f.key !== field.key);
+  const common = <div className="clb-row">{['short_text', 'number', 'email', 'phone', 'barcode'].includes(type) && flag('unique', 'No two responses can have the same answer')}{flag('soft', 'Warn only: the person can go on')}</div>;
   if (type === 'short_text' || type === 'long_text') {
     return (
       <div className="clb-grid2">
         {num('minLength', 'Fewest characters')}{num('maxLength', 'Most characters')}
+        {type === 'short_text' && <Row label="Input mask" htmlFor="clb-v-mask" help="9 is a digit, A a letter, * either"><Select id="clb-v-mask" disabled={disabled} allowClear placeholder="None" value={v.mask} onChange={(value) => put({ mask: value })} options={[{ value: 'phone', label: 'Phone' }, { value: 'zip', label: 'ZIP code' }, { value: 'ssn', label: 'Social Security number' }, { value: 'cin', label: 'Medi-Cal CIN (not confirmed)' }, { value: '99/99/9999', label: 'Date' }]} /></Row>}
         <Row label="Pattern (regex)" htmlFor="clb-v-pattern"><Input id="clb-v-pattern" disabled={disabled} className="clb-mono" value={v.pattern ?? ''} onChange={(e) => put({ pattern: e.target.value })} /></Row>
         <Row label="Pattern error message" htmlFor="clb-v-pm"><Input id="clb-v-pm" disabled={disabled} value={text(v.patternMessage)} onChange={(e) => put({ patternMessage: e.target.value })} /></Row>
+        {common}
       </div>
     );
   }
-  if (type === 'number') return <div className="clb-grid2">{num('min', 'Lowest allowed')}{num('max', 'Highest allowed')}{num('decimals', 'Decimal places')}<div className="clb-row">{flag('integer', 'Whole numbers only')}</div></div>;
+  if (type === 'number' || type === 'currency') return <div className="clb-grid2">{num('min', 'Lowest allowed')}{num('max', 'Highest allowed')}{type === 'number' && <>{num('decimals', 'Decimal places')}<div className="clb-row">{flag('integer', 'Whole numbers only')}</div></>}{common}</div>;
   if (type === 'date') {
     return (
       <div className="clb-grid2">
@@ -153,6 +158,8 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
         <Row label="Not before field" htmlFor="clb-v-nbf"><Select id="clb-v-nbf" disabled={disabled} allowClear placeholder="None" value={v.notBeforeField} onChange={(value) => put({ notBeforeField: value })} options={dates.map((f) => ({ value: f.key, label: text(f.label) }))} /></Row>
         <Row label="Earliest date" htmlFor="clb-v-min"><Input id="clb-v-min" disabled={disabled} placeholder="YYYY-MM-DD" value={v.minDate ?? ''} onChange={(e) => put({ minDate: e.target.value })} /></Row>
         <Row label="Latest date" htmlFor="clb-v-max"><Input id="clb-v-max" disabled={disabled} placeholder="YYYY-MM-DD" value={v.maxDate ?? ''} onChange={(e) => put({ maxDate: e.target.value })} /></Row>
+        {num('minDaysFromToday', 'Earliest (days from today)')}{num('maxDaysFromToday', 'Latest (days from today)')}
+        {common}
       </div>
     );
   }
@@ -166,7 +173,7 @@ function Validation({ field, set, def, disabled }: { field: FormField; set: (cha
       </div>
     );
   }
-  return <Typography.Text type="secondary">Validated automatically.</Typography.Text>;
+  return common;
 }
 
 export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, published }: { def: FormDefinition; fieldKey: string; mutate: Mutate; disabled?: boolean; onRenamed: (key: string) => void; published: boolean }) {
@@ -176,7 +183,7 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
   const spanish = hasSpanish(def);
   const set = (change: (f: FormField, draft: FormDefinition) => void) => mutate((draft) => { const found = findField(draft, fieldKey); if (found) change(found.field, draft); });
   const isChoice = CHOICE_TYPES.includes(field.type);
-  const isStatic = field.type === 'heading' || field.type === 'instructions';
+  const isStatic = ['heading', 'instructions', 'image', 'divider'].includes(field.type);
   const isResult = field.type === 'calculated' || field.type === 'score';
   const prefill = def.prefill?.find((m) => m.field === field.key);
   const writeback = def.writeback?.find((m) => m.field === field.key);
@@ -213,14 +220,22 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
           <Row label="Short name" htmlFor={id('key')} help={published ? 'Used in rules, scores and reports. Changing it on a published form starts a new history for this question.' : 'Used in rules, scores, formulas and exports. Lowercase letters, numbers and underscores.'}>
             <ShortName id={id('key')} disabled={disabled} value={field.key} taken={allFields(def).map((f) => f.key)} onCommit={(next) => { mutate((draft) => renameFieldKey(draft, field.key, next)); onRenamed(next); }} />
           </Row>
+          {(field.type === 'signature' || field.type === 'initials') && <Row label="Signed by" htmlFor={id('signer')}><Select id={id('signer')} disabled={disabled} value={field.signer ?? 'member'} onChange={(v) => set((f) => { f.signer = v === 'member' ? undefined : v; })} options={[{ value: 'member', label: 'Member' }, { value: 'helper', label: 'Helper signing for the member' }, { value: 'staff', label: 'Staff' }]} /></Row>}
+          {field.type === 'file' && <Row label="Taken with" htmlFor={id('capture')}><Select id={id('capture')} disabled={disabled} value={field.capture ?? 'file'} onChange={(v) => set((f) => { f.capture = v === 'file' ? undefined : (v as FormField['capture']); })} options={[{ value: 'file', label: 'Any file' }, { value: 'photo', label: 'Camera' }, { value: 'audio', label: 'Audio recording' }, { value: 'video', label: 'Video recording' }]} /></Row>}
+          {field.type === 'rating' && <div className="clb-grid2"><Row label="Shown as" htmlFor={id('icon')}><Select id={id('icon')} disabled={disabled} value={field.icon ?? 'stars'} onChange={(v) => set((f) => { f.icon = v; f.scale = { min: 1, max: 5 }; })} options={[{ value: 'stars', label: 'Stars' }, { value: 'smileys', label: 'Faces' }]} /></Row>{field.icon !== 'smileys' && <Row label="Most" htmlFor={id('most')}><InputNumber id={id('most')} disabled={disabled} min={3} max={10} value={field.scale?.max ?? 5} onChange={(v) => set((f) => { f.scale = { min: 1, max: v ?? 5 }; })} /></Row>}</div>}
+          {field.type === 'slider' && <div className="clb-grid2"><Row label="Lowest" htmlFor={id('lo')}><InputNumber id={id('lo')} disabled={disabled} value={field.scale?.min ?? 0} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), min: v ?? 0 }; })} /></Row><Row label="Highest" htmlFor={id('hi')}><InputNumber id={id('hi')} disabled={disabled} value={field.scale?.max ?? 100} onChange={(v) => set((f) => { f.scale = { ...(f.scale ?? { min: 0, max: 100 }), max: v ?? 100 }; })} /></Row></div>}
+          {field.type === 'grid' && <Row label="Each cell takes" htmlFor={id('cell')}><Select id={id('cell')} disabled={disabled} value={field.grid?.cell ?? 'single'} onChange={(cell) => set((f) => { f.grid = { cell, ...(cell === 'text' || cell === 'dropdown' ? { cols: f.grid?.cols ?? [{ key: 'col_1', label: 'First column' }] } : {}) }; })} options={[{ value: 'single', label: 'One tick per line' }, { value: 'checkbox', label: 'Any number of ticks' }, { value: 'text', label: 'Text' }, { value: 'dropdown', label: 'A choice from a list' }]} /></Row>}
+          {field.type === 'grid' && field.grid?.cols && <Row label="Columns, separated by commas" htmlFor={id('cols')}><Input id={id('cols')} disabled={disabled} defaultValue={field.grid.cols.map((x) => text(x.label)).join(', ')} onBlur={(e) => set((f) => { const names = e.target.value.split(',').map((x) => x.trim()).filter(Boolean); if (names.length) f.grid = { ...f.grid!, cols: names.map((label, i) => ({ key: f.grid!.cols![i]?.key ?? `col_${i + 1}`, label })) }; })} /></Row>}
+          {(field.type === 'image' || field.type === 'body_map') && <Row label={field.type === 'image' ? 'Picture' : 'Own drawing (optional)'} help="PNG or JPG, under 400 KB"><PicturePick disabled={disabled} value={field.image} onChange={(image) => set((f) => { f.image = image; })} clearable={field.type === 'body_map'} /></Row>}
           {!isStatic && !isResult && (
             <div className="clb-switches">
               <label className="clb-switch"><Switch size="small" disabled={disabled} checked={Boolean(field.required)} onChange={(on) => set((f) => { f.required = on || undefined; })} /> An answer is required</label>
               <label className="clb-switch"><Switch size="small" disabled={disabled} checked={Boolean(field.readOnly)} onChange={(on) => set((f) => { f.readOnly = on || undefined; })} /> Cannot be changed by the person filling it in</label>
+              <label className="clb-switch"><Switch size="small" disabled={disabled} checked={Boolean(field.hidden)} onChange={(on) => set((f) => { f.hidden = on || undefined; })} /> Hidden</label>
               <label className="clb-switch"><Switch size="small" disabled={disabled} checked={Boolean(field.sensitive)} onChange={(on) => set((f) => { f.sensitive = on || undefined; })} /> Restricted: hide the answer from people without access to sensitive information</label>
             </div>
           )}
-          {['short_text', 'long_text', 'number', 'yes_no', 'single_choice', 'dropdown', 'scale'].includes(field.type) && (
+          {['short_text', 'long_text', 'number', 'yes_no', 'single_choice', 'dropdown', 'scale', 'hidden'].includes(field.type) && (
             <Row label="Default value" htmlFor={id('default')}>
               {field.type === 'yes_no' ? <Select id={id('default')} disabled={disabled} allowClear placeholder="Nothing" value={field.default as string | undefined} onChange={(v) => set((f) => { f.default = v; })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
                 : field.options ? <Select id={id('default')} disabled={disabled} allowClear placeholder="Nothing" value={field.default as string | undefined} onChange={(v) => set((f) => { f.default = v; })} options={field.options.map((o) => ({ value: o.value, label: text(o.label) }))} />
@@ -235,18 +250,18 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
       key: 'choices', label: `Choices${field.options?.some((o) => o.score !== undefined) ? ' and points' : ''}`,
       children: (
         <div className="clb-props">
-          <OptionsEditor options={field.options ?? []} spanish={spanish} exclusive={field.type === 'multi_choice'} disabled={disabled} onChange={(options) => set((f) => { f.options = options; })} />
-          {field.type === 'matrix' && (
-            <Row label="Statements">
+          <OptionsEditor options={field.options ?? []} spanish={spanish} exclusive={field.type === 'multi_choice'} others={['single_choice', 'multi_choice', 'dropdown'].includes(field.type)} scores={field.type !== 'ranking' && field.type !== 'grid'} disabled={disabled} onChange={(options) => set((f) => { f.options = options; })} />
+          {(field.type === 'matrix' || field.type === 'grid') && (
+            <Row label="Lines">
               <div className="clb-columns">
                 {(field.rows ?? []).map((row, index) => (
                   <div key={index} className="clb-line">
                     <Input disabled={disabled} aria-label={`Line ${index + 1}`} placeholder="Statement" value={text(row.label)} onChange={(e) => set((f) => { f.rows![index]!.label = spanish && typeof row.label === 'object' ? { ...row.label, en: e.target.value } : e.target.value; })} />
                     {spanish && <Input disabled={disabled} lang="es" aria-label={`Line ${index + 1} in Spanish`} placeholder="Spanish text" value={typeof row.label === 'object' ? row.label.es ?? '' : ''} onChange={(e) => set((f) => { f.rows![index]!.label = e.target.value ? { en: text(row.label), es: e.target.value } : text(row.label); })} />}
-                    <Button type="text" size="small" danger disabled={disabled || (field.rows ?? []).length === 1} icon={<DeleteOutlined />} aria-label="Remove line" onClick={() => set((f) => { f.rows!.splice(index, 1); })} />
+                    <Button type="text" size="small" danger disabled={disabled || (field.rows ?? []).length === 1} icon={<Icon name="trash" />} aria-label="Remove line" onClick={() => set((f) => { f.rows!.splice(index, 1); })} />
                   </div>
                 ))}
-                {!disabled && <Button size="small" icon={<PlusOutlined />} onClick={() => set((f) => { f.rows = [...(f.rows ?? []), { key: uniqueKey(`line_${(f.rows?.length ?? 0) + 1}`, (f.rows ?? []).map((r) => r.key)), label: '' }]; })}>Add a line</Button>}
+                {!disabled && <Button size="small" icon={<Icon name="plus" />} onClick={() => set((f) => { f.rows = [...(f.rows ?? []), { key: uniqueKey(`line_${(f.rows?.length ?? 0) + 1}`, (f.rows ?? []).map((r) => r.key)), label: '' }]; })}>Add a line</Button>}
               </div>
             </Row>
           )}
@@ -292,11 +307,19 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
         <div className="clb-props">
           <Row label="Show when"><ConditionEditor def={def} value={field.showIf} avoid={field.key} disabled={disabled} emptyText="Always shown." onChange={(c) => set((f) => { f.showIf = c; })} /></Row>
           {!isStatic && !isResult && <Row label="Required when" help={field.required ? 'This question is always required, so this rule adds nothing.' : undefined}><ConditionEditor def={def} value={field.requiredIf} avoid={field.key} disabled={disabled} emptyText="No extra rule." onChange={(c) => set((f) => { f.requiredIf = c; })} /></Row>}
+          {!isStatic && !isResult && <Row label="Locked when"><ConditionEditor def={def} value={field.readOnlyIf} avoid={field.key} disabled={disabled} emptyText="Never locked." onChange={(c) => set((f) => { f.readOnlyIf = c; })} /></Row>}
+          {['short_text', 'number', 'single_choice', 'dropdown', 'yes_no', 'hidden'].includes(field.type) && (
+            <Row label="Set the answer when">
+              <ConditionEditor def={def} value={field.valueIf?.[0]?.when} avoid={field.key} disabled={disabled} emptyText="Never set by a rule." onChange={(c) => set((f) => { f.valueIf = c ? [{ when: c, value: f.valueIf?.[0]?.value ?? '' }] : undefined; })} />
+              {field.valueIf?.[0] && <Input disabled={disabled} aria-label="Answer to set" placeholder="Answer to set" value={String(field.valueIf[0].value ?? '')} onChange={(e) => set((f) => { f.valueIf![0]!.value = e.target.value; })} />}
+            </Row>
+          )}
+          {['single_choice', 'multi_choice', 'dropdown'].includes(field.type) && <ChoiceRules def={def} field={field} disabled={disabled} onChange={(options) => set((f) => { f.options = options; })} />}
           {scored.length > 0 && <div className="clb-row-help">Counts toward: {scored.map((s) => text(s.label) || s.key).join(', ')}.</div>}
         </div>
       ),
     },
-    ...(!isStatic && !isResult && !['matrix', 'table', 'signature', 'file'].includes(field.type) ? [{
+    ...(!isStatic && !isResult && !['matrix', 'table', 'signature', 'file', 'initials', 'grid'].includes(field.type) ? [{
       key: 'data', label: <span>Prefill and save to record {(prefill || writeback) && <Tag color="blue" variant="outlined">On</Tag>}</span>,
       children: (
         <div className="clb-props">
@@ -332,6 +355,35 @@ export function FieldProperties({ def, fieldKey, mutate, disabled, onRenamed, pu
       <div className="clb-panel-head"><Tag variant="outlined">{typeLabel(field.type)}</Tag><Typography.Text strong ellipsis>{text(field.label) || field.key}</Typography.Text></div>
       {field.wordingPending && <Alert type="warning" showIcon className="clb-gap-bottom" title="Wording not loaded" />}
       <Collapse key={field.key} size="small" ghost defaultActiveKey={['question', 'choices', 'formula', 'score', 'columns', 'scale']} items={items} className="clb-collapse" />
+    </div>
+  );
+}
+
+/** A choice can be offered only when another answer allows it. */
+function ChoiceRules({ def, field, onChange, disabled }: { def: FormDefinition; field: FormField; onChange: (options: FormOption[]) => void; disabled?: boolean }) {
+  const [at, setAt] = useState(0);
+  const options = field.options ?? [];
+  const option = options[at] ?? options[0];
+  if (!option) return null;
+  return (
+    <Row label="Offer a choice only when">
+      <Select aria-label="Choice" disabled={disabled} showSearch={searchBox(options.length)} value={options.indexOf(option)} onChange={setAt} options={options.map((o, i) => ({ value: i, label: `${text(o.label) || String(o.value)}${o.showIf ? ' (has a rule)' : ''}` }))} />
+      <ConditionEditor def={def} value={option.showIf} avoid={field.key} disabled={disabled} emptyText="Always offered." onChange={(c) => onChange(options.map((o) => (o === option ? { ...o, showIf: c } : o)))} />
+    </Row>
+  );
+}
+
+function PicturePick({ value, onChange, disabled, clearable }: { value?: string; onChange: (value: string | undefined) => void; disabled?: boolean; clearable?: boolean }) {
+  const { message } = App.useApp();
+  const pick = (file: File) => {
+    if (!/^image\/(png|jpeg)$/.test(file.type) || file.size > 400_000) { void message.error('Use a PNG or JPG picture under 400 KB.'); return; }
+    const reader = new FileReader(); reader.onload = () => onChange(String(reader.result)); reader.readAsDataURL(file);
+  };
+  return (
+    <div className="clb-picture">
+      {value && <img src={value} alt="Chosen" />}
+      {!disabled && <Upload showUploadList={false} accept="image/png,image/jpeg" beforeUpload={(f) => { pick(f); return false; }}><Button>Choose picture</Button></Upload>}
+      {!disabled && clearable && value && <Button type="text" onClick={() => onChange(undefined)}>Use the body outline</Button>}
     </div>
   );
 }

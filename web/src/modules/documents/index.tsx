@@ -6,6 +6,9 @@ import { registerModule } from '../registry';
 registerModule({
   routes: [
     { path: 'documents', element: lazy(() => import('./files/DocumentsPage').then((m) => ({ default: m.DocumentsPage }))) },
+    { path: 'documents/templates', element: lazy(() => import('./templates/TemplatesPage').then((m) => ({ default: m.TemplatesPage }))) },
+    { path: 'documents/templates/:id', element: lazy(() => import('./templates/TemplatePage').then((m) => ({ default: m.TemplatePage }))) },
+    { path: 'admin/documents', element: lazy(() => import('./AdminPage').then((m) => ({ default: m.DocumentAdminPage }))) },
     { path: 'documents/signing', element: lazy(() => import('./sign/SigningInboxPage').then((m) => ({ default: m.SigningInboxPage }))) },
     { path: 'documents/signing/:id', element: lazy(() => import('./sign/SignRequestPage').then((m) => ({ default: m.SignRequestPage }))) },
   ],

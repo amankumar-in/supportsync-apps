@@ -16,7 +16,7 @@ import { allowed, requireView, type View } from '../portal/service.js';
 import { gate, linkRow, proveIdentity, splitToken } from './access.js';
 import { signNow } from './after.js';
 import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
-import { readCode, storeAnswerFile } from './files.js';
+import { qrCode, readCode, storeAnswerFile } from './files.js';
 import { ACCENTS, BACKGROUNDS, CHART_PLACES, reviewRecord, saveFormSettings, settingsNow, themeOf } from './governance.js';
 import { exportDictionary, listBlocks, proposeFromPdf, readDictionary, removeBlock, saveBlock } from './library.js';
 import { blankPdf, responsePdf } from './pdf.js';
@@ -139,6 +139,11 @@ export async function formsRoutes(app: FastifyInstance) {
   app.get('/api/forms/responses/:id/comments', async (r) => comments(await requireMember(r), idParam(r)));
   app.get('/api/forms/blocks', async (r) => listBlocks(await requireMember(r), z.object({ kind: z.enum(['field', 'section', 'form']).optional() }).parse(r.query).kind));
   app.get('/api/forms/pdf-questions/:id', async (r) => proposeFromPdf(await requireMember(r), idParam(r)));
+  app.post('/api/forms/qr', async (r) => {
+    await requireMember(r);
+    const { url } = z.object({ url: z.string().max(400).regex(/^https?:\/\/[^\s]+\/form\/[A-Za-z0-9_-]+(\?kiosk=1)?$/) }).parse(r.body);
+    return qrCode(url);
+  });
   app.post('/api/forms/scan-code', async (r) => { await requireMember(r); return oneFile(r, async (_name, received) => readCode(await (await import('node:fs/promises')).readFile(received.tmpPath))); });
 
   // ----- Filling in through a private link -----

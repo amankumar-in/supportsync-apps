@@ -1,86 +1,165 @@
-// Setup > Forms and note templates: every form the agency uses, with its status, version, licence
-// position and where it is used. Build a new one, copy a standard one, retire, confirm licences.
-import { CopyOutlined, PlusOutlined, SafetyCertificateOutlined, StopOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Input, Segmented, Space, Tag } from 'antd';
+// Setup, forms: every form the agency uses, the templates to start from, and the look and rules all forms share. Precedents: Jotform's form list
+// and template gallery, REDCap's instrument library.
+import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { App, Button, Checkbox, Drawer, Form, Input, Select, Tabs, Upload } from 'antd';
 import { useMemo, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
+import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
-import { cPost, errorText, useClinical, useRefreshClinical, type FormDetail, type FormRow } from '../api';
-import { Loadable, PageHead } from '../shared';
-import { CATEGORY_LABELS } from './defs';
-import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
+import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
+import { Choose, searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Head, MoreActions, Page, Status } from '../../../ui/Page';
+import { cPost, errorText, useClinical, useRefreshClinical, type FormDetail, type FormRow } from '../api';
+import type { FormDefinition } from '../forms-eval';
+import { Loadable } from '../shared';
+import { toKey } from './defs';
+import { act, ACCENT_OPTIONS, useBlocks } from './Extras';
+import { LicenseModal, LoadWordingModal, NewFormModal } from './FormDialogs';
+import '../../../styles/clinical.css';
+
+interface Template { id: string; name: string; standard: boolean; form?: FormRow; content?: FormDefinition }
 
 export function FormLibraryPage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
+  const { can, option } = useMeta();
   const refresh = useRefreshClinical();
-  const [category, setCategory] = useState<string>('all');
-  const [status, setStatus] = useState<string>('active');
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'forms';
+  const [category, setCategory] = useState<string>();
   const [q, setQ] = useState('');
   const [newOpen, setNewOpen] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [copyFrom, setCopyFrom] = useState<FormRow | null>(null);
   const [license, setLicense] = useState<FormRow | null>(null);
   const [wording, setWording] = useState<FormRow | null>(null);
   const query = useClinical<{ forms: FormRow[]; total: number }>(['forms', 'library'], '/forms');
-  const rows = useMemo(() => (query.data?.forms ?? []).filter((f) => (category === 'all' || f.category === category)
-    && (status === 'all' || (status === 'active' ? f.status !== 'retired' : f.status === status))
-    && (!q.trim() || `${f.name} ${f.key} ${f.description ?? ''}`.toLowerCase().includes(q.trim().toLowerCase()))), [query.data, category, status, q]);
+  const blocks = useBlocks();
+  const all = useMemo(() => query.data?.forms ?? [], [query.data]);
+  const categoryLabel = (v: string) => option('form_category', v)?.label ?? v;
+  const found = (name: string) => !q.trim() || name.toLowerCase().includes(q.trim().toLowerCase());
+  const rows = all.filter((f) => (tab === 'retired' ? f.status === 'retired' : f.status !== 'retired') && (!category || f.category === category) && found(`${f.name} ${f.key}`));
+  const templates: Template[] = [
+    ...all.filter((f) => f.standard && f.license_status !== 'permission_needed').map((f) => ({ id: f.id, name: f.name, standard: true, form: f })),
+    ...(blocks.data?.blocks ?? []).filter((b) => b.kind === 'form').map((b) => ({ id: b.id, name: b.name, standard: false, content: b.content as FormDefinition })),
+  ].filter((t) => found(t.name));
   const open = (detail: FormDetail) => navigate(`/setup/forms/${detail.form.id}`);
+  const fail = (e: unknown) => void message.error(errorText(e));
   const retire = (f: FormRow, retireIt: boolean) => modal.confirm({
     title: retireIt ? `Retire ${f.name}?` : `Reactivate ${f.name}?`, content: retireIt ? 'Staff can no longer start this form. Completed forms are not changed.' : undefined,
     okText: retireIt ? 'Retire' : 'Reactivate', okButtonProps: { danger: retireIt },
-    onOk: async () => { try { await cPost(`/forms/${f.id}/retire`, { retire: retireIt }); refresh(); } catch (e) { void message.error(errorText(e)); } },
+    onOk: async () => { try { await cPost(`/forms/${f.id}/retire`, { retire: retireIt }); refresh(); } catch (e) { fail(e); } },
   });
-  const seed = async () => { try { const r = await cPost<{ created: string[] }>('/forms/seed-standard'); void message.success(r.created.length ? `${r.created.length} standard ${r.created.length === 1 ? 'form' : 'forms'} added` : 'Standard forms already added'); refresh(); } catch (e) { void message.error(errorText(e)); } };
-  const counts = (query.data?.forms ?? []).reduce<Record<string, number>>((acc, f) => { acc[f.category] = (acc[f.category] ?? 0) + 1; return acc; }, {});
+  const seed = async () => { try { const r = await cPost<{ created: string[] }>('/forms/seed-standard'); void message.success(r.created.length ? `${r.created.length} standard ${r.created.length === 1 ? 'form' : 'forms'} added` : 'Standard forms already added'); refresh(); } catch (e) { fail(e); } };
+  const useTemplate = async (t: Template) => {
+    if (t.form) { setImporting(false); setCopyFrom(t.form); setNewOpen(true); return; }
+    try {
+      const key = `${toKey(t.name, 'form').slice(0, 48)}_${Date.now().toString(36)}`;
+      open(await cPost<FormDetail>('/forms', { key, name: t.name, definition: { ...t.content!, key } }));
+    } catch (e) { fail(e); }
+  };
+  const build = can('forms.build');
   return (
-    <div className="ss-page">
-      <PageHead
-        title="Forms and note templates"
-        extra={<Space>
-          <Button onClick={() => void seed()}>Add standard forms</Button>
-          <Button type="primary" icon={<PlusOutlined />} onClick={() => { setCopyFrom(null); setNewOpen(true); }}>New form</Button>
-        </Space>}
-      />
-      <Space wrap className="cl-toolbar">
-        <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: `All (${query.data?.forms.length ?? 0})` }, ...Object.entries(CATEGORY_LABELS).filter(([k]) => counts[k]).map(([value, label]) => ({ value, label: `${label} (${counts[value]})` }))]} />
-        <Segmented value={status} onChange={(v) => setStatus(String(v))} options={[{ value: 'active', label: 'Active' }, { value: 'draft', label: 'Drafts' }, { value: 'retired', label: 'Retired' }, { value: 'all', label: 'All' }]} />
-        <Input.Search allowClear placeholder="Search forms" onChange={(e) => setQ(e.target.value)} className="cl-search" aria-label="Search forms" />
-      </Space>
+    <Page>
+      <Head title="Forms" tab="Forms" actions={<>
+        <MoreActions items={[
+          ...(build ? [{ key: 'import', label: 'Import form file', onClick: () => { setCopyFrom(null); setImporting(true); setNewOpen(true); } }, { key: 'seed', label: 'Add standard forms', onClick: () => void seed() }] : []),
+          { key: 'packets', label: 'Form packets', onClick: () => navigate('/forms/packets') },
+          ...(can('setup.customize') ? [{ key: 'settings', label: 'Form settings', onClick: () => setSettingsOpen(true) }] : []),
+        ]} />
+        {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setCopyFrom(null); setImporting(false); setNewOpen(true); }}>New form</Button>}
+      </>} />
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
+      <div className="clb-filters">
+        <Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} />
+        {tab !== 'templates' && <Select allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}
+      </div>
       <Loadable query={query}>
-        {() => (
-          <DataTable opens={{ to: (f) => `/setup/forms/${f.id}` }}
-            rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 960 }}
+        {() => (tab === 'templates' ? (
+          <DataTable<Template> opens={build ? { run: (t) => void useTemplate(t) } : null} rowKey="id" dataSource={templates} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No templates' }} cards={['From']}
             columns={[
-              { title: 'Form', key: 'name', render: (_, f: FormRow) => <div><Link className="ss-row-link" to={`/setup/forms/${f.id}`}>{f.name}</Link><div className="cl-muted">{f.description ?? f.key}</div></div>, sorter: (a: FormRow, b: FormRow) => a.name.localeCompare(b.name) },
-              { title: 'Category', key: 'cat', render: (_, f: FormRow) => CATEGORY_LABELS[f.category] ?? f.category },
-              { title: 'Status', key: 'status', render: (_, f: FormRow) => <Space size={4} wrap>
-                <Tag color={f.status === 'published' ? 'green' : f.status === 'retired' ? undefined : 'gold'}>{f.status === 'published' ? `v${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Tag>
-                {f.standard && <Tag>Standard</Tag>}{f.locked_content && <Tag>Fixed wording</Tag>}
-                {f.wording_pending && <Tag color="orange">Wording not loaded</Tag>}{f.license_confirm_needed && !f.license_confirmed_at && <Tag color="orange">License unconfirmed</Tag>}
-              </Space> },
-              { title: 'Languages', key: 'lang', render: (_, f: FormRow) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
-              { title: 'Date published', key: 'pub', render: (_, f: FormRow) => formatDate(f.published_at) },
-              { title: '', key: 'act', width: 120, render: (_, f: FormRow) => (
-                <Space>
-                  <Dropdown trigger={['click']} menu={{ items: [
-                    { key: 'copy', icon: <CopyOutlined />, label: 'Clone' },
-                    ...(f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', icon: <SafetyCertificateOutlined />, label: 'Confirm license' }] : []),
-                    ...(f.wording_pending ? [{ key: 'wording', label: 'Load licensed wording' }] : []),
-                    { key: 'retire', icon: <StopOutlined />, label: f.status === 'retired' ? 'Reactivate' : 'Retire', danger: f.status !== 'retired' },
-                  ], onClick: ({ key }) => { if (key === 'copy') { setCopyFrom(f); setNewOpen(true); } else if (key === 'license') setLicense(f); else if (key === 'wording') setWording(f); else if (key === 'retire') retire(f, f.status !== 'retired'); } }}>
-                    <Button size="small">More</Button>
-                  </Dropdown>
-                </Space>
-              ) },
-            ]}
-          />
-        )}
+              { title: 'Template', key: 'name', render: (_, t) => <b>{t.name}</b> },
+              { title: 'From', key: 'from', render: (_, t) => (t.standard ? 'Standard' : 'Your agency') },
+              { title: '', key: 'act', align: 'right', render: (_, t) => (!t.standard && build ? <MoreActions items={[{ key: 'remove', label: 'Remove template', danger: true, onClick: () => modal.confirm({ title: `Remove ${t.name}?`, content: 'Forms made from it are not changed.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => act('remove_form_block', { id: t.id }).then(() => blocks.refetch()).catch(fail) }) }]} /> : null) },
+            ]} />
+        ) : (
+          <DataTable<FormRow> opens={{ to: (f) => `/setup/forms/${f.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status', 'Category']}
+            columns={[
+              { title: 'Form', key: 'name', render: (_, f) => <b>{f.name}</b>, sorter: (a, b) => a.name.localeCompare(b.name) },
+              { title: 'Category', key: 'cat', render: (_, f) => categoryLabel(f.category) },
+              { title: 'Status', key: 'status', render: (_, f) => (f.wording_pending ? <Status tone="warn">Wording not loaded</Status> : f.license_confirm_needed && !f.license_confirmed_at ? <Status tone="warn">License not confirmed</Status> : <Status tone={f.status === 'published' ? 'good' : 'none'}>{f.status === 'published' ? `Version ${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Status>) },
+              { title: 'Languages', key: 'lang', render: (_, f) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
+              { title: 'Published', key: 'pub', render: (_, f) => formatDate(f.published_at) },
+              { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
+                ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
+                ...(build ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
+                ...(can('forms.publish') && f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicense(f) }] : []),
+                ...(build && f.wording_pending ? [{ key: 'wording', label: 'Load wording', onClick: () => setWording(f) }] : []),
+                ...(can('forms.publish') && f.published_version ? [{ key: 'retire', label: f.status === 'retired' ? 'Reactivate' : 'Retire', danger: f.status !== 'retired', onClick: () => retire(f, f.status !== 'retired') }] : []),
+              ]} /> },
+            ]} />
+        ))}
       </Loadable>
-      <NewFormModal open={newOpen} copyFrom={copyFrom} onClose={() => setNewOpen(false)} onCreated={(d) => { setNewOpen(false); refresh(); open(d); }} />
+      <NewFormModal open={newOpen} importing={importing} copyFrom={copyFrom} onClose={() => setNewOpen(false)} onCreated={(d) => { setNewOpen(false); refresh(); open(d); }} />
       <LicenseModal form={license} onClose={() => setLicense(null)} onDone={() => { setLicense(null); refresh(); }} />
       <LoadWordingModal form={wording} onClose={() => setWording(null)} onDone={() => { setWording(null); refresh(); }} />
-    </div>
+      <SettingsDrawer open={settingsOpen} onClose={() => setSettingsOpen(false)} />
+    </Page>
+  );
+}
+
+interface Settings { theme: { accent: string; background: string; logo?: string | null }; requireApproval: boolean; sendOnBooking: boolean; chartPlaces: Record<string, string> }
+const PLACES = [{ value: 'assessments', label: 'Assessments' }, { value: 'consents', label: 'Consents' }, { value: 'health', label: 'Health record' }, { value: 'documents', label: 'Documents' }];
+
+/** What every form of the agency shares. */
+function SettingsDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const q = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<Settings>('/api/forms/settings'), enabled: open });
+  return (
+    <Drawer title="Form settings" open={open} onClose={onClose} size={640} destroyOnHidden className="ss-form-drawer">
+      {q.data && <SettingsForm initial={q.data} onClose={onClose} />}
+    </Drawer>
+  );
+}
+function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => void }) {
+  const { message } = App.useApp();
+  const { picklist } = useMeta();
+  const client = useQueryClient();
+  const [value, setValue] = useState(initial);
+  const [busy, setBusy] = useState(false);
+  const theme = (patch: Partial<Settings['theme']>) => setValue((v) => ({ ...v, theme: { ...v.theme, ...patch } }));
+  const logo = (file: File) => {
+    if (!/^image\/(png|jpeg)$/.test(file.type) || file.size > 200_000) { void message.error('Logo: use a PNG or JPG picture under 200 KB.'); return; }
+    const reader = new FileReader(); reader.onload = () => theme({ logo: String(reader.result) }); reader.readAsDataURL(file);
+  };
+  const save = async () => {
+    setBusy(true);
+    try { await act('save_form_settings', value); message.success('Form settings saved'); void client.invalidateQueries({ queryKey: ['clinical', 'form-settings'] }); onClose(); }
+    catch (e) { message.error(errorText(e)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <Form layout="vertical" component="div">
+      <Form.Item label="Accent color"><Select aria-label="Accent color" value={value.theme.accent} options={ACCENT_OPTIONS} onChange={(accent: string) => theme({ accent })} showSearch={searchBox(ACCENT_OPTIONS.length)} /></Form.Item>
+      <Form.Item label="Background"><Choose label="Background" value={value.theme.background} onChange={(background) => theme({ background })} options={[{ value: 'plain', label: 'Plain' }, { value: 'tint', label: 'Tinted' }]} /></Form.Item>
+      <Form.Item label="Logo on forms and PDFs">
+        <div className="clb-picture">
+          {value.theme.logo && <img src={value.theme.logo} alt="Agency logo" />}
+          <Upload showUploadList={false} accept="image/png,image/jpeg" beforeUpload={(f) => { logo(f); return false; }}><Button>Choose logo</Button></Upload>
+          {value.theme.logo && <Button type="text" onClick={() => theme({ logo: null })}>Remove logo</Button>}
+        </div>
+      </Form.Item>
+      <div className="clb-switches">
+        <Checkbox checked={value.requireApproval} onChange={(e) => setValue({ ...value, requireApproval: e.target.checked })}>A second person approves before a form is published</Checkbox>
+        <Checkbox checked={value.sendOnBooking} onChange={(e) => setValue({ ...value, sendOnBooking: e.target.checked })}>Booking an appointment asks the member for what its type requires</Checkbox>
+      </div>
+      <h3 className="clb-subhead">Where completed forms show on the member</h3>
+      {(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => (
+        <Form.Item key={o.value} label={o.label}><Choose label={o.label} value={value.chartPlaces[o.value] ?? 'assessments'} onChange={(place) => setValue({ ...value, chartPlaces: { ...value.chartPlaces, [o.value]: place } })} options={PLACES} /></Form.Item>
+      ))}
+      <div className="clb-drawer-do"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button></div>
+    </Form>
   );
 }

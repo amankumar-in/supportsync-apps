@@ -20,7 +20,7 @@ import { allForms, getForm as consentForm } from '../consents/forms.js';
 import { mayReach } from '../documents/reach.js';
 import { visitNeeds } from '../scheduling/visit-rules.js';
 import type { EventRow } from '../scheduling/events.js';
-import { formSettings } from './governance.js';
+import { settingsNow } from './governance.js';
 import { sendConsents } from '../consents/send.js';
 import { memberLink } from '../portal/links.js';
 import { publicBaseUrl } from '../scheduling/access.js';
@@ -226,7 +226,8 @@ async function auto(ctx: Ctx, packet: PacketRow, memberId: string, episodeId: st
 
 /** A booked visit asks the member for what its type requires and is not on file yet. The appointment type holds the only list. */
 async function forVisit(ctx: Ctx, event: RecordRow): Promise<void> {
-  if (!formSettings(ctx.agency.settings).sendOnBooking) return;
+  // Read fresh: the system's copy of the agency may be a minute old.
+  if (!(await settingsNow(ctx.agency.id)).sendOnBooking) return;
   const memberId = String(event.member_id); const today = agencyToday(ctx);
   const needs = (await visitNeeds(ctx, event as unknown as EventRow, memberId)).filter((n) => !n.done);
   const items: AssignmentItem[] = [];
@@ -268,10 +269,10 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
   for (const packet of await packets(agencyId)) {
     const every = packet.triggers?.every_days; const points = packet.schedule?.points ?? [];
     if (!every && !points.length) continue;
-    const cases = await query<{ id: string; member_id: string; opened: string }>(`select id, member_id, coalesce(enrolled_on, agency_day(created_at, $3))::text as opened from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, '') not in ('closed', 'closing') and ($2::uuid is null or program_id = $2)`, [agencyId, packet.program_id, ctx.agency.timezone]);
+    const cases = await query<{ id: string; member_id: string; opened: string }>(`select id, member_id, coalesce(enrolled_on, agency_day($1, created_at))::text as opened from o_episode where agency_id = $1 and deleted_at is null and coalesce(stage, '') not in ('closed', 'closing') and ($2::uuid is null or program_id = $2)`, [agencyId, packet.program_id]);
     for (const c of cases) {
       if (every) {
-        const [recent] = await query(`select 1 from o_form_assignment where agency_id = $1 and packet_id = $2 and member_id = $3 and deleted_at is null and agency_day(created_at, $5) > $4::date`, [agencyId, packet.id, c.member_id, addDays(today, -every), ctx.agency.timezone]);
+        const [recent] = await query(`select 1 from o_form_assignment where agency_id = $1 and packet_id = $2 and member_id = $3 and deleted_at is null and agency_day($1, created_at) > $4::date`, [agencyId, packet.id, c.member_id, addDays(today, -every)]);
         if (!recent) await auto(ctx, packet, c.member_id, c.id, `${packet.id}:every:${c.id}:${today}`);
       }
       for (const point of points) {
@@ -282,7 +283,7 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
     }
   }
   out.assigned = (await count()) - before;
-  const open = await query<{ id: string; number: string; member_id: string; episode_id: string | null; due_date: string | null; reminder_days: number | null; last: string; language: string; sent_how: string }>(`select id, number, member_id, episode_id, due_date::text as due_date, reminder_days, coalesce(reminded_on, agency_day(created_at, $2))::text as last, language, sent_how from o_form_assignment where agency_id = $1 and status = 'open' and deleted_at is null`, [agencyId, ctx.agency.timezone]);
+  const open = await query<{ id: string; number: string; member_id: string; episode_id: string | null; due_date: string | null; reminder_days: number | null; last: string; language: string; sent_how: string }>(`select id, number, member_id, episode_id, due_date::text as due_date, reminder_days, coalesce(reminded_on, agency_day($1, created_at))::text as last, language, sent_how from o_form_assignment where agency_id = $1 and status = 'open' and deleted_at is null`, [agencyId]);
   for (const a of open) {
     const member = await getRecord(ctx, 'member', a.member_id, { system: true });
     const how = a.sent_how === SENT_WORDS.text ? 'text' : a.sent_how === SENT_WORDS.email || a.sent_how === SENT_WORDS.portal ? 'portal' : null;

@@ -349,7 +349,9 @@ export function finalAnswers(def: FormDefinition, answers: Answers, evaluation: 
 
 export async function getResponse(ctx: Ctx, id: string) {
   const { response, def, facts } = await loadResponse(ctx, id);
-  return presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language));
+  // Whether staff may still correct it: its form's setting, asked here so that the screen offers only what will be accepted.
+  const correctable = response.status === 'completed' && !response.signature_request_id && Boolean(rulesOf(await getRecord(ctx, 'form_definition', String(response.form_id), { system: true })).editAfterSubmit);
+  return { ...presentResponse(ctx, response, def, evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language)), correctable };
 }
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };

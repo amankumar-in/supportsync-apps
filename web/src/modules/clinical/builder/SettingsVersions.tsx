@@ -16,7 +16,6 @@ import { Row, TextField } from './pieces';
 import { DataTable } from '../../../platform/DataTable';
 
 const LICENSES = [{ value: 'agency_owned', label: 'Our own form' }, { value: 'public_domain', label: 'Public domain' }, { value: 'free_with_attribution', label: 'Free with attribution' }, { value: 'government_form', label: 'Government form' }, { value: 'permission_needed', label: 'Permission required' }];
-const CATEGORIES = [['note_template', 'Note template'], ['instrument', 'Screening tool'], ['assessment', 'Assessment'], ['consent', 'Consent'], ['intake', 'Intake'], ['other', 'Other']].map(([value, label]) => ({ value: value!, label: label! }));
 
 export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecordSaved }: { def: FormDefinition; mutate: Mutate; form: FormRow; disabled?: boolean; canManage: boolean; onRecordSaved: () => void }) {
   const { message } = App.useApp();
@@ -64,7 +63,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
       <Card size="small" className="cl-card" title="Availability" extra={canManage && recordDirty ? <Button type="primary" size="small" loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
         <div className="clb-props">
           <div className="clb-grid2">
-            <Row label="Kind of form" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={CATEGORIES} onChange={(category) => setRecord({ ...record, category })} /></Row>
+            <Row label="Kind of form" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
             {record.category === 'note_template' && <Row label="Note types" help="Leave empty to offer it for every kind of note." htmlFor="clb-set-nt"><Select id="clb-set-nt" disabled={!canManage} mode="multiple" value={record.note_types} onChange={(note_types) => setRecord({ ...record, note_types })} options={(picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Row>}
           </div>
           <div className="clb-grid2">

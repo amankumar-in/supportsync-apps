@@ -99,6 +99,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/clinical/forms/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ definition, version: z.string().optional() }).parse(request.body);
+    await requirePen(ctx, 'form_definition', id.parse(request.params).id, undefined);
     return forms.saveFormDraft(ctx, id.parse(request.params).id, body.definition as unknown as FormDefinition, body.version);
   });
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, ...(({ changeNote: c, effectiveOn: e }) => [c, e] as const)(z.object({ changeNote: z.string().max(1000).nullish(), effectiveOn: z.iso.date().nullish() }).parse(request.body ?? {}))));
@@ -124,7 +125,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => forms.getResponse(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => {
-    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional() }).parse(request.body);
+    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish() }).parse(request.body);
     return forms.saveResponse(await requireMember(request), id.parse(request.params).id, body.answers, body);
   });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/complete', async (request) => forms.completeResponse(await requireMember(request), id.parse(request.params).id, ...(({ answers: a, unanswered: u }) => [a, u] as const)(z.object({ answers: answers.optional(), unanswered: z.array(z.object({ field: z.string().max(120), state: z.enum(['declined', 'not_asked']), reason: z.string().trim().max(500).nullish() })).max(400).default([]) }).parse(request.body ?? {}))));

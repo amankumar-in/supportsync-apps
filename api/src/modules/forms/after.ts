@@ -33,7 +33,7 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
     text: { title: String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
   }).catch((e) => ifRefused(null)(e));
   // A signature that cannot be asked for is work for a person, never a form that quietly counts as signed.
-  if (!made) await createTask(ctx, { subject: `Get the signature for ${response.number}`, assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
+  if (!made) await createTask(ctx, { subject: `Get the signature for ${response.number}`, assignee_id: String(response.created_by), member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
   return sysUpdate(ctx, 'form_response', response.id, { signature_status: 'waiting', signature_request_id: made?.id ?? null });
 }
 
@@ -60,8 +60,11 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
 
 /** The same, for a form the member sent in: done in the name of the person who started it, and the signing page is handed back to the member. */
 export async function afterMember(agencyId: string, responseId: string, def: FormDefinition, evaluation: FormEvaluation): Promise<{ sign: string | null }> {
-  const ctx = await systemCtx(agencyId);
-  const response = await getRecord(ctx, 'form_response', responseId, { system: true });
+  const system = await systemCtx(agencyId);
+  const response = await getRecord(system, 'form_response', responseId, { system: true });
+  // In the name of the person who started the form, so that a signature request has someone who asked for it.
+  const [who] = await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [response.created_by]);
+  const ctx = who ? { ...system, user: who } : system;
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };

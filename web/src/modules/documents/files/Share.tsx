@@ -5,12 +5,11 @@ import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Skeleto
 import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { count } from '../../../lib/words';
 import { Fold, Folds, Nothing } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import { UserInput } from '../../../platform/FieldInput';
 import { act, errorText, type Level } from '../api';
-import { documentsKey, useOverview, useRefreshDocuments } from './data';
+import { count, documentsKey, useOverview, useRefreshDocuments } from './data';
 
 export const LEVEL_OPTIONS: Array<{ value: Level; label: string }> = [{ value: 'viewer', label: 'Viewer' }, { value: 'commenter', label: 'Commenter' }, { value: 'editor', label: 'Editor' }, { value: 'manager', label: 'Manager' }];
 export interface ShareTarget { type: 'file' | 'folder'; id: string; name: string }

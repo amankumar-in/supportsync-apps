@@ -1,5 +1,7 @@
 // Files sent as answers where the person is not signed in to the staff app (their link, or the member website): the same type, size and count
 // limits and safety check as any upload, filed on the member as a document linked to the completed form. Also reads a barcode out of a photo.
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { badRequest } from '../../lib/errors.js';
@@ -8,6 +10,14 @@ import { allFields, tr, type FormDefinition } from '../clinical/forms-eval.js';
 import { createDocument } from '../documents/files.js';
 import { checkFileType, cleanName, keepBlob, type Received } from '../documents/storage.js';
 import { systemCtx } from '../workflow/store.js';
+
+const engine = async (path: string) => new Uint8Array(await readFile(createRequire(import.meta.url).resolve(path))).buffer;
+/** A QR code of a private link, drawn here: the link never goes to an outside service. */
+export async function qrCode(text: string): Promise<{ svg: string }> {
+  const { prepareZXingModule, writeBarcode } = await import('zxing-wasm/writer');
+  prepareZXingModule({ overrides: { wasmBinary: await engine('zxing-wasm/writer/zxing_writer.wasm') } });
+  return { svg: (await writeBarcode(text, { format: 'QRCode', scale: 4 })).svg };
+}
 
 const CAPTURE: Record<string, RegExp> = { photo: /^image\//, audio: /^audio\/|^video\/(webm|mp4)/, video: /^video\// };
 
@@ -35,7 +45,9 @@ export async function storeAnswerFile(row: { id: string; agency_id: string; memb
 
 /** The words of a barcode or QR code in a photo. */
 export async function readCode(image: Buffer): Promise<{ text: string | null }> {
-  const [{ readBarcodes }, sharp] = await Promise.all([import('zxing-wasm/reader'), import('sharp').then((m) => m.default)]);
+  const [{ prepareZXingModule, readBarcodes }, sharp] = await Promise.all([import('zxing-wasm/reader'), import('sharp').then((m) => m.default)]);
+  // The library would fetch its engine from the internet; ours is the copy installed with it.
+  prepareZXingModule({ overrides: { wasmBinary: await engine('zxing-wasm/reader/zxing_reader.wasm') } });
   const picture = await sharp(image).rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).png().toBuffer();
   const [found] = await readBarcodes(new Uint8Array(picture), { tryHarder: true, tryRotate: true, maxNumberOfSymbols: 1, textMode: 'Plain' });
   return { text: found?.text?.slice(0, 500) ?? null };

@@ -8,8 +8,7 @@ import { API_URL } from '../../../config';
 import { activeAgency, api, ApiError } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { errorText, type UploadFields, type UploadResult } from '../api';
-import { count } from '../../../lib/words';
-import { useRefreshDocuments } from './data';
+import { count, useRefreshDocuments } from './data';
 
 export interface UploadTarget { folderId?: string | null; record?: { object: string; id: string }; category?: string | null; /** Lands in the unfiled queue. */ unfiled?: boolean; label: string }
 type Status = 'waiting' | 'uploading' | 'paused' | 'done' | 'failed' | 'duplicate' | 'skipped' | 'cancelled';

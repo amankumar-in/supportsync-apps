@@ -37,8 +37,8 @@ export async function scheduleGrid(ctx: Ctx, formId: string, options: { memberId
   ];
   const cases = (await listRecords(ctx, 'episode', { filters, pageSize: 500 })).records;
   const members = cases.map((c) => String(c.member_id));
-  const done = members.length ? await query<{ id: string; member_id: string; day: string }>(`select id, member_id, coalesce(administered_on, agency_day(completed_at, $4))::text as day from o_form_response where agency_id = $1 and form_id = $2 and member_id = any($3::uuid[]) and deleted_at is null and status <> 'draft' ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} order by day`, [ctx.agency.id, formId, members, ctx.agency.timezone]) : [];
-  const starts = members.length ? await query<{ id: string; start: string }>(`select id, coalesce(enrolled_on, agency_day(created_at, $3))::text as start from o_episode where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, cases.map((c) => c.id), ctx.agency.timezone]) : [];
+  const done = members.length ? await query<{ id: string; member_id: string; day: string }>(`select id, member_id, coalesce(administered_on, agency_day($1, completed_at))::text as day from o_form_response where agency_id = $1 and form_id = $2 and member_id = any($3::uuid[]) and deleted_at is null and status <> 'draft' ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} order by day`, [ctx.agency.id, formId, members]) : [];
+  const starts = members.length ? await query<{ id: string; start: string }>(`select id, coalesce(enrolled_on, agency_day($1, created_at))::text as start from o_episode where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, cases.map((c) => c.id)]) : [];
   return { today, points: [...points].sort((a, b) => a.months - b.months), rows: cases.map((c) => ({
     episodeId: c.id, memberId: String(c.member_id), member: String((c._labels as Record<string, string> | undefined)?.member_id ?? ''),
     points: pointStates(String(starts.find((s) => s.id === c.id)?.start ?? today).slice(0, 10), points, done.filter((d) => d.member_id === c.member_id), today),

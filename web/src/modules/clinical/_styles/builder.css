@@ -1,1 +1,22 @@
 /* builder screens */
+.clb-picture { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ss-space-2); }
+.clb-picture img { max-height: calc(var(--ss-space-8) * 2); max-width: 100%; }
+.clb-rules-form .clb-switches { margin-bottom: var(--ss-space-4); }
+.clb-point { display: flex; gap: var(--ss-space-2); margin-bottom: var(--ss-space-2); flex-wrap: wrap; }
+.clb-point .ant-input { flex: 1; min-width: calc(var(--ss-space-8) * 3); }
+.clb-map { list-style: none; padding: 0; margin: 0 0 var(--ss-space-3); }
+.clb-map li { padding: var(--ss-space-1) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
+.clb-map-kind { color: var(--ant-color-text-secondary); }
+.clb-map-name { background: none; border: 0; padding: 0; color: var(--ant-color-link); cursor: pointer; font: inherit; text-align: start; }
+.clb-map-bad { display: flex; gap: var(--ss-space-2); align-items: baseline; color: var(--ant-color-warning-text); margin-bottom: var(--ss-space-2); }
+.clb-save-block { display: flex; flex-wrap: wrap; gap: var(--ss-space-2); margin-bottom: var(--ss-space-3); }
+.clb-save-block .ant-input { flex: 1; min-width: calc(var(--ss-space-8) * 5); }
+.clb-block-do { display: inline-flex; gap: var(--ss-space-1); flex-wrap: wrap; justify-content: flex-end; }
+.clb-import { display: flex; flex-direction: column; gap: var(--ss-space-2); margin: var(--ss-space-3) 0; }
+.clb-proposals { list-style: none; margin: 0; padding: 0; max-height: calc(var(--ss-space-8) * 8); overflow: auto; }
+.clb-proposals li { display: flex; justify-content: space-between; gap: var(--ss-space-3); padding: var(--ss-space-1) 0; color: var(--ant-color-text-secondary); }
+.clb-filters { display: flex; flex-wrap: wrap; gap: var(--ss-space-2); margin-bottom: var(--ss-space-3); }
+.clb-filters .ant-input-search { max-width: calc(var(--ss-space-8) * 8); }
+.clb-filters .ant-select { min-width: calc(var(--ss-space-8) * 4); }
+.clb-subhead { font-size: var(--ss-text-section); margin: var(--ss-space-5) 0 var(--ss-space-2); }
+.clb-drawer-do { display: flex; justify-content: flex-end; gap: var(--ss-space-2); margin-top: var(--ss-space-4); }

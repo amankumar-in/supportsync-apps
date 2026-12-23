@@ -10,6 +10,7 @@ import { canonical } from './chain.js';
 import { createDocument, createDocumentFromBuffer, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
 import { buildMergeData, type MergeSubject } from './merge.js';
+import { formSets } from '../planforms/maps.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
@@ -79,7 +80,9 @@ export async function formControls(ctx: Ctx, documentId: string) {
   const doc = await getDocument(ctx, documentId);
   if (doc.mime !== 'application/pdf') throw badRequest('Choose a PDF form.');
   const controls = await inspectForm(await readBlob(ctx.agency.id, doc.sha256));
-  return { sha256: doc.sha256, controls: controls.map((c) => ({ ...c, signature: looksLikeSignature({ control: c.name }, c.type), attestation: looksLikeAttestation({ control: c.name }, c.type) })) };
+  // A health plan's own form is filled on the plan form pages, from the facts checked there, never through a mapping here.
+  const planForm = formSets().flatMap((set) => set.forms).find((f) => f.sha256 === doc.sha256);
+  return { sha256: doc.sha256, plan_form: planForm ? `${planForm.number} ${planForm.title}`.trim() : null, controls: controls.map((c) => ({ ...c, signature: looksLikeSignature({ control: c.name }, c.type), attestation: looksLikeAttestation({ control: c.name }, c.type) })) };
 }
 
 /** Saves a mapping after checking every row against the controls the blank form really has. */
@@ -88,7 +91,8 @@ export async function saveMapping(ctx: Ctx, templateId: string, rows: unknown): 
   const template = await getTemplate(ctx, templateId);
   if (!template.blank_document_id) throw badRequest('Choose the blank form first.');
   const mapping = checkMapping(rows);
-  const { controls } = await formControls(ctx, template.blank_document_id);
+  const { controls, plan_form } = await formControls(ctx, template.blank_document_id);
+  if (plan_form) throw badRequest(`This is the health plan form ${plan_form}. It is filled on the plan form pages, not mapped here.`);
   const byName = new Map(controls.map((c) => [c.name, c]));
   for (const row of mapping) {
     const control = byName.get(row.control);

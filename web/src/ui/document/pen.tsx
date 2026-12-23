@@ -6,7 +6,7 @@ import { API_URL } from '../../config';
 import { WINDOW_ID } from '../../lib/activity';
 import { activeAgency, api } from '../../lib/api';
 
-export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing';
+export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing' | 'form_definition';
 export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
 const EVERY = 15_000; let opened = 0;
 
