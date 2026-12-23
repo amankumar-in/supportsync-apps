@@ -17,7 +17,7 @@
 .rc-notices:empty { display: none; }
 .rc-notices .ant-alert { margin: 0 !important; padding: var(--ss-8) var(--ss-12); align-items: center; }
 .rc-notices .ant-alert-icon { font-size: var(--ss-text-lead) !important; margin-block: 2px; }
-.rc-notices .ant-alert-title { font-size: var(--ss-text-body); font-weight: 600; }
+.rc-notices .ant-alert-title { margin: 0; font-size: var(--ss-text-body); font-weight: 600; }
 @media (min-width: 601px) { .rc-notices .ant-alert-section { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-12); } }
 .pg-more .ant-popover-container { padding: var(--ss-4); }
 .pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }

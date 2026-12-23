@@ -8,6 +8,7 @@ import '../modules/members/chart-notes.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/members/groups.js';
 import '../modules/quality/actions.js';
+import { requirePen } from '../modules/clinical/pen.js';
 import { installImmunizations, startImmunizationJobs } from '../modules/immunizations/registry.js';
 import '../modules/consents/actions.js';
 import type { FastifyInstance } from 'fastify';
@@ -162,8 +163,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id', async (request) => notes.getNote(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/notes/:id/draft', async (request) => {
-    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional() }).parse(request.body);
-    return notes.saveDraft(await requireMember(request), id.parse(request.params).id, body.patch, body);
+    const body = z.object({ patch: z.record(z.string(), z.unknown()), version: z.string().optional(), keepVersion: z.boolean().optional(), tab: z.string().max(64).optional() }).parse(request.body);
+    const ctx = await requireMember(request); const noteId = id.parse(request.params).id; await requirePen(ctx, 'note', noteId, body.tab);
+    return notes.saveDraft(ctx, noteId, body.patch, body);
   });
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id/versions', async (request) => notes.noteVersions(await requireMember(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/restore', async (request) => notes.restoreVersion(await requireMember(request), id.parse(request.params).id, z.object({ versionId: z.uuid() }).parse(request.body).versionId));
