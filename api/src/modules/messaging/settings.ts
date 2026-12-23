@@ -82,27 +82,28 @@ export type EmailPref = 'off' | 'instant' | 'daily' | 'weekly';
 export interface EventPref { in_app: boolean; email: EmailPref; push: boolean }
 export interface NotifyPrefs { events: Record<string, Partial<EventPref>>; digestHour: number; quietStart: string | null; quietEnd: string | null; pausedUntil: string | null }
 export const UNDO_CHOICES = [0, 5, 10, 20, 30] as const;
-export interface UserSetting { signature: string | null; /** The same signature with its formatting. */ signature_doc: RichDoc | null; /** Seconds in which a text or email can be taken back after Send. */ undo_seconds: number; out_of_office: OutOfOffice; notify: NotifyPrefs; digest_sent_at: string | null; push_subscriptions: Array<{ endpoint: string; keys?: Record<string, string>; added_at?: string }> }
+export interface NamedSignature { name: string; doc: RichDoc }
+export interface UserSetting { named_signatures: NamedSignature[]; signature: string | null; /** The same signature with its formatting. */ signature_doc: RichDoc | null; /** For replies; empty uses the one above. */ reply_signature_doc: RichDoc | null; /** Seconds in which a text or email can be taken back after Send. */ undo_seconds: number; out_of_office: OutOfOffice; notify: NotifyPrefs; digest_sent_at: string | null; push_subscriptions: Array<{ endpoint: string; keys?: Record<string, string>; added_at?: string }> }
 
 const emptyNotify = (): NotifyPrefs => ({ events: {}, digestHour: 8, quietStart: null, quietEnd: null, pausedUntil: null });
 
 export async function userSetting(agencyId: string, userId: string): Promise<UserSetting> {
-  const rows = await query<{ signature: string | null; signature_doc: RichDoc | null; undo_seconds: number | null; out_of_office: OutOfOffice; notify: Partial<NotifyPrefs>; digest_sent_at: string | null; push_subscriptions: UserSetting['push_subscriptions'] }>(
-    `select signature, signature_doc, undo_seconds, out_of_office, notify, digest_sent_at, push_subscriptions from msg_user_setting where agency_id = $1 and user_id = $2`, [agencyId, userId]);
+  const rows = await query<{ signature: string | null; signature_doc: RichDoc | null; reply_signature_doc: RichDoc | null; named_signatures: NamedSignature[] | null; undo_seconds: number | null; out_of_office: OutOfOffice; notify: Partial<NotifyPrefs>; digest_sent_at: string | null; push_subscriptions: UserSetting['push_subscriptions'] }>(
+    `select named_signatures, signature, signature_doc, reply_signature_doc, undo_seconds, out_of_office, notify, digest_sent_at, push_subscriptions from msg_user_setting where agency_id = $1 and user_id = $2`, [agencyId, userId]);
   const row = rows[0];
   return {
-    signature: row?.signature ?? null, signature_doc: row?.signature_doc ?? null, undo_seconds: row?.undo_seconds ?? 10, out_of_office: { from: null, until: null, ...(row?.out_of_office ?? {}) }, notify: { ...emptyNotify(), ...(row?.notify ?? {}), events: { ...(row?.notify?.events ?? {}) } },
+    named_signatures: row?.named_signatures ?? [], signature: row?.signature ?? null, signature_doc: row?.signature_doc ?? null, reply_signature_doc: row?.reply_signature_doc ?? null, undo_seconds: row?.undo_seconds ?? 10, out_of_office: { from: null, until: null, ...(row?.out_of_office ?? {}) }, notify: { ...emptyNotify(), ...(row?.notify ?? {}), events: { ...(row?.notify?.events ?? {}) } },
     digest_sent_at: row?.digest_sent_at ?? null, push_subscriptions: row?.push_subscriptions ?? [],
   };
 }
 
-export async function saveUserSetting(agencyId: string, userId: string, patch: Partial<Pick<UserSetting, 'signature' | 'signature_doc' | 'undo_seconds' | 'out_of_office' | 'notify' | 'push_subscriptions'>>): Promise<UserSetting> {
+export async function saveUserSetting(agencyId: string, userId: string, patch: Partial<Pick<UserSetting, 'named_signatures' | 'signature' | 'signature_doc' | 'reply_signature_doc' | 'undo_seconds' | 'out_of_office' | 'notify' | 'push_subscriptions'>>): Promise<UserSetting> {
   const current = await userSetting(agencyId, userId);
   const next = { ...current, ...patch };
   await query(
-    `insert into msg_user_setting (agency_id, user_id, signature, out_of_office, notify, push_subscriptions, updated_at, signature_doc, undo_seconds) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-     on conflict (agency_id, user_id) do update set signature = excluded.signature, out_of_office = excluded.out_of_office, notify = excluded.notify, push_subscriptions = excluded.push_subscriptions, updated_at = excluded.updated_at, signature_doc = excluded.signature_doc, undo_seconds = excluded.undo_seconds`,
-    [agencyId, userId, next.signature, JSON.stringify(next.out_of_office ?? {}), JSON.stringify(next.notify), JSON.stringify(next.push_subscriptions ?? []), now(), next.signature_doc ? JSON.stringify(next.signature_doc) : null, next.undo_seconds],
+    `insert into msg_user_setting (agency_id, user_id, signature, out_of_office, notify, push_subscriptions, updated_at, signature_doc, undo_seconds, reply_signature_doc, named_signatures) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     on conflict (agency_id, user_id) do update set named_signatures = excluded.named_signatures, reply_signature_doc = excluded.reply_signature_doc, signature = excluded.signature, out_of_office = excluded.out_of_office, notify = excluded.notify, push_subscriptions = excluded.push_subscriptions, updated_at = excluded.updated_at, signature_doc = excluded.signature_doc, undo_seconds = excluded.undo_seconds`,
+    [agencyId, userId, next.signature, JSON.stringify(next.out_of_office ?? {}), JSON.stringify(next.notify), JSON.stringify(next.push_subscriptions ?? []), now(), next.signature_doc ? JSON.stringify(next.signature_doc) : null, next.undo_seconds, next.reply_signature_doc ? JSON.stringify(next.reply_signature_doc) : null, JSON.stringify(next.named_signatures ?? [])],
   );
   return next;
 }

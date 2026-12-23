@@ -15,6 +15,7 @@ import { Icon } from '../../ui/Icon';
 import { shownAddress } from './Agreements';
 import { DiscussDialog } from './Dialogs';
 import { ComposeWindow } from './ComposeWindow';
+import { OutsideSummary } from './OutsideSummary';
 import { MESSAGE_STATUS, OPT_OUT_METHODS, shortWhen, STATUS_LABELS, type Thread, useBootstrap, useRefreshMessaging } from './data';
 import { DataTable, useRowOpens } from '../../platform/DataTable';
 import '../../styles/messaging.css';
@@ -32,6 +33,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const [openId, setOpenId] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [discussing, setDiscussing] = useState(false);
+  const [summing, setSumming] = useState(false);
   const query = def.key === 'member' ? { memberId: record.id, pageSize: 50 } : { linkedObject: def.key, linkedId: record.id, pageSize: 50 };
   const list = useQuery({ queryKey: ['messaging', 'threads', 'record', def.key, record.id], queryFn: () => api<{ threads: Thread[]; total: number }>('/api/messaging/threads/query', { json: query }) });
   const log = useCommunicationLog(def.key, record.id, isPerson);
@@ -52,9 +54,11 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
 
   return (
     <div className="msg-record">
+      {summing && <OutsideSummary memberId={record.id} onClose={() => setSumming(false)} onSent={() => void refresh()} />}
       <Notice of={[log.data?.person?.safetyHold && { tone: 'bad', title: 'Safety hold: do not contact helpers', why: 'Texts and email may only say “Please call us”.' }]} />
       <div className="msg-record-head">
         {def.key === 'member' && can('conversation.create') && <Button onClick={() => setDiscussing(true)}>Staff discussion</Button>}
+        {def.key === 'member' && can('conversation.create') && can('disclosure.create') && <Button onClick={() => setSumming(true)}>Secure summary</Button>}
         {isPerson && can('conversation.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New conversation</Button>}
       </div>
       <Tabs size="small" items={[

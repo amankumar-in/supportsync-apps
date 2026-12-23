@@ -128,4 +128,136 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(out).toContain('color:crimson');
     expect(out).not.toContain('url(');
   });
+
+  it('sends a secure email as a link only, opens it with the password, and ends it when withdrawn', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const secure = await import('../../src/modules/messaging/secure-email.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const admin = await ctxOf('agency_admin');
+    const email = `zz.secure.${Date.now()}@example.test`;
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Secure', date_of_birth: '1981-01-01', status: 'active', email, ok_email: true });
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST secure' });
+    const sent = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST results', body: 'Your diabetes result is here.', secure: { days: 7, password: 'harbor-42' } });
+    expect(sent.reasons).toEqual([]);
+    const [out] = await db.query<{ body: string; subject: string }>(`select body, subject from outbox_message where id = $1`, [sent.message!.outbox_id]);
+    expect(`${out!.subject} ${out!.body}`).not.toContain('diabetes');
+    const token = /\/secure\/([\w-]+)/.exec(out!.body)![1]!;
+    expect(await secure.openSecureEmail(token, undefined, '', false)).toMatchObject({ locked: true });
+    await expect(secure.openSecureEmail(token, 'wrong-one', '', false)).rejects.toMatchObject({ statusCode: 401 });
+    expect(await secure.openSecureEmail(token, 'harbor-42', '', true)).toMatchObject({ locked: false, body: 'Your diabetes result is here.' });
+    await runAction(admin, 'withdraw_secure_email', { message_id: sent.message!.id });
+    await expect(secure.openSecureEmail(token, 'harbor-42', '', false)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('answers once by email while the assignee is away, with the reply signature on a later email', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const settings = await import('../../src/modules/messaging/settings.js');
+    const admin = await ctxOf('agency_admin');
+    const email = `zz.away.${Date.now()}@example.test`;
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Away', date_of_birth: '1982-01-01', status: 'active', email, ok_email: true });
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST away' });
+    const para = (text: string) => ({ type: 'doc' as const, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { signature_doc: para('Main sign'), signature: 'Main sign', reply_signature_doc: para('Short sign') });
+    const first = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST', body: 'Hello.' });
+    const second = await svc.sendMessage(admin, thread.id, { channel: 'email', subject: 'ZZTEST', body: 'Hello again.' });
+    const words = async (id: string) => (await db.query<{ body: string }>(`select body from outbox_message where id = $1`, [id]))[0]!.body;
+    expect(await words(first.message!.outbox_id!)).toContain('Main sign');
+    expect(await words(second.message!.outbox_id!)).toContain('Short sign');
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { out_of_office: { from: '2020-01-01T00:00:00Z', until: null, autoReply: 'I am away until Monday.' } });
+    expect((await settings.userSetting(agencyId, people.agency_admin!)).out_of_office.autoReply).toBe('I am away until Monday.');
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [thread.id, people.agency_admin]);
+    for (const body of ['Are you there?', 'Hello?']) await svc.receiveInbound(agencyId, { channel: 'email', from: email, body, threadId: thread.id });
+    const sent = await db.query<{ body: string }>(`select body from outbox_message where agency_id = $1 and kind = 'away_reply' and related_id = $2`, [agencyId, thread.id]);
+    expect(sent.length).toBe(1);
+    expect(sent[0]!.body).toContain('I am away until Monday.');
+    await settings.saveUserSetting(agencyId, people.agency_admin!, { out_of_office: { from: null, until: null } });
+  });
+
+  it('runs a rule on a message that arrives and on one that waits without a reply', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js'); const run = await import('../../src/modules/messaging/rules-run.js');
+    const admin = await ctxOf('agency_admin');
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Rules', date_of_birth: '1983-01-01', status: 'active', email: `zz.rules.${Date.now()}@example.test` });
+    const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST ride' });
+    const add = (name: string, when: object, then: object) => db.query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_at) values ($1,$2,1,true,$3,$4,now())`, [agencyId, name, JSON.stringify(when), JSON.stringify(then)]);
+    await add('ZZTEST every', { trigger: 'every', subjectContains: ['ride'] }, { tags: ['zz-ride'] });
+    await add('ZZTEST waited', { trigger: 'unanswered', minutes: 5 }, { tags: ['zz-waited'] });
+    await svc.receiveInbound(agencyId, { channel: 'email', from: String((member as unknown as { email: string }).email), body: 'Can you help?', threadId: thread.id });
+    await db.query(`update o_conversation set waiting_since = now() - interval '1 hour' where id = $1`, [thread.id]);
+    await run.unansweredRules(agencyId);
+    const [after] = await db.query<{ tags: string[] }>(`select tags from o_conversation where id = $1`, [thread.id]);
+    expect(after!.tags).toEqual(expect.arrayContaining(['zz-ride', 'zz-waited']));
+    await db.query(`delete from msg_rule where agency_id = $1 and name like 'ZZTEST%'`, [agencyId]);
+  });
+
+  it('lets a role read a team inbox without replying, or keeps it out', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const engine = await import('../../src/platform/engine.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Role inbox', member_ids: [], role_access: { agency_admin: 'view' } });
+    const thread = await svc.createThread(admin, { subject: 'ZZTEST role access', queueId: queue.id });
+    await db.query(`update o_conversation set queue_id = $2, assignee_id = null where id = $1`, [thread.id, queue.id]);
+    await expect(svc.threadFor(admin, thread.id)).resolves.toBeTruthy();
+    await expect(svc.threadFor(admin, thread.id, 'edit')).rejects.toMatchObject({ statusCode: 403 });
+    await db.query(`update o_message_queue set role_access = '{"agency_admin":"none"}' where id = $1`, [queue.id]);
+    await db.query(`delete from msg_participant where thread_id = $1`, [thread.id]);
+    await expect(svc.threadFor(admin, thread.id)).rejects.toMatchObject({ statusCode: 404 });
+  });
+
+  it('takes an email of a team mailbox into its inbox, once', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/messaging/mailboxes.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Mail inbox', member_ids: [] });
+    const { id } = await runAction(admin, 'add_mailbox', { provider: 'google', address: `zz.team.${Date.now()}@example.test`, purpose: 'team', queue_id: queue.id }) as { id: string };
+    const email = 'From: ZZTEST Sender <zz.sender@example.test>\nTo: team@example.test\nSubject: ZZTEST by hand\nMessage-ID: <zz-1@example.test>\n\nHello there.\n';
+    const first = await runAction(admin, 'add_mailbox_email', { id, email }) as { added: boolean; threadId: string };
+    expect(first.added).toBe(true);
+    expect((await runAction(admin, 'add_mailbox_email', { id, email }) as { added: boolean }).added).toBe(false);
+    const [t] = await db.query<{ queue_id: string }>(`select queue_id from o_conversation where id = $1`, [first.threadId]);
+    expect(t!.queue_id).toBe(queue.id);
+  });
+
+  it('sends an outside care team member a secure summary only after the may-share check', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/messaging/outside-summary.js');
+    const admin = await ctxOf('agency_admin');
+    const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Summary', date_of_birth: '1980-01-01' });
+    const doctor = await engine.createRecord(admin, 'care_team_member', { member_id: member.id, kind: 'outside', name: 'ZZTEST Doctor', role: 'other', email: 'zz.doctor@example.test' });
+    const input = { address_confirmed: true, care_team_member_id: doctor.id, purpose: 'care_coordination', subject: 'An update', message: 'ZZTEST summary words.', days: 7, password: 'zz-secret-1' };
+    await expect(runAction(admin, 'send_outside_summary', { ...input, categories: ['sud_part2'] })).rejects.toThrow(/cannot be shared/);
+    const none = await db.query(`select 1 from o_disclosure where member_id = $1`, [member.id]);
+    expect(none).toHaveLength(0);
+    const done = await runAction(admin, 'send_outside_summary', { ...input, categories: ['general_medical'] }) as { sent: boolean; reasons: string[] };
+    expect(done.sent, done.reasons.join(' ')).toBe(true);
+    const logged = await db.query<{ recipient_name: string; route: string }>(`select recipient_name, route from o_disclosure where member_id = $1`, [member.id]);
+    expect(logged).toEqual([{ recipient_name: 'ZZTEST Doctor', route: 'secure_email' }]);
+  });
+
+  it('takes a fax into the team inbox of its line, and only a PDF', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Fax inbox', member_ids: [] });
+    const { id } = await runAction(admin, 'add_mailbox', { provider: 'fax', address: '(805) 555-0142', purpose: 'team', queue_id: queue.id }) as { id: string };
+    const add = (data: string) => runAction(admin, 'add_received_file', { id, from: '805-555-0100', file_name: 'zz.pdf', data: Buffer.from(data).toString('base64') });
+    await expect(add('not a pdf at all')).rejects.toThrow();
+    const { threadId } = await add('%PDF-1.4 ZZTEST') as { threadId: string };
+    const [t] = await db.query<{ queue_id: string; subject: string }>(`select queue_id, subject from o_conversation where id = $1`, [threadId]);
+    expect(t).toMatchObject({ queue_id: queue.id, subject: 'Fax from 805-555-0100' });
+    expect(await db.query(`select 1 from msg_message where thread_id = $1 and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
+  });
+
+  it('does not send a text again by itself when the server stopped while handing it over', async () => {
+    const sender = await import('../../src/modules/messaging/sender.js');
+    const admin = await ctxOf('agency_admin');
+    const [row] = await db.query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, body, status, kind, meta, created_at) values ($1,'sms','+18055550199','+18055550199','ZZTEST','queued','message','{"handed_over":"2026-01-01"}', now() - interval '1 hour') returning id`, [admin.agency.id]);
+    for (let i = 0; i < 20; i++) { await sender.deliverDue(50); const [m] = await db.query<{ status: string }>(`select status from outbox_message where id = $1`, [row!.id]); if (m!.status !== 'queued') break; }
+    const [m] = await db.query<{ status: string; error: string }>(`select status, error from outbox_message where id = $1`, [row!.id]);
+    expect(m!.status).toBe('failed'); expect(m!.error).toContain('check before sending again');
+  });
+
+  it('keeps the words of a secure email as the message and never shows its link to staff', async () => {
+    const rows = await db.query<{ body: string; outside_body: string | null; staff: string | null }>(`select m.body, m.outside_body, (select o.meta->>'staff_body' from outbox_message o where o.meta->>'message_id' = m.id::text limit 1) as staff from msg_message m where m.meta ? 'secure' and m.agency_id = $1`, [(await ctxOf('agency_admin')).agency.id]);
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect({ body: r.body.includes('/secure/'), outside: (r.outside_body ?? '').includes('/secure/'), staff: (r.staff ?? '').includes('/secure/') }).toEqual({ body: false, outside: false, staff: false });
+  });
 });

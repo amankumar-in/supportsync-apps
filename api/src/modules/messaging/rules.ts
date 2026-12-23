@@ -232,11 +232,13 @@ export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | nu
   return `${name}\n${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
 };
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
-export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
+export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
   const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
     if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
     if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link, lang) };
+    // Something urgent that only says it waits: today, and nothing about what (COMM-143).
+    if (purpose === 'action_prompt' && options.urgent) return { subject: null, body: lang === 'es' ? `${name}: Tiene 1 cosa para revisar hoy${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` : `${name}: You have 1 item to review today${options.link ? ` ${options.link}` : ''}. ${optOutIn(lang)}` };
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
     if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
@@ -413,7 +415,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       // 9. Details that belong in the secure inbox.
       const details = purpose === 'secure_prompt' || purpose === 'sensitive' ? [] : detectDetails(`${input.subject ?? ''}\n${input.outsideBody ?? input.body}`);
-      if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message instead.`);
+      if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message${channel === 'email' ? ', or choose Secure' : ''} instead.`);
       // 10. Agency name and opt-out wording in every text.
       const text = input.outsideBody ?? input.body; const nothing = Boolean(recipient.discreet?.problem);
       if (nothing) { /* No words were made, so there is nothing to check. */ }
@@ -488,17 +490,22 @@ export function slaState(input: { waitingSince: Date | null; dueAt: Date | null;
 
 export interface AssignRule {
   id: string; name: string; active: boolean; position: number;
-  when: { channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
-  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[] };
+  when: { /** 'new' (a new conversation, the default), 'every' (each message that arrives) or 'unanswered' (no reply for `minutes`). */ trigger?: 'new' | 'every' | 'unanswered'; minutes?: number | null; fromContains?: string[]; subjectContains?: string[]; office?: 'open' | 'closed' | null; channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
+  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[]; /** An approved template sent back to the person, under every sending rule. */ replyTemplateId?: string | null };
 }
-export interface AssignFacts { channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
+export interface AssignFacts { trigger?: 'new' | 'every' | 'unanswered'; from?: string | null; subject?: string | null; officeOpen?: boolean; /** Minutes the person has waited. */ waited?: number; channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
 
 /** The first active rule, in order, whose every condition matches. */
 export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): AssignRule | null {
   const sorted = [...rules].filter((r) => r.active).sort((a, b) => a.position - b.position);
   const text = facts.body.toLowerCase();
+  const has = (list: string[] | undefined, value: string | null | undefined) => !list?.length || list.some((k) => k.trim() && (value ?? '').toLowerCase().includes(k.trim().toLowerCase()));
   for (const rule of sorted) {
     const w = rule.when;
+    if ((w.trigger ?? 'new') !== (facts.trigger ?? 'new')) continue;
+    if (w.trigger === 'unanswered' && (facts.waited ?? 0) < (w.minutes ?? 60)) continue;
+    if (!has(w.fromContains, facts.from) || !has(w.subjectContains, facts.subject)) continue;
+    if (w.office && (w.office === 'open') !== (facts.officeOpen ?? true)) continue;
     if (w.channels?.length && !w.channels.includes(facts.channel)) continue;
     if (w.categories?.length && !(facts.category && w.categories.includes(facts.category))) continue;
     if (w.languages?.length && !(facts.language && w.languages.includes(facts.language))) continue;
@@ -511,7 +518,7 @@ export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): Assign
   return null;
 }
 
-export interface OutOfOffice { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null }
+export interface OutOfOffice { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null; /** Sent once to a person who emails while this user is away. */ autoReply?: string | null }
 export const isAway = (ooo: OutOfOffice | null | undefined, at: Date): boolean => {
   if (!ooo || (!ooo.from && !ooo.until)) return false;
   const t = at.getTime();

@@ -46,7 +46,7 @@ route('POST /api/messaging/broadcasts', 'send_broadcast', 'Send a bulk message',
 route('POST /api/messaging/broadcasts/:id/cancel', 'cancel_broadcast', 'Stop a bulk message', 'final', 'Cancels a broadcast so the remaining messages are not sent. id: the broadcast.');
 
 skip('file upload', 'POST /api/messaging/files');
-skip('file download', 'GET /api/messaging/files/:id', 'GET /api/messaging/messages/:id/file');
+skip('file download', 'GET /api/messaging/files/:id', 'GET /api/messaging/files/:id/view', 'GET /api/messaging/messages/:id/file');
 skip('read receipts and screen state', 'POST /api/messaging/threads/:id/read', 'POST /api/messaging/threads/:id/presence', 'POST /api/messaging/notifications/update');
 skip('registers this browser\'s notification key', 'POST /api/messaging/push/subscribe', 'POST /api/messaging/push/unsubscribe');
 skip('development only', 'POST /api/messaging/dev/inbound', 'POST /api/messaging/dev/deliver');

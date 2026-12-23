@@ -8,8 +8,8 @@ import { memberReach } from '../members/contact-use.js';
 import { readsMessages } from '../portal/reads-messages.js';
 import type { MergeData, RecipientKind, SendInput } from './rules.js';
 
-export type PersonObject = 'member' | 'member_contact' | 'contact' | 'lead';
-export const PERSON_OBJECTS: PersonObject[] = ['member', 'member_contact', 'contact', 'lead'];
+export type PersonObject = 'member' | 'member_contact' | 'contact' | 'lead' | 'care_team_member';
+export const PERSON_OBJECTS: PersonObject[] = ['member', 'member_contact', 'contact', 'lead', 'care_team_member'];
 export const kindOf = (object: string): RecipientKind => (object === 'member' ? 'member' : object === 'member_contact' ? 'helper' : object === 'contact' ? 'contact' : object === 'lead' ? 'lead' : 'unknown');
 
 export interface Person {
@@ -41,6 +41,14 @@ export async function loadPerson(agencyId: string, object: string, id: string): 
       quietStart: clock(m.quiet_start), quietEnd: clock(m.quiet_end), timeZone: (m.time_zone as string | null) ?? null, appAccess: await readsMessages(agencyId, { object: 'member', id }),
       memberId: id, memberName: name, safetyHold: m.safety_hold === true, deceased: m.deceased === true, safePhone: (m.safe_phone as string | null) ?? null, unsafeToText: m.unsafe_to_text === true, discreet: m.discreet_notices === true || m.safety_hold === true, staffAssisted: m.staff_assisted === true, noticesOff: Array.isArray(m.notices_off) ? (m.notices_off as string[]) : [], careManagerId: (m.care_manager_id as string | null) ?? null, helper: null,
     };
+  }
+  // A professional on a care team, outside the agency: written to about the member, never treated as the member (MEMB-168).
+  if (object === 'care_team_member') {
+    const [t] = await query<{ name: string; email: string | null; phone: string | null }>(`select name, email, phone from o_care_team_member where agency_id = $1 and id = $2 and deleted_at is null and kind = 'outside'`, [agencyId, id]);
+    if (!t) return null;
+    const [firstName = '', ...rest] = t.name.split(' ');
+    return { object: 'care_team_member', id, kind: 'contact', name: t.name, firstName, lastName: rest.join(' '), preferredName: null, phone: t.phone, email: t.email, language: null, okText: false, okEmail: true,
+      quietStart: null, quietEnd: null, timeZone: null, appAccess: false, memberId: null, memberName: null, safetyHold: false, deceased: false, careManagerId: null, helper: null };
   }
   if (object === 'member_contact') {
     const [h] = await query<Record<string, unknown>>(

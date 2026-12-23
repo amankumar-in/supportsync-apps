@@ -76,6 +76,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
         fields: error.issues.map((i) => ({ path: i.path.join('.'), message: errorIn(request.headers, i.message) })),
       });
     }
+    // An address with something that is not an id in the place of one points at nothing (Postgres 22P02 for a uuid).
+    if ((error as { code?: string }).code === '22P02' && /type uuid/.test((error as Error).message)) return reply.code(404).send({ code: 'not_found', message: errorIn(request.headers, 'This record was not found.') });
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
     request.log.error(error); void noteServerError(request, error);

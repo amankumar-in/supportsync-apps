@@ -38,6 +38,10 @@ registerDdl(
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
   `create index if not exists msg_message_search_idx on msg_message using gin (to_tsvector('simple', coalesce(subject, '') || ' ' || body))`,
   `create index if not exists msg_message_outbox_idx on msg_message (outbox_id) where outbox_id is not null`,
+  // An email whose words stay here: the email carries only a link, the person opens it with a password, and it ends.
+  `create table if not exists msg_secure_email (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, message_id uuid not null unique references msg_message(id) on delete cascade,
+     token_hash text not null unique, password_hash text not null, expires_at timestamptz not null, revoked_at timestamptz, opens integer not null default 0, last_opened_at timestamptz, created_at timestamptz not null)`,
   `create table if not exists msg_participant (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, thread_id uuid not null,
      kind text not null, user_id text, ref_object text, ref_id uuid, name text not null, phone text, email text, about_member_id uuid,
@@ -120,7 +124,10 @@ registerDdl(
      notify jsonb not null default '{}', digest_sent_at timestamptz, push_subscriptions jsonb not null default '[]', updated_at timestamptz, primary key (agency_id, user_id))`,
   // The signature with its formatting, and how long a message can be taken back after Send.
   `alter table msg_user_setting add column if not exists signature_doc jsonb`,
+  `alter table msg_user_setting add column if not exists reply_signature_doc jsonb`,
   `alter table msg_user_setting add column if not exists undo_seconds integer`,
+  // Signatures a person keeps and picks from while writing (COMM-046).
+  `alter table msg_user_setting add column if not exists named_signatures jsonb`,
 
   // ----- Broadcast results -----
   `create table if not exists msg_broadcast_recipient (

@@ -384,3 +384,14 @@
 .msg-size-small { font-size: var(--ant-font-size-sm); }
 .msg-size-large { font-size: var(--ant-font-size-lg); }
 .msg-size-x-large { font-size: var(--ant-font-size-xl); }
+
+.msg-secure { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 0; }
+.msg-secure > .ant-input { flex: 1 1 12em; width: auto; }
+.msg-secure p { margin: 0; flex-basis: 100%; color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); }
+/* Inside the message, so it takes the message's own color. */
+.msg-secure-line { margin: 4px 0 0; font-size: var(--ant-font-size-sm); }
+.msg-secure-line .ant-btn-link { color: inherit; text-decoration: underline; }
+
+.msg-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 12px 8px; }
+.msg-signature-row { border-block-end: 1px solid var(--ant-color-border-secondary); margin-block-end: var(--ss-space-4); padding-block-end: var(--ss-space-2); }
+.msg-inbox-solo { display: flex; flex-direction: column; }

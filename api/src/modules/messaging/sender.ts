@@ -13,6 +13,7 @@ import { switchedOff } from '../platform-console/switches.js';
 import { isStaffSignIn, reachesOutside } from '../platform-console/outside.js';
 import { askApprovals } from './template-versions.js';
 import { numberFor } from './numbers.js';
+import { vendorMissing } from '../platform-console/tenant-info.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
 import { askedFor, discreetWords, NO_NAME } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -21,6 +22,7 @@ import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
 import { emailHtml } from './email-html.js';
+import { unansweredRules, urgentFollowUps } from './rules-run.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
 import { langOf, MAX_ATTEMPTS, type NoticeEvent, type Purpose, retryDelayMs, slaState } from './rules.js';
@@ -44,14 +46,14 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
   // The same for a sign-in code, whether it went or not.
   if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
-    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
+    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
     await query(
       `update msg_message set status = $2, sent_at = case when $3 then $4 else sent_at end, delivered_at = case when $2 = 'delivered' then $4 else delivered_at end,
               reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end, meta = meta || $6::jsonb, outside_body = coalesce($7, outside_body) where id = $1`,
-      [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null]);
+      [messageId, status, good, at, good ? null : fields.error ?? null, JSON.stringify(fields.simulated ? { simulated: true } : {}), row.meta.secret === true ? null : fields.body ?? null]);
     if (!good) {
       const author = row.created_by ?? row.user_id;
       const [owner] = await query<{ id: string | null }>(`select t.assignee_id as id from o_conversation t join msg_message m on m.thread_id = t.id where m.id = $1`, [messageId]);
@@ -152,9 +154,14 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;
   const held = !outside && !setup && !(channel === 'email' && await isStaffSignIn(row));
   const adapter = held ? simulators[channel] : adapterFor(channel);
+  // A vendor gets a person's name, number or words only once its agreement is on record (COMM-212, 213, 244). Staff sign-in mail is not about a member.
+  if (!held && adapter && adapter !== simulators[channel] && row.meta.staff !== true && !setup) {
+    const without = vendorMissing((await loadAgency(row.agency_id))!.settings, channel);
+    if (without) return finish(row, 'blocked', { error: without });
+  }
   if (!adapter) return finish(row, 'blocked', { error: `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet.` });
   const thread = channel === 'email' && typeof row.meta.thread_id === 'string' ? (await query<{ id: string; queue_id: string | null }>(`select id, queue_id from o_conversation where id = $1`, [row.meta.thread_id]))[0] : null; const agency = thread ? await loadAgency(row.agency_id) : null;
-  const sender = thread && agency ? await senderOf(agency, thread) : null;
+  const sender = thread && agency ? await senderOf(agency, typeof row.meta.from_queue === 'string' ? { id: thread.id, queue_id: row.meta.from_queue } : thread) : null;
   // The mail program of the reader puts this answer under the email it answers.
   const [last] = thread ? await query<{ key: string }>(`select meta->>'provider_id' as key from msg_message where thread_id = $1 and channel = 'email' and direction = 'in' and meta->>'provider_id' like '<%>' order by created_at desc limit 1`, [thread.id]) : [];
   const answers: Record<string, string> = last ? { 'In-Reply-To': last.key, References: last.key } : {};
@@ -167,14 +174,19 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
   // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
   if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
-  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
+  // A carrier takes no second copy by number: a text handed over before the server stopped is never sent again by itself (COMM-274).
+  if (channel === 'sms') {
+    if (row.meta.handed_over) return finish(row, 'failed', { error: 'Unknown, check before sending again. The server stopped while this text was being handed to the carrier.' });
+    await query(`update outbox_message set meta = meta || jsonb_build_object('handed_over', $2::text) where id = $1`, [row.id, now().toISOString()]);
+  }
+  const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.filter((c) => !c.to).map((c) => c.address), moreTo: copies.cc.filter((c) => c.to).map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
     for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);
     return;
   }
   if (result.retry && row.attempts < MAX_ATTEMPTS) {
-    await query(`update outbox_message set next_attempt_at = $2, error = $3 where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
+    await query(`update outbox_message set next_attempt_at = $2, error = $3, meta = meta - 'handed_over' where id = $1`, [row.id, new Date(now().getTime() + retryDelayMs(row.attempts)), result.error]);
     return;
   }
   return finish(row, 'failed', { error: result.error ?? 'The message could not be delivered.' });
@@ -210,10 +222,10 @@ async function deliveryStatus(providerId: string, status: 'sent' | 'delivered' |
 export async function housekeeping(): Promise<void> {
   const at = now();
   await askApprovals();
-  const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject`, [at]);
+  const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string; unanswered: boolean }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject, (last_inbound_at is null or last_inbound_at < last_message_at) as unanswered`, [at]);
   for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
-    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `Back in your inbox: ${t.subject}`, link: `/inbox?c=${t.id}` });
+    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `${t.unanswered ? 'No reply yet' : 'Back in your inbox'}: ${t.subject}`, link: `/inbox?c=${t.id}` });
   });
   const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; member_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
     `select id, agency_id, assignee_id, queue_id, member_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
@@ -232,6 +244,9 @@ export async function housekeeping(): Promise<void> {
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
     if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member waits past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
   });
+  await urgentFollowUps().catch(logFailure('Urgent messages without an answer'));
+  const ruled = await query<{ agency_id: string }>(`select distinct agency_id from msg_rule where active and "when"->>'trigger' = 'unanswered'`);
+  for (const a of ruled) await inAgency(a.agency_id, () => unansweredRules(a.agency_id)).catch(logFailure('Rules for messages that wait'));
   const agencies = await query<{ id: string; name: string; phone: string | null; settings: Record<string, unknown> }>(`select id, name, phone, settings from agency where settings->'messaging'->>'autoCloseDays' is not null`);
   for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);

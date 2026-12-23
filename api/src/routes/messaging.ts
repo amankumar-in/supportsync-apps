@@ -6,6 +6,9 @@ import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js'
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
+import '../modules/messaging/mailboxes.js';
+import '../modules/messaging/outside-summary.js';
+import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';
 import '../modules/messaging/template-versions.js';
@@ -22,7 +25,8 @@ import { enterAgency } from '../db/scope.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
+import { officeView } from '../modules/documents/preview.js';
+import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
 import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature } from '../modules/messaging/adapters.js';
@@ -34,7 +38,7 @@ import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../m
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
 import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
-import { keepFile, refusedFile, sendUpload } from '../modules/messaging/files.js';
+import { keepFile, refusedFile, sendUpload, fileBytes } from '../modules/messaging/files.js';
 import type { Ctx } from '../lib/context.js';
 import { recordSetupChange } from '../platform/setup-history.js';
 import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
@@ -43,7 +47,7 @@ const uuid = z.string().uuid();
 const channelEnum = z.enum(['secure', 'sms', 'email', 'note']);
 const purposeEnum = z.enum(['operational', 'action_prompt', 'secure_prompt', 'sensitive']);
 const attachmentList = z.array(z.object({ id: uuid, name: z.string().max(255), mime: z.string().max(120).optional(), size: z.number().optional() })).max(20);
-const personRef = z.object({ object: z.string().optional(), id: uuid.optional(), userId: z.string().optional(), address: z.string().max(200).optional(), name: z.string().max(120).optional() });
+const personRef = z.object({ object: z.string().optional(), id: uuid.optional(), userId: z.string().optional(), address: z.string().max(200).optional(), name: z.string().max(120).optional(), /** In the To line instead of Cc. */ to: z.boolean().optional() });
 const patchSchema = z.object({
   status: z.enum(['open', 'pending', 'closed']).optional(), assigneeId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().max(30).optional(),
   tags: z.array(z.string().max(40)).max(30).optional(), addTags: z.array(z.string().max(40)).max(30).optional(), removeTags: z.array(z.string().max(40)).max(30).optional(),
@@ -57,7 +61,7 @@ const listSchema = z.object({
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
-  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
+  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), signatureName: z.string().max(40).nullable().optional(), secure: secureShape.optional(), fromQueueId: z.string().uuid().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
   promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(), doc: z.unknown().optional(), cc: z.array(copyShape).max(20).optional(), bcc: z.array(copyShape).max(20).optional(), filesChecked: z.boolean().optional(), undo: z.boolean().optional(), draftId: uuid.nullable().optional(),
 });
 
@@ -82,7 +86,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     ]);
     return {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
-      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
+      broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
 
@@ -298,7 +302,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const templates = await svc.templatesFor(ctx.agency.id, ctx.user.id);
     if (body.templateId) {
       const r = await svc.renderFor(ctx.agency, templates, body.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
-      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
+      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, documentIds: (r.template as { document_ids?: string[] | null }).document_ids ?? [], body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
     }
     return { fields: mergeFieldsIn(body.text ?? ''), sms: smsSegments(body.text ?? '') };
   });
@@ -311,8 +315,8 @@ export async function messagingRoutes(app: FastifyInstance) {
   });
   const ruleFields = {
     name: z.string().trim().min(1, 'Name is required.').max(120), active: z.boolean(), position: z.number().int().min(0).max(1000),
-    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
-    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }),
+    when: z.object({ trigger: z.enum(['new', 'every', 'unanswered']).optional(), minutes: z.number().int().min(5).max(43200).nullable().optional(), fromContains: z.array(z.string().max(80)).max(20).optional(), subjectContains: z.array(z.string().max(80)).max(20).optional(), office: z.enum(['open', 'closed']).nullable().optional(), channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
+    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional(), replyTemplateId: uuid.nullable().optional() }),
   };
   // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
   const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
@@ -377,23 +381,39 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const s = await userSetting(ctx.agency.id, ctx.user.id);
-    return { signature: s.signature, signatureDoc: s.signature_doc, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
+    return { signature: s.signature, signatureDoc: s.signature_doc, replySignatureDoc: s.reply_signature_doc, signatures: s.named_signatures, undoSeconds: s.undo_seconds, outOfOffice: s.out_of_office };
   });
   app.patch('/api/messaging/me', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
-      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional() }).optional(),
+      signature: z.string().max(1000).nullable().optional(), signatureDoc: z.unknown().optional(), replySignatureDoc: z.unknown().optional(), undoSeconds: z.union(UNDO_CHOICES.map((n) => z.literal(n))).optional(),
+      signatures: z.array(z.object({ name: z.string().trim().min(1).max(40), doc: z.unknown() })).max(10).optional(),
+      outOfOffice: z.object({ from: z.string().nullable(), until: z.string().nullable(), coverUserId: z.string().nullable().optional(), coverQueueId: uuid.nullable().optional(), note: z.string().max(300).nullable().optional(), autoReply: z.string().max(1000).nullable().optional() }).optional(),
     }).parse(request.body);
     if (body.outOfOffice?.from && body.outOfOffice.until && new Date(body.outOfOffice.until) < new Date(body.outOfOffice.from)) throw badRequest('The return date is before the first day away.');
     if (body.outOfOffice?.coverUserId === ctx.user.id) throw badRequest('Choose someone else to cover for you.');
     // The plain words of a formatted signature are made from it, so that both always say the same.
     const doc = cleanDoc(body.signatureDoc); const signature = body.signatureDoc !== undefined ? { signature_doc: doc, signature: doc ? docText(doc).slice(0, 1000) : null } : body.signature !== undefined ? { signature: body.signature, signature_doc: null } : {};
-    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...signature, ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
+    const named = body.signatures?.flatMap((x) => { const d = cleanDoc(x.doc); return d ? [{ name: x.name, doc: d }] : []; });
+    if (named && new Set(named.map((x) => x.name.toLowerCase())).size !== named.length) throw badRequest('Give each signature its own name.');
+    await saveUserSetting(ctx.agency.id, ctx.user.id, { ...(named ? { named_signatures: named } : {}), ...signature, ...(body.replySignatureDoc !== undefined ? { reply_signature_doc: cleanDoc(body.replySignatureDoc) } : {}), ...(body.undoSeconds !== undefined ? { undo_seconds: body.undoSeconds } : {}), ...(body.outOfOffice ? { out_of_office: body.outOfOffice } : {}) });
     return { ok: true };
   });
 
   // ----- Files shared in conversations and chat -----
+  /** For the person who got a secure email: no sign-in, the link and the password. */
+  const secureHits = new Map<string, number[]>();
+  const secureLimit = (ip: string) => {
+    const at = Date.now(); const recent = (secureHits.get(ip) ?? []).filter((t) => at - t < 60_000);
+    if (recent.length >= 30) throw new HttpError(429, 'too_many_requests', 'Too many requests. Please wait a minute and try again.');
+    recent.push(at); secureHits.set(ip, recent);
+  };
+  const asked = z.object({ password: z.string().max(100).optional(), file_id: z.string().uuid().optional() });
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token', async (request) => (secureLimit(request.ip), openSecureEmail(request.params.token, asked.parse(request.body ?? {}).password, request.ip, true)));
+  app.post<{ Params: { token: string } }>('/api/public/secure-email/:token/file', async (request, reply) => {
+    secureLimit(request.ip); const i = asked.parse(request.body ?? {}); return sendUpload(reply, await secureFile(request.params.token, i.password ?? '', i.file_id ?? '', request.ip));
+  });
+
   app.post('/api/messaging/files', async (request, reply) => {
     const ctx = await requireMember(request);
     if (!ctx.can('conversation.edit') && !ctx.can('conversation.view')) throw forbidden();
@@ -410,15 +430,22 @@ export async function messagingRoutes(app: FastifyInstance) {
     return keepFile(ctx.agency.id, { name: file.filename, mime: file.mimetype, data, object: scope, recordId, uploadedBy: ctx.user.id });
   });
 
-  app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => {
-    const ctx = await requireMember(request);
-    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null; uploaded_by: string | null }>(`select name, mime, storage_key, object, record_id, uploaded_by from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [request.params.id, ctx.agency.id]);
+  /** A file of a conversation or channel, for whoever may open where it stands. */
+  const openFile = async (ctx: Awaited<ReturnType<typeof requireMember>>, id: string) => {
+    if (!isUuid(id)) throw notFound('File');
+    const [row] = await query<{ name: string; mime: string; storage_key: string; object: string | null; record_id: string | null; uploaded_by: string | null }>(`select name, mime, storage_key, object, record_id, uploaded_by from attachment where id = $1 and agency_id = $2 and deleted_at is null and category = 'message'`, [id, ctx.agency.id]);
     if (!row || !row.storage_key.startsWith('messaging')) throw notFound('File');
     if (row.object === 'conversation' && row.record_id) await svc.threadFor(ctx, row.record_id);
     // A file attached to a message not sent yet is only for the person who attached it.
     else if (!row.record_id && row.uploaded_by !== ctx.user.id) throw notFound('File');
     else if (row.object === 'chat_channel' && row.record_id) await chat.channelFor(ctx, row.record_id);
-    return sendUpload(reply, row);
+    return row;
+  };
+  app.get<{ Params: { id: string } }>('/api/messaging/files/:id', async (request, reply) => sendUpload(reply, await openFile(await requireMember(request), request.params.id)));
+  /** Word, Excel and CSV files as safe HTML, so that they are read without leaving the conversation. */
+  app.get<{ Params: { id: string } }>('/api/messaging/files/:id/view', async (request) => {
+    const file = await openFile(await requireMember(request), request.params.id);
+    return { html: await officeView(file.mime, await fileBytes(file)) };
   });
 
   /** An email as a file that other mail programs open. */

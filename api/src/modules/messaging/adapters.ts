@@ -7,7 +7,7 @@ import { splitQuoted } from './rich-text.js';
 
 export interface OutboundMessage {
   id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; /** The same words with the agency's logo and color. */ html?: string | null; from?: string | null;
-  /** Email only. */ cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
+  /** Email only. */ moreTo?: string[]; cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
   /** `content` is text, or the bytes of a file. */
   attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }
@@ -81,7 +81,7 @@ export const resendAdapter: DeliveryAdapter = {
       response = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json', 'idempotency-key': message.id },
         body: JSON.stringify({
-          from: message.from || namedSender(message.fromName, env.MAIL_FROM), to: [message.to], subject: message.subject ?? '', text: message.body, ...(message.html ? { html: message.html } : {}),
+          from: message.from || namedSender(message.fromName, env.MAIL_FROM), to: [message.to, ...(message.moreTo ?? [])], subject: message.subject ?? '', text: message.body, ...(message.html ? { html: message.html } : {}),
           ...(message.cc?.length ? { cc: message.cc } : {}), ...(message.bcc?.length ? { bcc: message.bcc } : {}), ...(message.replyTo ? { reply_to: [message.replyTo] } : {}), ...(message.headers ? { headers: message.headers } : {}),
           ...(message.attachments?.length ? { attachments: message.attachments.map((a) => ({ filename: a.filename, content: (typeof a.content === 'string' ? Buffer.from(a.content, 'utf8') : a.content).toString('base64'), ...(a.content_type ? { content_type: a.content_type } : {}) })) } : {}),
         }),
