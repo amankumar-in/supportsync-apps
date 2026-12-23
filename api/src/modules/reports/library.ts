@@ -9,13 +9,13 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import { ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { ANSWERED, ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 10;
+export const LIBRARY_VERSION = 11;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -101,29 +101,29 @@ const ALL_REPORTS: LibraryReport[] = [
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
     object: 'service_line', rows: [g('status')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' }, // counted, so charges with no price yet still show
   }),
-  report('claims_by_status', 'Claims by status', 'Billing', 'Claims, billed amount and open balance by status.', {
-    object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }],
-    chart: chart('column', 'count'), dashboardFields: { date: 'service_from' },
+  report('claims_by_status', 'Claims by status', 'Billing', 'Claims with the amounts billed and paid, by status.', {
+    object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }],
+    chart: chart('column', 'count'), dashboardFields: { date: 'service_from' }, showTotals: false, // a corrected claim and the one it replaced both bill the same service, so the amounts do not add up to one total
   }),
-  report('ar_aging', 'Accounts receivable aging', 'Billing', 'Open claim balances by age of the last service date and by payer.', {
-    object: 'claim', filters: [f('balance', 'gt', 0), f('status', 'in', SENT)], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_to])', format: 'days' }],
+  report('ar_aging', 'Accounts receivable aging', 'Billing', 'What payers still have to pay, by age of the service date and by payer.', {
+    object: 'service_line', filters: OPEN_WITH_PAYER, calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
     buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
     rows: [g('payer_id')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }], chart: chart('stacked_bar', 'balance'),
-    columns: cols('number', 'member_id', 'payer_id', 'service_to', 'calc:age', 'total_charge', 'balance', 'status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
+    columns: cols('claim_id', 'number', 'member_id', 'payer_id', 'service_date', 'calc:age', 'charge', 'balance', 'claim_id.status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
   }),
-  report('denial_rate', 'Denial rate', 'Billing', 'Share of paid-or-denied service lines the payer denied, by month of service.', {
-    object: 'remittance_line', rows: [g('service_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'service_date' },
+  report('denial_rate', 'Denial rate', 'Billing', 'Share of the service lines a payer decided that it denied, by month of service.', {
+    object: 'remittance_line', filters: ANSWERED, rows: [g('service_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'service_date' },
   }),
   report('top_denial_reasons', 'Top denial reasons', 'Billing', 'Denials and rejections by root cause, largest first.', {
     object: 'work_item', filters: [f('type', 'in', ['denial', 'rejection'])], rows: [g('root_cause')], measures: [count('Items'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount at risk' }], sort: { by: 'count', dir: 'desc' }, limit: 10, chart: chart('bar'),
     dashboardFields: { date: 'received_on' },
   }),
   report('days_to_payment', 'Days to payment', 'Billing', 'Days from sending a claim to the payer’s payment, by payer.', {
-    object: 'claim', filters: [f('paid_on', 'is_not_empty'), f('submitted_at', 'is_not_empty')], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
+    object: 'claim', filters: [f('paid_on', 'is_not_empty'), f('submitted_at', 'is_not_empty'), f('total_paid', 'gt', 0)], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
   }),
-  report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill or on hold that are not on a claim yet.', {
-    object: 'service_line', filters: [f('status', 'in', ['ready', 'held'])], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
+  report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill, for the record only or on hold that are not on a claim yet.', {
+    object: 'service_line', filters: [f('status', 'in', ['ready', 'encounter_only', 'held']), f('claim_id', 'is_empty')], rows: [g('status'), g('hold_reason')], measures: [count('Charges'), { id: 'charge', fn: 'sum', field: 'charge', label: 'Charge amount', format: 'currency' }], chart: chart('bar', 'count'), // counted, so charges with no price yet still show
     columns: cols('number', 'member_id', 'service_date', 'service_code', 'units', 'charge', 'status', 'hold_reason', 'filing_deadline'), detailSort: [{ field: 'filing_deadline', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'none', careManager: 'rendering_user_id' },
   }),
   report('authorization_utilization', 'Authorization utilization', 'Billing', 'Units used against units authorized on current authorizations.', {
@@ -142,12 +142,12 @@ const ALL_REPORTS: LibraryReport[] = [
     sort: { by: 'count', dir: 'desc' }, chart: chart('bar', 'count'), dashboardFields: { date: 'service_date', careManager: 'rendering_user_id' },
   }),
   report('ar_summary', 'Accounts receivable summary', 'Billing', 'Billed, allowed, paid, adjusted, written off and still open, by payer.', {
-    object: 'claim', filters: [f('status', 'in', [...SENT, 'closed'])], rows: [g('payer_id')],
-    measures: [count('Claims'), { id: 'billed', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }, { id: 'adjusted', fn: 'sum', field: 'total_adjusted', label: 'Adjusted' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }, rate('collected', 'Collected', 'paid', 'billed')],
-    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_from' },
+    object: 'service_line', filters: [f('status', 'ne', 'non_billable'), f('claim_id.submitted_at', 'is_not_empty'), f('claim_id.status', 'in', [...SENT, 'closed'])], rows: [g('payer_id')],
+    measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
+    sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
   }),
   report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', {
-    object: 'service_line', filters: [f('balance', 'gt', 0), f('claim_id.status', 'in', SENT)], calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
+    object: 'service_line', filters: OPEN_WITH_PAYER, calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
     buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
     rows: [g('service_code')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], chart: chart('stacked_bar', 'balance'), dashboardFields: { date: 'none' },
   }),
@@ -316,14 +316,14 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Charges ready to bill', 'service_line', [f('status', 'in', ['ready'])], noDate),
     metric('Charges on hold', 'service_line', [f('status', 'in', ['held'])], noDate),
     metric('Claims rejected', 'claim', [f('status', 'in', ['rejected'])], noDate),
-    metric('Open A/R', 'claim', [f('balance', 'gt', 0), f('status', 'in', SENT)], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     lib('claims_by_status'), lib('ar_aging'), lib('denial_rate'), lib('top_denial_reasons'), lib('unbilled_charges'), lib('days_to_payment'), tasks(),
   ], 'this_month'),
   dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
-    metric('Open A/R', 'claim', [f('balance', 'gt', 0), f('status', 'in', SENT)], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
+    metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
     lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),

@@ -4,6 +4,13 @@ import type { BucketSpec, CalcSpec, ChartType, GroupSpec, MeasureSpec, RelatedSp
 
 /** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
 export const SENT = ['submitted', 'accepted', 'adjudicated'];
+/** Charges a payer still has to pay, the same as in the billing module (WITH_PAYER in billing/open-balance.ts). Counted on the charge and not on the claim: after the first payer
+ *  decided, the same balance stands on its claim and on the claim to the next payer. */
+export const OPEN_WITH_PAYER: ReportFilter[] = [
+  { field: 'balance', op: 'gt', value: 0 }, { field: 'status', op: 'in', value: ['on_claim', 'denied', 'paid'] }, { field: 'self_pay', op: 'ne', value: true }, { field: 'claim_id.submitted_at', op: 'is_not_empty' }, { field: 'claim_id.status', op: 'in', value: SENT },
+];
+/** Lines of a remittance on which the payer decided: posted, not a takeback, not undone, and not a line that is only reported for the record (denialReport in billing/reports.ts). */
+export const ANSWERED: ReportFilter[] = [{ field: 'posted', op: 'eq', value: true }, { field: 'is_reversal', op: 'ne', value: true }, { field: 'reversed', op: 'ne', value: true }, { field: 'result', op: 'ne', value: 'zero_pay_encounter' }];
 
 export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
   return {

@@ -14,6 +14,7 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
+import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
 import { GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
 import { careTeamClause } from '../../platform/care-access.js';
@@ -701,6 +702,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
   try {
     // ----- Summary -----
     options = { ...options, groups: await groupsIn(ctx, [...(def.filters ?? []), ...(options.extraFilters ?? []), ...(def.measures ?? []).flatMap((m) => m.filters ?? [])]) };
+    const reads = await rowsOf(ctx, root.base, def, options.extraFilters ?? [], dashboardField(objects, root, def, 'date') === 'start_at' ? resolveDateRange(options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart) : null, fiscalStart);
     const builder = new Builder(ctx, objects, root, def, options);
     const dashFilters = dashboardFilterList(builder, options.dashboard, result.notApplied);
     const extra = builder.filters(dashFilters);
@@ -719,7 +721,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     const anyUnnest = groups.some((g) => g.unnest);
     const measures = (def.measures?.length ? def.measures : [{ id: 'count', fn: 'count' as const }]).slice(0, 12);
     const people = threshold ? personOf(builder) : null;
-    const select: string[] = ['t.id as _id', ...(people ? [`${people} as _p`] : []), ...groups.map((g, i) => `${g.expr} as g${i}`)];
+    const select: string[] = [`${root.key === 'calendar_event' ? `t.id::text || t.start_at::text` : 't.id'} as _id`, ...(people ? [`${people} as _p`] : []), ...groups.map((g, i) => `${g.expr} as g${i}`)];
     const aggregates: string[] = [];
     const formulas = new Map<string, Node>();
     measures.forEach((measure, i) => {
@@ -794,7 +796,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       }
       const names = groups.map((_, i) => `g${i}`);
       const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...(people ? ['count(distinct _p)::int as _pn'] : []), ...aggregates].join(', ')}
-        from (select ${select.join(', ')} from ${tableOf(root.base)} t ${builder.joins.join(' ')} where ${where}) b
+        from (select ${select.join(', ')} from ${reads(builder.p)} t ${builder.joins.join(' ')} where ${where}) b
         ${groups.length ? `group by grouping sets (${sets.join(', ')})` : ''} limit ${MAX_GROUP_ROWS + 1}`;
       const raw = await ask<Record<string, unknown>>(seconds, sql, builder.params, groups.length > 0);
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
@@ -844,7 +846,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const pageSize = Math.min(Math.max(1, Math.trunc(paging.pageSize ?? 50)), 50_000);
       const page = Math.max(1, Math.trunc(paging.page ?? 1));
       const detailWhere = detail.where([...(dashAgain ? [dashAgain] : []), ...drill]);
-      const from = `from ${tableOf(root.base)} t ${detail.joins.join(' ')} where ${detailWhere}`;
+      const from = `from ${reads(detail.p)} t ${detail.joins.join(' ')} where ${detailWhere}`;
       const [rows, count] = await Promise.all([
         ask<Record<string, unknown>>(seconds, `select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
         ask<{ count: number }>(seconds, `select count(*)::int as count ${from}`, detail.params),
@@ -854,7 +856,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
         type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}),
       }));
       const option = (list: string | undefined, value: unknown) => picklists.get(list ?? '')?.find((o) => o.value === value)?.label ?? (value === null || value === undefined ? null : String(value));
-      const detailRows: DetailRow[] = rows.map((row) => {
+      const detailRows: DetailRow[] = rows.map((row, n) => {
         const links: DetailRow['links'] = {};
         const values = vals.map((val, i) => {
           const value = row[`c${i}`];
@@ -866,7 +868,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
           if (typeof value === 'number' || typeof value === 'boolean') return value;
           return String(value);
         });
-        return { id: String(row._id), values, links };
+        return { id: String(row._id), ...(root.key === 'calendar_event' ? { key: `${String(row._id)}_${n}` } : {}), values, links }; // the dates of a repeating appointment share its record
       });
       result.details = { columns, rows: detailRows, total: count[0]?.count ?? 0, page, pageSize };
       if (result.recordCount === null) result.recordCount = result.details.total;

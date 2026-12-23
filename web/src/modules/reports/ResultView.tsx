@@ -190,7 +190,7 @@ export function DetailTable({ result, highlights, onPage, loading, size }: { res
     <DataTable opens={{ to: (row) => recordPath(result.object, row.id) }}
       className="ss-report-records"
       size={size ?? 'small'}
-      rowKey="id"
+      rowKey={(row) => row.key ?? row.id}
       loading={loading}
       dataSource={details.rows}
       columns={columns}
