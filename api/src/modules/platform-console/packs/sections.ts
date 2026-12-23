@@ -149,7 +149,7 @@ const picklists: Handler = {
 const customFields: Handler = {
   key: 'custom_fields', about: 'Fields the agency added to record types. Only the field definitions travel, never the values saved in them.',
   async read(env) {
-    const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 order by object, key`, [env.agencyId]);
+    const rows = await query<Row>(`select object, key, label, type, config, section, position, active from custom_field where agency_id = $1 and deleted_at is null order by object, key`, [env.agencyId]);
     return sift('custom_fields', rows.map((r) => ({
       key: `${r.object}.${r.key}`, label: `${getObject(String(r.object))?.label ?? r.object}: ${r.label}`,
       data: { ...pick(r, ['object', 'key', 'label', 'type', 'section', 'position', 'active']), config: pick((r.config ?? {}) as Row, FIELD_SETTINGS) },

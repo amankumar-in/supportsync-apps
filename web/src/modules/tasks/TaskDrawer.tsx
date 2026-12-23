@@ -9,6 +9,7 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { fromNow, initials } from '../../lib/format';
@@ -221,8 +222,7 @@ function LookupSelect({ object, value, label, placeholder, disabled, onChange, a
   filter?: { field: string; value: string }; link?: boolean; onOpen?: (id: string) => void;
 }) {
   const [term, setTerm] = useState('');
-  const params = new URLSearchParams({ q: term, limit: '20', ...(filter ? { filters: JSON.stringify([{ field: filter.field, op: 'eq', value: filter.value }]) } : {}) });
-  const { data, isFetching } = useQuery({ queryKey: ['lookup', object, term, filter?.value], queryFn: () => api<{ options: Array<{ id: string; name: string; subtitle?: string | null }> }>(`/api/o/${object}/lookup?${params}`), enabled: term.length >= 1 || Boolean(filter), staleTime: 30_000 });
+  const { data, isFetching } = useQuery({ queryKey: ['lookup', object, term, filter?.value], queryFn: () => findRecords(object, { q: term, filters: filter ? [{ field: filter.field, op: 'eq', value: filter.value }] : undefined }), enabled: term.length >= 1 || Boolean(filter), staleTime: 30_000 });
   const options = [...(value && !data?.options.some((o) => o.id === value) ? [{ value, label: label ?? 'Selected' }] : []), ...(data?.options ?? []).map((o) => ({ value: o.id, label: o.subtitle ? `${o.name} · ${o.subtitle}` : o.name }))];
   return (
     <Space size={4} className="tk-lookup">

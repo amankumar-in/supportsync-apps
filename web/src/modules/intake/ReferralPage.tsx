@@ -266,7 +266,7 @@ export function ReferralPage() {
           {d.matches.length > 0 && <Typography.Text type="secondary" className="ri-small">Bold values match the referral.</Typography.Text>}
           <div className="ri-match-row">
             <Typography.Text strong>Another member</Typography.Text>
-            <div className="ri-match-pick"><LookupInput object="member" value={memberId} onChange={(v) => setMemberId((v as string) ?? undefined)} placeholder="Search by name, Medi-Cal ID, or phone" /></div>
+            <div className="ri-match-pick"><LookupInput purpose="intake" object="member" value={memberId} onChange={(v) => setMemberId((v as string) ?? undefined)} placeholder="Search by name, Medi-Cal ID, or phone" /></div>
             <Button disabled={!memberId} loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId } }))}>Link member</Button>
           </div>
           <div className="ri-match-new">

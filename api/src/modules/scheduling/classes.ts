@@ -10,8 +10,8 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
-import { publicBaseUrl, schedulingSettings } from './access.js';
+import { createRecord, updateRecord, visibleIds } from '../../platform/engine.js';
+import { canManageOthers, isScheduler, publicBaseUrl, schedulingSettings } from './access.js';
 import { readRow, sessionRow } from './actions.js';
 import type { InviteStatus, RosterEntry } from './event-rules.js';
 import { TABLE, type EventRow } from './events.js';
@@ -45,7 +45,9 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   const seriesId = master?.id ?? (row.series_id as string | null) ?? null;
   const roster = (row.roster ?? []).filter((e) => e.status !== 'removed');
   const ids = roster.map((e) => e.member_id);
-  const seeNames = ctx.can('member.view');
+  // Whoever holds the session, and whoever books for others, needs every name on the list. Others see the members they may open.
+  const open = row.staff_id === ctx.user.id || row.organizer_id === ctx.user.id || row.created_by === ctx.user.id || isScheduler(ctx) || canManageOthers(ctx) ? null : await visibleIds(ctx, 'member', ids);
+  const seeName = (id: string) => ctx.can('member.view') && (!open || open.has(id));
   const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const day = dayIn(ctx.agency.timezone, start);
   // "Authorized" means that an authorization or county referral for the session's program covers the day. No program on the class: not judged.
@@ -67,7 +69,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
     facilitator: nameOf(row.staff_id), capacity: holds.limit, capacity_from: holds.from, capacity_confirmed: holds.confirmed, service: planService(row.group_service)?.label ?? null, dv,
     roster: roster.map((e) => {
       const m = members.find((x) => x.id === e.member_id);
-      return { member_id: e.member_id, name: seeNames && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
+      return { member_id: e.member_id, name: seeName(e.member_id) && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
         invite: inviteState(ctx, e, delivery), invited_at: e.invited_at ?? null, answered_at: e.answered_at ?? null, answered_how: e.answered_how ?? null,
         authorized: authorized.get(e.member_id) ?? null,
         // The last check of how to reach this person; a message needs one from the last 30 days.

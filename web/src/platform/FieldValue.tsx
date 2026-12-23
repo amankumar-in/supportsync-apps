@@ -1,9 +1,10 @@
 import { cinNote } from '../lib/cin';
 import { phoneNotes } from '../lib/phone-note';
+import { Stars } from './Stars';
 import { ListNames } from './ListInput';
 import { Structure } from './Structure';
 import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
-import { Avatar, Rate, Tag, Tooltip, Typography } from 'antd';
+import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
@@ -46,7 +47,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'time': return <>{formatTime(value)}</>;
     case 'currency': return <span className="ss-num">{formatMoney(value)}</span>;
     case 'number':
-      if (field.display === 'rating') return <Rate disabled count={field.max ?? 5} value={Number(value)} className="ss-rating" />;
+      if (field.display === 'rating') return <Stars disabled count={field.max ?? 5} value={Number(value)} className="ss-rating" />;
       if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
       return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
     case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;

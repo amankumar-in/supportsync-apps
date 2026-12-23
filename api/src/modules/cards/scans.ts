@@ -11,7 +11,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { fieldError } from '../../platform/actions.js';
-import { findDuplicates } from '../../routes/crm.js';
+import { memberCandidates } from '../../routes/crm.js';
 import { closeTask } from '../clinical/common.js';
 import { createDocument, type DocumentRow } from '../documents/files.js';
 import { readBlob } from '../documents/storage.js';
@@ -141,7 +141,7 @@ export async function viewScan(ctx: Ctx, id: string): Promise<ScanView> {
     person = Object.fromEntries([...read].map(([k, s]) => [k, s.value]));
     if (member && text(member.date_of_birth) && read.has('date_of_birth') && read.get('date_of_birth')!.value !== text(member.date_of_birth)) warnings.push('The date of birth on the card is different from the member record.');
   }
-  const matches = !member && ctx.can('member.view') && (person.last_name || person.cin) ? (await findDuplicates(ctx, 'member', person)).slice(0, 5).map((m) => ({ id: m.id, name: m.name, reasons: m.reasons })) : [];
+  const matches = !member && ctx.can('member.view') && (person.last_name || person.cin) ? (await memberCandidates(ctx, person)).slice(0, 5).map((m) => ({ id: m.id, name: m.name, reasons: m.reasons })) : [];
   return {
     id: scan.id, kind: scan.kind, source: scan.source, status: scan.status, card: insurance ? (reading as CardReading | null)?.kind ?? null : (reading as IdReading | null)?.source ?? null, has_back: Boolean(scan.back_sha256), note: scan.note,
     read: Boolean(reading || scan.read_problem), problem: scan.read_problem, taken_at: scan.created_at.toISOString(), taken_by: scan.created_by_name,

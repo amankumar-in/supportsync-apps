@@ -1,6 +1,6 @@
 import { DataTable } from './DataTable';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Badge, Button, Checkbox, Dropdown, Grid, Input, Popover, Segmented, Select, Space, Tabs, Tooltip } from 'antd';
+import { App, Badge, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Tabs } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { Children, useEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
@@ -22,6 +22,7 @@ import { FieldEditor } from './RecordDetails';
 import { StartImport } from '../modules/imports/StartImport';
 import { editableFields, RecordForm } from './RecordForm';
 import { searchBox } from '../ui/Choose';
+import { Drop } from '../ui/Drop';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page } from '../ui/Page';
 
@@ -329,12 +330,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     <div className="ss-list-toolbar">
       {/* A handful of rows needs no search. */}
       {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
-      <Popover
-        trigger="click" placement="bottomLeft" open={filterOpen} onOpenChange={setFilterOpen} title="Filters"
+      <Drop
+        open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
         <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
-      </Popover></>}
+      </Drop></>}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
           {mayChange && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
@@ -345,9 +346,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      {layout === 'table' && <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
-        <Tooltip title="Choose columns"><Button icon={<Icon name="columns" />} aria-label="Choose columns" /></Tooltip>
-      </Popover>}
+      {layout === 'table' && <Drop end title="Columns" content={<ColumnChooser def={def} columns={columns} group={group} onGroup={inRecord ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
+        <Button icon={<Icon name="columns" />} aria-label="Choose columns" title="Choose columns" />
+      </Drop>}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
       {embedded && more}
       {embedded && create}

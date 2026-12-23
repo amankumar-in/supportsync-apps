@@ -30,10 +30,11 @@ import { changeLines } from '../platform/readable.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
 import '../modules/setup/history.js';
 import { refreshResults, stageListProblem } from '../platform/stages.js';
+import '../modules/setup/fields.js';
+import '../modules/setup/record-types.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
-const customTypes = ['text', 'textarea', 'number', 'currency', 'percent', 'date', 'datetime', 'boolean', 'picklist', 'multipicklist', 'email', 'phone', 'url', 'lookup', 'user', 'tags'] as const;
 
 export async function setupRoutes(app: FastifyInstance) {
   // ----- Agency -----
@@ -238,85 +239,6 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   // ----- Customisation: fields, layouts, dropdown lists -----
-  app.get<{ Params: { object: string } }>('/api/setup/objects/:object', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const base = getObject(request.params.object);
-    if (!base) throw notFound('Record type');
-    const [override] = await query<{ config: Record<string, unknown> }>(`select config from object_override where agency_id = $1 and object = $2`, [ctx.agency.id, base.key]);
-    const customFields = await query(`select id, key, label, type, config, section, position, active from custom_field where agency_id = $1 and object = $2 order by position, created_at`, [ctx.agency.id, base.key]);
-    const { hooks: _hooks, ...plain } = base;
-    return { base: plain, override: override?.config ?? {}, customFields };
-  });
-
-  app.put<{ Params: { object: string } }>('/api/setup/objects/:object', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const base = getObject(request.params.object);
-    if (!base) throw notFound('Record type');
-    const sectionSchema = z.object({ key: z.string().max(60), label: z.string().min(1).max(80), columns: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(), fields: z.array(z.string()), collapsed: z.boolean().optional() });
-    const body = z.object({
-      label: z.string().min(1).max(60).optional(), plural: z.string().min(1).max(60).optional(), fieldLabels: z.record(z.string(), z.string().max(80)).optional(), fieldHelp: z.record(z.string(), z.string().max(300)).optional(),
-      hiddenFields: z.array(z.string()).optional(), requiredFields: z.array(z.string()).optional(), sections: z.array(sectionSchema).optional(), listColumns: z.array(z.string()).optional(),
-    }).parse(request.body);
-    const baseRequired = new Set(base.fields.filter((f) => f.required).map((f) => f.key));
-    if (body.hiddenFields?.some((k) => baseRequired.has(k))) throw badRequest('Required fields cannot be hidden.');
-    await query(`insert into object_override (agency_id, object, config, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, object) do update set config = excluded.config, updated_at = excluded.updated_at`, [ctx.agency.id, base.key, JSON.stringify(body), now()]);
-    invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Customized ${base.plural}`, ip: ctx.ip });
-    return { ok: true };
-  });
-
-  const fieldSchema = z.object({
-    label: z.string().min(1).max(80), type: z.enum(customTypes), section: z.string().max(60).nullable().optional(), required: z.boolean().optional(), help: z.string().max(300).optional(),
-    sensitive: z.boolean().optional(), picklist: z.string().optional(), ref: z.string().optional(), options: z.array(z.string().min(1).max(80)).max(200).optional(), position: z.number().int().optional(),
-  });
-
-  app.post<{ Params: { object: string } }>('/api/setup/objects/:object/fields', async (request, reply) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const base = getObject(request.params.object);
-    if (!base) throw notFound('Record type');
-    const body = fieldSchema.parse(request.body);
-    const key = `c_${slug(body.label).slice(0, 40)}`;
-    if (key === 'c_') throw badRequest('Give the field a name with letters or numbers.');
-    const exists = await query(`select 1 from custom_field where agency_id = $1 and object = $2 and key = $3`, [ctx.agency.id, base.key, key]);
-    if (exists.length || base.fields.some((f) => f.key === key)) throw conflict('A field with this name already exists.');
-    const config: Record<string, unknown> = { required: body.required ?? false, help: body.help, sensitive: body.sensitive ?? false };
-    if (body.type === 'picklist' || body.type === 'multipicklist') {
-      if (body.picklist && getPicklist(body.picklist)) config.picklist = body.picklist;
-      else {
-        if (!body.options?.length) throw badRequest('Add at least one option.');
-        // The field gets its own list, stored as an agency dropdown list.
-        const listKey = `custom.${base.key}.${key}`;
-        await query(`insert into picklist_override (agency_id, key, options, updated_at) values ($1,$2,$3,$4) on conflict (agency_id, key) do update set options = excluded.options`, [ctx.agency.id, listKey, JSON.stringify(body.options.map((o) => ({ value: slug(o), label: o }))), now()]);
-        config.picklist = listKey;
-      }
-    }
-    if (body.type === 'lookup') {
-      if (!body.ref || !getObject(body.ref)) throw badRequest('Choose which record type this field links to.');
-      config.ref = body.ref;
-    }
-    const [row] = await query(`insert into custom_field (agency_id, object, key, label, type, config, section, position, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) returning id, key`, [ctx.agency.id, base.key, key, body.label, body.type, JSON.stringify(config), body.section ?? null, body.position ?? 100, now()]);
-    invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: base.key, summary: `Added field "${body.label}" to ${base.plural}`, ip: ctx.ip });
-    reply.code(201);
-    return row;
-  });
-
-  app.patch<{ Params: { id: string } }>('/api/setup/fields/:id', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const body = fieldSchema.partial().extend({ active: z.boolean().optional() }).parse(request.body);
-    const [field] = await query<{ id: string; config: Record<string, unknown>; label: string }>(`select id, config, label from custom_field where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
-    if (!field) throw notFound('Field');
-    const config = { ...field.config, ...(body.required !== undefined ? { required: body.required } : {}), ...(body.help !== undefined ? { help: body.help } : {}), ...(body.sensitive !== undefined ? { sensitive: body.sensitive } : {}) };
-    await query(`update custom_field set label = coalesce($2, label), section = case when $3 then $4 else section end, position = coalesce($5, position), active = coalesce($6, active), config = $7, updated_at = $8 where id = $1`, [field.id, body.label ?? null, body.section !== undefined, body.section ?? null, body.position ?? null, body.active ?? null, JSON.stringify(config), now()]);
-    invalidateAgencySetup(ctx.agency.id);
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed field "${field.label}"`, ip: ctx.ip });
-    return { ok: true };
-  });
-
   app.put<{ Params: { key: string } }>('/api/setup/picklists/:key', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
