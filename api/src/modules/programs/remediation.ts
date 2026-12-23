@@ -17,6 +17,6 @@ export async function checkRemediation(_ctx: HookContext, next: Record<string, u
   }
 }
 /** Money approved and not yet on a charge: it is spoken for, so the lifetime limit counts it. */
-export async function reserved(agencyId: string, memberId: string): Promise<number> {
-  const [r] = await query<{ n: number }>(`select coalesce(sum(cost), 0)::float as n from o_remediation_item where agency_id = $1 and member_id = $2 and deleted_at is null and charge_id is null and status in ('approved', 'partial', 'delivered')`, [agencyId, memberId]); return r?.n ?? 0;
+export async function reserved(agencyId: string, memberId: string, chargeId: string): Promise<number> {
+  const [r] = await query<{ n: number }>(`select coalesce(sum(cost), 0)::float as n from o_remediation_item where agency_id = $1 and member_id = $2 and deleted_at is null and charge_id is null and status in ('approved', 'partial') and not exists (select 1 from o_service_line l where l.id = $3 and l.service_date = delivered_on)`, [agencyId, memberId, chargeId]); return r?.n ?? 0;
 }

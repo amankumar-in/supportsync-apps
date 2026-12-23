@@ -316,6 +316,8 @@ defineObject({
           if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
           if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
         }
+        // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
+        if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= admins[0]?.user_id ?? null; next.backup_owner_id ??= admins.find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
@@ -384,7 +386,18 @@ defineObject({
   ],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      // A closed case is kept as it was. What comes later is an amendment with its reason (casework/amendments.ts).
+      if (existing?.stage === 'closed' && !ctx.system && Object.keys(next).some((k) => k !== 'plan_notice_learned_on' && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null))) throw badRequest('This episode is closed. Use Add amendment.');
       if (!existing || next.member_id !== undefined) await fillEpisode(ctx, next, existing);
+      // A member who returns: the new case knows the earlier one.
+      if (!existing && !next.prior_episode_id && next.member_id && next.program_id) { const [prior] = await ctx.query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and stage = 'closed' order by closed_on desc nulls last limit 1`, [ctx.agencyId, next.member_id, next.program_id]); if (prior) next.prior_episode_id = prior.id; }
+      // A program with one service needs no choice. The Community Supports standing follows the stage, in the words of its return file.
+      if (!existing || next.program_id !== undefined || next.stage !== undefined) {
+        const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { servicesOf } = await import('../modules/programs/services-list.js'); const list = servicesOf(p?.type);
+        if (!(next.service_key ?? existing?.service_key) && list.length === 1) next.service_key = list[0]!.key;
+        if (p?.type === 'cs') next.cs_status = ({ referral: 'pending', outreach: 'outreach', enrolled: 'delivering', closing: 'delivering', closed: 'discontinued' } as Record<string, string>)[String(next.stage ?? existing?.stage ?? 'referral')] ?? 'pending';
+      }
+      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
       // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
@@ -474,7 +487,7 @@ defineObject({
   description: 'Service authorizations',
   nameTemplate: '{number} {plan_reference}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('renews_id', 'Renews', 'authorization', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
     text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
@@ -506,6 +519,13 @@ defineObject({
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
       if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
+      // Community Supports and the other contracted services: nobody asks for, or records, an authorization for a service the agency has no contract to give (PROG-130), and an approval carries its units (PROG-139).
+      const program = (next.program_id ?? existing?.program_id) as string | undefined; const kind = String(next.type ?? existing?.type ?? 'initial');
+      if (!ctx.system && program && kind !== 'outreach') {
+        const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
+        if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`A contract record is needed for an authorization: ${contract.why}.`); } }
+        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw badRequest('Units approved is required for a Community Supports authorization.');
+      }
       // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
       if (next.units_used_prior !== undefined) {
         const prior = Number(next.units_used_prior ?? 0);
@@ -647,7 +667,7 @@ defineObject({
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
-    datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }),
+    datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }),
   ],
   sections: [

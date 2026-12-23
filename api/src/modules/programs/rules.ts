@@ -31,7 +31,7 @@ export async function rulesOn(q: Q, agencyId: string, programId: string, payerId
   return rulesForType(program?.type).map((e) => { const own = rows.find((r) => r.rule_key === e.key && r.payer_id) ?? rows.find((r) => r.rule_key === e.key); return own ? recorded(e, own) : starting(e, program?.type); });
 }
 /** One rule. Null when the program has no such rule: nothing is borrowed from another program. */
-export async function ruleFor(q: Q, agencyId: string, at: { program_id?: unknown; payer_id?: unknown }, key: string, on: string): Promise<RuleValue | null> {
+export async function ruleFor(q: Q, agencyId: string, at: Record<string, unknown> | { program_id?: unknown; payer_id?: unknown }, key: string, on: string): Promise<RuleValue | null> {
   if (!at.program_id) return null;
   return (await rulesOn(q, agencyId, String(at.program_id), at.payer_id ? String(at.payer_id) : null, on)).find((r) => r.key === key) ?? null;
 }

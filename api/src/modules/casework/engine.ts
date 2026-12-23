@@ -23,7 +23,7 @@ import type { Ctx } from '../../lib/context.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask } from '../clinical/common.js';
-import { dueDatePatch } from './due-dates.js';
+import { dueDatePatch, renewedPlanDue } from './due-dates.js';
 import { firstEcmService } from './gates.js';
 import { rulesFor } from './program-rules.js';
 import { outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
@@ -188,6 +188,9 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (referral && !referral.episode_id) await updateRecord(ctx, 'referral', episode.referral_id, { episode_id: episode.id }, { ...SYS, reason: 'Episode opened from this referral' });
   }
   if (created && typeof episode.member_id === 'string') await adoptIntakeWork(ctx, episode, patch);
+  if (created && stage === 'referral' && !patch.stage) { const { askForCoverage, outreachGaps } = await import('./care-rules.js'); if ((await outreachGaps(query, ctx.agency.id, { ...episode, ...patch })).includes('check the member’s coverage')) await askForCoverage(ctx, episode); }
+  // A new lead: somebody tells the member who it is and how to reach them.
+  if (!created && changes.care_manager_id?.from && changes.care_manager_id.to && stage === 'enrolled') await createTask(ctx, { subject: 'Tell the member who their new care manager is', assignee_id: String(changes.care_manager_id.to), member_id: String(episode.member_id), episode_id: String(episode.id), due_date: addDays(todayIn(ctx), 2), source: 'Case', source_key: `episode:${String(episode.id)}:new-lead:${String(changes.care_manager_id.to)}` });
   if (created || changes.populations || changes.hard_to_reach) Object.assign(patch, (await outreachState(ctx, episode)).patch);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
@@ -249,9 +252,16 @@ export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record
   // with the first ECM service after the member agrees (see onNote), so they are not copied to benefit start or end.
   if (!auth.episode_id) await updateRecord(ctx, 'authorization', String(auth.id), { episode_id: episode.id }, { ...SYS, reason: 'Linked to the member’s open episode' });
   // The plan's decision starts the assessment and care plan clocks, however the case was enrolled.
+  if (String(auth.type) === 'reauthorization' && (changes.status || changes.decision_on)) await planAfterRenewal(ctx, episode, auth);
   if (['outreach', 'reauthorization', 'extension'].includes(String(auth.type ?? 'initial'))) return;
   const patch = await dueDatePatch(ctx, episode, Boolean(changes.decision_on));
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, `Due dates from the plan’s decision on ${String(auth.number ?? 'the authorization')}`);
+}
+
+/** The plan asks for the care management plan again with each renewal: one task, due by the same clock as the first one, counted from the renewal's decision (PROG-077). */
+async function planAfterRenewal(ctx: Ctx, episode: RecordRow, auth: RecordRow): Promise<void> {
+  const due = await renewedPlanDue(ctx, episode, day(auth.decision_on)); if (!due) return;
+  await createTask(ctx, { subject: 'Update the care plan for the renewed authorization', assignee_id: (episode.care_manager_id as string | null) ?? null, due_date: due, member_id: String(episode.member_id), episode_id: String(episode.id), source: 'Authorization', source_key: `authorization:${String(auth.id)}:care-plan` });
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {

@@ -115,7 +115,7 @@ export async function authorizationPanel(ctx: Ctx, memberId: string) {
     // A renewal's checklist shows once the approved period is within 60 days of ending, not a year ahead.
     checklist: (open ? String(open.status) === 'draft' : !latest || !latest.end_date || day(latest.end_date)! <= addCalendarDays(today, 60)) ? await checklist(ctx, memberId, episode, kind) : null,
     presumptive: engaged && !approved ? { engaged_on: engaged, ends_on: presumptiveEnd, request_by: requestBy, late: Boolean(requestBy && requestBy < today && !(open && String(open.status) !== 'draft')), source: 'Published by the plan: up to 30 days of services after engagement without an authorization; the request is due five working days before that ends.' } : null,
-    rules: { routine: 'The plan decides a complete routine request in 1 to 5 business days.', urgent: 'The plan decides an urgent request in 72 hours.', renewal: 'Ask for a reauthorization at least 10 days before the current one ends.' },
+    rules: { routine: 'The plan decides a complete routine request in 1 to 5 business days.', urgent: 'The plan decides an urgent request in 72 hours.', renewal: `Ask for a reauthorization at least ${payer?.renewal_lead_days ?? 10} days before the current one ends.${payer?.renewal_items_confirmed_ref ? '' : ' Not confirmed by the plan.'}` },
     canEdit: ctx.can('authorization.edit'), today,
     renewal: await renewalState(ctx, memberId, episode, service, approved ?? null, open ?? null, today),
   };
@@ -163,7 +163,7 @@ async function renewalDraft(ctx: Ctx, memberId: string): Promise<{ draft: Record
   const current = service.filter((a) => ['approved', 'partial'].includes(String(a.status)) && a.end_date).sort((a, b) => day(b.end_date)!.localeCompare(day(a.end_date)!))[0];
   if (!current) throw badRequest('There is no approved authorization to renew. Send a first request instead.');
   // The next period starts the day after the current one ends. Its length is the plan's to decide; the dates are entered when the request goes.
-  const draft = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'reauthorization', status: 'draft', start_date: addCalendarDays(day(current.end_date)!, 1), notes: `Renews ${String(current.number)}${current.plan_reference ? ` (${String(current.plan_reference)})` : ''}.` }, { system: true });
+  const draft = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'reauthorization', status: 'draft', start_date: addCalendarDays(day(current.end_date)!, 1), renews_id: current.id, notes: `Renews ${String(current.number)}${current.plan_reference ? ` (${String(current.plan_reference)})` : ''}.` }, { system: true });
   return { draft, episode };
 }
 
@@ -186,7 +186,9 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
   await updateRecord(ctx, 'authorization', String(draft.id), { continue_decision: input.decision, continue_decided_by: ctx.user.id, continue_decided_on: today, continue_note: input.note.trim(), packet_review_status: null }, { system: true, reason: input.decision === 'continue' ? 'Recorded: the member still needs the service' : 'Recorded: the member is ready to step down' });
   if (input.decision === 'step_down') {
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
-    const task = await createRecord(ctx, 'task', { subject: 'Start closing: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()}\n\nStart the closing steps on the case. The plan is told through its discontinuation form; the current authorization stays as it is.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    // The graduation review opens with where it came from, so that nobody types it again.
+    await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description: `Recorded at renewal: ${input.note.trim()}\n\nThe plan is told through its discontinuation form; the current authorization stays as it is.`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };
