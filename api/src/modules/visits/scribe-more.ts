@@ -14,7 +14,7 @@ import { generate, readerOf } from '../ai/generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
 import { askerOf, dictationStops, openBytes, openJson, sealBytes, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
-import { contentOf, draftFromDictation, draftTemplates, factsFor, openFor, passagesOf, shownDraft, thin, trail, type DraftRow } from './scribe.js';
+import { contentOf, draftFromDictation, draftTemplates, factsFor, openFor, passagesOf, shownDraft, thin, trail, wishesOf, type DraftRow } from './scribe.js';
 import { passagesFrom, SCRIBE_VERSION, writeDraft, type Content, type Look } from './scribe-write.js';
 import { hostVisit, writeLog, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
@@ -70,7 +70,7 @@ const memberName = async (ctx: Ctx, id: string | null) => (id ? (await query<{ n
 const draftFor = async (ctx: Ctx, dictation: string) => (await query<DraftRow>(`select * from visit_scribe where dictation_id = $1 and agency_id = $2 and owner_id = $3 and kind = 'note' and status <> 'replaced' order by created_at desc limit 1`, [dictation, ctx.agency.id, ctx.user.id]))[0] ?? null;
 export async function oneDictation(ctx: Ctx, id: string) {
   const d = await mine(ctx, id); const row = await draftFor(ctx, d.id); const words = await wordsFor(d);
-  return { id: d.id, name: d.name, seconds: d.seconds, status: d.status, problem: d.problem, simulated: d.simulated, made_at: d.made_at, visit_id: d.visit_id, member: d.member_id ? { id: d.member_id, name: await memberName(ctx, d.member_id) } : null, words: passagesFrom([{ recording: null, segments: words }]), draft: row ? await shownDraft(ctx, row) : null, templates: await draftTemplates(ctx) };
+  return { id: d.id, name: d.name, seconds: d.seconds, status: d.status, problem: d.problem, simulated: d.simulated, made_at: d.made_at, visit_id: d.visit_id, member: d.member_id ? { id: d.member_id, name: await memberName(ctx, d.member_id) } : null, words: passagesFrom([{ recording: null, segments: words }]), draft: row ? await shownDraft(ctx, row) : null, templates: await draftTemplates(ctx), wishes: wishesOf(ctx), reasons: visitSettings(ctx.agency).scribe.reasons };
 }
 /** The person's own dictations: those that wait for a member first. */
 export async function myDictations(ctx: Ctx) {

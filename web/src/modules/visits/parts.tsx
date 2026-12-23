@@ -1,7 +1,7 @@
 // Small pieces shared by the visit screens: a video picture, the device check, and the device chooser.
-import { AudioMutedOutlined, AudioOutlined, CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, SoundOutlined, VideoCameraAddOutlined, VideoCameraOutlined } from '@ant-design/icons';
-import { Alert, Button, Checkbox, Select, Space, Spin, Typography } from 'antd';
+import { Alert, Button, Checkbox, Select, Space, Spin } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from '../../ui/Icon';
 import { checkConnection, permissionHelp, playTestTone, type LocalMedia } from './devices';
 import type { IceServer } from './mesh';
 import type { Lang, VisitStrings } from './strings';
@@ -23,11 +23,11 @@ export function Video({ stream, muted, mirror, contain, speakerId, className, la
 }
 
 type Result = 'ok' | 'warn' | 'bad' | 'wait';
-const Mark = ({ state }: { state: Result }) => (state === 'ok' ? <CheckCircleFilled className="vv-ok" /> : state === 'bad' ? <CloseCircleFilled className="vv-bad" /> : state === 'warn' ? <ExclamationCircleFilled className="vv-warn" /> : <Spin size="small" />);
+const Mark = ({ state }: { state: Result }) => (state === 'wait' ? <Spin size="small" /> : <Icon name={state === 'ok' ? 'ok' : state === 'bad' ? 'failed' : 'warning'} className={`is-${state}`} />);
 const Line = ({ state, label, text, children }: { state: Result; label: string; text: string; children?: ReactNode }) => (
   <div className="vv-check-line">
     <Mark state={state} />
-    <div className="vv-check-body"><Typography.Text strong>{label}</Typography.Text><Typography.Text type={state === 'bad' ? 'danger' : 'secondary'}>{text}</Typography.Text>{children}</div>
+    <div><b>{label}</b><p className={state === 'bad' ? 'vv-late' : 'vv-quiet'}>{text}</p>{children}</div>
   </div>
 );
 
@@ -67,31 +67,31 @@ export function Precall({ media, t, lang, iceServers, children, action }: { medi
     <div className="vv-precall">
       <div className="vv-precall-view">
         <div className="vv-self-preview">
-          {media.hasCam && media.cam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-no-video"><VideoCameraOutlined /><span>{started ? t.cameraOff : t.camera}</span></div>}
+          {media.hasCam && media.cam ? <Video stream={media.stream} muted mirror label={t.you} /> : <div className="vv-no-video"><Icon name="videoOff" size={24} /><span>{started ? t.cameraOff : t.camera}</span></div>}
           <div className="vv-precall-toggles">
-            <Button shape="circle" size="large" type={media.mic ? 'default' : 'primary'} danger={!media.mic} disabled={!media.hasMic} icon={media.mic ? <AudioOutlined /> : <AudioMutedOutlined />} aria-label={media.mic ? t.mute : t.unmute} aria-pressed={!media.mic} onClick={() => media.setMic(!media.mic)} />
-            <Button shape="circle" size="large" type={media.cam ? 'default' : 'primary'} danger={!media.cam} disabled={!media.hasCam} icon={media.cam ? <VideoCameraOutlined /> : <VideoCameraAddOutlined />} aria-label={media.cam ? t.stopVideo : t.startVideo} aria-pressed={!media.cam} onClick={() => media.setCam(!media.cam)} />
+            <button type="button" className={`vv-control${media.mic ? '' : ' is-off'}`} disabled={!media.hasMic} aria-pressed={!media.mic} onClick={() => media.setMic(!media.mic)}><Icon name={media.mic ? 'mic' : 'micOff'} size={24} /><span>{media.mic ? t.mute : t.unmute}</span></button>
+            <button type="button" className={`vv-control${media.cam ? '' : ' is-off'}`} disabled={!media.hasCam} aria-pressed={!media.cam} onClick={() => media.setCam(!media.cam)}><Icon name={media.cam ? 'video' : 'videoOff'} size={24} /><span>{media.cam ? t.stopVideo : t.startVideo}</span></button>
           </div>
         </div>
         {media.hasMic && <progress className="vv-level" max={100} value={media.level} aria-label={t.microphone} />}
       </div>
       <div className="vv-precall-side">
-        <Typography.Title level={4} className="vv-h">{t.checkTitle}</Typography.Title>
+        <h2>{t.checkTitle}</h2>
         {children}
-        {!started && <Button type="primary" size="large" loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button>}
+        {!started && <Button size="large" loading={media.asking} onClick={() => void media.start()}>{t.allow}</Button>}
         {media.problem === 'unsupported' && <Alert type="error" showIcon title={t.unsupported} />}
         {media.problem === 'in_use' && <Alert type="warning" showIcon title={t.inUse} action={<Button size="small" onClick={() => void media.start()}>{t.tryAgain}</Button>} />}
         {blocked && (
           <Alert type="warning" showIcon title={t.blockedTitle} description={<ol className="vv-steps">{permissionHelp(lang).map((s) => <li key={s}>{s}</li>)}</ol>} action={<Button size="small" onClick={() => void media.start()}>{t.tryAgain}</Button>} />
         )}
         {started && media.problem !== 'unsupported' && (
-          <div className="vv-checks" role="list">
+          <div className="vv-lines-ok" role="list">
             <Line state={cam[0]} label={t.camera} text={cam[1]} />
             <Line state={mic[0]} label={t.microphone} text={mic[1]} />
             <Line state={speaker[0]} label={t.speaker} text={speaker[1]}>
               {heard === 'asking'
                 ? <Space><Button size="small" onClick={() => setHeard('yes')}>{t.speakerYes}</Button><Button size="small" onClick={() => setHeard('no')}>{t.speakerNo}</Button></Space>
-                : <Button size="small" icon={<SoundOutlined />} onClick={() => { void playTestTone(media.speakerId).then(() => setHeard('asking')); }}>{t.speakerTest}</Button>}
+                : <Button size="small" icon={<Icon name="speaker" />} onClick={() => { void playTestTone(media.speakerId).then(() => setHeard('asking')); }}>{t.speakerTest}</Button>}
             </Line>
             <Line state={connection[0]} label={t.connection} text={connection[1]} />
           </div>

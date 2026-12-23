@@ -252,22 +252,25 @@ export async function rateDraft(ctx: Ctx, id: string, i: { good: boolean; reason
 
 // ---------- What was heard beside the note ----------
 
+/** Follow-ups and details can still be decided after the note was approved, as long as the words they rest on are kept. */
+async function decidable(ctx: Ctx, id: string): Promise<DraftRow> { const d = await draftOf(ctx, id, false); return d.status === 'approved' && d.sealed ? d : draftOf(ctx, id); }
+
 export async function decideStep(ctx: Ctx, id: string, i: { n: number; accept: boolean; text?: string | null; due_date?: string | null; assignee_id?: string | null; service?: string | null }) {
-  const d = await draftOf(ctx, id); const c = (await contentOf(d))!; const s = c.steps.find((x) => x.n === i.n); if (!s) throw fieldError('n', 'That step is not in the draft.'); if (s.done) throw conflict('This was already decided.'); let made: string | null = null; const visit = d.visit_id ? await refreshVisit(d.visit_id) : null;
+  const d = await decidable(ctx, id); const c = (await contentOf(d))!; const s = c.steps.find((x) => x.n === i.n); if (!s) throw fieldError('n', 'That step is not in the draft.'); if (s.done) throw conflict('This was already decided.'); let made: string | null = null; const visit = d.visit_id ? await refreshVisit(d.visit_id) : null;
   if (i.accept) {
     const need = s.kind === 'task' ? 'task.create' : 'referral_out.create'; if (!ctx.can(need)) throw forbidden(s.kind === 'task' ? 'Your role does not allow you to create tasks.' : 'Your role does not allow you to create referrals.'); if (s.kind === 'referral' && !i.service) throw fieldError('service', 'Service is required.');
     if (i.assignee_id && !(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.assignee_id])).length) throw fieldError('assignee_id', 'Select active staff.');
     const text = (i.text?.trim() || s.text).slice(0, 250); const base = { member_id: d.member_id, episode_id: visit?.episode_id ?? null };
     made = s.kind === 'task' ? (await createTask(ctx, { ...base, subject: text, due_date: i.due_date ?? null, assignee_id: i.assignee_id ?? ctx.user.id, source: 'Session', source_key: `scribe:${d.id}:${s.n}` })).id : (await createRecord(ctx, 'referral_out', { ...base, service: i.service, reason: text, sent_on: null, sent_by: null, follow_up_date: i.due_date ?? null, note_id: visit?.note_id ?? null })).id;
   }
-  s.done = { how: i.accept ? 'accepted' : 'dismissed', by: ctx.user.name, at: now().toISOString(), id: made }; await keep(d, c); return shownDraft(ctx, await draftOf(ctx, id));
+  s.done = { how: i.accept ? 'accepted' : 'dismissed', by: ctx.user.name, at: now().toISOString(), id: made }; await keep(d, c); return shownDraft(ctx, await draftOf(ctx, id, false));
 }
 /** A person confirms or rejects a contact detail that was heard. Only then does it reach the record, with who confirmed it. */
 export async function decideField(ctx: Ctx, id: string, i: { n: number; confirm: boolean; value?: string | null }) {
-  const d = await draftOf(ctx, id); const c = (await contentOf(d))!; const f = c.fields.find((x) => x.n === i.n); if (!f) throw fieldError('n', 'That suggestion is not in the draft.'); if (f.done) throw conflict('This was already decided.');
+  const d = await decidable(ctx, id); const c = (await contentOf(d))!; const f = c.fields.find((x) => x.n === i.n); if (!f) throw fieldError('n', 'That suggestion is not in the draft.'); if (f.done) throw conflict('This was already decided.');
   if (!(f.field in SPOKEN_FIELDS)) throw forbidden('This is never taken from a conversation.'); if (!visitSettings(ctx.agency).scribe.fields.includes(f.field)) throw forbidden('Your agency does not take this from conversations.'); const value = (i.value ?? f.value).trim(); if (i.confirm && !value) throw fieldError('value', `${f.label} is required.`);
   if (i.confirm) { await updateRecord(ctx, 'member', d.member_id!, { [f.field]: value }, { reason: `Heard in a session, confirmed by ${ctx.user.name}` }); await trail(ctx, d, 'detail_confirmed', `${f.label}: said by the member in a session, confirmed by ${ctx.user.name}`); }
-  f.done = { how: i.confirm ? 'confirmed' : 'rejected', by: ctx.user.name, at: now().toISOString(), ...(i.confirm ? { value } : {}) }; await keep(d, c); return shownDraft(ctx, await draftOf(ctx, id));
+  f.done = { how: i.confirm ? 'confirmed' : 'rejected', by: ctx.user.name, at: now().toISOString(), ...(i.confirm ? { value } : {}) }; await keep(d, c); return shownDraft(ctx, await draftOf(ctx, id, false));
 }
 
 // ---------- Time ----------

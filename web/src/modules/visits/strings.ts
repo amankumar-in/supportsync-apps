@@ -37,6 +37,15 @@ const en = {
   leaveSure: 'Leave the visit?', left: 'You left the visit.', rejoin: 'Rejoin', closingNext: 'What happens next',
   shareBefore: 'Share one window, not your whole screen, so nothing else is shown.', shareBlocked: 'Screen sharing was not started.',
   spotlighted: 'Shown to everyone',
+  yes: 'Yes', no: 'No', close: 'Close', cancel: 'Cancel', recording: 'Recording', recPausedWord: 'Recording paused', recPause: 'Pause recording', recResume: 'Resume recording', recStart: 'Record visit', recTake: 'Stop recording me',
+  recQuestion: (name: string) => `Do you agree that ${name} records the sound of this visit?`, recWhy: 'It helps your care team write the note. Saying no will not change your services.', recWords: 'What is said is also written down.', recJoined: 'This visit is being recorded.', recSaid: 'This visit is now being recorded.',
+  recPausedFor: (names: string) => `Recording is paused. Waiting for the answer of ${names}.`, recRefused: (names: string) => `Recording is paused: ${names} did not agree.`, stayRecorded: 'To go on without being recorded, tell your care team, or leave the visit.',
+  keepAsk: 'What should happen to the part that was recorded?', keepWhy: 'You took back your agreement. Nothing more is recorded.', keepIt: 'Keep it', deleteIt: 'Delete it', keptDone: 'The recorded part is kept.', deletedDone: 'The recorded part was deleted.', withdrew: (name: string, kept: boolean) => `${name} took back the agreement and asked to ${kept ? 'keep' : 'delete'} the recorded part.`,
+  observeAsk: (name: string) => `${name} would like to join only to watch and learn. Is that all right?`, observeWhy: 'Saying no will not change your services.', observeWait: (name: string) => `The member is asked about ${name}.`, observeNo: (name: string) => `The member did not agree to ${name}.`, observeYes: (name: string) => `${name} may observe.`,
+  pictureAsk: (name: string) => `May ${name} take one picture from your camera?`, pictureWhy: 'It is kept in your record. You can say no.',
+  signAsk: (name: string) => `${name} asks you to sign`, payAsk: (name: string) => `${name} asks for a payment`, openTask: 'Open', laterTask: 'Later',
+  captions: 'Captions', capOff: 'Off', capSpoken: 'As spoken', capEn: 'In English', capEs: 'In Spanish', translated: 'Machine-translated', privateOn: 'Private visit: only the two of you can see and hear it. Captions, recording and other people are off.', privateMark: 'Private',
+  sendFile: 'Send a file', fileBad: 'The file could not be sent.', fileOpenBad: 'The file could not be opened.', chatSaved: 'Messages are seen by everyone here and kept in your record.', layout: 'Layout', effects: 'Camera and sound', quickly: 'Leave quickly', nextVisit: 'Your next appointment', tellUs: 'Tell us how it went', toDos: 'See what is next for you', noneOpen: 'No visit is open right now. Keep this page open, or come back at the time of your appointment.',
 };
 export type VisitStrings = typeof en;
 
@@ -75,6 +84,15 @@ const es: VisitStrings = {
   leaveSure: '¿Salir de la visita?', left: 'Usted salió de la visita.', rejoin: 'Volver a entrar', closingNext: 'Qué sigue',
   shareBefore: 'Comparta una sola ventana, no toda la pantalla, para que no se muestre nada más.', shareBlocked: 'No se inició el uso compartido de pantalla.',
   spotlighted: 'Mostrado a todos',
+  yes: 'Sí', no: 'No', close: 'Cerrar', cancel: 'Cancelar', recording: 'Grabando', recPausedWord: 'Grabación en pausa', recPause: 'Pausar la grabación', recResume: 'Seguir grabando', recStart: 'Grabar la visita', recTake: 'Dejar de grabarme',
+  recQuestion: (name) => `¿Está de acuerdo en que ${name} grabe el sonido de esta visita?`, recWhy: 'Ayuda a su equipo de cuidado a escribir la nota. Decir que no no cambiará sus servicios.', recWords: 'Lo que se dice también se escribe.', recJoined: 'Esta visita se está grabando.', recSaid: 'Esta visita se está grabando ahora.',
+  recPausedFor: (names) => `La grabación está en pausa. Esperando la respuesta de ${names}.`, recRefused: (names) => `La grabación está en pausa: ${names} no estuvo de acuerdo.`, stayRecorded: 'Para seguir sin que le graben, dígaselo a su equipo de cuidado o salga de la visita.',
+  keepAsk: '¿Qué hacemos con la parte que ya se grabó?', keepWhy: 'Usted retiró su acuerdo. No se graba nada más.', keepIt: 'Guardarla', deleteIt: 'Borrarla', keptDone: 'La parte grabada se guarda.', deletedDone: 'La parte grabada se borró.', withdrew: (name, kept) => `${name} retiró su acuerdo y pidió ${kept ? 'guardar' : 'borrar'} la parte grabada.`,
+  observeAsk: (name) => `${name} quisiera entrar solo para observar y aprender. ¿Está bien?`, observeWhy: 'Decir que no no cambiará sus servicios.', observeWait: (name) => `Se le pregunta al miembro sobre ${name}.`, observeNo: (name) => `El miembro no aceptó a ${name}.`, observeYes: (name) => `${name} puede observar.`,
+  pictureAsk: (name) => `¿Puede ${name} tomar una foto con su cámara?`, pictureWhy: 'Se guarda en su expediente. Puede decir que no.',
+  signAsk: (name) => `${name} le pide su firma`, payAsk: (name) => `${name} le pide un pago`, openTask: 'Abrir', laterTask: 'Más tarde',
+  captions: 'Subtítulos', capOff: 'Apagados', capSpoken: 'Como se habla', capEn: 'En inglés', capEs: 'En español', translated: 'Traducido por computadora', privateOn: 'Visita privada: solo ustedes dos pueden verla y oírla. No hay subtítulos, grabación ni otras personas.', privateMark: 'Privada',
+  sendFile: 'Enviar un archivo', fileBad: 'No se pudo enviar el archivo.', fileOpenBad: 'No se pudo abrir el archivo.', chatSaved: 'Todos aquí ven los mensajes, y se guardan en su expediente.', layout: 'Vista', effects: 'Cámara y sonido', quickly: 'Salir rápido', nextVisit: 'Su próxima cita', tellUs: 'Díganos cómo le fue', toDos: 'Vea qué sigue para usted', noneOpen: 'No hay ninguna visita abierta ahora. Deje esta página abierta o vuelva a la hora de su cita.',
 };
 
 export const visitStrings = (lang: Lang): VisitStrings => (lang === 'es' ? es : en);
