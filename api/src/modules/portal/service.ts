@@ -903,11 +903,13 @@ export async function inviteCall(token: string, ip: string) {
   return { ok: true, message: 'We will call you.' };
 }
 
-export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean; code?: string | null }, request: FastifyRequest) {
+export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean; code?: string | null }, request: FastifyRequest, onStaffDevice = false) {
   const invite = await inviteByToken(token);
   const agency = invite.agency;
   const member = await loadMember(agency.id, invite.member_id);
   if (!member) throw expiredLink();
+  // The member's password or passkey is made only on their own phone or computer (PORT-010).
+  if (invite.kind === 'assisted' && onStaffDevice) throw badRequest('This link is for the member’s own phone or computer. Scan the code with it.');
   if (input.accept_terms !== true) throw badRequest('Please tick the box to agree before you continue.');
   const askDob = invite.kind === 'link' && !invite.contact_id;
   if (askDob || invite.code_hash) {
@@ -1420,6 +1422,7 @@ export async function remindEndingGrants(agencyId?: string): Promise<void> {
       `select distinct c.member_id from o_consent c join o_member m on m.id = c.member_id and m.deleted_at is null
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and c.expires_on = (m.date_of_birth + interval '18 years')::date and c.expires_on between $2::date - 90 and $2::date
           and not exists (select 1 from portal_todo t where t.agency_id = c.agency_id and t.source_key = 'turned_18_consent:' || c.member_id)`, [agency.id, today]);
+    for (const member of ended) await createTask(systemCtxFor(agency), { subject: 'Review contact choices and consents: the member turned 18', member_id: member.member_id, assignee_id: null, due_date: today, source: 'Member website', source_key: `turned_18:${member.member_id}`, description: 'A consent signed for a minor ended on the 18th birthday. The member has a to-do to ask for a new one.' });
     for (const member of ended) await createTodo(systemCtxFor(agency), member.member_id, { kind: 'review', title: 'A permission you gave ended when you turned 18. Ask your care team for a new one.', in_spanish: { title: 'Un permiso que dio terminó cuando cumplió 18 años. Pida uno nuevo a su equipo de cuidado.' }, only_member: true, source_key: `turned_18_consent:${member.member_id}` });
     for (const grant of ending) await createTask(systemCtxFor(agency), { subject: `A helper’s access ends on ${formatDay(grant.expires_on)}: renew it or let it end`, member_id: grant.member_id, assignee_id: grant.lead, due_date: today, source: 'Helper access', source_key: `grant_expiry:${grant.id}` });
   }

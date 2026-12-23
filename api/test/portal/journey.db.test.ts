@@ -979,6 +979,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect(event!.n).toBe(1);
   });
 
+  it('makes no sign-in from an in-person link opened where staff are signed in', async () => {
+    const person = await call('POST', '/api/o/member', staff, { first_name: 'ZZTEST', last_name: 'Device', date_of_birth: '1980-02-02' });
+    const made = await call('POST', `/api/members/${person.json().id}/portal/invites`, staff, { kind: 'assisted', identity_method: 'photo_id' });
+    const token = (made.json().path as string).split('/start/')[1]!.split('?')[0]!;
+    const onStaffDevice = await call('POST', `/api/portal/invite/${token}`, staff, { email: `device@${slug}.test`, password: 'a long enough passphrase 1', accept_terms: true });
+    expect(onStaffDevice.json().message).toMatch(/member’s own phone or computer/);
+  });
+
   it('lets staff give a one-time code only after checking who the person is', async () => {
     const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
     expect((await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: '' })).statusCode).toBe(400);

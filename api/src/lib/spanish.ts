@@ -11,6 +11,7 @@ const ES: Record<string, string> = {
   'Sent. Your care team will check it.': 'Enviado. Su equipo de cuidado lo revisará.',
   'Write a message first.': 'Primero escriba un mensaje.',
   'Please talk to your care team about this.': 'Hable con su equipo de cuidado sobre esto.',
+  'This link is for the member’s own phone or computer. Scan the code with it.': 'Este enlace es para el teléfono o la computadora del miembro. Escanee el código con ese aparato.',
   'Please tick the box to agree before you continue.': 'Marque la casilla para aceptar antes de continuar.',
   'Enter your email address.': 'Escriba su correo electrónico.',
   'This email already has a sign-in. Sign in with it first, then open this link again.': 'Este correo ya tiene una cuenta. Primero inicie sesión y luego abra este enlace otra vez.',
