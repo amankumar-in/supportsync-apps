@@ -98,7 +98,7 @@ export interface FileValue { id?: string; name: string; size?: number; type?: st
 const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** A saved copy, not the form being filled. */ record?: boolean }) => <div className="cl-sign-later"><Icon name="signature" />{field.signer === 'staff' ? TEXT[lang].signStaff : record ? TEXT[lang].signRecord : TEXT[lang].signLater}</div>;
 
 // ----- Record lookup (stores the id and the name shown) -----
-function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
+function FormLookup({ object, value, onChange, id, lang, labelledBy }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang; labelledBy?: string }) {
   const [search, setSearch] = useState('');
   const picked = typeof value === 'object' && value !== null ? (value as { id: string; name?: string }) : typeof value === 'string' && value ? { id: value, name: undefined } : null;
   const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/forms/lookup/${object}?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
@@ -106,7 +106,7 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (
     <Select
-      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} aria-label={TEXT[lang].search} loading={query.isFetching}
+      id={id} size="large" className="ss-full" allowClear showSearch={{ filterOption: false, onSearch: setSearch }} placeholder={TEXT[lang].search} aria-labelledby={labelledBy} aria-label={labelledBy ? undefined : TEXT[lang].search} loading={query.isFetching}
       value={picked?.id} options={options.map((o) => ({ value: o.id, label: o.name }))} notFoundContent={query.isFetching ? 'Searching…' : 'No matches'}
       onChange={(next) => onChange(next ? { id: next, name: options.find((o) => o.id === next)?.name } : null)}
     />
@@ -390,7 +390,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     }
     case 'slider': {
       const scale = field.scale ?? { min: 0, max: 10 };
-      return <div className="cl-scale-slider"><Slider aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} step={scale.step ?? 1} value={value === undefined ? undefined : Number(value)} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} value={value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} /></div>;
+      return <div className="cl-scale-slider"><Slider ariaLabelledByForHandle={labelledBy} disabled={disabled} min={scale.min} max={scale.max} step={scale.step ?? 1} value={value === undefined ? undefined : Number(value)} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} disabled={disabled} min={scale.min} max={scale.max} value={value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} /></div>;
     }
     case 'ranking': return <Ranking field={field} value={value} onChange={onChange} c={c} id={id} />;
     case 'grid': return <CellGrid field={field} value={value} onChange={onChange} c={c} id={id} />;
@@ -426,7 +426,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
         <div className="cl-scale">
           {count <= 11
             ? <Radio.Group id={id} aria-labelledby={labelledBy} className="cl-scale-buttons" size="large" optionType="button" buttonStyle="solid" value={current} onChange={(e) => onChange(e.target.value)} options={Array.from({ length: count }, (_, i) => { const n = Math.round((scale.min + i * step) * 100) / 100; return { value: n, label: String(n) }; })} />
-            : <div className="cl-scale-slider"><Slider aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current ?? null} onChange={(v) => onChange(v)} /></div>}
+            : <div className="cl-scale-slider"><Slider ariaLabelledByForHandle={labelledBy} min={scale.min} max={scale.max} step={step} value={current} onChange={(v) => onChange(v)} /><InputNumber id={id} aria-labelledby={labelledBy} min={scale.min} max={scale.max} step={step} value={current ?? null} onChange={(v) => onChange(v)} /></div>}
           {(scale.minLabel || scale.maxLabel) && <div className="cl-scale-ends"><span>{scale.min}: {tr(scale.minLabel, c.lang)}</span><span>{scale.max}: {tr(scale.maxLabel, c.lang)}</span></div>}
         </div>
       );
@@ -439,7 +439,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'signature': case 'initials': return <SignLater field={field} lang={c.lang} />;
     case 'file': return <FileAnswer field={field} value={value} onChange={onChange} id={id} size={size} disabled={disabled} c={c} />;
     case 'lookup':
-      return c.signedIn && field.lookup ? <FormLookup object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
+      return c.signedIn && field.lookup ? <FormLookup labelledBy={labelledBy} object={field.lookup.object} value={value} onChange={onChange} id={id} lang={c.lang} /> : <Input id={id} size={size} value={typeof value === 'string' ? value : ''} onChange={(e) => onChange(e.target.value)} />;
     case 'address': {
       const a = (typeof value === 'object' && value !== null ? value : {}) as Record<string, string>;
       const set = (key: string, v: string) => onChange({ ...a, [key]: v });

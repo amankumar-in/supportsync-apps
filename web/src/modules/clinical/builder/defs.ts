@@ -54,7 +54,7 @@ export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Files and s
 
 export const CATEGORY_LABELS: Record<string, string> = { note_template: 'Note templates', instrument: 'Screening tools', assessment: 'Assessments', consent: 'Consents', intake: 'Intake', other: 'Other' };
 
-export const LOOKUP_OBJECTS = [['member', 'Members'], ['organization', 'Organizations'], ['contact', 'Contacts'], ['user', 'Staff'], ['diagnosis', 'Problems and diagnoses'], ['medication', 'Medications']] as const;
+export const LOOKUP_OBJECTS = [['member', 'Members'], ['organization', 'Organizations'], ['contact', 'Contacts'], ['user', 'Staff'], ['diagnosis', 'Problems and diagnoses'], ['medication', 'Medications'], ['service_code', 'Service codes']] as const;
 
 export const PREFILL_SOURCES: Array<{ value: string; label: string }> = [
   ['member.first_name', 'Member: first name'], ['member.last_name', 'Member: last name'], ['member.full_name', 'Member: full name'], ['member.preferred_name', 'Member: preferred name'],

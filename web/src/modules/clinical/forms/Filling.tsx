@@ -94,8 +94,11 @@ export function Filling({ view, storageKey, lang, save, upload, assets, onSent, 
     const i = steps.findIndex((s) => (s.def ? s.key === key : def.pages.find((p) => p.key === s.key)?.sections.some((x) => x.fields.some((f) => f.key === key))));
     setReview(false); if (i >= 0) setAt(i); window.setTimeout(() => focusFormField('fill', key), 80);
   };
+  // Next, Back and "check my answers" change what is on the screen: focus goes with it, so a keyboard carries on from there and a screen reader says what is now asked.
+  const body = useRef<HTMLDivElement>(null);
+  const moved = () => window.setTimeout(() => body.current?.focus({ preventScroll: true }), 80);
   const errors = evaluation?.errors ?? [];
-  const toReview = () => { setShowErrors(true); if (errors.length) { goTo(errors[0]!.field); return; } setReview(true); window.scrollTo({ top: 0 }); };
+  const toReview = () => { setShowErrors(true); if (errors.length) { goTo(errors[0]!.field); return; } setReview(true); window.scrollTo({ top: 0 }); moved(); };
   const submit = async () => {
     setBusy(true); setProblem(''); window.clearTimeout(timer.current);
     try { const r = await save(answers, true, confirmed); keep(storageKey, null); setSent(r); onSent?.(); }
@@ -123,14 +126,16 @@ export function Filling({ view, storageKey, lang, save, upload, assets, onSent, 
         problem && { tone: 'bad', title: problem },
         showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },
       ]} />
-      {review
-        ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" assets={assets} /></>
-        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} assets={assets} />}
+      <div ref={body} tabIndex={-1} role="group" aria-label={review ? t.checkTitle : (step && labels.get(step.key)) || tr(def.title, lang)}>
+        {review
+          ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" assets={assets} /></>
+          : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} assets={assets} />}
+      </div>
       <div className="cl-fill-nav cl-no-print">
-        {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); }}>{review ? t.edit : t.back}</Button>}
+        {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); moved(); }}>{review ? t.edit : t.back}</Button>}
         <span className="ss-toolbar-spacer" />
         {review ? <Button size="large" type="primary" loading={busy} onClick={() => void submit()}>{t.send}</Button>
-          : at < steps.length - 1 ? <Button size="large" type="primary" onClick={() => { setAt(at + 1); window.scrollTo({ top: 0 }); }}>{t.next}</Button>
+          : at < steps.length - 1 ? <Button size="large" type="primary" onClick={() => { setAt(at + 1); window.scrollTo({ top: 0 }); moved(); }}>{t.next}</Button>
             : <Button size="large" type="primary" onClick={toReview}>{t.review}</Button>}
       </div>
     </div>

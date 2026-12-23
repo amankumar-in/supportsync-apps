@@ -19,8 +19,8 @@ import '../../../styles/clinical.css';
 interface ListView { list: { title: string; agency: string; language: Lang; theme: FormTheme; items: Array<{ index: number; kind: string; name: string; state: string; required: boolean }> } }
 
 const WORDS = {
-  en: { birth: 'Date of birth', code: 'Code', open: 'Open', back: 'All forms', done: 'Done', started: 'Started', todo: 'To do', signature: 'Waiting for signature', consent: 'Sent to you separately', optional: 'Optional', gone: 'This link is not working', failed: 'This didn’t open', thanks: 'Thank you', retry: 'Try again', ret: 'Return to staff', secret: 'Password or PIN', cancel: 'Cancel', confirm: 'Return', allDone: 'All done. Thank you.' },
-  es: { birth: 'Fecha de nacimiento', code: 'Código', open: 'Abrir', back: 'Todos los formularios', done: 'Listo', started: 'Empezado', todo: 'Pendiente', signature: 'Falta la firma', consent: 'Se le envió por separado', optional: 'Opcional', gone: 'Este enlace no funciona', failed: 'No se pudo abrir', thanks: 'Gracias', retry: 'Reintentar', ret: 'Devolver al personal', secret: 'Contraseña o PIN', cancel: 'Cancelar', confirm: 'Devolver', allDone: 'Todo listo. Gracias.' },
+  en: { birth: 'Date of birth', needBirth: 'Enter your date of birth.', needCode: 'Enter the code.', code: 'Code', open: 'Open', back: 'All forms', done: 'Done', started: 'Started', todo: 'To do', signature: 'Waiting for signature', consent: 'Sent to you separately', optional: 'Optional', gone: 'This link is not working', failed: 'This didn’t open', thanks: 'Thank you', retry: 'Try again', ret: 'Return to staff', secret: 'Password or PIN', cancel: 'Cancel', confirm: 'Return', allDone: 'All done. Thank you.' },
+  es: { birth: 'Fecha de nacimiento', needBirth: 'Escriba su fecha de nacimiento.', needCode: 'Escriba el código.', code: 'Código', open: 'Abrir', back: 'Todos los formularios', done: 'Listo', started: 'Empezado', todo: 'Pendiente', signature: 'Falta la firma', consent: 'Se le envió por separado', optional: 'Opcional', gone: 'Este enlace no funciona', failed: 'No se pudo abrir', thanks: 'Gracias', retry: 'Reintentar', ret: 'Devolver al personal', secret: 'Contraseña o PIN', cancel: 'Cancelar', confirm: 'Devolver', allDone: 'Todo listo. Gracias.' },
 };
 
 export function PublicFormPage() {
@@ -101,10 +101,10 @@ function Check({ kind, lang, onDone }: { kind: 'needs_birth_date' | 'needs_code'
   const t = WORDS[lang];
   const field = kind === 'needs_code' ? 'code' : 'date_of_birth';
   return (
-    <Form form={form} layout="vertical" size="large" requiredMark={false} className="cl-check" onFinish={async (v) => { setBusy(true); await onDone(v, (m) => form.setFields([{ name: field, errors: [m] }])); setBusy(false); }}>
+    <Form form={form} layout="vertical" size="large" requiredMark={false} className="cl-check" onFinishFailed={() => document.querySelector<HTMLInputElement>('.cl-check input')?.focus()} onFinish={async (v) => { setBusy(true); await onDone(v, (m) => form.setFields([{ name: field, errors: [m] }])); setBusy(false); }}>
       {kind === 'needs_code'
-        ? <Form.Item name="code" label={t.code} rules={[{ required: true, message: '' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Form.Item>
-        : <Form.Item name="date_of_birth" label={t.birth} rules={[{ required: true, message: '' }]}><BirthDate lang={lang} /></Form.Item>}
+        ? <Form.Item name="code" label={t.code} rules={[{ required: true, message: <span role="alert">{t.needCode}</span> }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={6} /></Form.Item>
+        : <Form.Item name="date_of_birth" label={t.birth} rules={[{ required: true, message: <span role="alert">{t.needBirth}</span> }]}><BirthDate lang={lang} /></Form.Item>}
       <Button type="primary" htmlType="submit" loading={busy}>{t.open}</Button>
     </Form>
   );

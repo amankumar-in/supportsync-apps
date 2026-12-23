@@ -80,7 +80,7 @@ export interface FormField {
   formula?: string;
   /** score: key of the score (see FormDefinition.scoring) this field displays. */
   score?: string;
-  /** lookup: record type to search (member, organization, contact, user, diagnosis, medication). */
+  /** lookup: record type to search (member, organization, contact, user, diagnosis, medication, service_code). */
   /** date: show the person's age beside it (a date of birth). */
   showAge?: boolean;
   /** pdf: a PDF kept in Documents, shown inside the form. */

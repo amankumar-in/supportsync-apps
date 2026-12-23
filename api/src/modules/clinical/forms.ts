@@ -143,7 +143,7 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
     def = { ...structuredClone(sourceDef), key: input.key, title: input.name, settings: { ...sourceDef.settings, lockedContent: false }, license: { status: 'agency_owned', attribution: sourceDef.license?.attribution ? `Adapted from: ${sourceDef.license.attribution}` : undefined } };
     input.category ??= String(source.category);
   } else {
-    def = input.definition ? { ...input.definition, key: input.key } : blank(input.key, input.name);
+    def = input.definition ? { ...input.definition, key: input.key, languages: input.definition.languages ?? ['en'] } : blank(input.key, input.name);
   }
   if (input.category && !(await picklistOptions(ctx.agency.id, 'form_category')).some((o) => o.value === input.category)) throw badRequest('Category: choose one from the list.');
   const record = await createRecord(ctx, 'form_definition', {
