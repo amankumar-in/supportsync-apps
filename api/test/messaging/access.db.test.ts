@@ -232,4 +232,17 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const logged = await db.query<{ recipient_name: string; route: string }>(`select recipient_name, route from o_disclosure where member_id = $1`, [member.id]);
     expect(logged).toEqual([{ recipient_name: 'ZZTEST Doctor', route: 'secure_email' }]);
   });
+
+  it('takes a fax into the team inbox of its line, and only a PDF', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Fax inbox', member_ids: [] });
+    const { id } = await runAction(admin, 'add_mailbox', { provider: 'fax', address: '(805) 555-0142', purpose: 'team', queue_id: queue.id }) as { id: string };
+    const add = (data: string) => runAction(admin, 'add_received_file', { id, from: '805-555-0100', file_name: 'zz.pdf', data: Buffer.from(data).toString('base64') });
+    await expect(add('not a pdf at all')).rejects.toThrow();
+    const { threadId } = await add('%PDF-1.4 ZZTEST') as { threadId: string };
+    const [t] = await db.query<{ queue_id: string; subject: string }>(`select queue_id, subject from o_conversation where id = $1`, [threadId]);
+    expect(t).toMatchObject({ queue_id: queue.id, subject: 'Fax from 805-555-0100' });
+    expect(await db.query(`select 1 from msg_message where thread_id = $1 and jsonb_array_length(attachments) = 1`, [threadId])).toHaveLength(1);
+  });
 });
