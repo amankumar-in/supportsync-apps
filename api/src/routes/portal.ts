@@ -109,6 +109,14 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));
   app.get<{ Params: { id: string } }>('/api/portal/todos/:id', async (request) => portal.getTodo(await portal.requireView(request), id.parse(request.params).id));
+  // The home address a to-do asks about: the member's own, after asking who is there. A helper is never shown it.
+  app.get<{ Params: { id: string } }>('/api/portal/todos/:id/address', async (request) => {
+    const view = await sure(request);
+    const todo = await portal.getTodo(view, id.parse(request.params).id);
+    if (todo.shows !== 'address' || !view.self) return { address: null };
+    const p = await getProfile(view);
+    return { address: p.address_private ? null : [p.street, p.unit, p.city, [p.state, p.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null };
+  });
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/respond', async (request) => portal.respondTodo(await portal.requireView(request), id.parse(request.params).id,
     z.object({ text: z.string().max(4000).nullable().optional(), choice: z.string().max(200).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/todos/:id/call-me', async (request) => portal.callMeTodo(await portal.requireView(request), id.parse(request.params).id));

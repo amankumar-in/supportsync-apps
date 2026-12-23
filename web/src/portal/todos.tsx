@@ -200,7 +200,7 @@ function SentView({ todo }: { todo: Todo }) {
   );
 }
 
-function Ask({ todo, onSent }: { todo: Todo; onSent: () => void }) {
+function Ask({ todo, seen, onSent }: { todo: Todo; seen: boolean; onSent: () => void }) {
   const { t } = usePortal();
   const [text, setText] = useState('');
   const [choice, setChoice] = useState<string | null>(null);
@@ -223,7 +223,7 @@ function Ask({ todo, onSent }: { todo: Todo; onSent: () => void }) {
   const wordsLabel = todo.kind === 'answer' ? t.answer : choice === 'change' ? t.whatWouldChange : t.whatChange;
   return (
     <>
-      {todo.kind === 'confirm' && <Pick label={todo.title} value={choice} onChange={(v) => { setChoice(v); setProblem(null); }} options={[{ value: 'correct', label: t.correct }, { value: 'needs_change', label: t.needsChange }]} />}
+      {todo.kind === 'confirm' && <Pick label={todo.title} value={choice} onChange={(v) => { setChoice(v); setProblem(null); }} options={[...(seen ? [{ value: 'correct', label: t.correct }] : []), { value: 'needs_change', label: t.needsChange }]} />}
       {todo.kind === 'rsvp' && <Pick label={todo.title} value={choice} onChange={(v) => { setChoice(v); setProblem(null); }} options={[{ value: 'yes', label: t.rsvpYes }, { value: 'no', label: t.rsvpNo }, { value: 'change', label: t.rsvpChange }]} />}
       {wantsWords && (
         <label className="pt-field">
@@ -237,7 +237,7 @@ function Ask({ todo, onSent }: { todo: Todo; onSent: () => void }) {
   );
 }
 
-export function TodoPage() {
+export function TodoPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const { id = '' } = useParams();
@@ -246,10 +246,16 @@ export function TodoPage() {
   const [calling, setCalling] = useState(false);
   const q = useQuery({ queryKey: ['portal-todo', id, lang], queryFn: () => papi<Todo>(`/api/portal/todos/${encodeURIComponent(id)}`), enabled: !sent });
   const done = () => { setSent(true); refresh(); };
+  // Asked for by a press, so that the "confirm it is you" dialog never opens by itself.
+  const address = useQuery({ queryKey: ['portal-todo-address', id], queryFn: () => papi<{ address: string | null }>(`/api/portal/todos/${encodeURIComponent(id)}/address`), enabled: false, retry: false, gcTime: 0 });
   if (sent) return <Done words={t.sentDone} />;
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <><Back />{(q.error as PortalError | null)?.status === 404 ? <p>{t.gone}</p> : <Trouble error={q.error} retry={() => void q.refetch()} />}</>;
   const todo = q.data;
+  const self = me.acting?.self !== false;
+  // "This is correct" is offered only when the thing asked about is on the page.
+  const seen = todo.shows === 'address' ? Boolean(address.data?.address) : todo.shows === 'phone' || todo.shows === 'email' ? Boolean(todo.known) : true;
+  const unread = todo.shows === 'privacy_notice' && !me.privacy_notice;
   const open = todo.status === 'open' || todo.status === 'returned' || todo.status === 'call_requested';
   const callMe = async () => {
     setCalling(true);
@@ -271,8 +277,13 @@ export function TodoPage() {
           {todo.detail && <p className="pt-detail">{todo.detail}</p>}
           {todo.question && <p className="pt-question">{todo.question}</p>}
           {todo.known && <p className="pt-known">{todo.known.includes('@') ? todo.known : formatPhone(todo.known)}</p>}
+          {todo.shows === 'address' && self && (address.data
+            ? <p className="pt-known">{address.data.address ?? t.notShownHere}</p>
+            : <Button size="large" block loading={address.isFetching} onClick={() => void address.refetch()}>{t.showAddress}</Button>)}
+          {(todo.shows === 'phone' || todo.shows === 'email') && !todo.known && <p className="pt-quiet">{t.notShownHere}</p>}
+          {todo.shows === 'privacy_notice' && <p className="pt-notice">{me.privacy_notice ?? t.notShownHere}</p>}
           {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
-          {todo.kind === 'upload' ? <Upload todoId={todo.id} onSent={done} /> : <Ask todo={todo} onSent={done} />}
+          {todo.kind === 'upload' ? <Upload todoId={todo.id} onSent={done} /> : unread ? null : <Ask todo={todo} seen={seen} onSent={done} />}
           {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
         </div>
       )}

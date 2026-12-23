@@ -13,7 +13,7 @@ export const STANDARD_TODOS: StandardTodo[] = [
   { key: 'pharmacy', kind: 'answer', en: w('Your pharmacy', 'Which pharmacy do you use?'), es: w('Su farmacia', '¿Qué farmacia usa?') },
   { key: 'home_visit', kind: 'answer', en: w('Best day for a home visit', 'Which day works best for a home visit?'), es: w('El mejor día para una visita en casa', '¿Qué día le conviene más para una visita en su casa?') },
   { key: 'call_time', kind: 'answer', en: w('A good time to call you', 'When is a good time to call you?'), es: w('Una buena hora para llamarle', '¿Cuándo es buena hora para llamarle?') },
-  { key: 'privacy_notice', kind: 'review', en: w('Read our privacy notice', null, 'Ask us for a copy, and ask us anything about it.'), es: w('Lea nuestro aviso de privacidad', null, 'Pídanos una copia y pregúntenos lo que quiera sobre él.') },
+  { key: 'privacy_notice', kind: 'review', en: w('Read our privacy notice', null, 'Read it on this page, and ask us anything about it.'), es: w('Lea nuestro aviso de privacidad', null, 'Léalo en esta página y pregúntenos lo que quiera sobre él.') },
 ];
 
 const same = (a: string | null | undefined, b: string | null) => (a ?? '').trim() === (b ?? '');

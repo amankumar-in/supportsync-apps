@@ -1174,6 +1174,7 @@
 {"method":"POST","path":"/api/portal/terms"},
 {"method":"GET","path":"/api/portal/todos"},
 {"method":"GET","path":"/api/portal/todos/:id"},
+{"method":"GET","path":"/api/portal/todos/:id/address"},
 {"method":"POST","path":"/api/portal/todos/:id/call-me"},
 {"method":"POST","path":"/api/portal/todos/:id/respond"},
 {"method":"POST","path":"/api/portal/todos/:id/upload"},

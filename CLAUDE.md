@@ -332,7 +332,7 @@ the consent record. Do not build a second signing or consent path. Wording that 
 (`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
 
-Every address of the member website that we send names the agency (`portal/links.ts`, `memberLink`), so that the pages before sign-in say whose it is.
+Every address of the member website that we send carries the agency's short name (`portal/links.ts`, `memberLink`), so that the pages before sign-in show its help line. They name the agency only when it chose that (Member website settings).
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is

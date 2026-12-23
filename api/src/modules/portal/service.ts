@@ -74,6 +74,7 @@ export interface PortalSettings {
   response_time_text_es: string;
   /** The agency’s own words of welcome, on the member’s first page. */
   welcome_text?: string; welcome_text_es?: string;
+  name_before_sign_in?: boolean; help_line?: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
 }
@@ -425,7 +426,16 @@ const TODO_COLUMNS = `id, agency_id, member_id, kind, title, detail, question, d
 export const memberTodos = (agencyId: string, memberId: string) => query<TodoRow>(`select ${TODO_COLUMNS} from portal_todo where agency_id = $1 and member_id = $2 order by created_at desc`, [agencyId, memberId]);
 
 /** What a member or helper is shown of a to-do. Staff-only fields (who verified, task links) stay out. */
+/** What a to-do asks the person to confirm, so that the page can show it: nobody is asked to agree to what they cannot see. */
+const thingOf = (todo: TodoRow): 'address' | 'phone' | 'email' | 'privacy_notice' | null => {
+  const standard = (key: string) => STANDARD_TODOS.some((s) => s.key === key && s.kind === todo.kind && s.en.title === todo.title);
+  if (standard('privacy_notice')) return 'privacy_notice';
+  if (todo.kind !== 'confirm') return null;
+  return todo.fact ?? (standard('address') ? 'address' : standard('phone') ? 'phone' : null);
+};
+
 const presentTodo = (lang: 'en' | 'es') => (todo: TodoRow) => ({
+  shows: thingOf(todo),
   id: todo.id, source: 'todo' as const, kind: todo.kind, ...(lang === 'es' && todo.spanish ? todo.spanish : { title: todo.title, detail: todo.detail, question: todo.question }), not_translated: lang === 'es' && !todo.spanish, due_on: todo.due_on, status: todo.status,
   return_reason: todo.status === 'returned' ? todo.return_reason : null, only_you: todo.only_member,
   sent: todo.response ? { text: todo.response.text ?? null, choice: todo.response.choice ?? null, file_name: todo.response.file?.name ?? null, category: todo.response.category ?? null, at: todo.responded_at, by: todo.responded_as } : null,
@@ -832,7 +842,8 @@ export async function faceOf(slug: string | null) {
   const rows = await across('public', () => query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]));
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
-const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
+/** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
+const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null, quick_exit_url: portalSettings(agency).quick_exit_url }) };
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);

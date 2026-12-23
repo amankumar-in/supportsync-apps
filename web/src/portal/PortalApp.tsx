@@ -155,7 +155,7 @@ function SignedIn() {
     <Shell me={data}>
       <Routes>
         <Route index element={<HomePage me={data} />} />
-        <Route path="todo/:id" element={<TodoPage />} />
+        <Route path="todo/:id" element={<TodoPage me={data} />} />
         <Route path="sign-item/:id" element={<SignItemPage me={data} />} />
         <Route path="form/:id" element={<FormItemPage me={data} />} />
         <Route path="messages" element={<MessagesPage me={data} />} />
