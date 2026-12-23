@@ -66,6 +66,7 @@ export function permissionsFor(template: RoleTemplate): string[] {
     // Records only some people write are read-only for a role without that permission.
     if (object.writePermission && !template.special.includes(object.writePermission) && level !== 'none') level = 'view';
     for (const action of actionsFor[level]) out.add(`${object.key}.${action}`);
+    if (template.special.includes('data.import') && actionsFor[level].includes('create')) out.add(`${object.key}.import`);
   }
   if (template.key !== 'auditor') for (const permission of [...STAFF_SELF_SERVICE, ...OWN_TIME]) out.add(permission);
   return [...out];

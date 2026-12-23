@@ -1,6 +1,6 @@
 import { DataTable } from './DataTable';
 import {
-  AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, PlusOutlined, ReloadOutlined,
+  AppstoreOutlined, ColumnHeightOutlined, DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined, FilterOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined,
   SaveOutlined, SearchOutlined, SettingOutlined, TableOutlined, UploadOutlined, UsergroupAddOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ import { BoardView } from './BoardView';
 import { FieldInput, UserInput } from './FieldInput';
 import { FieldValue, recordPath } from './FieldValue';
 import { FilterBuilder, filterIsComplete } from './FilterBuilder';
-import { ImportWizard } from './ImportWizard';
+import { StartImport } from '../modules/imports/StartImport';
 import { RecordForm } from './RecordForm';
 
 const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
@@ -276,10 +276,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     onOk: async () => { await api(`/api/views/${activeView.id}`, { method: 'DELETE' }); setViewId('all'); await client.invalidateQueries({ queryKey: ['views', object] }); },
   });
 
-  const exportCsv = async () => {
+  const exportFile = async (format: 'csv' | 'xlsx') => {
     try {
       const selectedFilter: Filter[] = selected.length ? [] : completeFilters;
-      await download(`/api/o/${object}/export`, { q: q || undefined, filters: [...(fixedFilters ?? []), ...selectedFilter], match, sort, columns });
+      await download(`/api/o/${object}/export`, { q: q || undefined, filters: [...(fixedFilters ?? []), ...selectedFilter], match, sort, columns, format });
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
   };
 
@@ -313,8 +313,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         trigger={['click']}
         menu={{
           items: [
-            ...(can('data.export') ? [{ key: 'export', icon: <DownloadOutlined />, label: 'Export CSV', onClick: () => void exportCsv() }] : []),
-            ...(can('data.import') && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <UploadOutlined />, label: 'Import', onClick: () => setImportOpen(true) }] : []),
+            ...(can('data.export') ? [{ key: 'export', icon: <DownloadOutlined />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <DownloadOutlined />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
+            ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !embedded ? [{ key: 'import', icon: <UploadOutlined />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <HistoryOutlined />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(!isStandard && urlState ? [{ type: 'divider' as const }, { key: 'delview', icon: <DeleteOutlined />, danger: true, label: 'Delete view', onClick: deleteView }] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <ColumnHeightOutlined />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
           ],
@@ -390,7 +390,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
       {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}
       <BulkEdit def={def} open={bulkOpen} ids={selected} onClose={(changed) => { setBulkOpen(false); if (changed) { setSelected([]); invalidate(object); } }} />
-      <ImportWizard object={object} open={importOpen} onClose={() => { setImportOpen(false); invalidate(object); }} />
+      {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
       <Modal title={`Change owner of ${selected.length} ${selected.length === 1 ? def.label.toLowerCase() : def.plural.toLowerCase()}`} open={ownerOpen} onCancel={() => setOwnerOpen(false)} okText="Change owner" okButtonProps={{ disabled: !newOwner }} onOk={async () => { await runBulk('update', { owner_id: newOwner }); setOwnerOpen(false); setNewOwner(null); }} destroyOnHidden>
         <UserInput value={newOwner ?? undefined} onChange={(v) => setNewOwner(v as string | null)} />
       </Modal>

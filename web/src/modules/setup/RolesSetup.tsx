@@ -9,7 +9,7 @@ import { DataTable, useRowOpens } from '../../platform/DataTable';
 
 interface Role { id: string; key: string; name: string; description: string | null; permissions: string[]; record_access: 'own' | 'team' | 'all'; system: boolean; people: number }
 interface Catalog { actions: string[]; objects: Array<{ key: string; label: string; group: string }>; special: Array<{ key: string; group: string; label: string }>; recordAccess: Array<{ key: string; label: string; description: string }> }
-const ACTION_LABEL: Record<string, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete' };
+const ACTION_LABEL: Record<string, string> = { view: 'View', create: 'Create', edit: 'Edit', delete: 'Delete', import: 'Import' };
 
 export function RolesSetup() {
   const rowOpens = useRowOpens<Role>();
@@ -35,8 +35,8 @@ export function RolesSetup() {
     if (!d) return d;
     const permissions = new Set(d.permissions);
     for (const key of keys) {
-      if (on) { permissions.add(key); if (!key.endsWith('.view') && /\.(create|edit|delete)$/.test(key)) permissions.add(key.replace(/\.[a-z]+$/, '.view')); }
-      else { permissions.delete(key); if (key.endsWith('.view')) for (const a of ['create', 'edit', 'delete']) permissions.delete(key.replace(/\.view$/, `.${a}`)); }
+      if (on) { permissions.add(key); if (!key.endsWith('.view') && /\.(create|edit|delete|import)$/.test(key)) permissions.add(key.replace(/\.[a-z]+$/, '.view')); }
+      else { permissions.delete(key); if (key.endsWith('.view')) for (const a of ['create', 'edit', 'delete', 'import']) permissions.delete(key.replace(/\.view$/, `.${a}`)); }
     }
     return { ...d, permissions };
   });

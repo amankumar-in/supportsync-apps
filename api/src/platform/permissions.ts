@@ -57,7 +57,8 @@ export const specialPermissions = [
 
 export function permissionCatalog() {
   return {
-    actions: [...recordActions],
+    // Importing is allowed for each record type on its own. It works only together with "Import records from files".
+    actions: [...recordActions, 'import'],
     objects: allObjects().map((o) => ({ key: o.key, label: o.plural, group: o.group })),
     special: specialPermissions.map((p) => ({ ...p })),
     recordAccess: [
@@ -69,6 +70,6 @@ export function permissionCatalog() {
 }
 
 export const allPermissionKeys = () => [
-  ...allObjects().flatMap((o) => recordActions.map((a) => `${o.key}.${a}`)),
+  ...allObjects().flatMap((o) => [...recordActions, 'import'].map((a) => `${o.key}.${a}`)),
   ...specialPermissions.map((p) => p.key),
 ];
