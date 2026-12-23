@@ -545,7 +545,7 @@ export async function setupRoutes(app: FastifyInstance) {
     const body = z.object({
       method: z.enum(['in_person', 'phone', 'text', 'email', 'mail', 'video', 'street', 'collateral']), outcome: z.enum(['reached', 'reached_helper', 'left_message', 'no_answer', 'wrong_number', 'not_home', 'declined', 'booked', 'deceased']),
       attemptedAt: z.string().datetime({ offset: true }).nullable().optional(), minutes: z.number().int().min(0).max(600).nullable().optional(), contactUsed: z.string().max(200).nullable().optional(),
-      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentException: z.string().max(2000).nullable().optional(),
+      comment: z.string().max(4000).nullable().optional(), nextAttemptOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), placeOfService: z.string().max(4).nullable().optional(), source: z.enum(['quick_capture', 'activity']).optional(), agreed: z.enum(['yes', 'not_yet']).nullable().optional(), consentException: z.string().max(2000).nullable().optional(), declinedBy: z.enum(['member', 'representative']).nullable().optional(), declinedContactId: z.uuid().nullable().optional(), wantsOtherPrograms: z.boolean().nullable().optional(), correctsId: z.uuid().nullable().optional(),
     }).parse(request.body);
     reply.code(201);
     return logContact(ctx, z.string().uuid().parse(request.params.id), body);
@@ -555,7 +555,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const { proposeUnableToReach } = await import('../modules/casework/contact.js');
     reply.code(201);
-    return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), z.object({ note: z.string().max(2000) }).parse(request.body).note);
+    const body = z.object({ note: z.string().max(2000), early: z.string().max(2000).nullable().optional() }).parse(request.body);
+    return proposeUnableToReach(ctx, z.string().uuid().parse(request.params.id), body.note, body.early);
   });
 
   /** Authorization for ECM services on a member's case (flow phase 5). */

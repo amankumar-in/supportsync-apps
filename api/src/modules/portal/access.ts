@@ -137,6 +137,8 @@ export function mayDiscussCare(contact: ContactFacts & { relationship?: string |
   if (!contact.is_guardian && !contact.may_sign) return no('no signed release or legal authority is on file');
   if (!contact.authority_verified_on) return no('their legal authority has not been checked yet');
   if (member.adult && !contact.is_guardian && ['parent', 'foster_parent', 'other_relative', 'friend'].includes(contact.relationship ?? '')) return no('the member is an adult, so they need documented legal authority');
+  // A signing authority can be for money only. Care is told on it only where what it covers is known: a guardian, or the parent of a child.
+  if (!contact.is_guardian && !(!member.adult && ['parent', 'foster_parent'].includes(contact.relationship ?? ''))) return no('check what the document covers');
   const day = new Date(contact.authority_verified_on as string).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
   return { yes: true, basis: 'authority', why: `legal authority checked ${day}` };
 }

@@ -50,20 +50,21 @@ async function withSharing<T extends { id?: unknown }>(ctx: Ctx, memberId: strin
 }
 
 /** Proposes "unable to reach" to the supervisor, with the attempts as the evidence. Nothing closes until they decide. */
-export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string) {
+export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: string, early?: string | null) {
   if (!ctx.can('outreach_attempt.create')) throw forbidden('Your role cannot propose this.');
   await getRecord(ctx, 'member', memberId);
   const { episode } = await openCase(ctx.agency.id, memberId);
   const state = await unableToReach(ctx.agency.id, episode);
   if (!episode || !state.applies) throw badRequest('“Unable to reach” is proposed for a member in outreach.');
   if (state.review?.status === 'pending') throw badRequest('A proposal is already waiting for the supervisor.');
-  if (state.needs.length) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
+  // Before the minimum, only with the reason for proposing early; never for a member who agreed (MEMB-196).
+  if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, say why it cannot wait.`);
   if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
     `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
-    summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
+    summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}${state.needs.length ? ` Proposed before the minimum (${state.needs.join('; ')}): ${early!.trim()}` : ''}`.slice(0, 480),
     checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
   });
   return { reviewId: review.id };
@@ -77,7 +78,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   const helpers = ctx.can('member_contact.view') ? await query<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>(
     `select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
   const attempts = ctx.can('outreach_attempt.view') ? await query<{ id: string; attempted_at: Date; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>(
-    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception from o_outreach_attempt
+    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception, corrects_id from o_outreach_attempt
       where agency_id = $1 and member_id = $2 and deleted_at is null order by attempted_at desc limit 25`, [ctx.agency.id, memberId]) : [];
   const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
   const cautions: string[] = [];
@@ -107,6 +108,12 @@ export interface ContactInput {
   consentException?: string | null;
   /** When the member was reached before enrollment: did they agree to take part? */
   agreed?: 'yes' | 'not_yet' | null;
+  /** For a decline: who decided, and whether they want to hear about other programs. */
+  declinedBy?: 'member' | 'representative' | null;
+  declinedContactId?: string | null;
+  wantsOtherPrograms?: boolean | null;
+  /** The attempt this one corrects. The original stays on record beside it. */
+  correctsId?: string | null;
 }
 
 /** Logs one attempt to reach a member on their open case. Returns the attempt and what should happen next. */
@@ -126,7 +133,8 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? null,
     consent_exception: gap ? input.consentException!.trim() : null,
-    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null,
+    place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null, corrects_id: input.correctsId ?? null,
+    declined_by: input.declinedBy ?? (input.outcome === 'declined' ? 'member' : null), declined_contact_id: input.declinedContactId ?? null, wants_other_programs: input.wantsOtherPrograms ?? null,
   }, { system: true });
   const stage = String(episode?.stage ?? '');
   const reached = REACHED.includes(input.outcome);

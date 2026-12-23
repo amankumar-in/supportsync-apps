@@ -517,12 +517,29 @@ defineObject({
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
     area('consent_exception', 'Why it was made without consent'),
+    pick('staff_classification', 'Staff type on that day', 'staff_classification', { readOnly: true }),
+    pick('declined_by', 'Who decided', 'declined_by', { visibleWhen: { field: 'outcome', in: ['declined'] } }), ref('declined_contact_id', 'Representative', 'member_contact', { visibleWhen: { field: 'declined_by', in: ['representative'] }, requiredWhen: [{ field: 'declined_by', in: ['representative'] }] }),
+    bool('wants_other_programs', 'Wants to hear about other programs', { visibleWhen: { field: 'outcome', in: ['declined'] } }),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      // What was tried stays as it was logged. A mistake is corrected with a new entry that names it, and both stay in view (MEMB-186).
+      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
+        throw badRequest('A logged attempt is not changed. Use Correct on it in Log contact, which keeps both.');
+      }
+      if (!existing) {
+        // The staff type of that day is kept: a later change of role does not alter past attempts (MEMB-181).
+        const [s] = next.staff_id ? await ctx.query<{ staff_classification: string | null }>('select staff_classification from staff_account where agency_id = $1 and user_id = $2', [ctx.agencyId, next.staff_id]) : [];
+        next.staff_classification = s?.staff_classification ?? null;
+        if (next.outcome !== 'declined') { next.declined_by = null; next.declined_contact_id = null; next.wants_other_programs = null; }
+        else if (next.declined_by === 'representative') {
+          const [r] = next.declined_contact_id ? await ctx.query('select 1 from o_member_contact where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null and authority_verified_on is not null and coalesce(revoked_on > $4::date, true) and coalesce(valid_until >= $4::date, true) and (is_guardian or may_sign)', [ctx.agencyId, next.declined_contact_id, next.member_id, await todayAt(ctx.query, ctx.agencyId)]) : [];
+          if (!r) throw fieldError('declined_contact_id', 'Choose somebody whose legal authority for the member has been checked and is in force.');
+        }
+      }
       // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).
       if (!existing && next.method !== 'mass') {
         const [m] = await ctx.query<Record<string, unknown>>('select id, ok_text, ok_email, ok_voicemail, unsafe_to_text, email, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
