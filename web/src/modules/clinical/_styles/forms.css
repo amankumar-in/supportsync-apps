@@ -85,6 +85,7 @@
 .cl-wrap-popup { max-width: calc(100vw - var(--ss-32)); }
 .cl-wrap-popup .ant-select-item-option-content { white-space: normal; }
 .cl-ff-mark-carried { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
+.cl-ff-mark-choose { display: inline-flex; gap: var(--ss-8); }
 .cl-age { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
 .cl-ff-pdf { display: flex; flex-direction: column; gap: var(--ss-8); }
 .cl-ff-pdf .ss-pdf-pages { max-height: 70vh; overflow: auto; }

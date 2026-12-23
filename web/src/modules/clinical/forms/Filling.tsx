@@ -2,7 +2,7 @@
 // connection, a check of their answers before sending, and what happens next. Used by the private link, the member website and a handed-over device.
 // Precedents: Typeform (one question at a time), Jotform (review before sending), Phreesia (intake before a visit).
 import { Button, Progress, Skeleton } from 'antd';
-import { useCallback, type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, type ComponentProps, type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Notice } from '../../../ui/Page';
@@ -10,14 +10,14 @@ import { FormRenderer, focusFormField, useFormEvaluation, type FileValue } from 
 import { allFields, isInput, tr, type Answers, type FormDefinition, type Lang } from '../forms-eval';
 import '../../../styles/clinical.css';
 
-export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; /** Answers carried from their last form, still unconfirmed. */ carried?: Answers; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
+export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; /** Answers carried from their last form or their record, still unconfirmed. */ carried?: Answers; /** Those they already said are still right. */ confirmed?: string[]; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
 export interface FormTheme { accent: string; background: string; logo?: string | null }
 export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
 export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
 
 const WORDS = {
-  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will go over them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of', carried: 'From your last form. Is it still right?', right: 'Still right' },
-  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de', carried: 'De su formulario anterior. ¿Sigue correcto?', right: 'Sigue correcto' },
+  en: { saved: 'Saved', saving: 'Saving…', offline: 'No connection. Your answers are kept on this device and sent when it’s back.', review: 'Check my answers', send: 'Send my answers', next: 'Next', back: 'Back', edit: 'Change', done: 'Thank you', doneSub: 'Your answers were sent. Your care team will go over them with you.', sign: 'Sign now', print: 'Print or save a copy', fix: 'Fix these before sending', expires: 'You can come back to this link until', checkTitle: 'Check your answers', step: 'of', carried: 'Is this still right?', yes: 'Yes', confirmed: 'Confirmed' },
+  es: { saved: 'Guardado', saving: 'Guardando…', offline: 'Sin conexión. Sus respuestas se guardan en este dispositivo y se envían cuando vuelva.', review: 'Revisar mis respuestas', send: 'Enviar mis respuestas', next: 'Siguiente', back: 'Atrás', edit: 'Cambiar', done: 'Gracias', doneSub: 'Sus respuestas fueron enviadas. Su equipo de atención las revisará con usted.', sign: 'Firmar ahora', print: 'Imprimir o guardar una copia', fix: 'Corrija esto antes de enviar', expires: 'Puede volver a este enlace hasta el', checkTitle: 'Revise sus respuestas', step: 'de', carried: '¿Sigue siendo correcto?', yes: 'Sí', confirmed: 'Confirmado' },
 };
 
 /** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
@@ -37,6 +37,8 @@ export interface FillingProps {
   upload?: (field: string, file: File) => Promise<FileValue>;
   assets?: ComponentProps<typeof FormRenderer>['assets'];
   onSent?: (sent: Sent) => void;
+  /** What comes after this one, offered once it is sent. */
+  after?: (sent: Sent) => ReactNode;
   /** Where "Sign now" leads. */
   onSign?: (url: string) => void;
 }
@@ -44,7 +46,7 @@ export interface FillingProps {
 /** An answer from the server that says no. A lost connection, or a server that is starting again, is not one: the answers are kept and sent later. */
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, shared, lang, save, upload, assets, onSent, onSign }: FillingProps) {
+export function Filling({ view, storageKey, shared, lang, save, upload, assets, onSent, onSign, after }: FillingProps) {
   const def = view.definition; const t = WORDS[lang];
   const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
@@ -63,10 +65,25 @@ export function Filling({ view, storageKey, shared, lang, save, upload, assets, 
     return pages.flatMap((p) => p.sections.flatMap((s) => s.fields.filter((f) => evaluation?.visible[f.key] !== false && !f.hidden && f.type !== 'hidden').map((f) => ({ key: f.key, def: { ...def, pages: [{ ...p, sections: [{ ...s, fields: [f] }] }] } }))));
   }, [def, evaluation, oneByOne]);
   const step = steps[Math.min(at, Math.max(steps.length - 1, 0))];
+  // Gone on with, here or on another device: it opens where the person had got to, not at the start. Their own answers say how far that is;
+  // one filled in for them from last time or from their record does not.
+  const placed = useRef(false);
+  useEffect(() => {
+    if (placed.current || !evaluation || steps.length < 2) return;
+    placed.current = true;
+    const own = new Set(Object.keys({ ...view.answers, ...read(storageKey) }).filter((k) => !(k in (view.carried ?? {}))));
+    const has = steps.map((s) => (s.def ? own.has(s.key) : def.pages.find((p) => p.key === s.key)?.sections.some((x) => x.fields.some((f) => own.has(f.key)))));
+    const last = has.lastIndexOf(true);
+    if (last >= 0) setAt(Math.min(steps.length - 1, oneByOne ? last + 1 : last));
+  }, [evaluation, steps, view, storageKey, def, oneByOne]);
   const [confirmed, setConfirmed] = useState<string[]>([]);
   const confirmedNow = useRef(confirmed);
-  const marks = Object.fromEntries(Object.entries(view.carried ?? {}).filter(([k, v]) => !confirmed.includes(k) && JSON.stringify(answers[k] ?? null) === JSON.stringify(v))
-    .map(([k]) => [k, <span key={k} className="cl-ff-mark-carried">{t.carried}<Button size="small" className="cl-no-print" onClick={() => setConfirmed((list) => [...list, k])}>{t.right}</Button></span>]));
+  // "Is this still right?": Yes notes it, Change goes to the answer. Said once, on any device.
+  const marks: Record<string, ReactNode> = {
+    ...Object.fromEntries([...(view.confirmed ?? []), ...confirmed].map((k) => [k, <span key={k} className="cl-ff-mark-carried"><Icon name="check" />{t.confirmed}</span>])),
+    ...Object.fromEntries(Object.entries(view.carried ?? {}).filter(([k, v]) => !confirmed.includes(k) && JSON.stringify(answers[k] ?? null) === JSON.stringify(v))
+      .map(([k]) => [k, <span key={k} className="cl-ff-mark-carried">{t.carried}<span className="cl-no-print cl-ff-mark-choose"><Button onClick={() => setConfirmed((list) => [...list, k])}>{t.yes}</Button><Button onClick={() => focusFormField('fill', k)}>{t.edit}</Button></span></span>])),
+  };
   const latest = useRef(answers); useEffect(() => { latest.current = answers; }, [answers]);
   const timer = useRef<number | undefined>(undefined);
   const unsaved = useRef(false);
@@ -114,6 +131,7 @@ export function Filling({ view, storageKey, shared, lang, save, upload, assets, 
       <Nothing title={t.done} action={<div className="cl-fill-nav is-center">
         {!shared && <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>}
         {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
+        {after?.(sent)}
       </div>}>{sent.closing ?? t.doneSub}</Nothing>
       {!shared && <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" assets={assets} /></div>}
     </div>

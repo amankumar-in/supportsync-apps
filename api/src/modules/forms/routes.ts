@@ -6,17 +6,19 @@ import { fileFor, staffFile } from './embedded.js';
 import { lookupRoutes } from './lookup.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember } from '../../lib/context.js';
-import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, HttpError, ifRefused, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
-import { getForm, byToken, formFor, openVersion, saveFor, type FillRow } from '../clinical/forms.js';
+import { getForm, byToken, formFor, openVersion, ownFacts, saveFor, type FillRow } from '../clinical/forms.js';
 import type { Answers, FormDefinition } from '../clinical/forms-eval.js';
 import { lockHandedOver } from '../documents/handover.js';
 import { discard, receive } from '../documents/storage.js';
 import { allowed, episodeRules, requireView, type View } from '../portal/service.js';
+import { openRequest } from '../portal/wired.js';
 import { gate, linkRow, proveIdentity, splitToken } from './access.js';
 import { signNow } from './after.js';
 import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
@@ -103,6 +105,20 @@ async function memberRow(view: View, id: string): Promise<{ row: FillRow; def: F
   if (!view.self && (row.sensitive || !(await episodeRules(view)).see('todos', row.episode_id))) throw notFound('Form');
   if (row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
   return { row, def: await openVersion(row) };
+}
+/** Where a form stands in the packet it came in: which of them this is and which comes next. Counted over the forms this viewer may open, and no name:
+ *  a packet is named by staff for staff. Nothing when there is only one. */
+async function packetPlace(view: View, responseId: string): Promise<{ at: number; of: number; done: number; next: string | null } | null> {
+  const [a] = await query<{ items: AssignmentItem[] }>(`select items from o_form_assignment where agency_id = $1 and member_id = $2 and status <> 'cancelled' and deleted_at is null and items @> $3::jsonb order by created_at desc limit 1`, [view.agency.id, view.member.id, JSON.stringify([{ response_id: responseId }])]);
+  if (!a) return null;
+  const rules = view.self ? null : await episodeRules(view);
+  const rows = await query<{ id: string; episode_id: string | null; sensitive: boolean }>(`select id, episode_id, sensitive from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and fill_source = 'member' and id = any($3::uuid[])`, [view.agency.id, view.member.id, a.items.flatMap((i) => (i.response_id ? [i.response_id] : []))]);
+  const open = new Set(rows.filter((r) => !rules || (!r.sensitive && rules.see('todos', r.episode_id))).map((r) => r.id));
+  const mine = (await itemStates(view.agency.id, view.member.id, a.items.filter((i) => i.response_id && open.has(i.response_id)), dayIn(view.agency.timezone, now())));
+  if (mine.length < 2) return null;
+  const at = mine.findIndex((i) => i.response_id === responseId);
+  const waiting = [...mine.slice(at + 1), ...mine.slice(0, at)].find((i) => i.state === 'open' || i.state === 'started');
+  return { at: at + 1, of: mine.length, done: mine.filter((i) => i.state === 'done' || i.state === 'waiting_signature').length, next: waiting?.response_id ?? null };
 }
 const oneFile = async <T>(request: FastifyRequest, work: (name: string, received: Awaited<ReturnType<typeof receive>>) => Promise<T>): Promise<T> => {
   if (!request.isMultipart()) throw badRequest('Choose a file to send.');
@@ -214,13 +230,18 @@ export async function formsRoutes(app: FastifyInstance) {
     const { row, def } = await memberRow(view, idParam(r));
     const settings = await settingsNow(view.agency.id);
     // Answers carried from the member's last copy are theirs: a helper who may see to-dos does not read them.
-    return { ...formFor(row, def, view.self), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
+    // Their own facts from the record, to confirm: to the member alone, never to a helper, whatever the helper may see.
+    const facts = view.self ? await ownFacts(row, def) : {};
+    return { ...formFor(row, def, view.self, facts), packet: await packetPlace(view, row.id), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
   });
   app.post('/api/portal/forms/:id', async (r) => {
     const view = await requireView(r); memberMay(view, true);
     const body = fillInput.parse(r.body);
     const { row, def } = await memberRow(view, idParam(r));
-    return saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: view.self, confirmed: body.confirmed, helper: view.self ? null : view.actorName });
+    const { request, ...sent } = await saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: view.self, confirmed: body.confirmed, helper: view.self ? null : view.actorName, facts: view.self ? await ownFacts(row, def) : {} }) as { request?: string | null; sign?: string | null };
+    // The member signs from here, on their own sign-in, by the same step as from their to-dos. A helper is never given the member's page.
+    if (view.self && request) sent.sign = await openRequest(view, request).then((o) => o.path).catch(ifRefused(null));
+    return sent;
   });
   app.get('/api/portal/forms/:id/pdf/:field', async (r, reply) => { const view = await requireView(r); memberMay(view, false); const { def } = await memberRow(view, idParam(r)); return inline(reply, await fileFor(view.agency.id, def, fieldOf(r))); });
   app.post('/api/portal/forms/:id/files/:field', async (r) => {

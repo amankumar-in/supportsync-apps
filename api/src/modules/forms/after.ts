@@ -53,8 +53,9 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
   const may = (await suggestSigners(ctx, String(response.member_id))).signers.filter((s) => !s.blocked);
   const signers = wanted.map((kind) => may.find((s) => s.kind === kind)).filter(Boolean) as unknown as SignerInput[];
   const made = signers.length !== wanted.length ? null : await createRequest(ctx, {
-    title: String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
-    text: { title: String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
+    // The signer reads this among their to-dos, in the language of the page they sign.
+    title: (response.language === 'es' && tr(def.title, 'es')) || String(response.form_name), memberId: String(response.member_id), episodeId: (response.episode_id as string | null) ?? null, object: 'form_response', recordId: response.id, signers, payload: { kind: 'form_response' },
+    text: { title: (response.language === 'es' && tr(def.title, 'es')) || String(response.form_name), body: signingText(def, response, evaluation), footer: `${response.number}, version ${response.version}`, category: 'consent', language: response.language === 'es' ? 'es' : 'en' },
   }).catch((e) => ifRefused(null)(e));
   if (made) await placeInitials(ctx, made.id, response, def, evaluation);
   // The page to be signed holds every answer. One marked restricted makes the file restricted, and the signed copy takes that from it.
@@ -86,7 +87,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
 }
 
 /** The same, for a form the member sent in: done in the name of the person who started it, and the signing page is handed back to the member. */
-export async function afterMember(agencyId: string, responseId: string, def: FormDefinition, evaluation: FormEvaluation, /** False when a helper sent it: the member's signing page is for the member. */ maySign = true): Promise<{ sign: string | null }> {
+export async function afterMember(agencyId: string, responseId: string, def: FormDefinition, evaluation: FormEvaluation, /** On the member website the signer signs on their own sign-in; a link has only the signing page itself to give. */ website = false): Promise<{ sign: string | null; request: string | null }> {
   const system = await systemCtx(agencyId);
   const response = await getRecord(system, 'form_response', responseId, { system: true });
   // In the name of the person who started the form, so that a signature request has someone who asked for it.
@@ -97,8 +98,11 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   await receipt(ctx, saved).catch(logFailure('The receipt for a member’s form was not sent'));
-  if (!maySign || !saved.signature_request_id) return { sign: null };
-  return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
+  if (!saved.signature_request_id) return { sign: null, request: null };
+  const request = String(saved.signature_request_id);
+  // Sent either way, so that it is among the signer's to-dos even when it was a helper who sent the form in.
+  if (website) { await sendForSigning(ctx, request).catch(logFailure('A form could not be sent for signature')); return { sign: null, request }; }
+  return { sign: await signNow(ctx, request, 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)), request };
 }
 
 /** "We received your form": no answer, no score and not the form's name, which alone can say something about health. */
@@ -113,11 +117,15 @@ async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
   });
 }
 
+/** A request still in draft goes out. A member who takes paper still gets it, to be printed and recorded; nothing opens on a screen. */
+async function sendForSigning(ctx: Ctx, requestId: string): Promise<void> {
+  const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
+  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
+}
+
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
-  const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
-  // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
-  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
+  await sendForSigning(ctx, requestId);
   // The person asked for, while they still have to sign; after that, whoever is next. A second signer is reached by the same button.
   const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and status <> 'signed' order by (kind = $3) desc, position limit 1`, [ctx.agency.id, requestId, kind]);
   if (!signer) throw badRequest('Everyone has signed this form.');

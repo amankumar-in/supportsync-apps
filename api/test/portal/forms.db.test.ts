@@ -82,7 +82,10 @@ describe.skipIf(!url)('forms on the member website', () => {
     const sent = await call(helper, 'POST', `/api/portal/forms/${theirs}`, { answers: {}, submit: true });
     expect(sent.s, JSON.stringify(sent.b)).toBe(200); expect(sent.b.sign).toBeNull();
     const own = await asked(form, { episodeId: openCase });
-    expect((await call(member, 'POST', `/api/portal/forms/${own}`, { answers: {}, submit: true })).b.sign).toMatch(/\/sign\//);
+    expect((await call(member, 'POST', `/api/portal/forms/${own}`, { answers: {}, submit: true })).b.sign).toMatch(/^\/my\/sign\//);
+    // What the helper sent in went out too, and waits among the member's own things to sign.
+    const [sig] = await db.query<{ status: string }>(`select status from o_signature_request where id::text = (select signature_request_id::text from o_form_response where id::text = $1)`, [theirs]);
+    expect(sig!.status).toBe('sent');
   });
 
   it('locks a handed-over staff sign-in until its password, and ends the turn for good', async () => {
@@ -110,5 +113,65 @@ describe.skipIf(!url)('forms on the member website', () => {
     await call({}, 'POST', `/api/public/forms/${token}/end`, {});
     expect((await call(staff, 'GET', `/api/public/forms/${token}`)).s).toBe(200);
     expect((await call(staff, 'GET', '/api/meta')).s).toBe(200);
+  });
+
+  it('shows the member their own facts to confirm, notes when they did, and never to a helper or for a restricted question', async () => {
+    const form = await published([
+      { key: 'phone', type: 'phone', label: 'Phone' }, { key: 'email', type: 'email', label: 'Email' }, { key: 'private', type: 'short_text', label: 'Private', sensitive: true }, { key: 'cin', type: 'short_text', label: 'Number' }, { key: 'story', type: 'short_text', label: 'Story' },
+    ], { prefill: [{ field: 'phone', source: 'member.phone' }, { field: 'email', source: 'member.email' }, { field: 'private', source: 'member.first_name' }, { field: 'cin', source: 'member.cin' }] });
+    const id = await asked(form, { episodeId: openCase });
+    const [before] = await db.query<{ phone: string; email: string }>(`select phone, email from o_member where id = $1`, [memberId]);
+    const own = (await call(member, 'GET', `/api/portal/forms/${id}`)).b;
+    expect(own.answers).toEqual({ phone: '(805) 555-0160', email: before!.email });
+    expect(Object.keys(own.carried).sort()).toEqual(['email', 'phone']);
+    const theirs = (await call(helper, 'GET', `/api/portal/forms/${id}`)).b;
+    expect([theirs.answers, theirs.carried]).toEqual([{}, {}]);
+    expect(JSON.stringify(theirs)).not.toContain(before!.email);
+    // "Yes" to the phone, a change to the email: saved, and seen the same way on the next device.
+    const answers = { phone: '(805) 555-0160', email: 'new@example.test' };
+    expect((await call(member, 'POST', `/api/portal/forms/${id}`, { answers, submit: false, confirmed: ['phone', 'email', 'private'] })).s).toBe(200);
+    const again = (await call(member, 'GET', `/api/portal/forms/${id}`)).b;
+    expect([again.confirmed, Object.keys(again.carried), again.answers]).toEqual([['phone'], [], answers]);
+    const at = async () => (await db.query<{ carried: { confirmed: Record<string, string> } }>(`select carried from o_form_response where id = $1`, [id]))[0]!.carried.confirmed;
+    const first = await at();
+    expect(Object.keys(first)).toEqual(['phone']); expect(Date.parse(first.phone!)).toBeGreaterThan(0);
+    expect((await call(member, 'POST', `/api/portal/forms/${id}`, { answers, submit: true, confirmed: [] })).s).toBe(200);
+    expect(await at()).toEqual(first);
+    // The record is not changed by what a member sends: that stays with staff and the write-back rules.
+    expect((await db.query(`select phone, email from o_member where id = $1`, [memberId]))[0]).toEqual(before);
+  });
+
+  it('says where a form stands among those sent together, counting only what the viewer may open', async () => {
+    const [a, b] = [await published(plain), await published(plain)];
+    const packet = await call(staff, 'POST', '/api/actions/save_form_packet', { name: 'ZZTEST staff-only name', items: [{ kind: 'form', form_id: a }, { kind: 'form', form_id: b }] }); expect(packet.s, JSON.stringify(packet.b)).toBe(200);
+    const made = await call(staff, 'POST', '/api/actions/assign_forms', { member_id: memberId, packet_id: (packet.b.result ?? packet.b.record ?? packet.b).id, send: 'portal', episode_id: openCase }); expect(made.s, JSON.stringify(made.b)).toBe(200);
+    const [first, second] = ((made.b.result ?? made.b).assignment.items as Array<{ response_id: string }>).map((i) => i.response_id);
+    const seen = (await call(member, 'GET', `/api/portal/forms/${first}`)).b;
+    expect(seen.packet).toEqual({ at: 1, of: 2, done: 0, next: second });
+    expect(JSON.stringify(seen)).not.toContain('staff-only name');
+    expect((await call(member, 'POST', `/api/portal/forms/${first}`, { answers: {}, submit: true })).s).toBe(200);
+    expect((await call(member, 'GET', `/api/portal/forms/${second}`)).b.packet).toEqual({ at: 2, of: 2, done: 1, next: null });
+    // One of the two moves to a case the helper may not see: nothing counts it for them.
+    await db.query(`update o_form_response set episode_id = $2 where id = $1`, [first, otherCase]);
+    expect((await call(helper, 'GET', `/api/portal/forms/${second}`)).b.packet).toBeNull();
+  });
+
+  it('asks a repeated measure again on its day, takes it as member-reported and gives the member no score', async () => {
+    const form = await published([{ key: 'mood', type: 'single_choice', label: 'Mood', options: [{ value: 'a', label: 'Good', score: 0 }, { value: 'b', label: 'Low', score: 7 }] }], { scoring: [{ key: 'total', label: 'ZZTEST total', method: 'sum', items: ['mood'] }] });
+    const packet = await call(staff, 'POST', '/api/actions/save_form_packet', { name: 'ZZTEST every month', items: [{ kind: 'form', form_id: form }], triggers: { every_days: 30 } }); expect(packet.s, JSON.stringify(packet.b)).toBe(200);
+    const clock = await import('../../src/lib/clock.js'); const { runFormJobs } = await import('../../src/modules/forms/assign.js');
+    const waiting = async () => ((await call(member, 'GET', '/api/portal/home')).b.forms as Array<{ id: string; title: string }>).filter((f) => f.id && !done.has(f.id));
+    const done = new Set<string>(((await call(member, 'GET', '/api/portal/home')).b.forms as Array<{ id: string }>).map((f) => f.id));
+    await runFormJobs(agencyId);
+    const [today] = await waiting(); expect(today).toBeTruthy();
+    const sent = await call(member, 'POST', `/api/portal/forms/${today!.id}`, { answers: { mood: 'b' }, submit: true }); expect(sent.s, JSON.stringify(sent.b)).toBe(200);
+    expect(JSON.stringify(sent.b)).not.toMatch(/score|ZZTEST total|:7/);
+    const [row] = await db.query<{ status: string; fill_source: string; verified: boolean; total_score: string }>(`select status, fill_source, verified, total_score from o_form_response where id = $1`, [today!.id]);
+    expect(row).toMatchObject({ status: 'completed', fill_source: 'member', verified: false }); expect(Number(row!.total_score)).toBe(7);
+    // Not again the same day; again when its day comes round.
+    done.add(today!.id); await runFormJobs(agencyId); expect(await waiting()).toHaveLength(0);
+    clock.setClockOffset(31 * 86_400_000);
+    try { await runFormJobs(agencyId); expect((await db.query(`select 1 from o_form_assignment where agency_id = $1 and packet_id = $2`, [agencyId, (packet.b.result ?? packet.b.record ?? packet.b).id])).length).toBeGreaterThanOrEqual(2); }
+    finally { clock.setClockOffset(0); }
   });
 });
