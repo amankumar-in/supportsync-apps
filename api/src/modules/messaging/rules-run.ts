@@ -5,6 +5,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { logFailure } from '../../lib/errors.js';
+import { openTags } from '../../db/scope.js';
 import { officeOf } from './after-hours.js';
 import { closedSpan } from './hours.js';
 import type { Person } from './people.js';
@@ -23,7 +24,8 @@ export async function officeOpenAt(agencyId: string, queueId: string | null): Pr
 export async function applyRule(agencyId: string, thread: ThreadRow, rule: AssignRule, facts: { channel: string; person: Person | null }, key: string): Promise<void> {
   const then = rule.then;
   if (then.priority || then.tags?.length) await query(`update o_conversation set priority = coalesce($2, priority), tags = (select array(select distinct unnest(coalesce(tags, '{}') || $3::text[]))) where id = $1`, [thread.id, then.priority ?? null, then.tags ?? []]);
-  if (then.replyTemplateId && facts.person && (facts.channel === 'sms' || facts.channel === 'email')) {
+  const private_ = thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length;
+  if (then.replyTemplateId && !private_ && facts.person && (facts.channel === 'sms' || facts.channel === 'email')) {
     const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: facts.person.object, id: facts.person.id } }, channel: facts.channel, use: 'rule_reply', templateId: then.replyTemplateId, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:${rule.id}:${key}` });
     if (!answer.sent) await addEvent(agencyId, thread.id, `The rule “${rule.name}” did not reply. ${answer.reasons.join(' ')}`, null);
     else if (!answer.again) await addEvent(agencyId, thread.id, `The rule “${rule.name}” sent its reply.`, null);
@@ -64,7 +66,9 @@ export async function unansweredRules(agencyId: string): Promise<void> {
 }
 
 /** An urgent message with no answer by the end of that day: one task to call (COMM-144). */
-export async function urgentFollowUps(): Promise<void> {
+// Tagged conversations too: a check never stays silent because something was hidden, and the task says nothing about what.
+export const urgentFollowUps = (): Promise<void> => openTags('messages', followUps);
+async function followUps(): Promise<void> {
   const rows = await query<{ agency_id: string; id: string; thread_id: string; author_user_id: string }>(
     `select m.agency_id, m.id, m.thread_id, m.author_user_id from msg_message m join agency a on a.id = m.agency_id join o_conversation t on t.id = m.thread_id
       where m.urgent_reason is not null and m.direction = 'out' and m.status in ('sent','delivered') and m.author_user_id is not null and m.created_at > $1::timestamptz - interval '7 days'

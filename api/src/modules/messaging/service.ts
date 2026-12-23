@@ -775,6 +775,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   if (secure && ((input.cc?.length ?? 0) > 0 || (input.bcc?.length ?? 0) > 0)) throw badRequest('A secure email goes to one person. Take the copies out.');
   // The files of a secure email are read on our page, so they are checked like any file, not like files that travel by email.
   if (secure && !body) throw badRequest('The email is empty.');
+  // A sensitive or tagged conversation stays on the member website: its words are not put behind a link and a password.
+  if (secure && (thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length)) throw badRequest('This conversation is sensitive. Send a secure message instead.');
   if (secure) purpose = 'secure_prompt';
   const files = await filesFor(ctx, threadId, secure ? { ...input, channel: 'secure' } : input, person, aboutMember(thread, person), secure ? 'operational' : purpose);
 
@@ -1279,7 +1281,8 @@ async function received(agencyId: string, input: Inbound): Promise<InboundResult
 
 /** The away user's own words, by email, once to each conversation in each time away. Every sending rule applies; an automatic message is never answered. */
 async function awayReply(agencyId: string, thread: ThreadRow, channel: string, person: Person | null): Promise<void> {
-  if (channel !== 'email' || !person || !thread.assignee_id) return;
+  // Nothing answers by itself in a sensitive or tagged conversation: a person decides what may be said there.
+  if (channel !== 'email' || !person || !thread.assignee_id || thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length) return;
   const ooo = (await userSetting(agencyId, thread.assignee_id)).out_of_office; const words = ooo.autoReply?.trim(); if (!words) return;
   const { sendToPerson } = await import('./send.js');
   const answer = await sendToPerson({ agencyId, userId: null, to: { person: { object: person.object, id: person.id } }, channel: 'email', use: 'away_reply', words, subject: { en: 'Automatic reply', es: 'Respuesta automática' }, about: { object: 'conversation', id: thread.id }, key: `${thread.id}:away:${ooo.from ?? ''}:${ooo.until ?? ''}`,

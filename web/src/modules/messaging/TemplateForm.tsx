@@ -20,7 +20,9 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
   const root = start.variantOf ?? null; const variant = Boolean(root || start.record?.variant_of_id);
   const initial = useMemo(() => start.record ?? (root ? { channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, used_for: root.used_for, subject: root.subject, body: root.body } : { language: 'english', scope: 'team', body: '', ...start.values }), [start, root]);
   const v = { ...initial, ...(Form.useWatch([], form) ?? {}) } as Partial<TemplateRow>; const channel = v.channel ?? 'sms'; const toDo = channel === 'todo'; const label = toDo ? BODY_LABEL[v.todo_kind ?? ''] ?? 'Details' : 'Message';
-  const groups = useMemo(() => fieldGroups(fields, { appointment: Boolean(v.used_for?.startsWith('appointment_')) }), [fields, v.used_for]); const size = smsCount(v.body ?? '');
+  // A secure notice or a sensitive matter takes only the agency's name, the link and the writer's or reader's first name (COMM-257, 259).
+  const narrow = v.purpose === 'secure_prompt' || v.purpose === 'sensitive';
+  const groups = useMemo(() => fieldGroups(narrow ? fields.filter((f) => /^(agency\.name|link\.|me\.|(person|member)\.(first_name|preferred_name))/.test(f.key)) : fields, { appointment: Boolean(v.used_for?.startsWith('appointment_')) }), [fields, v.used_for, narrow]); const size = smsCount(v.body ?? '');
   const close = () => { if (dirty) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const submit = async (values: Record<string, unknown>) => {
     setProblem(null); const { _purpose, ...rest } = values as Record<string, unknown> & { _purpose?: unknown }; void _purpose;

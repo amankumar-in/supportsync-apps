@@ -99,8 +99,8 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       const body = String(next.body ?? existing?.body ?? '');
       if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
-      if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(member|record)\.(?!first_name|preferred_name)/.test(body)) {
-        throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency name and the link.');
+      if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(?!agency\.|link\.|me\.|(?:member|person)\.(?:first_name|preferred_name))/.test(body)) {
+        throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency’s name and the link.');
       }
       if ((next.channel ?? existing?.channel) === 'todo') {
         const title = String(next.subject ?? existing?.subject ?? '').trim();
