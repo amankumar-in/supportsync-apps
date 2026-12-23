@@ -4,7 +4,7 @@
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Grid, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -14,6 +14,7 @@ import { formatDate, formatDateTime, formatPhone, formatTime, agencyDay } from '
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { DATE_FORMATS } from '../../lib/dates-input';
+import { Fold } from '../../ui/Page';
 import '../../styles/members.css';
 
 export interface ContactContext {
@@ -40,6 +41,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const q = useQuery({ queryKey: ['member-contact', memberId], queryFn: () => api<ContactContext>(`/api/members/${memberId}/contact`) });
   const [form] = Form.useForm<Values>();
   const [busy, setBusy] = useState(false);
+  const phone = !Grid.useBreakpoint().md;
   const [problem, setProblem] = useState<string | null>(null);
   const [logged, setLogged] = useState(false);
   const [proposing, setProposing] = useState(false);
@@ -120,9 +122,12 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
       footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="Contact details could not be loaded." description={(q.error as Error | null)?.message} /> : (
         <div className="cs-contact">
-          <section className="cs-contact-how" aria-label="Contact details">
+          {(() => {
+            const alerts = <>
             {d.notes.map((n) => <Alert key={n} type="warning" showIcon title={n} />)}
             {d.cautions.map((c) => <Alert key={c} type="error" showIcon title={c} />)}
+            </>;
+            const rest = <>
             <Typography.Title level={5}>Contact details</Typography.Title>
             <dl className="cs-contact-facts">
               <dt>Main phone</dt><dd>{d.member.phone ? formatPhone(d.member.phone) : 'None'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</dd>
@@ -173,7 +178,11 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   )}
               </div>
             )}
-          </section>
+            </>;
+            return phone
+              ? <section className="cs-contact-how" aria-label="Contact details">{alerts}<p className="cs-contact-number">{d.member.phone ? <a href={`tel:${d.member.phone}`}>{formatPhone(d.member.phone)}</a> : 'No phone'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</p><Fold title="Details, family and earlier attempts">{rest}</Fold></section>
+              : <section className="cs-contact-how" aria-label="Contact details">{alerts}{rest}</section>;
+          })()}
           {d.canLog && (
             <Form form={form} layout="vertical" requiredMark={false} className="cs-contact-form" initialValues={{ method: first, attemptedAt: new Date().toISOString(), contactUsed: numbers[0]?.value }}>
               {problem && <Alert type="error" showIcon title={problem} />}

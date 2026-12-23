@@ -444,11 +444,11 @@ defineObject({
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
     date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
-    pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
-    datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
-    pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
+    pick('urgency', 'Urgency', 'referral_urgency', { quickAdd: true, default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { quickAdd: true, required: true }), ref('payer_id', 'Payer', 'payer'),
+    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now' }), date('referral_date', 'Referral date'),
+    pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
-    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
+    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
@@ -465,8 +465,8 @@ defineObject({
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
@@ -618,6 +618,9 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // Stage and engagement tell one story: an enrolled member is not "pending" or "in outreach" (the five state values).
+      if (stage === 'enrolled' && ['pending', 'outreach_initiated'].includes(String(next.engagement_status ?? '')) && !ctx.system) throw fieldError('engagement_status', 'The member is enrolled, so engagement can’t go back to outreach.');
+      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && (next.engagement_status ?? existing?.engagement_status) !== 'accepted') { next.engagement_status = 'accepted'; next.engagement_status_date ??= await todayAt(ctx.query, ctx.agencyId); }
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
       if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = await todayAt(ctx.query, ctx.agencyId);
