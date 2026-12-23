@@ -395,6 +395,10 @@ defineObject({
     ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
+    // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
+    json('criteria_ticks', 'Eligibility ticks', { readOnly: true }), json('criteria_decisions', 'Eligibility decisions', { readOnly: true }), json('criteria_locked', 'Checklist locked', { readOnly: true }),
+    json('criteria_history', 'Earlier reviews', { readOnly: true }), json('other_program_answers', 'Other program answers', { readOnly: true }),
+    multi('populations_met', 'Populations met on the checklist', 'ecm_population', { readOnly: true }),
     text('preferred_provider', 'ECM provider the member prefers'), pick('referrer_recommends_self', 'Referrer recommends itself as ECM provider', 'yes_no_unsure'),
     pick('member_aware', 'Member aware', 'yes_no_unsure'), pick('guardian_consent', 'Guardian consent', 'yes_no_unsure'),
     user('backup_owner_id', 'Backup owner'), date('acknowledge_by', 'Acknowledgment due', { readOnly: true }), datetime('acknowledged_at', 'Acknowledgment date'), datetime('opened_at', 'First opened', { readOnly: true }), datetime('identity_confirmed_at', 'Identity confirmation date', { readOnly: true }), text('identity_confirmed_how', 'Identity confirmation method', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }),

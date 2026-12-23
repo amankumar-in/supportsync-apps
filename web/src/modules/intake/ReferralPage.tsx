@@ -23,6 +23,7 @@ import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { DataTable } from '../../platform/DataTable';
 import { AcceptReferral } from './AcceptReferral';
 import { StatusHistory } from './StatusHistory';
+import { Criteria } from './Criteria';
 import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
@@ -203,6 +204,7 @@ export function ReferralPage() {
             </div>
           )}
         </Form>
+        {r.direction !== 'out' && <Criteria referralId={id} editable={editable} />}
         {can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">
             <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>

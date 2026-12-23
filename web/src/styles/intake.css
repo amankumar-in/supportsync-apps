@@ -62,3 +62,12 @@
 .ri-replaced strong { text-decoration: line-through; font-weight: 400; }
 .ri-link.ant-btn { padding: 0; height: auto; }
 .ri-side > * { min-width: 0; overflow-x: auto; }
+/* Eligibility checklist and other programs. */
+.ri-criteria { padding-bottom: 14px; }
+.ri-crit { display: grid; gap: 8px; justify-items: start; }
+.ri-crit-sub { padding-left: 24px; }
+.ri-crit-by { padding-left: 24px; }
+.ri-programs { display: grid; gap: 8px; }
+.ri-program-row { display: flex; flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; align-items: center; }
+.ri-program-row > span:first-child { flex: 1 1 260px; min-width: 0; }
+.ri-crit-foot { margin-top: 12px; }

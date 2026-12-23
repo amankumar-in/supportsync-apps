@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember } from '../lib/context.js';
 import * as intake from '../modules/intake/inbox.js';
+import '../modules/intake/criteria.js';
 import '../modules/intake/loop.js';
 
 const id = z.object({ id: z.string().uuid() });

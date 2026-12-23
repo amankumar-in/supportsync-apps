@@ -37,7 +37,7 @@ export interface TaskInput {
   subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
   type?: string; description?: string | null; source: string; source_key?: string | null;
   /** The organization, contact, lead or opportunity it is about. */
-  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id', string>>;
+  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id' | 'referral_id', string>>;
 }
 /** Creates a task. With a source key, an open task with the same key is reused instead of creating a second one. */
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
