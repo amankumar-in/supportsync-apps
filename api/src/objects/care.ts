@@ -30,7 +30,8 @@ defineObject({
   fields: [
     text('name', 'Program name', { required: true, searchable: true }), text('code', 'Short code', { maxLength: 20, unique: true }),
     pick('type', 'Program type', 'program_type', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
-    date('start_date', 'Start date'), num('capacity', 'Member capacity', { min: 0, help: 'The agency’s own limit. Enrolling more shows a warning.' }), num('caseload_target', 'Caseload target', { min: 0, help: 'For staff without a limit of their own.' }),
+    date('start_date', 'Start date'), num('capacity', 'Member capacity', { min: 0, help: 'The agency’s own limit. Enrolling more shows a warning.' }),
+    num('contact_days_low', 'Low', { min: 1, max: 365, help: 'The agency’s own rule. Empty means 30.' }), num('contact_days_normal', 'Normal', { min: 1, max: 365 }), num('contact_days_high', 'High', { min: 1, max: 365 }), num('contact_days_urgent', 'Urgent', { min: 1, max: 365 }), num('caseload_target', 'Caseload target', { min: 0, help: 'For staff without a limit of their own.' }),
     user('manager_id', 'Program manager'), area('description', 'Description'),
     tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), area('eligibility_notes', 'Eligibility'),
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
@@ -41,6 +42,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target'] },
+    { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
     { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
   ],
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
@@ -484,7 +486,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'), ref('site_id', 'Site', 'site'),
     ref('referral_id', 'Referral', 'referral'), ref('prior_episode_id', 'Earlier episode', 'episode'),
     pick('stage', 'Stage', 'episode_stage', { required: true, default: 'referral', ownControl: true }), pick('engagement_status', 'Engagement status', 'engagement_status'), date('engagement_status_date', 'Engagement status date'), pick('consent_basis', 'Consent to take part given by', 'participation_basis'), text('consent_basis_law', 'Law or order it rests on', { maxLength: 200, requiredWhen: [{ field: 'consent_basis', in: ['minor_self', 'court_order'] }] }), datetime('assign_reminded_at', 'Reminded to assign', { readOnly: true }), text('engagement_reason', 'Reason for the engagement status', { maxLength: 300 }),
-    multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'),
+    multi('populations', 'ECM populations of focus', 'ecm_population'), pick('acuity', 'Acuity', 'priority'), date('acuity_set_on', 'Acuity set on', { readOnly: true }), text('acuity_reason', 'Why this acuity', { maxLength: 300 }),
     // What a qualified reviewer has ascertained, apart from what the plan's file or the referral says (research CM-R05: blank means not ascertained).
     multi('populations_confirmed', 'Confirmed populations of focus', 'ecm_population'), area('populations_evidence', 'Population of focus evidence'),
     user('populations_confirmed_by', 'Populations confirmed by', { readOnly: true }), date('populations_confirmed_on', 'Populations confirmed on', { readOnly: true }),
@@ -508,7 +510,7 @@ defineObject({
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
   ],
   sections: [
-    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
+    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'acuity_reason', 'acuity_set_on', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
@@ -553,6 +555,11 @@ defineObject({
       const stage = (next.stage ?? existing?.stage) as string;
       // An enrolled member always has a lead care manager: it is changed to somebody, not emptied (MEMB-156).
       if (!ctx.system && next.care_manager_id === null && existing?.care_manager_id && (stage === 'enrolled' || stage === 'closing')) throw fieldError('care_manager_id', 'This member is enrolled. Choose the new lead care manager instead of leaving it empty.');
+      // A person sets the acuity, with the day and the reason (MEMB-172).
+      if (next.acuity !== undefined && next.acuity !== (existing?.acuity ?? null)) {
+        if (!ctx.system && existing && next.acuity && !String(next.acuity_reason ?? '').trim()) throw fieldError('acuity_reason', 'Say why this acuity.');
+        next.acuity_set_on = next.acuity ? await todayAt(ctx.query, ctx.agencyId) : null;
+      }
       // Who may agree depends on age (MEMB-148): an adult for themselves; a minor only under a cited law, or somebody for them.
       if (!ctx.system && next.consent_basis && next.consent_basis !== existing?.consent_basis) {
         const [m] = await ctx.query<{ born: string | null }>('select date_of_birth::text as born from o_member where id = $1 and agency_id = $2', [next.member_id ?? existing?.member_id, ctx.agencyId]);

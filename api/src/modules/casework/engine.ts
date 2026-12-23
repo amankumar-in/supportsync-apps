@@ -33,6 +33,13 @@ import { attemptCountsSql, outreachMade, outreachMet, outreachRule } from '../pr
 
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 const NEXT_CONTACT_DAYS = 30;
+/** How many days may pass between contacts: the program's own number for the case's acuity, else 30. */
+async function contactDays(agencyId: string, episode: RecordRow): Promise<number> {
+  const level = String(episode.acuity ?? '');
+  if (!['low', 'normal', 'high', 'urgent'].includes(level) || !episode.program_id) return NEXT_CONTACT_DAYS;
+  const [p] = await query<{ days: number | null }>(`select contact_days_${level} as days from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]);
+  return Number(p?.days) > 0 ? Number(p!.days) : NEXT_CONTACT_DAYS;
+}
 /** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
 const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
 
@@ -203,6 +210,8 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
     if (to) await createTask(ctx, { subject: 'Name a backup care manager', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'system', source_key: `episode:${episode.id}:backup` });
   }
   if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
+  // A new acuity changes when the next contact is due.
+  if (!created && changes.acuity && episode.last_contact_on) patch.next_contact_due = addDays(day(episode.last_contact_on)!, await contactDays(ctx.agency.id, episode));
   if (created || changes.populations || changes.hard_to_reach) Object.assign(patch, (await outreachState(ctx, episode)).patch);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
@@ -259,7 +268,7 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
   if (!signedNow) return;
   const served = day(note.service_date) ?? todayIn(ctx);
   const last = maxDay(day(episode.last_contact_on), served)!;
-  const due = maxDay(day(episode.next_contact_due), addDays(last, NEXT_CONTACT_DAYS));
+  const due = maxDay(day(episode.next_contact_due), addDays(last, await contactDays(ctx.agency.id, episode)));
   // A contact only with other people (a discharge planner, family), a missed visit and paperwork are not a contact with the member. A visit that was tried still starts the outreach.
   const withMember = isMemberContact(note); const tried = note.member_present !== false && note.contact_method !== 'collateral' && !NOT_A_CONTACT.includes(String(note.type ?? ''));
   const patch = { ...(withMember ? { last_contact_on: last, next_contact_due: due } : {}), ...(tried && String(episode.stage ?? 'referral') === 'referral' ? await leaveReferral(ctx, episode) : {}) };
