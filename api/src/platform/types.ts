@@ -31,6 +31,8 @@ export interface FieldDef {
   offByDefault?: boolean;
   /** Holds restricted parts inside it that only the record's own screen can hide. The generic routes leave it out for people without the same permission. */
   ownScreen?: boolean;
+  /** A whole file that names several members (a claim file, a remittance). Only a role that opens every member gets it; for the others the generic routes leave it out and nothing filters or reports by it. */
+  wholeFile?: boolean;
   /** About the staff member in this field (why somebody is off): read by them and by who manages staff, pay or HR, and empty for everyone else. */
   privateOf?: string;
   /** Set by the system, not editable in forms. */

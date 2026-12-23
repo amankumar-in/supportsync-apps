@@ -219,6 +219,7 @@ class Builder {
         if (!allowMasked) throw forbidden(`"${field.label}" holds sensitive information your role cannot use in a report.`);
         return { sql: `(case when ${columnExpr(field, alias)} is null then null else '•••••' end)`, kind: 'text', label, masked: true };
       }
+      if (field.wholeFile && !this.options.system && this.ctx.role.record_access !== 'all') throw forbidden(`"${field.label}" names several members. Your role cannot use it in a report.`);
       if (field.privateOf && !this.options.system && !readsStaffPrivate(this.ctx)) throw forbidden(`"${field.label}" is private to each staff member. Your role cannot use it in a report.`);
       if (field.restrictedBy && !this.options.system && !this.ctx.can('phi.sensitive')) return { sql: `(case when upper(${columnExpr(field, alias)}) = any(${alias}.${field.restrictedBy}) then '•••••' else ${columnExpr(field, alias)} end)`, kind: 'text', label };
       return {

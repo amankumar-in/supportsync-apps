@@ -48,7 +48,7 @@ const activityListeners: ActivityListener[] = [];
 /** Modules react to timeline entries (for example to keep "last contact" current). */
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
 
-const ownScreenFields = (ctx: Ctx, key: string) => (ctx.can('phi.sensitive') ? [] : (getObject(key)?.fields ?? []).filter((f) => f.ownScreen).map((f) => f.key));
+const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
 const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
 /** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
 function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
