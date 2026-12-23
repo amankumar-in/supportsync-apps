@@ -40,7 +40,7 @@ describe.skipIf(!url)('signature requests', () => {
       expect(link.refused).toContain('safety hold'); expect(link.url).toBeNull(); expect(await sent(r.id)).toEqual([]);
     });
     it('asks a helper’s permission too', async () => {
-      const m = await person({ ok_email: true }); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Helper', email: 'helper@example.test', may_sign: true, authority_basis: 'Conservator', authority_verified_on: '2026-01-05' });
+      const m = await person({ ok_email: true }); const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: 'Helper', email: 'helper@example.test', may_sign: true, authority_basis: 'Conservator', authority_verified_on: '2026-01-05' }); await grant(m.id, h.id);
       const signer = { kind: 'helper' as const, name: 'ZZTEST Helper', email: 'helper@example.test', contact_id: h.id as string, member_id: m.id as string };
       await confirm('member_contact', h.id, 'helper@example.test');
       const r = await draft(m, [signer as any]); expect((await refusal(r)).refused).toContain('not allowed to receive messages'); expect(await sent(r.id)).toEqual([]);
@@ -50,7 +50,9 @@ describe.skipIf(!url)('signature requests', () => {
   });
 
   const box = (signer: number, type: string, y: number, more: Record<string, unknown> = {}) => ({ signer, type, page: 1, x: 0.1, y, w: 0.3, h: 0.04, ...more });
-  const helperOf = async (m: any, data: Record<string, unknown>) => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_verified_on: '2026-01-05', ...data }); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
+  /** Approved access on the member website, which a helper needs besides the checked authority (PORT-114). */
+  const grant = (memberId: unknown, contactId: unknown, basis = 'conservator_or_court') => db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}',$4,'2026-01-01','zz','ZZTEST',now(),now())`, [agencyId, memberId, contactId, basis]);
+  const helperOf = async (m: any, data: Record<string, unknown>, access: string | null = 'conservator_or_court') => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_verified_on: '2026-01-05', ...data }); if (access) await grant(m.id, h.id, access); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
 
   describe('taking electronic consent back through staff', () => {
     it('logs who, how and when, and sends later documents to paper', async () => {
@@ -131,6 +133,12 @@ describe.skipIf(!url)('signature requests', () => {
       const alone = await person({ date_of_birth: '2010-02-01', is_minor_consent: true });
       await expect(esign.sendRequest(ana, (await draft(alone)).id, { quiet: true })).resolves.toBeTruthy();
       await expect(tryHelper(alone, { authority_basis: 'Parent' })).rejects.toThrow('Only the member signs');
+    });
+    it('wants approved access besides checked authority, of the kind that gives it (PORT-114)', async () => {
+      const m = await person(); const send = async (access: string | null) => { const h = await helperOf(m, { authority_basis: 'Conservator' }, access); const r = await draft(m, [h as any]); return esign.sendRequest(ana, r.id, { quiet: true }); };
+      await expect(send(null)).rejects.toThrow(/no approved access/);
+      await expect(send('member_choice')).rejects.toThrow(/no approved access/);
+      await expect(send('conservator_or_court')).resolves.toBeTruthy();
     });
     it('keeps an adult’s signature their own unless somebody has a checked, current authority', async () => {
       const m = await person();
@@ -310,10 +318,28 @@ describe.skipIf(!url)('signature requests', () => {
     });
     it('when their access on the member website ends', async () => {
       const made = await both();
-      await db.query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, expires_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','conservator_or_court','2026-01-01',null,'zz','ZZTEST',now(),now())`, [agencyId, made.m.id, made.helper.contact_id]);
       await opens(made);
       await db.query(`update portal_grant set revoked_at = now() + interval '1 second' where contact_id = $1`, [made.helper.contact_id]);
       await stops(made, /access/);
+    });
+  });
+
+  describe('back from paper to the screen (PORT-118)', () => {
+    it('is the signer’s own change of mind, with the task closed and the history kept', async () => {
+      const m = await person({ ok_email: true }); const r = await draft(m); await esign.sendRequest(ana, r.id, { quiet: true });
+      const token = await open(r.id, `${m.first_name} ${m.last_name}`); await esign.publicAsk(token, 'paper', 'en', '');
+      const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [r.id]);
+      const task = () => db.query<any>(`select status from o_task where source_key = $1`, [`sign_paper:${r.id}`]);
+      expect((await task())[0].status).toBe('open');
+      const [agency] = await db.query<any>(`select * from agency where id = $1`, [agencyId]);
+      await esign.backToScreen(agency, s.id, '');
+      expect((await task())[0].status).not.toBe('open');
+      expect((await db.query<any>(`select wants_paper_at from sig_signer where id = $1`, [s.id]))[0].wants_paper_at).toBeNull();
+      expect((await esign.requestDetail(ana, r.id)).events.map((e) => e.label)).toContain('Chose to sign on a screen after all');
+      await db.query(`update o_signature_request set expires_at = now() - interval '1 minute' where id = $1`, [r.id]);
+      await expect(esign.backToScreen(agency, s.id, '')).rejects.toThrow(/no longer waiting/);
+      const { withdrawAgreement, recordAgreement } = await import('../../src/modules/consents/agreement.js'); await recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' }); await withdrawAgreement(ctx, m.id, 'ZZTEST');
+      await expect(esign.backToScreen(agency, s.id, '')).rejects.toMatchObject({ code: 'paper_only' });
     });
   });
 

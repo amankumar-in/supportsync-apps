@@ -107,12 +107,13 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/in-person', async (request) => startInPerson(await requireMember(request), request.params.id, request.params.signer));
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/explained', async (request) => {
     const ctx = await requireMember(request);
-    await staffExplained(ctx, request.params.id, request.params.signer, z.object({ note: z.string().max(1000) }).parse(request.body).note);
+    const body = z.object({ note: z.string().max(1000), way: z.enum(['in_person', 'phone']).optional() }).parse(request.body);
+    await staffExplained(ctx, request.params.id, request.params.signer, body.note, body.way);
     return requestDetail(ctx, request.params.id);
   });
   app.post<{ Params: { id: string; signer: string } }>('/api/esign/requests/:id/signers/:signer/verbal', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ witness: z.string().max(160), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
+    const body = z.object({ witness: z.string().max(160).nullable().optional(), recording_reference: z.string().max(200).nullable().optional(), answer: z.string().max(300).nullable().optional(), script_read: z.boolean(), note: z.string().max(1000).nullable().optional(), ticked: z.array(z.string().uuid()).max(100).optional() }).parse(request.body);
     await recordVerbal(ctx, request.params.id, request.params.signer, body);
     return requestDetail(ctx, request.params.id);
   });
@@ -143,7 +144,7 @@ export async function esignRoutes(app: FastifyInstance) {
   app.get('/api/esign/settings', async (request) => { const ctx = await requireMember(request); assertCan(ctx, 'signature_request.view'); return documentSettings(ctx.agency); });
   app.put('/api/esign/settings', async (request) => {
     const body = z.object({
-      verbal_consent_allowed: z.boolean(), verbal_consent_reference: z.string().max(300), signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
+      signing_expiry_days: z.number().int().min(1).max(365), reminder_days: z.number().int().min(0).max(30), first_reminder_days: z.number().int().min(0).max(60),
       expiry_warning_days: z.number().int().min(0).max(60), require_meaning: z.boolean(), disclosure_approval: z.string().max(300),
     }).partial().parse(request.body);
     return saveSigningSettings(await requireMember(request), body);

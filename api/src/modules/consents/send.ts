@@ -13,7 +13,7 @@ import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/com
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
-import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
+import { createRequest, needsBoth, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData, fieldNames } from '../documents/merge.js';
 import { renderTemplate } from '../documents/template.js';
 import { agreementOf } from './agreement.js';
@@ -150,7 +150,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
     if (isAscmi(form.key)) {
       if (!phone) throw fieldError('member_id', 'Add the member’s phone number first. The form asks about contact by text and phone.');
       const every = Object.fromEntries(ascmiForms[form.key].permissions.map((p) => [p, ascmiAnswers[0]]));
-      const problems = ascmiProblems({ type: form.key, choices: every, contact_choice: ascmiContactChoices[0], contact_phone: phone, signers: kinds, determined_by: payload.determined_by ?? 'member', method: 'electronic', signed_on: today, date_of_birth: dob, legal_rep_authority: payload.legal_rep_authority, criteria: more.criteria ?? undefined }, settingsOf(ctx));
+      const problems = ascmiProblems({ type: form.key, choices: every, contact_choice: ascmiContactChoices[0], contact_phone: phone, signers: kinds, determined_by: payload.determined_by ?? 'member', method: 'electronic', signed_on: today, date_of_birth: dob, legal_rep_authority: payload.legal_rep_authority, criteria: more.criteria ?? undefined }, { verbalConsentAccepted: false });
       if (problems.length) throw badRequest(problems.join(' '));
     }
     title = `${t.title} (${form.number})`;
@@ -166,7 +166,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
     if (words.questions.length) body += `\n\n${frame.mark}`;
   }
   const draft = form.wording[language].status !== 'approved';
-  return createRequest(ctx, {
+  const made = await createRequest(ctx, {
     title, memberId: member.id, episodeId: more.episodeId ?? null, payload, signers,
     text: {
       title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.consent_type === 'release_of_information' ? Math.max(14, form.font_size ?? 14) : form.font_size ?? undefined, language,
@@ -174,6 +174,9 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
       explanation: form.state ? undefined : { summary: t.summary, what_it_means: t.what_it_means, question: words.answer ? t.check_question : undefined, options: words.answer ? words.options : undefined, answer: words.answer ?? undefined, verbal_script: t.verbal_script ? renderTemplate(t.verbal_script, { agency: { name: ctx.agency.name } }, today).text : undefined },
     },
   });
+  // The child and the parent each get their own to-do at once, not one after the other (PORT-116).
+  if (needsBoth(made, member, today)) await query(`update o_signature_request set order_mode = 'parallel' where id = $1 and agency_id = $2`, [made.id, ctx.agency.id]);
+  return made;
 }
 
 async function categoryLabels(ctx: Ctx): Promise<Map<string, string>> {

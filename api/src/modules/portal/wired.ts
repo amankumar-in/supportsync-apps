@@ -196,11 +196,11 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
   const byRequest = new Map<string, SignerLine[]>();
@@ -219,7 +219,7 @@ async function signerLines(view: View): Promise<SignerLine[]> {
 
 export async function listToSign(view: View) {
   if (!has(view, 'documents') || !allowed(view, { scope: 'todos' }).allow) return [];
-  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed })));
+  return safely('signing', [], async () => (await signerLines(view)).map((l) => ({ id: l.id, source: 'sign' as const, title: l.title, due_on: l.expires_at ? dayIn(view.agency.timezone, l.expires_at) : null, needs_staff: l.staff_explain_needed, paper: Boolean(l.wants_paper_at) })));
 }
 
 /** Opens one request the member just started, such as taking a consent back. */

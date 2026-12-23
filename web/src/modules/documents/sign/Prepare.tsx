@@ -115,7 +115,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const body = () => ({
     title: settings.title.trim() || request.title, order_mode: settings.order_mode, identity_check: settings.identity_check, message: settings.message.trim() || null, expires_at: settings.expires_at,
     first_reminder_days: settings.first_reminder_days, remind_every_days: settings.remind_every_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: settings.may_pass_on,
-    ...(request.explanation.has_question ? { require_explanation: settings.require_explanation } : {}), ...(detail.settings.verbal_consent_allowed ? { verbal_allowed: settings.verbal_allowed } : {}),
+    ...(request.explanation.has_question ? { require_explanation: settings.require_explanation } : {}), ...(request.verbal_allowed ? { verbal_allowed: settings.verbal_allowed } : {}),
     signers: recipients.map((s, i) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, role: s.role, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? i + 1, language: s.language ?? 'en', message: s.message || null, sees: s.sees ?? null, wants: s.wants ?? null, identity: s.identity ?? null })),
     fields: boxes.filter((b) => recipients.some((r) => r.local === b.signer && r.role !== 'copy' && r.role !== 'viewer')).map((b) => ({ ...wire(b), signer: recipients.findIndex((s) => s.local === b.signer) })),
   });
@@ -269,7 +269,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
                 {request.explanation.has_question && <Form.Item><Checkbox checked={settings.require_explanation} onChange={(e) => set('require_explanation', e.target.checked)}>Explain before signing</Checkbox></Form.Item>}
-                {detail.settings.verbal_consent_allowed && <Form.Item><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
+                {Boolean(request.verbal_allowed) && <Form.Item extra={detail.verbal?.why ?? undefined}><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
                 {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>They may pass it on</Checkbox></Form.Item>}
               </Form>
             </Fold>

@@ -16,6 +16,7 @@ import { contentPath, errorText, fetchBytes, printDocument } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
 import { LinkList } from './links';
 import { RequestStatus } from './parts';
+import { useSize } from '../../../ui/size';
 import { Miss } from './Miss';
 import { Prepare } from './Prepare';
 import { KIND_LABEL, ROLE_LABEL, type LinkResult, type RequestDetail, type Signer } from './types';
@@ -72,6 +73,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const [links, setLinks] = useState<LinkResult[] | null>(null);
   const [asking, setAsking] = useState<Asking>(null);
   const [text, setText] = useState('');
+  const [way, setWay] = useState<'in_person' | 'phone' | null>(null);
   // Set when a dialog was sent empty: its field is then marked in red until it is filled.
   const [tried, setTried] = useState(false);
   const [unanswerSent, setUnanswerSent] = useState<string | null>(null);
@@ -80,13 +82,16 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const [save, setSave] = useState<string[]>([]);
   const [checks, setChecks] = useState<{ ok: boolean; checks: Array<{ label: string; ok: boolean; detail: string }> } | null>(null);
   const [verbalForm] = Form.useForm();
-  const [showDoc, setShowDoc] = useState(false);
-  const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: showDoc && Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Checking a signature request' }))).data });
+  // The document is open on a wide screen, where the page has room for it; on a phone it waits to be asked for.
+  const phone = useSize() === 'phone';
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const showDoc = asked ?? !phone;
+  const pdf = useQuery({ queryKey: ['esign-doc-bytes', request.signed_document_id ?? detail.document?.id], enabled: showDoc && Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(request.signed_document_id ?? detail.document!.id, { reason: 'Checking a signature request' }))).data });
   const mine = signers.find((s) => s.kind === 'staff' && s.user_id === meta.user.id && s.status !== 'signed' && s.active);
 
   const run = async (key: string, action: () => Promise<void>) => { setBusy(key); try { await action(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   const post = <T,>(path: string, json: unknown = {}) => api<T>(`/api/esign/requests/${request.id}${path}`, { json });
-  const ask = (next: Asking) => { setText(''); setTried(false); setTo(null); verbalForm.resetFields(); setAsking(next); };
+  const ask = (next: Asking) => { setText(''); setWay(null); setTried(false); setTo(null); verbalForm.resetFields(); setAsking(next); };
   const red = (empty: boolean, words: string) => (tried && empty ? { validateStatus: 'error' as const, help: words } : {});
   const done = (words: string) => { setAsking(null); message.success(words); onChanged(); };
   const overlay = (page: PageInfo) => detail.fields.filter((f) => f.page === page.number).map((f) => {
@@ -99,7 +104,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
       { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
       ...(s.role !== 'in_person' ? [{ key: 'link', label: s.email || s.phone ? 'Send a new link' : 'Get a new link', onClick: () => void run('link', async () => { setLinks([{ ...(await post<LinkResult>(`/signers/${s.id}/link`)), name: s.name }]); onChanged(); }) }] : []),
       ...(s.staff_explain_needed ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
-      ...(request.verbal_allowed && detail.settings.verbal_consent_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
+      ...(request.verbal_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
       { key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) },
     ] : []),
     ...(detail.paper_only.includes(s.id) ? [] : [{ key: 'correct', label: 'Correct recipient', onClick: () => ask({ kind: 'correct' as const, signer: s }) }]),
@@ -110,7 +115,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const waiting = signers.filter((s) => s.active && s.status !== 'signed' && s.role !== 'copy');
   const menu: NonNullable<MenuProps['items']> = [
     ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : []),
-    { key: 'verify', label: 'Verify integrity', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
+    { key: 'verify', label: 'Check for changes', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
     ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Hand to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
     ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),
   ];
@@ -174,6 +179,11 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             })}
           </ul>
         </Section>
+        {detail.document && (
+          <Section title="Document" extra={<Button size="small" aria-expanded={showDoc} onClick={() => setAsked(!showDoc)}>{showDoc ? 'Hide pages' : 'Show pages'}</Button>}>
+            {showDoc && (pdf.error ? <p role="alert">{errorText(pdf.error)}</p> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={request.status === 'completed' ? undefined : overlay} /></div>)}
+          </Section>
+        )}
         {detail.questions.length > 0 && (
           <Section title="Questions" count={unanswered.length || undefined}>
             <ul className="sg-results">
@@ -195,12 +205,6 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             <Button className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
           </Section>
         )}
-        {detail.document && (
-          <Fold title="Document" summary={detail.document.name}>
-            <Button onClick={() => setShowDoc(!showDoc)}>{showDoc ? 'Hide pages' : 'Show pages'}</Button>
-            {showDoc && (pdf.error ? <p role="alert">{errorText(pdf.error)}</p> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} /></div>)}
-          </Fold>
-        )}
         <Fold title="History" summary={last ? `${last.label} · ${formatDateTime(last.at)}` : 'Nothing yet'}>
           <ol className="sg-history">
             {detail.events.map((e) => <li key={e.hash}><b>{e.label}</b> · {e.who}{e.detail ? <small>{e.detail}</small> : null}<small>{formatDateTime(e.at)} · <span className="ss-sig-hash">{e.hash.slice(0, 12)}</span></small></li>)}
@@ -220,11 +224,12 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         <Form layout="vertical" component={false}><Form.Item label="Staff member" required {...red(!to, 'Staff member is required.')}><UserInput value={to ?? undefined} onChange={(v) => setTo((v as string) ?? null)} /></Form.Item></Form>
       </Modal>
       <Modal open={asking?.kind === 'explain'} title="Record explanation" okText="Record explanation" confirmLoading={busy === 'explained'} onCancel={() => setAsking(null)} destroyOnHidden
-        onOk={() => (!text.trim() ? setTried(true) : void run('explained', async () => { await post(`/signers/${signer!.id}/explained`, { note: text }); done('Explanation recorded'); }))}>
-        <Form layout="vertical" component={false}><Form.Item label="Explanation" required {...red(!text.trim(), 'Explanation is required.')}><Input.TextArea value={text} maxLength={1000} autoSize={{ minRows: 3 }} placeholder="How you explained it, in person or by phone" aria-label="Explanation" onChange={(e) => setText(e.target.value)} /></Form.Item></Form>
+        onOk={() => (!way || !text.trim() ? setTried(true) : void run('explained', async () => { await post(`/signers/${signer!.id}/explained`, { note: text, way }); done('Explanation recorded'); }))}>
+        <Form layout="vertical" component={false}><Form.Item label="How" required {...red(!way, 'How is required.')}><Choose label="How" value={way} onChange={setWay} options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }]} /></Form.Item><Form.Item label="Explanation" required {...red(!text.trim(), 'Explanation is required.')}><Input.TextArea value={text} maxLength={1000} autoSize={{ minRows: 3 }} aria-label="Explanation" onChange={(e) => setText(e.target.value)} /></Form.Item></Form>
       </Modal>
-      <Modal open={asking?.kind === 'verbal'} title="Record verbal consent" width={640} okText="Record verbal consent" confirmLoading={busy === 'verbal'} onCancel={() => setAsking(null)} destroyOnHidden
-        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string> }; await post(`/signers/${signer!.id}/verbal`, { ...rest, ticked: Object.values(marks ?? {}) }); done('Verbal consent recorded'); })).catch(() => undefined)}>
+      <Modal open={asking?.kind === 'verbal'} title="Record verbal consent" width={640} okText="Record verbal consent" okButtonProps={{ disabled: detail.verbal?.ok === false }} confirmLoading={busy === 'verbal'} onCancel={() => setAsking(null)} destroyOnHidden
+        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, witness_id, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string>; witness_id?: string }; await post(`/signers/${signer!.id}/verbal`, { ...rest, witness: witness_id ? personName(witness_id) : null, ticked: Object.values(marks ?? {}) }); done('Verbal consent recorded'); })).catch(() => undefined)}>
+        {detail.verbal && !detail.verbal.ok && <Notice of={[{ tone: 'warn', title: detail.verbal.why ?? 'A recorded verbal consent can’t be used here.' }]} />}
         <p>It is recorded as verbal consent, never as a signature. Recording a call needs everyone’s agreement.</p>
         <div className="ss-sig-script ss-gap-bottom">{request.explanation.verbal_script || 'No script. Read the full document aloud.'}</div>
         <Form form={verbalForm} layout="vertical" requiredMark="optional">
@@ -233,16 +238,20 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
           )}
           {signer && <ChoiceAnswers fields={detail.fields} signerId={signer.id} />}
           <Form.Item name="script_read" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the signer heard the script and agreed.'))) }]}><Checkbox>Script read; signer agreed</Checkbox></Form.Item>
-          <Form.Item name="witness" label="Witness" rules={[{ required: true, message: 'Witness is required.' }]}><Input maxLength={160} /></Form.Item>
+          <Form.Item name="witness_id" label="Staff witness" dependencies={['recording_reference']} rules={[({ getFieldValue }) => ({ validator: (_, v) => (v || String(getFieldValue('recording_reference') ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Name a staff witness or give the recording reference.'))) })]}><UserInput /></Form.Item>
           <Form.Item name="recording_reference" label="Recording reference"><Input maxLength={200} /></Form.Item>
           <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>
       </Modal>
       {asking?.kind === 'paper' && <PaperSignature requestId={request.id} signerId={signer!.id} onClose={() => setAsking(null)} onSaved={onChanged} />}
       {asking?.kind === 'correct' && <CorrectDrawer requestId={request.id} signer={signer!} onClose={() => setAsking(null)} onDone={(link) => { setAsking(null); if (link.url || link.refused) setLinks([link]); else message.success('Recipient corrected'); onChanged(); }} />}
-      <Modal open={Boolean(checks)} title={checks?.ok ? 'Integrity verified' : 'Integrity check failed'} onCancel={() => setChecks(null)} footer={<Button onClick={() => setChecks(null)}>Close</Button>}>
-        {checks && !checks.ok && <p role="alert">Tell your administrator before relying on this document.</p>}
-        <ul className="sg-results">{checks?.checks.map((c) => <li key={c.label}><span><b><Icon name={c.ok ? 'ok' : 'failed'} label={c.ok ? 'Passed' : 'Failed'} /> {c.label}</b><small>{c.detail}</small></span></li>)}</ul>
+      <Modal open={Boolean(checks)} title="Check for changes" onCancel={() => setChecks(null)} destroyOnHidden footer={<Button onClick={() => setChecks(null)}>Close</Button>}>
+        {checks && <Notice of={[checks.ok
+          ? { tone: 'info', title: `Nothing has changed since it was ${request.status === 'completed' ? 'signed' : 'sent'}` }
+          : { tone: 'bad', title: 'Something has changed. Do not rely on this document, and tell your administrator.' }]} />}
+        {checks && <Fold title="Technical details" summary={checks.ok ? 'Trail and fingerprints match' : 'See what does not match'}>
+          <ul className="sg-results">{checks.checks.map((c) => <li key={c.label}><span><b><Icon name={c.ok ? 'ok' : 'failed'} label={c.ok ? 'Passed' : 'Failed'} /> {c.label}</b><small>{c.detail}</small></span></li>)}</ul>
+        </Fold>}
       </Modal>
     </Page>
   );

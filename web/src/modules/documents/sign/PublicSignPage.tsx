@@ -38,7 +38,7 @@ interface PublicState {
   problem?: string; message?: string | null;
   completed?: boolean; title?: string; can_download?: boolean;
   identity?: { method: string; sent_to: string | null; attempts_left: number };
-  explanation?: { summary: string | null; what_it_means: string | null; question: string; options: string[]; tries_left: number } | null;
+  explanation?: { summary: string | null; what_it_means: string | null; question: string | null; options: string[]; tries_left: number } | null;
   fields?: SignField[]; /** The words of the page, when this signer is the only one. */ words?: Words | null; other_signers?: Array<{ name: string; status: string }>;
   /** The agency's own approved agreement text, by language. Null shows the six points. */ terms?: { en: Terms | null; es: Terms | null } | null;
   /** The agreement holds for every document until it is taken back (members), not only for this request. */ lasting?: boolean; sample_opened?: boolean;
@@ -210,11 +210,11 @@ function Explain({ token, state, t, onDone }: { token: string; state: PublicStat
   const explanation = state.explanation!;
   const [tried, setTried] = useState(false);
   const submit = async () => {
-    if (!answer) { setTried(true); return; }
+    if (explanation.question && !answer) { setTried(true); return; }
     setTried(false);
     setBusy(true); setProblem(null);
     try {
-      const result = await call<{ ok: boolean; staff_explain_needed?: boolean }>(token, '/explain', t.lang, { answer });
+      const result = await call<{ ok: boolean; staff_explain_needed?: boolean }>(token, '/explain', t.lang, { answer: answer ?? '' });
       if (result.ok || result.staff_explain_needed) onDone();
       else { setProblem(t.wrongAnswer); setAnswer(null); }
     } catch (e) { setProblem(say(e, t)); } finally { setBusy(false); }
@@ -226,12 +226,14 @@ function Explain({ token, state, t, onDone }: { token: string; state: PublicStat
       <div className="ss-gap-bottom"><ReadAloud language={documentLanguage(state, t)} start={t.readAloud} stop={t.stopReading} text={[explanation.summary, explanation.what_it_means, explanation.question, ...explanation.options].filter(Boolean).join('\n')} /></div>
       {explanation.summary && <Typography.Paragraph className="ss-sign-lead">{explanation.summary}</Typography.Paragraph>}
       {explanation.what_it_means && <><Typography.Title level={5}>{t.whatItMeans}</Typography.Title><Typography.Paragraph className="ss-sign-lead">{explanation.what_it_means}</Typography.Paragraph></>}
+      {!explanation.question ? <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void submit()}>{t.continue}</Button> : <>
       <Typography.Title level={5}>{t.checkTitle}</Typography.Title>
       <Typography.Paragraph strong id="ss-sign-question">{explanation.question}</Typography.Paragraph>
       <Notice of={[problem && { tone: 'warn', title: problem }]} />
       <Radio.Group className={tried && !answer ? 'ss-sign-options is-missing' : 'ss-sign-options'} aria-labelledby="ss-sign-question" value={answer} onChange={(e) => setAnswer(e.target.value as string)} options={explanation.options.map((o) => ({ value: o, label: o }))} />
       <Miss on={tried && !answer} text={t.pickAnswer} />
       <Button type="primary" size="large" block className="ss-gap-top" loading={busy} onClick={() => void submit()}>{t.answer}</Button>
+      </>}
     </Card>
   );
 }

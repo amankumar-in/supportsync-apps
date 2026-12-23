@@ -81,7 +81,7 @@ export const useChart = (memberId: string | undefined) => useClinical<ChartView>
 // ----- Settings and reference -----
 export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
-  carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; verbalConsentAccepted: boolean; housingConsentRequired: boolean;
+  carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; housingConsentRequired: boolean;
   transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
 }
 export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }

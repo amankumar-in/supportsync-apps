@@ -226,45 +226,45 @@ describe('ASCMI form rules', () => {
     expect(ascmiFormFor({ managed_care: false, bh_services: false, ji_prerelease: false })).toBe('ascmi_non_ab133');
     expect(() => ascmiFormFor({ managed_care: true, bh_services: false })).toThrow('Answer all three questions (Yes or No) before choosing the form.');
   });
-  it('a correct record has no problems', () => expect(ascmiProblems(base, settings)).toEqual([]));
+  it('a correct record has no problems', () => expect(ascmiProblems(base, { verbalConsentAccepted: false })).toEqual([]));
   it('refuses the wrong form for the member’s situation', () => {
-    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: { ...yesNo, MENTAL_HEALTH: 'Yes', IDD: 'Yes', HIV: 'Yes', GENETIC: 'Yes' } }, settings).join(' ')).toContain('AB 133 form (DHCS 0303)');
+    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: { ...yesNo, MENTAL_HEALTH: 'Yes', IDD: 'Yes', HIV: 'Yes', GENETIC: 'Yes' } }, { verbalConsentAccepted: false }).join(' ')).toContain('AB 133 form (DHCS 0303)');
   });
   it('every permission on the form needs an answer, in the form’s own words', () => {
-    expect(ascmiProblems({ ...base, choices: { SUD_PART2: 'Yes' } }, settings).join(' ')).toContain('missing: HOUSING');
-    expect(ascmiProblems({ ...base, choices: { ...yesNo, HOUSING: 'Maybe' } }, settings).join(' ')).toContain('“Yes” or “No / Does not apply to me”');
-    expect(ascmiProblems({ ...base, choices: { ...yesNo, HIV: 'Yes' } }, settings)).toContain('HIV is not on this form.');
+    expect(ascmiProblems({ ...base, choices: { SUD_PART2: 'Yes' } }, { verbalConsentAccepted: false }).join(' ')).toContain('missing: HOUSING');
+    expect(ascmiProblems({ ...base, choices: { ...yesNo, HOUSING: 'Maybe' } }, { verbalConsentAccepted: false }).join(' ')).toContain('“Yes” or “No / Does not apply to me”');
+    expect(ascmiProblems({ ...base, choices: { ...yesNo, HIV: 'Yes' } }, { verbalConsentAccepted: false })).toContain('HIV is not on this form.');
   });
   it('the Non-AB 133 form has six permissions', () => {
     const six = { SUD_PART2: 'Yes', HOUSING: 'Yes', MENTAL_HEALTH: 'Yes', IDD: 'No / Does not apply to me', HIV: 'Yes', GENETIC: 'No / Does not apply to me' };
     const none = { managed_care: false, bh_services: false, ji_prerelease: false };
-    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: six, criteria: none }, settings)).toEqual([]);
-    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: yesNo, criteria: none }, settings).length).toBe(4);
+    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: six, criteria: none }, { verbalConsentAccepted: false })).toEqual([]);
+    expect(ascmiProblems({ ...base, type: 'ascmi_non_ab133', choices: yesNo, criteria: none }, { verbalConsentAccepted: false }).length).toBe(4);
   });
   it('Yes to text or phone needs a phone number; other contact choices are refused', () => {
-    expect(ascmiProblems({ ...base, contact_phone: '' }, settings)).toEqual(['“Yes” to text or phone contact needs a phone number.']);
-    expect(ascmiProblems({ ...base, contact_choice: 'No', contact_phone: null }, settings)).toEqual([]);
-    expect(ascmiProblems({ ...base, contact_choice: 'Email' }, settings)).toEqual(['Record the member’s choice about text and phone contact.']);
+    expect(ascmiProblems({ ...base, contact_phone: '' }, { verbalConsentAccepted: false })).toEqual(['“Yes” to text or phone contact needs a phone number.']);
+    expect(ascmiProblems({ ...base, contact_choice: 'No', contact_phone: null }, { verbalConsentAccepted: false })).toEqual([]);
+    expect(ascmiProblems({ ...base, contact_choice: 'Email' }, { verbalConsentAccepted: false })).toEqual(['Record the member’s choice about text and phone contact.']);
   });
   it('someone must sign, and the staff member who determined who signs is recorded', () => {
-    expect(ascmiProblems({ ...base, signers: [] }, settings).join(' ')).toContain('Record who signed');
-    expect(ascmiProblems({ ...base, determined_by: null }, settings)).toEqual(['Record the staff member who determined who signs.']);
+    expect(ascmiProblems({ ...base, signers: [] }, { verbalConsentAccepted: false }).join(' ')).toContain('Record who signed');
+    expect(ascmiProblems({ ...base, determined_by: null }, { verbalConsentAccepted: false })).toEqual(['Record the staff member who determined who signs.']);
   });
   it('an adult signs for themself unless a legal representative’s authority is on file', () => {
-    expect(ascmiProblems({ ...base, signers: ['representative'] }, settings)).toEqual(['An adult signs for themself unless a legal representative’s authority is on file.']);
-    expect(ascmiProblems({ ...base, signers: ['representative'], legal_rep_authority: true }, settings)).toEqual([]);
+    expect(ascmiProblems({ ...base, signers: ['representative'] }, { verbalConsentAccepted: false })).toEqual(['An adult signs for themself unless a legal representative’s authority is on file.']);
+    expect(ascmiProblems({ ...base, signers: ['representative'], legal_rep_authority: true }, { verbalConsentAccepted: false })).toEqual([]);
   });
   it('under 12, Part 2 permission needs the child and the parent or guardian', () => {
     const child = { ...base, date_of_birth: '2016-01-10' };
-    expect(ascmiProblems({ ...child, signers: ['representative'] }, settings).join(' ')).toContain('both the child and the parent or guardian');
-    expect(ascmiProblems({ ...child, signers: ['member', 'representative'] }, settings)).toEqual([]);
-    expect(ascmiProblems({ ...child, signers: ['representative'], choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' } }, settings)).toEqual([]);
+    expect(ascmiProblems({ ...child, signers: ['representative'] }, { verbalConsentAccepted: false }).join(' ')).toContain('both the child and the parent or guardian');
+    expect(ascmiProblems({ ...child, signers: ['member', 'representative'] }, { verbalConsentAccepted: false })).toEqual([]);
+    expect(ascmiProblems({ ...child, signers: ['representative'], choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' } }, { verbalConsentAccepted: false })).toEqual([]);
   });
   it('verbal consent only after the agency records its plans accept it, and never for Part 2', () => {
-    expect(ascmiProblems({ ...base, method: 'verbal' }, settings).join(' ')).toContain('only after the agency records that its plans accept it');
+    expect(ascmiProblems({ ...base, method: 'verbal' }, { verbalConsentAccepted: false }).join(' ')).toContain('only when the member’s health plan has recorded that it accepts it');
     expect(ascmiProblems({ ...base, method: 'verbal' }, { verbalConsentAccepted: true })).toEqual(['Permission to share Part 2 substance use information must be in writing.']);
     expect(ascmiProblems({ ...base, method: 'verbal', choices: { SUD_PART2: 'No / Does not apply to me', HOUSING: 'Yes' } }, { verbalConsentAccepted: true })).toEqual([]);
-    expect(ascmiProblems({ ...base, method: 'stamp' }, settings)).toEqual(['Choose how the form was signed.']);
+    expect(ascmiProblems({ ...base, method: 'stamp' }, { verbalConsentAccepted: false })).toEqual(['Choose how the form was signed.']);
   });
 });
 

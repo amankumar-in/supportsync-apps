@@ -4,7 +4,7 @@
 import { query } from '../../db/client.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { todayIn } from './files.js';
-import { contactProblem, grantProblem, type ContactFacts, type GrantFacts } from '../portal/access.js';
+import { ageOn, contactProblem, grantProblem, type ContactFacts, type GrantFacts } from '../portal/access.js';
 import { authorityFor, helperProblem } from './who-signs.js';
 
 export interface Held { kind: string; role: string; member_id: string | null; contact_id: string | null }
@@ -30,10 +30,23 @@ export async function stoppedWhy(agency: Pick<AgencyRow, 'id' | 'timezone'>, req
     const problem = helperProblem({ ...contact, authority_basis: row.authority_basis as string | null, authority_verified_on: day(row.authority_verified_on) }, today, authority);
     if (problem) return problem;
   }
-  // Their access on the member website: it counts when it was in force at the time of sending and no longer is.
-  const grants = await query<GrantFacts & { revoked_at: Date | null }>(`select id, member_id, contact_id, account_id, scopes, basis, starts_on::text as starts_on, expires_on::text as expires_on, revoked_at from portal_grant where agency_id = $1 and contact_id = $2 and member_id = $3`, [agency.id, signer.contact_id, memberId]);
-  if (!grants.length || grants.some((g) => !grantProblem(g as unknown as GrantFacts, member, today))) return null;
-  const sent = request.sent_at ? new Date(request.sent_at) : null;
-  const sentDay = sent ? todayIn(agency.timezone, sent) : today;
-  return grants.some((g) => (!g.revoked_at || !sent || new Date(g.revoked_at) >= sent) && (!g.expires_on || g.expires_on >= sentDay)) ? 'Their access for this member has ended.' : null;
+  if (signer.role !== 'copy' && signer.role !== 'viewer') return accessWhy(agency, member, signer.contact_id, request.sent_at ?? null);
+  // Someone who only receives a copy needs no access of their own, but loses the link when the access they had is taken away.
+  const why = await accessWhy(agency, member, signer.contact_id, request.sent_at ?? null);
+  return why === ENDED ? why : null;
+}
+
+const ENDED = 'Their access for this member has ended.';
+const NONE = 'This person has no approved access for the member.';
+
+/** A helper signs only with approved access in force that matches why they may sign (PORT-114): a parent’s or guardian’s for a
+ *  child, a conservator’s or a court’s for anyone. Access a member gave by choice is not authority to sign for them. */
+export async function accessWhy(agency: Pick<AgencyRow, 'id' | 'timezone'>, member: { id: string; date_of_birth: string | null; safety_hold: boolean; is_minor_consent: boolean }, contactId: string | null, sentAt: Date | string | null): Promise<string | null> {
+  const today = todayIn(agency.timezone);
+  const grants = await query<GrantFacts & { revoked_at: Date | null }>(`select id, member_id, contact_id, account_id, scopes, basis, starts_on::text as starts_on, expires_on::text as expires_on, revoked_at from portal_grant where agency_id = $1 and contact_id = $2 and member_id = $3`, [agency.id, contactId, member.id]);
+  const age = ageOn(member.date_of_birth, today); const child = age !== null && age < 18;
+  const matching = grants.filter((g) => g.basis === 'conservator_or_court' || (child && g.basis === 'parent_guardian_of_minor'));
+  if (matching.some((g) => !grantProblem(g as unknown as GrantFacts, member, today))) return null;
+  const sent = sentAt ? new Date(sentAt) : null; const sentDay = sent ? todayIn(agency.timezone, sent) : today;
+  return sent && grants.some((g) => (!g.revoked_at || new Date(g.revoked_at) >= sent) && (!g.expires_on || g.expires_on >= sentDay)) ? ENDED : NONE;
 }

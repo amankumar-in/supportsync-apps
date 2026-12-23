@@ -17,6 +17,7 @@ export interface AscmiPanel {
   signers?: string[]; revocationEffectiveOn?: string | null; message?: string;
 }
 export interface ConsentPanel {
+  /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null };
   member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null };
   ascmi: AscmiPanel;
   checklist: Array<{ type: string; status: string; consentId: string | null; signedOn: string | null; expiresOn: string | null }>;

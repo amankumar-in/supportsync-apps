@@ -352,13 +352,12 @@ copies(ctx, document.id, null), copies(ctx, null, document.superseded_by_id),
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     const body = z.object({
-      verbal_consent_allowed: z.boolean().optional(), verbal_consent_reference: z.string().max(300).optional(), signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
+      signing_expiry_days: z.number().int().min(1).max(365).optional(), reminder_days: z.number().int().min(0).max(30).optional(),
       expiry_notice_days: z.array(z.number().int().min(1).max(365)).max(5).optional(), storage_limit_gb: z.number().min(0).max(100000).optional(),
     }).parse(request.body);
     const current = documentSettings(ctx.agency);
     const next = { ...DEFAULT_SETTINGS, ...current, ...body };
     // Verbal consent stays off until someone records where the plans' acceptance of it is written down.
-    if (next.verbal_consent_allowed && !next.verbal_consent_reference.trim()) throw badRequest('Before switching on verbal consent, record where it is confirmed in writing that your plans accept it (for example the email or letter and its date).');
     await query(`update agency set settings = jsonb_set(settings, '{documents}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed document settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return next;
