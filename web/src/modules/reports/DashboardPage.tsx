@@ -1,61 +1,28 @@
-// /dashboards/:id: one dashboard with its title, favorite, schedule, copy and delete.
-import { ClockCircleOutlined, CopyOutlined, DeleteOutlined, HomeOutlined, MoreOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
-import { App, Button, Dropdown, Result, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+// /dashboards/:id: one dashboard with its filters, widgets and what can be done with it.
+import { Button, Skeleton } from 'antd';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { Head, Nothing, Notice, Page } from '../../ui/Page';
 import type { SavedDashboard } from './api';
 import { DashboardView } from './Dashboard';
-import { ScheduleDialog } from './Schedules';
-import { Back } from '../../ui/Page';
+import { usePrintRecord } from './print';
+import { ScheduleDrawer } from './ScheduleForm';
+import { useShelf } from './shelf';
 
+const BACK = { to: '/reports?tab=dashboards', label: 'Dashboards' };
 export function DashboardPage() {
-  const { id } = useParams();
-  const navigate = useNavigate();
-  const { message, modal } = App.useApp();
-  const { can } = useMeta();
-  const client = useQueryClient();
-  const [schedule, setSchedule] = useState(false);
-  const board = useQuery({ queryKey: ['reports', 'dashboard', id], queryFn: () => api<SavedDashboard>(`/api/dashboards/${id}`), retry: false });
-  if (board.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (board.error || !board.data) return <div className="ss-page"><Result status="404" title="Dashboard not found" subTitle="It was deleted or isn't shared with you." extra={<Back to="/reports?view=dashboards" label="Dashboards" />} /></div>;
-  const dashboard = board.data;
-  const refresh = () => client.invalidateQueries({ queryKey: ['reports'] });
-  const call = async (run: () => Promise<unknown>, done: string) => { try { await run(); message.success(done); await refresh(); } catch (error) { message.error((error as Error).message); } };
+  const { id } = useParams(); const navigate = useNavigate(); const { can } = useMeta(); const [schedule, setSchedule] = useState(false); const shelf = useShelf(() => navigate(BACK.to));
+  const board = useQuery({ queryKey: ['reports', 'dashboard', id], queryFn: () => api<SavedDashboard>(`/api/dashboards/${id}`), retry: false }); const d = board.data; usePrintRecord('dashboard', d?.id);
+  if (!d) return <Page><Head title="Dashboard" back={BACK} tab="Dashboard" />{board.error ? <Nothing title="Dashboard not found">It was deleted, or it is not shared with you.</Nothing> : <Skeleton active paragraph={{ rows: 8 }} />}</Page>;
+  const item = { kind: 'dashboard' as const, id: d.id, name: d.name, favorite: Boolean(d.favorite), archived: Boolean(d.archived_at), official: Boolean(d.official_at), shared: d.visibility === 'shared', library: Boolean(d.library_key), canChange: d.canChange, isHome: d.isHome };
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div className="ss-rb-head">
-          <Back to="/reports?view=dashboards" label="Dashboards" />
-          <div>
-            <Typography.Title level={3} className="ss-page-title">{dashboard.name}</Typography.Title>
-            <Space wrap size={[6, 4]}>
-              <Tag>{dashboard.visibility === 'shared' ? 'Shared' : 'Private'}</Tag>
-              {dashboard.isHome && <Tag color="blue" icon={<HomeOutlined />}>Home page</Tag>}
-              {dashboard.description && <Typography.Text type="secondary">{dashboard.description}</Typography.Text>}
-            </Space>
-          </div>
-        </div>
-      </header>
-      <DashboardView
-        dashboard={dashboard}
-        extraActions={(
-          <>
-            <Tooltip title={dashboard.favorite ? 'Remove from favorites' : 'Add to favorites'}><Button icon={dashboard.favorite ? <StarFilled className="ss-star-on" /> : <StarOutlined />} aria-pressed={dashboard.favorite} aria-label={dashboard.favorite ? 'Remove from favorites' : 'Add to favorites'} onClick={() => void call(() => api(`/api/dashboards/${dashboard.id}/favorite`, { json: { on: !dashboard.favorite } }), dashboard.favorite ? 'Removed from favorites' : 'Added to favorites')} /></Tooltip>
-            <Dropdown trigger={['click']} menu={{ items: [
-              { key: 'home', label: dashboard.isHome ? 'Remove as home page' : 'Set as home page', icon: <HomeOutlined />, onClick: () => void call(() => api('/api/dashboards/home', { json: { dashboardId: dashboard.isHome ? null : dashboard.id } }), dashboard.isHome ? 'Home page cleared' : 'Home page set') },
-              ...(can('reports.build') && can('data.export') ? [{ key: 'schedule', label: 'Schedule', icon: <ClockCircleOutlined />, onClick: () => setSchedule(true) }] : []),
-              ...(can('reports.build') ? [{ key: 'copy', label: 'Clone', icon: <CopyOutlined />, onClick: async () => { try { const copy = await api<{ id: string }>(`/api/dashboards/${dashboard.id}/duplicate`, { json: {} }); message.success('Dashboard cloned'); await refresh(); navigate(`/dashboards/${copy.id}`); } catch (error) { message.error((error as Error).message); } } }] : []),
-              ...(dashboard.canChange ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, icon: <DeleteOutlined />, onClick: () => modal.confirm({ title: `Delete “${dashboard.name}”?`, content: 'Users with this dashboard as their home page return to their role’s default.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await call(() => api(`/api/dashboards/${dashboard.id}`, { method: 'DELETE' }), 'Dashboard deleted'); navigate('/reports?view=dashboards'); } }) }] : []),
-            ] }}>
-              <Button icon={<MoreOutlined />} aria-label="More actions" />
-            </Dropdown>
-          </>
-        )}
-      />
-      <ScheduleDialog open={schedule} target={{ kind: 'dashboard', id: dashboard.id, name: dashboard.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
-    </div>
+    <Page>
+      <Notice of={[d.archived_at && { tone: 'info', title: 'Archived', why: 'It is out of the lists and its schedules are paused.', action: d.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> }]} />
+      <DashboardView dashboard={d} back={BACK} menu={[{ type: 'divider' }, ...shelf.items(item, can('reports.build') && can('data.export') ? [{ key: 'schedule', label: 'Schedule', onClick: () => setSchedule(true) }] : [])]} />
+      <ScheduleDrawer open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
+    </Page>
   );
 }

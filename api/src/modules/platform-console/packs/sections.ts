@@ -23,6 +23,7 @@ import type { Operator } from '../access.js';
 import type { AgencyRecord } from '../tenant-info.js';
 import type { ItemCheck } from './diff.js';
 import { pick, scanValue, SECTION_KEYS, type LeftOut, type PackContent, type PackItem, type PackRef, type SectionKey } from './safety.js';
+import { SOURCES } from '../../reports/sources.js';
 
 type Row = Record<string, unknown>;
 
@@ -445,7 +446,7 @@ const reports: Handler = {
     const out = ok(); const d = item.data;
     if (!['report', 'pack'].includes(text(d.kind))) out.problems.push('It is neither a report nor a report pack.');
     const object = text((d.definition as Row | undefined)?.object);
-    if (object && !getObject(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
+    if (object && !getObject(object) && !SOURCES.has(object)) out.problems.push(`It reports on a record type that does not exist here (${object}).`);
     const packRoles = new Set((pack.sections.roles ?? []).map((r) => r.key));
     const missing = (Array.isArray(d.sharedRoles) ? d.sharedRoles.map(String) : []).filter((k) => !env.roleKeys.has(k) && !packRoles.has(k));
     if (missing.length) out.warnings.push(`It is shared with ${missing.length === 1 ? 'a role' : 'roles'} this agency does not have (${missing.join(', ')}).`);

@@ -7,45 +7,17 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import type { BucketSpec, CalcSpec, ChartType, DashboardDefinition, GroupSpec, MeasureSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
+import { ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { MORE_REPORTS } from './library-more.js';
+import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 7;
+export const LIBRARY_VERSION = 9;
 
-/** Claims the payer has: what accounts receivable counts. A draft, or one approved and not sent, is not owed yet. */
-const SENT = ['submitted', 'accepted', 'adjudicated'];
-
-export function normalizeDefinition(partial: Partial<ReportDefinition> & { object: string }): ReportDefinition {
-  return {
-    object: partial.object, columns: partial.columns ?? [], filters: partial.filters ?? [], match: partial.match ?? 'and', logic: partial.logic, rows: partial.rows ?? [], cols: partial.cols ?? [],
-    measures: partial.measures?.length ? partial.measures : [{ id: 'count', fn: 'count' }], calcs: partial.calcs ?? [], buckets: partial.buckets ?? [], highlights: partial.highlights ?? [],
-    sort: partial.sort, limit: partial.limit ?? null, detailSort: partial.detailSort ?? [], showDetails: partial.showDetails ?? false, showSubtotals: partial.showSubtotals ?? true, showTotals: partial.showTotals ?? true,
-    chart: partial.chart ?? { type: 'table' }, dashboardFields: partial.dashboardFields,
-  };
-}
-
-interface LibraryReport { key: string; name: string; folder: string; description: string; definition: ReportDefinition; outsideSharing?: boolean }
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
-
-const f = (field: string, op: string, value?: unknown): ReportFilter => ({ field, op, value });
-const g = (field: string, grain?: GroupSpec['grain'], label?: string): GroupSpec => ({ field, ...(grain ? { grain } : {}), ...(label ? { label } : {}) });
-const count = (label?: string, filters?: ReportFilter[], id = 'count'): MeasureSpec => ({ id, fn: 'count', ...(label ? { label } : {}), ...(filters ? { filters } : {}) });
-const rate = (id: string, label: string, top: string, bottom: string): MeasureSpec => ({ id, fn: 'formula', label, formula: `${top} / ${bottom} * 100`, format: 'percent', decimals: 1 });
-const cols = (...fields: string[]) => fields.map((field) => ({ field }));
-const chart = (type: ChartType, measure?: string) => ({ type, ...(measure ? { measure } : {}) });
-const ranges = (id: string, label: string, source: string, edges: number[], unit = ''): BucketSpec => ({
-  id, label, source, other: 'Not known',
-  ranges: [
-    ...edges.slice(0, -1).map((from, i) => ({ label: `${from}–${edges[i + 1]! - 1}${unit}`, from, to: edges[i + 1]! })),
-    { label: `${edges[edges.length - 1]}${unit ? `${unit} or more` : '+'}`, from: edges[edges.length - 1]! },
-  ],
-});
-const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
-const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });
-
-const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
 
 export const LIBRARY_REPORTS: LibraryReport[] = [
   // ----- Care management -----
@@ -77,7 +49,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     columns: cols('number', 'form_title', 'member_id', 'version', 'status', 'finalized_at', 'sent_at', 'acknowledged_at', 'answer'), showDetails: true, dashboardFields: { date: 'created_at' },
   }),
   report('plan_forms_waiting', 'Plan forms waiting for the plan', 'Care management', 'Forms that were sent and have no receipt or no answer yet.', {
-    object: 'plan_form', filters: [f('status', 'in', ['sent', 'acknowledged']), f('answer', 'is_empty')], calcs: [{ id: 'days_waiting', label: 'Days since sent', formula: 'DATEDIFF([sent_at], TODAY())', format: 'days' }], rows: [g('payer_id')], measures: [count('Forms'), { id: 'avg_wait', fn: 'avg', field: 'calc:days_waiting', label: 'Average days since sent' }], chart: chart('bar', 'count'),
+    object: 'plan_form', filters: [f('status', 'in', ['sent', 'acknowledged']), f('answer', 'is_empty')], calcs: [{ id: 'days_waiting', label: 'Days since sent', formula: 'DATEDIFF(TODAY(), [sent_at])', format: 'days' }], rows: [g('payer_id')], measures: [count('Forms'), { id: 'avg_wait', fn: 'avg', field: 'calc:days_waiting', label: 'Average days since sent' }], chart: chart('bar', 'count'),
     columns: cols('number', 'form_title', 'member_id', 'sent_at', 'acknowledge_by', 'answer_by', 'calc:days_waiting'), detailSort: [{ field: 'sent_at', dir: 'asc' }], showDetails: true, dashboardFields: { date: 'sent_at' },
   }),
   report('plan_forms_rejected', 'Plan forms the plan rejected', 'Care management', 'How many answers were rejections, by form, and why.', {
@@ -104,23 +76,25 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     rows: [g('calc:verified')], cols: [g('payer_id')], measures: [count('Coverages')], chart: chart('stacked_column'), columns: cols('member_id', 'payer_id', 'plan_name', 'last_verified_on', 'last_verified_result'), showDetails: true, dashboardFields: { date: 'none' },
   }),
   // ----- Referrals and outreach -----
-  report('referrals_by_source', 'Referrals by source and conversion', 'Referrals and outreach', 'Referrals received by where they came from, how many were accepted, and how long first contact took.', {
-    object: 'referral', filters: [f('direction', 'ne', 'outbound')], rows: [g('origin')],
-    calcs: [{ id: 'days_to_contact', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
-    measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Conversion rate', 'accepted', 'total'), { id: 'contact_days', fn: 'avg', field: 'calc:days_to_contact', label: 'Average days to first contact', format: 'days', decimals: 1 }],
-    sort: { by: 'total', dir: 'desc' }, chart: chart('bar'), dashboardFields: { date: 'received_at' },
+  report('referrals_by_source', 'Referrals by source', 'Referrals and outreach', 'Referrals received by where they came from: how many were accepted and enrolled, how long enrollment took and when the last one came.', {
+    object: 'referral', filters: [RECEIVED], rows: [g('origin')], ...REFERRAL_WAY,
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
-  report('time_to_first_contact', 'Time to first contact', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
-    object: 'referral', filters: [f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to first contact', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
+  report('referrals_by_organization', 'Referrals by organization', 'Referrals and outreach', 'Referrals received from each organization: how many were accepted and enrolled, how long enrollment took and when the last one came.', {
+    object: 'referral', filters: [RECEIVED, f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')], ...REFERRAL_WAY,
+    sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
+  }),
+  report('time_to_first_contact', 'Time to acknowledge referrals', 'Referrals and outreach', 'Days from receiving a referral to acknowledging it, month by month.', {
+    object: 'referral', filters: [RECEIVED, f('acknowledged_at', 'is_not_empty')], rows: [g('received_at', 'month')], calcs: [{ id: 'days', label: 'Days to acknowledge', formula: 'DATEDIFF([acknowledged_at], [received_at])', format: 'days' }],
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Referrals')], chart: chart('line', 'avg_days'), dashboardFields: { date: 'received_at' },
   }),
   report('outreach_attempts_success', 'Outreach attempts and success rate', 'Referrals and outreach', 'Outreach attempts by method and how often the member or a helper was reached.', {
-    object: 'outreach_attempt', rows: [g('method')],
-    measures: [count('Attempts', undefined, 'attempts'), count('Reached', [f('outcome', 'in', ['reached', 'reached_helper', 'booked'])], 'reached'), rate('success', 'Success rate', 'reached', 'attempts')],
+    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, related: [CORRECTED], rows: [g('method')],
+    measures: [count('Attempts', undefined, 'attempts'), count('Reached', [f('outcome', 'in', REACHED_OUTCOMES)], 'reached'), rate('success', 'Success rate', 'reached', 'attempts')],
     sort: { by: 'attempts', dir: 'desc' }, chart: chart('bar', 'attempts'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
   }),
   report('outreach_by_outcome', 'Outreach attempts by outcome', 'Referrals and outreach', 'What happened on each outreach attempt, by method.', {
-    object: 'outreach_attempt', rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
+    object: 'outreach_attempt', filters: ATTEMPT_COUNTS, related: [CORRECTED], rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
   }),
   // ----- Billing -----
   report('charges_by_status', 'Charges by status', 'Billing', 'Charges and their dollar value by status.', {
@@ -246,7 +220,7 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     chart: chart('funnel', 'amount'), columns: cols('name', 'organization_id', 'stage', 'amount', 'probability', 'close_date', 'next_step'), showDetails: true, dashboardFields: { date: 'close_date' },
   }),
   report('partner_leaderboard', 'Partner organization leaderboard', 'Relationships', 'Organizations that send the most referrals, and how many are accepted.', {
-    object: 'referral', filters: [f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')],
+    object: 'referral', filters: [RECEIVED, f('source_organization_id', 'is_not_empty')], rows: [g('source_organization_id')],
     measures: [count('Referrals', undefined, 'total'), count('Accepted', [f('status', 'in', ['converted'])], 'accepted'), rate('conversion', 'Accepted rate', 'accepted', 'total')], sort: { by: 'total', dir: 'desc' }, limit: 15, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
   // ----- Compliance -----
@@ -263,8 +237,11 @@ export const LIBRARY_REPORTS: LibraryReport[] = [
     object: 'member', filters: [f('status', 'in', ['active'])], calcs: [{ id: 'age', label: 'Age', formula: 'AGE([date_of_birth])' }], buckets: [ranges('age_band', 'Age band', 'calc:age', [0, 18, 26, 45, 65])],
     rows: [g('county')], cols: [g('bucket:age_band')], measures: [count('Members')], chart: chart('pivot'),
   }),
+  ...MORE_REPORTS,
 ];
-LIBRARY_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.outsideSharing = true;
+LIBRARY_REPORTS.find((r) => r.key === 'members_served_by_county_outside')!.audience = 'outside';
+// Community relations and leadership work with these without opening the referrals: they get the agency's totals.
+for (const key of ['referrals_by_source', 'referrals_by_organization']) LIBRARY_REPORTS.find((r) => r.key === key)!.audience = 'totals';
 
 const SUMMARY_ITEMS = ['enrollment_trend', 'caseload_by_manager_stage', 'referrals_by_source', 'outreach_attempts_success', 'closure_reasons', 'ecm_populations_mix', 'members_by_age_band', 'claims_by_status', 'ar_aging', 'denial_rate', 'notes_signed_on_time', 'lead_funnel'];
 export const LIBRARY_PACKS: LibraryPack[] = [
@@ -314,20 +291,20 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
     tasks(),
     { ...metric('My caseload by stage', 'episode', [mine, f('stage', 'in', OPEN_STAGES)], { rows: [g('stage')], chart: { type: 'donut' }, ...noDate }), kind: 'report' },
-    { ...metric('My outreach attempts', 'outreach_attempt', [f('staff_id', 'in', ['me'])], { rows: [g('outcome')], chart: { type: 'bar' }, dashboardFields: { date: 'attempted_at' } }), kind: 'report' },
+    { ...metric('My outreach attempts', 'outreach_attempt', [f('staff_id', 'in', ['me']), ...ATTEMPT_COUNTS], { related: [CORRECTED], rows: [g('outcome')], chart: { type: 'bar' }, dashboardFields: { date: 'attempted_at' } }), kind: 'report' },
     lib('authorizations_expiring'),
   ], 'last_30_days'),
   dashboard('home_supervisor', 'Supervisor home', 'Team caseload, due work and documentation.', ['supervisor'], [
     metric('Open episodes', 'episode', [f('stage', 'in', OPEN_STAGES)], noDate),
-    metric('Referrals to review', 'referral', [f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
+    metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
     metric('Unsigned notes', 'note', [f('status', 'in', ['draft', 'pending_cosign'])], noDate),
     lib('caseload_by_manager_stage'), lib('assessments_due'), lib('care_plans_due'), lib('unsigned_notes_aging'), lib('outreach_attempts_success'), tasks(),
   ], 'this_month'),
   dashboard('home_intake', 'Intake home', 'New referrals, first contact and eligibility.', ['intake_coordinator'], [
-    metric('New referrals', 'referral', [f('status', 'in', ['new'])], noDate),
-    metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
-    metric('Waiting on information', 'referral', [f('status', 'in', ['waiting'])], noDate),
+    metric('New referrals', 'referral', [RECEIVED, f('status', 'in', ['new'])], noDate),
+    metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
+    metric('Waiting on information', 'referral', [RECEIVED, f('status', 'in', ['waiting'])], noDate),
     metric('Open leads', 'lead', [f('result', 'in', ['open'])], noDate),
     tasks(), lib('referrals_by_source'), lib('time_to_first_contact'), lib('eligibility_verification_coverage'),
   ], 'this_month'),
@@ -341,7 +318,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
   dashboard('home_executive', 'Executive home', 'Enrollment, referrals, revenue and quality at a glance.', ['agency_admin', 'privacy_officer', 'auditor'], [
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     metric('Enrolled in period', 'episode', [f('enrolled_on', 'is_not_empty')], { dashboardFields: { date: 'enrolled_on' } }, true),
-    metric('Referrals received in period', 'referral', [], { dashboardFields: { date: 'received_at' } }, true),
+    metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
     metric('Open A/R', 'claim', [f('balance', 'gt', 0), f('status', 'in', SENT)], { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
     lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
@@ -356,11 +333,13 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
   dashboard('home_general', 'Agency overview', 'A general starting point for anyone.', [], [
     metric('My open tasks', 'task', myOpenTasks, noDate),
     metric('My overdue tasks', 'task', [...myOpenTasks, f('due_date', 'relative', 'past')], noDate),
-    metric('Referrals to review', 'referral', [f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
+    metric('Referrals to review', 'referral', [RECEIVED, f('status', 'in', ['new', 'in_review', 'waiting'])], noDate),
     metric('Members enrolled now', 'episode', [f('stage', 'in', ['enrolled'])], noDate),
     tasks(), lib('caseload_by_manager_stage'), lib('enrollment_trend'), lib('lead_funnel'),
   ], 'this_month'),
 ];
+
+export const libraryReport = (key: string) => LIBRARY_REPORTS.find((r) => r.key === key);
 
 /** What the library holds, for the "ready-made reports" list. */
 export function libraryCatalog() {
@@ -390,12 +369,12 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
     return folders.get(name)!;
   };
   let reports = 0;
-  const insert = async (key: string, kind: 'report' | 'pack', name: string, description: string, folder: string, definition: unknown, outside = false) => {
+  const insert = async (key: string, kind: 'report' | 'pack', name: string, description: string, folder: string, definition: unknown, audience: Audience = 'internal') => {
     if (live.has(key) || !wanted(key) || (everInstalled.has(key) && !options.restore)) return;
     const rows = await query<{ id: string }>(
-      `insert into report (agency_id, kind, name, description, folder_id, definition, visibility, shared_roles, outside_sharing, library_key, owner_id, created_by, created_at, updated_by, updated_at)
-       values ($1,$2,$3,$4,$5,$6,'shared','{}',$7,$8,null,$9,$10,$9,$10) on conflict do nothing returning id`,
-      [agencyId, kind, name, description, await folderId(folder), JSON.stringify(definition), outside, key, by?.id ?? null, at],
+      `insert into report (agency_id, kind, name, description, folder_id, definition, visibility, shared_roles, outside_sharing, library_key, owner_id, created_by, created_at, updated_by, updated_at, audience)
+       values ($1,$2,$3,$4,$5,$6,'shared','{}',$7,$8,null,$9,$10,$9,$10,$11) on conflict do nothing returning id`,
+      [agencyId, kind, name, description, await folderId(folder), JSON.stringify(definition), audience === 'outside', key, by?.id ?? null, at, audience],
     );
     if (!rows[0]) return;
     live.set(key, rows[0].id);
@@ -403,7 +382,7 @@ export async function installLibrary(agencyId: string, by: Pick<Ctx['user'], 'id
     await query(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,1,$3,$4,$5,'Ready-made report installed',$6,$7,$8)`,
       [agencyId, rows[0].id, name, description, JSON.stringify(definition), by?.id ?? null, by?.name ?? 'SupportSync', at]);
   };
-  for (const item of LIBRARY_REPORTS) await insert(item.key, 'report', item.name, item.description, item.folder, item.definition, item.outsideSharing);
+  for (const item of LIBRARY_REPORTS) await insert(item.key, 'report', item.name, item.description, item.folder, item.definition, item.audience);
   for (const pack of LIBRARY_PACKS) {
     await insert(pack.key, 'pack', pack.name, pack.description, 'Agency summary packs', { object: 'pack', period: pack.period, items: pack.items.map((key) => live.get(key)).filter(Boolean) });
   }
@@ -444,7 +423,7 @@ async function refreshUntouched(agencyId: string, live: Map<string, string>, at:
     const item = LIBRARY_REPORTS.find((r) => r.key === row.library_key);
     // Stored definitions come back from jsonb with keys reordered, so compare with keys sorted.
     if (!item || canonical(item.definition) === canonical(row.definition)) continue;
-    await query(`update report set definition = $2, updated_at = $3 where id = $1`, [row.id, JSON.stringify(item.definition), at]);
+    await query(`update report set definition = $2, updated_at = $3, name = $4, description = $5, audience = $6, outside_sharing = $6 = 'outside', version = version + 1 where id = $1`, [row.id, JSON.stringify(item.definition), at, item.name, item.description, item.audience ?? 'internal']);
     await query(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,(select coalesce(max(version), 0) + 1 from report_version where report_id = $2),$3,$4,$5,'Ready-made report updated',null,'SupportSync',$6)`,
       [agencyId, row.id, item.name, item.description, JSON.stringify(item.definition), at]);
   }
