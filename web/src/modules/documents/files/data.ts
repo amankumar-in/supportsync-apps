@@ -11,7 +11,7 @@ export interface Scope {
   record?: { object: string; id: string; label?: string };
 }
 
-export interface Filters { q?: string; category?: string; type?: string; tag?: string; signature?: string; sensitive?: boolean; owner?: string; member?: string; from?: string; to?: string }
+export interface Filters { q?: string; category?: string; type?: string; tag?: string; signature?: string; sensitive?: boolean; owner?: string; member?: string; kind?: string; from?: string; to?: string }
 export interface Sort { key: string; dir: 'asc' | 'desc' }
 
 export const documentsKey = ['documents'] as const;
@@ -33,6 +33,7 @@ export function listPath(scope: Scope, filters: Filters, sort: Sort, page: numbe
   if (filters.q) params.set('q', filters.q);
   if (filters.category) params.set('category', filters.category);
   if (filters.type) params.set('type', filters.type);
+  if (filters.kind) params.set('kind', filters.kind);
   if (filters.tag) params.set('tag', filters.tag);
   if (filters.signature) params.set('signature', filters.signature);
   if (filters.sensitive) params.set('sensitive', '1');

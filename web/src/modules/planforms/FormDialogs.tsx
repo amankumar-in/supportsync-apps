@@ -35,7 +35,7 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
       else if (kind === 'review') onDone(await requestFormReview(id, s('reviewerId'), s('unansweredReason')), 'Submitted for review');
       else if (kind === 'return') onDone(await decideFormReview(id, 'returned', s('comment')), 'Form returned');
       else if (kind === 'other_way') onDone(await act('approve_plan_form_other_way', { form_id: id, via: x.via, reason: s('reason') }), 'Approved');
-      else if (kind === 'request') { await act('record_plan_document_request', { form_id: id, document_id: file('request'), asked: s('asked'), due_on: s('dueOn') }); onDone(null, 'Request recorded, task added'); }
+      else if (kind === 'request') { await act('record_plan_document_request', { document_id: file('request'), checklist: s('asked'), due_date: s('dueOn') ?? undefined }); onDone(null, 'Request recorded, task added'); }
       else if (typeof ask === 'object' && 'hold' in ask) onDone(await clearFormHold(ask.hold, s('how')!), 'Hold cleared');
       else if (typeof ask === 'object' && 'conflict' in ask) onDone(await act('resolve_plan_form_conflict', { form_id: id, fact: ask.conflict, keep: x.keep, basis: s('basis') }), 'Decision saved');
     } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }

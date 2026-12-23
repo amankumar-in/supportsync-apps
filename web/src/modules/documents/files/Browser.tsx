@@ -282,6 +282,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(filters.category ? [['category', option('document_category', filters.category)?.label ?? filters.category] as [keyof Filters, string]] : []),
     ...(filters.owner ? [['owner', `Owner: ${personName(filters.owner)}`] as [keyof Filters, string]] : []),
     ...(filters.member ? [['member', 'One member'] as [keyof Filters, string]] : []),
+    ...(filters.kind ? [['kind', option('document_kind', filters.kind)?.label ?? filters.kind] as [keyof Filters, string]] : []),
     ...(filters.signature ? [['signature', SIGNATURES.find((s) => s.value === filters.signature)!.label] as [keyof Filters, string]] : []),
     ...(filters.from ? [['from', `From ${formatDate(filters.from)}`] as [keyof Filters, string]] : []),
     ...(filters.to ? [['to', `To ${formatDate(filters.to)}`] as [keyof Filters, string]] : []),
@@ -292,6 +293,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       <label>Category<Select allowClear value={filters.category} onChange={(category) => set({ category })} options={categoryOptions} placeholder="Any" showSearch={{ optionFilterProp: 'label' }} /></label>
       <label>Owner<UserInput value={filters.owner} onChange={(v) => set({ owner: (v as string | null) ?? undefined })} placeholder="Anyone" /></label>
       {!scope.record && can('member.view') && <label>Member<LookupInput object="member" value={filters.member} onChange={(v) => set({ member: v ?? undefined })} placeholder="Search members" /></label>}
+      {compact && <label>Kind<Select allowClear value={filters.kind} onChange={(kind) => set({ kind })} options={(picklist('document_kind')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} placeholder="Any" /></label>}
       <label>Signature<Select allowClear value={filters.signature} onChange={(signature) => set({ signature })} options={SIGNATURES} placeholder="Any" /></label>
       <label>Modified from<DateInput value={filters.from} onChange={(v) => set({ from: v || undefined })} /></label>
       <label>Modified to<DateInput value={filters.to} onChange={(v) => set({ to: v || undefined })} /></label>
@@ -326,7 +328,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         <input ref={fileInput} type="file" multiple hidden aria-hidden tabIndex={-1} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
         <input ref={folderInput} type="file" multiple hidden aria-hidden tabIndex={-1} {...{ webkitdirectory: '' }} onChange={(e) => { if (e.target.files) uploads.add(e.target.files, target); e.target.value = ''; }} />
       </div>
-      {chips.length > 0 && <div className="dx-chips">{chips.map(([key, label]) => <Tag key={key} closable onClose={() => set({ [key]: undefined })}>{label}</Tag>)}<Button type="link" size="small" onClick={() => set({ type: undefined, category: undefined, owner: undefined, member: undefined, signature: undefined, from: undefined, to: undefined })}>Clear</Button></div>}
+      {chips.length > 0 && <div className="dx-chips">{chips.map(([key, label]) => <Tag key={key} closable onClose={() => set({ [key]: undefined })}>{label}</Tag>)}<Button type="link" size="small" onClick={() => set({ type: undefined, kind: undefined, category: undefined, owner: undefined, member: undefined, signature: undefined, from: undefined, to: undefined })}>Clear</Button></div>}
 
       {selected.length > 0 && (
         <div className="dx-bulk" role="toolbar" aria-label="Actions for selected documents">

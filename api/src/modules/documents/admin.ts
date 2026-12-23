@@ -64,7 +64,7 @@ const admin = (ctx: Ctx) => { if (!ctx.can('setup.customize')) throw forbidden('
 
 defineAction({ name: 'read_document_setup', title: 'See document settings', effect: 'read', permission: ['setup.customize'], description: 'Storage use, sharing rules, Trash period, refused types, categories, and tag colors.', input: z.object({}), run: async (ctx) => ({ ...(await librarySetup(ctx)), usage: await storageUsage(ctx) }) });
 defineAction({
-  name: 'update_document_settings', title: 'Change document settings', effect: 'final', permission: ['setup.customize'], description: 'Changes sharing rules, the Trash period, refused file types, and the storage warning.',
+  name: 'update_library_settings', title: 'Change document library rules', effect: 'final', permission: ['setup.customize'], description: 'Changes sharing rules, the Trash period, refused file types, and the storage warning.',
   input: z.object({ public_links: z.boolean().optional().describe('Allow links anyone can open.'), upload_links: z.boolean().optional().describe('Allow upload links.'), trash_days: z.number().int().min(1).max(3650).optional().describe('Days kept in Trash.'), blocked_types: z.array(z.string().regex(/^[a-z0-9]{1,8}$/)).max(60).optional().describe('File endings refused.'), storage_warn_percent: z.number().int().min(50).max(100).optional().describe('Warn at this percent of the limit.') }),
   run: (ctx, i) => { admin(ctx); return saveLibrarySettings(ctx, i); },
 });

@@ -10,6 +10,7 @@ import { api } from '../../../lib/api';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { FieldInput, LookupInput } from '../../../platform/FieldInput';
+import { StartSigningButton } from '../sign/StartSigning';
 import { act, downloadDocument, errorText, formatBytes, getDetail, patchDocument, uploadFile, type ActivityRow, type Folder } from '../api';
 import { Icon } from '../../../ui/Icon';
 import { useSize } from '../../../ui/size';
@@ -139,6 +140,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         d.signature_status && ['Signature', option('signature_status', d.signature_status)?.label ?? d.signature_status],
         ['SHA-256 hash', <Typography.Text code copyable className="dx-hash">{d.sha256}</Typography.Text>],
       ]} />
+      {!d.deleted_at && can('signature_request.create') && isPdf && !locked && <div className="dx-row-end"><StartSigningButton documentId={id} memberId={d.member_id} /></div>}
     </>
   );
 
@@ -223,9 +225,9 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
             { key: 'comments', label: 'Comments', children: <Comments id={id} editable={q.data!.level !== 'viewer' && !d.deleted_at} /> },
             { key: 'versions', label: `Versions (${q.data!.versions.length})`, children: versions },
             { key: 'links', label: `Linked records (${q.data!.links.length})`, children: links },
-            { key: 'activity', label: 'Activity', children: activity.isLoading ? <Skeleton active /> : (
+            ...(can('audit.view') || (d.owner_id ?? d.created_by) === me ? [{ key: 'activity', label: 'Activity', children: activity.isLoading ? <Skeleton active /> : (
               <Timeline className="dx-activity" items={(activity.data ?? []).map((a) => ({ key: a.id, content: <><span>{a.summary ?? ACTIONS[a.action] ?? a.action}</span><br /><small>{a.user_name ?? 'System'} · {formatDateTime(a.at)}{a.reason ? ` · Reason: ${a.reason}` : ''}</small></> }))} />
-            ) },
+            ) }] : []),
           ]} />
         </>
       )}

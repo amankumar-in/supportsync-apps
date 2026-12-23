@@ -226,6 +226,9 @@ export async function fileRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/documents/:id/activity', async (request) => {
     const ctx = await requireMember(request);
+    const doc = await getDocument(ctx, request.params.id, { deleted: true });
+    // The access log is for those who audit, and for the person the file belongs to.
+    if (!ctx.can('audit.view') && (doc.owner_id ?? doc.created_by) !== ctx.user.id) throw forbidden('The access log is for people who may see the audit trail.');
     return { activity: await documentActivity(ctx, request.params.id) };
   });
 

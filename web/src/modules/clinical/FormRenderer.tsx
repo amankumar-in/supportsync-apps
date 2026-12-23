@@ -12,13 +12,16 @@ import { api } from '../../lib/api';
 import { formatDate, formatTime } from '../../lib/format';
 import { uploadFile } from '../documents/api';
 import { DateInput, TimeInput } from '../../platform/FieldInput';
+import { DatePicker, TimePicker } from '../../platform/pickers';
+import { DATE_FORMATS, TIME_FORMATS } from '../../lib/dates-input';
+import dayjs from 'dayjs';
 import { applyMask, displayValue, evaluateForm, isEmpty, isInput, isSignature, maskPattern, normalizeYesNo, otherKey, pipe, tr, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
 import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
 const TEXT: Record<Lang, Record<string, string>> = {
-  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'questions still to answer', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
-  es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.', other: 'Especifique', accept: 'Acepto', signLater: 'Usted firma después de enviar el formulario', signStaff: 'Se firma cuando el personal firma el formulario', up: 'Subir', down: 'Bajar', front: 'Frente', back: 'Espalda', mark: 'Toque el dibujo para marcar un lugar', note: '¿Qué hay allí?', scan: 'Escanear una foto', noCode: 'No se encontró un código en esa foto.', from: 'Desde', to: 'Hasta', first: 'Nombre', middle: 'Segundo nombre', last: 'Apellido', prefix: 'Tratamiento', suffix: 'Sufijo', photo: 'Tomar una foto', audio: 'Grabar audio', video: 'Grabar video', filesStaff: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', filesNone: 'No se puede adjuntar un archivo aquí.', saveFail: 'No se pudo guardar el archivo.', lines: 'Pregunta' },
+  en: { yes: 'Yes', no: 'No', choose: 'Choose', addRow: 'Add another', remove: 'Remove', clear: 'Clear', signHere: 'Sign in the box with your finger or mouse', typedName: 'Type your full name', street: 'Street address', unit: 'Apt or unit', city: 'City', state: 'State', zip: 'ZIP code', attach: 'Attach a file', required: 'required', notAnswered: 'Not answered', row: 'Entry', optional: 'optional', search: 'Type to search', score: 'Score', outOf: 'out of', noScore: 'Not scored yet', missing: 'questions still to answer', prefilled: 'Filled in from', check: 'Check that it is still right.', other: 'Please specify', accept: 'I accept', signLater: 'You sign after you send the form', signStaff: 'Signed when staff sign the form', signRecord: 'Signed through e-signature', up: 'Move up', down: 'Move down', front: 'Front', back: 'Back', mark: 'Tap the picture to mark a place', note: 'What is there?', scan: 'Scan a photo', noCode: 'No code was found in that photo.', from: 'From', to: 'To', first: 'First name', middle: 'Middle name', last: 'Last name', prefix: 'Prefix', suffix: 'Suffix', photo: 'Take a photo', audio: 'Record audio', video: 'Record video', filesStaff: 'Give files to staff. They can’t be attached here.', filesNone: 'No file can be attached here.', saveFail: 'The file could not be saved.', lines: 'Question' },
+  es: { yes: 'Sí', no: 'No', choose: 'Elija', addRow: 'Agregar otro', remove: 'Quitar', clear: 'Borrar', signHere: 'Firme en el cuadro con el dedo o el ratón', typedName: 'Escriba su nombre completo', street: 'Dirección', unit: 'Apto. o unidad', city: 'Ciudad', state: 'Estado', zip: 'Código postal', attach: 'Adjuntar un archivo', required: 'obligatorio', notAnswered: 'Sin respuesta', row: 'Entrada', optional: 'opcional', search: 'Escriba para buscar', score: 'Puntuación', outOf: 'de', noScore: 'Aún sin puntuación', missing: 'preguntas por responder', prefilled: 'Completado desde', check: 'Revise que siga siendo correcto.', other: 'Especifique', accept: 'Acepto', signLater: 'Usted firma después de enviar el formulario', signStaff: 'Se firma cuando el personal firma el formulario', signRecord: 'Se firma con firma electrónica', up: 'Subir', down: 'Bajar', front: 'Frente', back: 'Espalda', mark: 'Toque el dibujo para marcar un lugar', note: '¿Qué hay allí?', scan: 'Escanear una foto', noCode: 'No se encontró un código en esa foto.', from: 'Desde', to: 'Hasta', first: 'Nombre', middle: 'Segundo nombre', last: 'Apellido', prefix: 'Tratamiento', suffix: 'Sufijo', photo: 'Tomar una foto', audio: 'Grabar audio', video: 'Grabar video', filesStaff: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', filesNone: 'No se puede adjuntar un archivo aquí.', saveFail: 'No se pudo guardar el archivo.', lines: 'Pregunta' },
 };
 
 const PREFILL_SOURCE: Array<[string, string]> = [['member.', 'the member’s record'], ['episode.', 'the episode'], ['staff.', 'your profile'], ['agency.', 'the agency’s settings'], ['today', 'today’s date']];
@@ -81,7 +84,7 @@ export function focusFormField(prefix: string, key: string) {
 export interface SignatureValue { name?: string; image?: string; signedAt?: string }
 export interface FileValue { id?: string; name: string; size?: number; type?: string }
 /** A signature is never drawn into a form: it is given afterwards, in the signer's own signing session. */
-const SignLater = ({ field, lang }: { field: FormField; lang: Lang }) => <div className="cl-sign-later"><Icon name="signature" />{field.signer === 'staff' ? TEXT[lang].signStaff : TEXT[lang].signLater}</div>;
+const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** A saved copy, not the form being filled. */ record?: boolean }) => <div className="cl-sign-later"><Icon name="signature" />{field.signer === 'staff' ? TEXT[lang].signStaff : record ? TEXT[lang].signRecord : TEXT[lang].signLater}</div>;
 
 // ----- Record lookup (stores the id and the name shown) -----
 function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
@@ -97,6 +100,16 @@ function FormLookup({ object, value, onChange, id, lang }: { object: string; val
       onChange={(next) => onChange(next ? { id: next, name: options.find((o) => o.id === next)?.name } : null)}
     />
   );
+}
+
+// A member's own page has no staff settings behind it, and a form's days and times are plain ones: these need neither.
+function Day({ c, id, value, onChange, disabled }: { c: { signedIn: boolean }; id: string; value?: string; onChange: (v: unknown) => void; disabled?: boolean }) {
+  if (c.signedIn) return <DateInput id={id} disabled={disabled} value={value} onChange={onChange} />;
+  return <DatePicker id={id} size="large" className="ss-full" disabled={disabled} format={DATE_FORMATS} showNow={false} value={value ? dayjs(value) : null} onChange={(d) => onChange(d ? d.format('YYYY-MM-DD') : null)} />;
+}
+function Clock({ c, id, value, onChange, disabled }: { c: { signedIn: boolean }; id: string; value?: string; onChange: (v: unknown) => void; disabled?: boolean }) {
+  if (c.signedIn) return <TimeInput id={id} disabled={disabled} value={value} onChange={onChange} />;
+  return <TimePicker id={id} size="large" className="ss-full" disabled={disabled} use12Hours format={TIME_FORMATS} minuteStep={5} needConfirm={false} value={value ? dayjs(value, 'HH:mm') : null} onChange={(t) => onChange(t ? t.format('HH:mm') : null)} />;
 }
 
 // ----- One input -----
@@ -342,12 +355,12 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'currency': return <InputNumber id={id} size={size} className="cl-number" prefix="$" disabled={disabled} inputMode="decimal" precision={2} min={field.validation?.min} max={field.validation?.max} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
     case 'datetime': {
       const [day = '', at = ''] = String(value ?? '').split('T');
-      return <div className="cl-pair"><DateInput id={id} disabled={disabled} value={day || undefined} onChange={(v) => onChange(v ? `${v}T${at}` : null)} /><TimeInput id={`${id}-t`} disabled={disabled || !day} value={at || undefined} onChange={(v) => onChange(`${day}T${v ?? ''}`)} /></div>;
+      return <div className="cl-pair"><Day c={c} id={id} disabled={disabled} value={day || undefined} onChange={(v) => onChange(v ? `${v}T${at}` : null)} /><Clock c={c} id={`${id}-t`} disabled={disabled || !day} value={at || undefined} onChange={(v) => onChange(`${day}T${v ?? ''}`)} /></div>;
     }
     case 'date_range': {
       const r = (value ?? {}) as { from?: string; to?: string };
       const set = (k: 'from' | 'to', v: unknown) => { const next = { ...r, [k]: v || undefined }; onChange(next.from || next.to ? next : null); };
-      return <div className="cl-pair" role="group" aria-labelledby={labelledBy}><label>{t.from}<DateInput id={id} disabled={disabled} value={r.from} onChange={(v) => set('from', v)} /></label><label>{t.to}<DateInput id={`${id}-to`} disabled={disabled} value={r.to} onChange={(v) => set('to', v)} /></label></div>;
+      return <div className="cl-pair" role="group" aria-labelledby={labelledBy}><label>{t.from}<Day c={c} id={id} disabled={disabled} value={r.from} onChange={(v) => set('from', v)} /></label><label>{t.to}<Day c={c} id={`${id}-to`} disabled={disabled} value={r.to} onChange={(v) => set('to', v)} /></label></div>;
     }
     case 'person_name': {
       const p = (value ?? {}) as Record<string, string>;
@@ -370,8 +383,8 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
     case 'phone': return <Input id={id} size={size} type="tel" inputMode="tel" autoComplete="off" disabled={disabled} placeholder={placeholder ?? '(555) 555-0100'} value={(value as string) ?? ''} onChange={(e) => onChange(e.target.value)} />;
     case 'long_text': return <PhraseArea id={id} size={size} disabled={disabled} placeholder={placeholder} autoSize={{ minRows: 3, maxRows: 16 }} spellCheck value={(value as string) ?? ''} onChange={onChange} />;
     case 'number': return <InputNumber id={id} size={size} className="cl-number" disabled={disabled} inputMode="decimal" placeholder={placeholder} min={field.validation?.min} max={field.validation?.max} precision={field.validation?.integer ? 0 : field.validation?.decimals} value={value === '' || value === null || value === undefined ? null : Number(value)} onChange={(v) => onChange(v)} />;
-    case 'date': return <DateInput id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
-    case 'time': return <TimeInput id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
+    case 'date': return <Day c={c} id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
+    case 'time': return <Clock c={c} id={id} disabled={disabled} value={(value as string) ?? undefined} onChange={onChange} />;
     case 'yes_no': {
       const v = normalizeYesNo(value);
       return (
@@ -428,7 +441,7 @@ function FieldControl({ field, value, onChange, id, c, labelledBy }: { field: Fo
 }
 
 function ReadValue({ field, value, lang, open }: { field: FormField; value: unknown; lang: Lang; open?: string }) {
-  if (isSignature(field) && isEmpty(value)) return <SignLater field={field} lang={lang} />;
+  if (isSignature(field) && isEmpty(value)) return <SignLater field={field} lang={lang} record />;
   if (isEmpty(value)) return <span className="ss-empty">{open ?? TEXT[lang].notAnswered}</span>;
   if (field.type === 'body_map') return <BodyMap field={field} value={value} c={{ lang, touch: false, narrow: false, signedIn: true, evaluation: null }} id={`read-${field.key}`} />;
   if (field.type === 'signature') {

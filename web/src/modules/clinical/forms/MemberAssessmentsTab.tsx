@@ -56,7 +56,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           ))}
         </div>
       )}
-      <Space wrap className="cl-toolbar">
+      <Space wrap className="cl-toolbar ss-gap-top">
         <Segmented value={category} onChange={(v) => setCategory(String(v))} options={[{ value: 'all', label: 'All' }, ...(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template' && (q.data?.records ?? []).some((r) => r.category === o.value)).map((o) => ({ value: o.value, label: o.label }))]} />
         <span className="ss-toolbar-spacer" />
         {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart(true)}>Start form</Button>}

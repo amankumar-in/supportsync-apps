@@ -109,15 +109,3 @@ defineAction({
     await save(ctx, i.form_id, { entries: kept, blank_sha256: next.sha256, form_map_id: next.mapId ?? null, form_map_version: next.mapVersion ?? 1, form_number: next.number || null, form_title: next.title, review_status: null, reviewed_by: null, reviewed_at: null }, `Moved to the plan’s new edition${again.length ? `; ${again.length} to enter again` : ''}`); return { form: await view(ctx, i.form_id), again };
   },
 });
-
-// ---------- Documents the plan asks for ----------
-
-defineAction({
-  name: 'record_plan_document_request', title: 'Record a plan’s request for documents', effect: 'change', permission: ['plan_form.edit'], description: 'When a health plan asks for more documents about a form or a case: links the uploaded request to it and makes a task with what to send and by when.',
-  input: z.object({ form_id: z.uuid().nullish().describe('The form it is about.'), episode_id: z.uuid().nullish().describe('Or the case it is about.'), document_id: z.uuid('Plan’s request is required.').describe('The uploaded request.'), asked: z.string().trim().min(3, 'What the plan asks for is required.').max(2000).describe('Each document it asks for, one on a line.'), due_on: z.iso.date().nullish().describe('The date the plan gave, if any.') }),
-  run: async (ctx, i) => {
-    const r = i.form_id ? (await load(ctx, i.form_id)).record : null; const episode = i.episode_id ?? (r?.episode_id as string | null) ?? null; if (!r && !episode) throw badRequest('Choose the form or the case it is about.'); if (episode) await getRecord(ctx, 'episode', episode); const d = await getDocument(ctx, i.document_id, { viaRecord: true }); const member = (r?.member_id as string | null) ?? (episode ? (await getRecord(ctx, 'episode', episode)).member_id as string | null : null);
-    if (d.member_id && member && d.member_id !== member) throw forbidden('That document belongs to another member.'); const task = await createTask(ctx, { subject: r ? `Send the plan what it asks for about ${String(r.form_title)}` : 'Send the plan the documents it asks for', description: `${i.asked.split('\n').map((x) => x.trim()).filter(Boolean).map((x) => `- ${x}`).join('\n')}\n\nThe request is filed as “${d.name}”.`, due_date: i.due_on ?? null, member_id: member, episode_id: episode, priority: 'high', type: 'follow_up', source: 'Plan request', source_key: `plan_request:${d.id}` });
-    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'plan_form.request', object: r ? 'plan_form' : 'episode', recordId: String(r?.id ?? episode), recordLabel: r ? String(r.number) : null, summary: `The plan asked for documents${i.due_on ? `, due ${i.due_on}` : ''}`, ip: ctx.ip, userAgent: ctx.userAgent } as Parameters<typeof audit>[0]); return { task_id: task.id };
-  },
-});

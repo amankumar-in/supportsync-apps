@@ -53,7 +53,7 @@ export function DocumentAdminPage() {
         { key: 'rules', label: 'Sharing and storage', children: (
           <Form key={JSON.stringify([d.settings, limit])} layout="vertical" requiredMark={false} className="dx-admin" initialValues={{ ...d.settings, storage_limit_gb: limit }} onFinish={(v: Setup['settings'] & { storage_limit_gb: number }) => void run(async () => {
             const { storage_limit_gb, ...rest } = v;
-            await act('update_document_settings', rest);
+            await act('update_library_settings', rest);
             await api('/api/documents/settings', { method: 'PUT', json: { storage_limit_gb } });
           }, 'Settings saved')}>
             <Section title="Sharing">

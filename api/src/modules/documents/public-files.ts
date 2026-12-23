@@ -9,14 +9,14 @@ import { librarySettings } from './library-settings.js';
 
 export interface PublicLink {
   id: string; agency_id: string; kind: 'view' | 'request'; target_type: 'file' | 'folder' | 'member'; target_id: string; title: string | null; member_id: string | null; password_hash: string | null;
-  expires_at: string; no_download: boolean; watermark: boolean; created_by: string; agency_name: string; settings: Record<string, unknown> | null;
+  expires_at: string; no_download: boolean; watermark: boolean; created_by: string; agency_name: string; timezone: string; settings: Record<string, unknown> | null;
 }
 
 /** A wrong, ended, revoked, or switched-off link all answer the same way. */
 export async function openLink(token: string, kind: 'view' | 'request'): Promise<PublicLink> {
   const gone = new HttpError(404, 'link_ended', 'This link is not valid anymore. Ask the person who sent it for a new one.');
   const [link] = await query<PublicLink>(
-    `select l.*, a.name as agency_name, a.settings from doc_public_link l join agency a on a.id = l.agency_id where l.token_hash = $1 and l.kind = $2 and l.revoked_at is null and l.expires_at > $3`, [tokenHash(token), kind, now()]);
+    `select l.*, a.name as agency_name, a.timezone, a.settings from doc_public_link l join agency a on a.id = l.agency_id where l.token_hash = $1 and l.kind = $2 and l.revoked_at is null and l.expires_at > $3`, [tokenHash(token), kind, now()]);
   if (!link) throw gone;
   const settings = librarySettings(link);
   if (kind === 'view' ? !settings.public_links : !settings.upload_links) throw gone;
@@ -54,7 +54,7 @@ export async function recordOpen(link: PublicLink, ip: string) {
 
 /** Stamps every page or the picture, so a copy says where it came from. */
 export async function watermarked(data: Buffer, mime: string, words: string): Promise<Buffer> {
-  const clean = words.replace(/[^\x20-\x7e]/g, '?').replace(/[<>&"]/g, ' ');
+  const clean = words.replace(/·/g, '-').replace(/[^\x20-\x7e]/g, '?').replace(/[<>&"]/g, ' ');
   if (mime === 'application/pdf') {
     const { PDFDocument, StandardFonts, degrees, rgb } = await import('@cantoo/pdf-lib');
     const pdf = await PDFDocument.load(data, { updateMetadata: false });

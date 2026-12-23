@@ -15,7 +15,7 @@ import { disclosureCategories, type DisclosureCategory } from '../clinical/rules
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { assertLevel, fileLevel, folderAccess, LEVELS, type Level, type WhoType } from './access.js';
-import { allFolders, assertRecordAccess, getDocument, logAccess, updateDocument, type DocumentRow } from './files.js';
+import { allFolders, assertRecordAccess, getDocument, linkDocument, logAccess, updateDocument, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
 import { librarySettings } from './library-settings.js';
 import { readBlob } from './storage.js';
@@ -259,6 +259,23 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
   return sendOutside(ctx, { ...input, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
 }
 
+// ---------- A health plan asks for documents ----------
+
+/** The plan's request (uploaded as a document) linked to the case, with a task that carries the due date and the reply checklist. */
+export async function recordPlanRequest(ctx: Ctx, input: { documentId: string; dueDate?: string | null; checklist?: string | null; claimId?: string | null; authorizationId?: string | null }) {
+  const doc = await getDocument(ctx, input.documentId);
+  if (!doc.member_id) throw badRequest('File the request to the member first.');
+  const [episode] = await query<{ id: string; care_manager_id: string | null }>(`select id, care_manager_id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and closed_on is null order by created_at desc limit 1`, [ctx.agency.id, doc.member_id]);
+  if (episode) await linkDocument(ctx, doc.id, 'episode', episode.id);
+  if (input.claimId) await linkDocument(ctx, doc.id, 'claim', input.claimId);
+  if (input.authorizationId) await linkDocument(ctx, doc.id, 'authorization', input.authorizationId);
+  const task = await createTask(ctx, {
+    subject: 'Send the plan the documents it asks for', member_id: doc.member_id, episode_id: episode?.id ?? null, due_date: input.dueDate ?? null, assignee_id: episode?.care_manager_id ?? ctx.user.id, priority: 'high',
+    description: [`Request: ${doc.number}`, input.checklist?.trim() ? `To send:\n${input.checklist.trim().split('\n').map((x) => `- ${x.trim()}`).join('\n')}` : null].filter(Boolean).join('\n'), source: 'Plan request', source_key: `plan_request:${doc.id}`,
+  });
+  return { task_id: task.id };
+}
+
 // ---------- Actions ----------
 
 const targetInput = { target_type: z.enum(['file', 'folder']).describe('A file or a folder.'), target_id: z.string().uuid().describe('The document or folder.') };
@@ -329,4 +346,9 @@ defineAction({
     purpose: z.enum(['care_coordination', 'treatment', 'payment', 'operations', 'member_request', 'legal', 'other']).optional().describe('Why (member documents).'), categories: z.array(z.enum(disclosureCategories)).optional().describe('Kinds of information (member documents).'), required_by_law: z.string().max(300).optional().describe('The law or order that requires it.'), retry_reason: z.string().max(500).optional().describe('Why it is sent again.'),
   }),
   run: (ctx, i) => faxDocument(ctx, { documentId: i.document_id, recipient: i.recipient, number: i.number, payerId: i.payer_id, purpose: i.purpose, categories: i.categories, requiredByLaw: i.required_by_law, retryReason: i.retry_reason }),
+});
+defineAction({
+  name: 'record_plan_document_request', title: 'Record a plan’s request for documents', effect: 'change', permission: ['document.edit', 'task.create'], description: 'When a health plan asks for more documents: links the uploaded request to the case and makes a task with what to send and by when.',
+  input: z.object({ document_id: z.string().uuid().describe('The uploaded request, filed to the member.'), checklist: z.string().trim().min(3, 'What the plan asks for is required.').max(2000).describe('Each document it asks for, one on a line.'), due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe('The date the plan gave, if any.'), claim_id: z.string().uuid().optional().describe('The claim it is about.'), authorization_id: z.string().uuid().optional().describe('The authorization it is about.') }),
+  run: (ctx, i) => recordPlanRequest(ctx, { documentId: i.document_id, dueDate: i.due_date, checklist: i.checklist, claimId: i.claim_id, authorizationId: i.authorization_id }),
 });

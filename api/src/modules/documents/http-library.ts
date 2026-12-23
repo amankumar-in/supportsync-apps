@@ -4,6 +4,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { env } from '../../env.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember, type Ctx } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
@@ -147,7 +148,7 @@ export async function libraryRoutes(app: FastifyInstance) {
     checkPassword(link, (request.body as { password?: string } | undefined)?.password);
     const doc = await sharedDocument(link);
     let data = await readBlob(link.agency_id, doc.sha256);
-    if (link.watermark) data = await watermarked(data, doc.mime, `${link.agency_name} · shared copy · ${now().toISOString().slice(0, 10)}`);
+    if (link.watermark) data = await watermarked(data, doc.mime, `${link.agency_name} · shared copy · ${dayIn(link.timezone, now())}`);
     await recordOpen(link, request.ip);
     return reply.header('content-type', doc.mime).header('content-disposition', disposition(doc.name, true)).header('cache-control', 'private, no-store').send(data);
   });
@@ -173,7 +174,7 @@ export async function libraryRoutes(app: FastifyInstance) {
         const { createDocument } = await import('./files.js');
         // Filed where the link points, as supplied by the other person; it waits there for staff to check it.
         const document = await createDocument(ctx, {
-          ...kept, name: file.name, mime: type.mime, source: link.member_id ? 'member_supplied' : 'file_request', description: `Sent in for: ${link.title}`,
+          ...kept, name: file.name, mime: type.mime, source: link.member_id ? 'member_supplied' : 'file_request', description: `Sent in for: ${link.title}`, tags: link.member_id ? ['member-supplied'] : [],
           ...(link.member_id ? { memberId: link.member_id, links: [{ object: 'member', recordId: link.member_id }] } : { folderId: link.target_id }),
         });
         await audit(link, document.id, request.ip);
