@@ -5,7 +5,7 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { listActionFor, listColumnFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { listRecords, useInvalidateRecords, useRecords } from '../lib/records';
@@ -32,6 +32,7 @@ function standardViews(def: ObjectDef): Array<{ id: string; name: string; config
   const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: `All ${def.plural.toLowerCase()}`, config: {} }];
   views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
   views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
+  views.push(...listViewsFor(def.key));
   return views;
 }
 
@@ -232,7 +233,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     };
   }).filter(Boolean) as ColumnsType<RecordRow>;
 
-  if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: 'ls-wide', onCell: () => ({ 'data-label': own.title, className: 'ls-wide' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
+  if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
   const canEdit = can(`${object}.edit`);
   const canDelete = can(`${object}.delete`);
@@ -410,6 +411,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           }}
         />
       )}
+      {!embedded && listFootFor(object)}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
       {grouping && <Suspense fallback={null}><AddToGroup ids={selected} onClose={(done) => { setGrouping(false); if (done) setSelected([]); }} /></Suspense>}

@@ -218,6 +218,7 @@ export function relativeRange(token: string, timezone: string): [string | null, 
     case 'next_30_days': return [today, addDays(today, 29)];
     case 'next_90_days': return [today, addDays(today, 89)];
     case 'past': return [null, addDays(today, -1)];
+    case 'before_now': return [null, today];
     case 'future': return [addDays(today, 1), null];
     case 'month_to_date': return [monthStart, today];
     default: throw badRequest(`Unknown date range "${token}".`);
@@ -280,6 +281,8 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
       return isArray ? `cardinality(${col}) > 0` : isText ? `(${col} is not null and ${col} <> '')` : `${col} is not null`;
     case 'relative': {
       if (!isDate) throw badRequest(`"${field.label}" is not a date.`);
+      // A time of day that has gone by, such as the hour by which a lead should have an answer.
+      if (value === 'before_now' && field.type === 'datetime') return `${col} < ${sql.p(now())}`;
       const [from, to] = relativeRange(String(value), ctx.agency.timezone);
       const dateCol = dateColFn();
       const parts = [];

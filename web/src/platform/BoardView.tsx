@@ -17,7 +17,7 @@ import { useSize } from '../ui/size';
 import { FieldValue, recordPath } from './FieldValue';
 import { useStageMove, useStages } from './useStageMove';
 
-interface Facts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean }
+interface Facts { last: string | null; next: { subject: string; on: string | null; overdue: boolean } | null; days_in_stage: number; quiet_days: number; stale: boolean; late?: boolean }
 const NONE = '__none';
 const initials = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => w[0]).filter((_, i, a) => i === 0 || i === a.length - 1).join('').toUpperCase();
 
@@ -35,7 +35,8 @@ function Card({ record, def, fields, facts, moves, onMove, canEdit, ghost }: { r
         <span className={facts?.next?.overdue ? 'is-late' : undefined}>{facts?.next ? <>{facts.next.subject}{facts.next.on && `, ${facts.next.overdue ? 'due ' : ''}${formatDate(facts.next.on)}`}</> : facts ? 'Nothing planned' : ''}</span>
         {owner && <Avatar size={24} src={owner.image ?? undefined} className="bd-owner" alt={owner.name}>{initials(owner.name)}</Avatar>}
       </footer>
-      {facts?.stale && <p className="bd-quiet"><Icon name="late" />No activity for {facts.quiet_days} days</p>}
+      {facts?.late && <p className="bd-quiet"><Icon name="late" />First response is late</p>}
+      {facts?.stale && !facts.late && <p className="bd-quiet"><Icon name="late" />No activity for {facts.quiet_days} days</p>}
     </article>
   );
 }
