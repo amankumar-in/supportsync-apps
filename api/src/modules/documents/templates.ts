@@ -4,7 +4,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { canonical } from './chain.js';
 import { createDocument, createDocumentFromBuffer, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
@@ -244,7 +244,7 @@ export async function listDrafts(ctx: Ctx, filter: { status?: string; memberId?:
   if (filter.memberId) { params.push(filter.memberId); where.push(`r.member_id = $${params.length}`); }
   if (filter.templateId) { params.push(filter.templateId); where.push(`r.template_id = $${params.length}`); }
   if (!ctx.can('phi.sensitive')) where.push('coalesce(d.sensitive, false) = false');
-  if (ctx.role.record_access !== 'all') { params.push(ctx.user.id); where.push(`(r.created_by = $${params.length} or d.owner_id = $${params.length})`); }
+  const p = (v: unknown) => `$${params.push(v)}`; where.push(`(r.created_by = ${p(ctx.user.id)} or (${openSql(ctx, 'document', 'r.document_id', p)} and (r.member_id is null or ${openSql(ctx, 'member', 'r.member_id', p)})))`);
   return query(
     `select r.id, r.template_id, t.name as template_name, r.version, r.status, r.document_id, r.final_document_id, r.member_id, r.created_by, r.created_at, r.reviewed_by, r.reviewed_at, r.review_note, r.mapping_version, d.name as document_name,
             (select count(*)::int from jsonb_array_elements(r.fields) f where f->>'status' in ('needs_entry','blank','preset_cleared','needs_attestation')) as open_items
