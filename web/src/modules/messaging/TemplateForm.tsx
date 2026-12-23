@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { useSaveRecord } from '../../lib/records';
-import { PicklistInput } from '../../platform/FieldInput';
+import { FieldInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
 import { errorText, type MergeField, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, smsCount } from './data';
@@ -16,7 +16,7 @@ export interface FormStart { record?: TemplateRow; variantOf?: TemplateRow; take
 const BODY_LABEL: Record<string, string> = { answer: 'Question', confirm: 'Confirmation', review: 'Text to read' };
 
 export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormStart; fields: MergeField[]; onClose: () => void; onSaved: (id: string) => void | Promise<void> }) {
-  const { message, modal } = App.useApp(); const { picklist, option } = useMeta(); const save = useSaveRecord('message_template'); const [form] = Form.useForm(); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { message, modal } = App.useApp(); const { picklist, option, meta } = useMeta(); const filesField = meta.objects.find((o) => o.key === 'message_template')?.fields.find((f) => f.key === 'document_ids'); const save = useSaveRecord('message_template'); const [form] = Form.useForm(); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const root = start.variantOf ?? null; const variant = Boolean(root || start.record?.variant_of_id);
   const initial = useMemo(() => start.record ?? (root ? { channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, used_for: root.used_for, subject: root.subject, body: root.body } : { language: 'english', scope: 'team', body: '', ...start.values }), [start, root]);
   const v = { ...initial, ...(Form.useWatch([], form) ?? {}) } as Partial<TemplateRow>; const channel = v.channel ?? 'sms'; const toDo = channel === 'todo'; const label = toDo ? BODY_LABEL[v.todo_kind ?? ''] ?? 'Details' : 'Message';
@@ -51,6 +51,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
         {root && <Form.Item required label={`${option('language', root.language ?? 'english')?.label ?? 'English'} wording`}><div className="msg-letter is-page">{root.subject && <b>{root.subject}</b>}<WordsEditor disabled value={root.body} groups={groups} label="Original wording" /></div></Form.Item>}
         {toDo && <Form.Item name="subject" label="Title" extra="It can show on a lock screen: no diagnosis or service name." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} /></Form.Item>}
         {(channel === 'email' || channel === 'any') && <Form.Item name="subject" label="Subject" extra="It can show on a lock screen: no diagnosis or service name." rules={channel === 'email' ? [{ required: true, whitespace: true, message: 'Subject is required.' }] : []}><Input maxLength={200} /></Form.Item>}
+        {(channel === 'email' || channel === 'secure' || channel === 'any') && filesField && <Form.Item name="document_ids" label="Files (optional)" extra="Added to the message when the template is used."><FieldInput field={filesField} /></Form.Item>}
         <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={!toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.wide ? 'accented letters or symbols shorten each part, ' : ''}${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
           {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <WordsEditor groups={groups} label={label} />}
         </Form.Item>

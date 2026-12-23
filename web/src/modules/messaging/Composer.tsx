@@ -21,7 +21,7 @@ import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
 
 export interface ComposerHandle { focus: (channel?: Channel, cc?: Copy[]) => void }
-interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[] }
+interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; documentIds: string[]; body: string; subject: string | null; missing: string[] }
 
 export function ChecksList({ checks }: { checks: Check[] }) {
   return (
@@ -97,6 +97,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     if (!id) { setTemplate(null); if (lockedToTemplate) write(''); return; }
     try {
       const r = await api<Rendered>('/api/messaging/templates/render', { json: { templateId: id, person: detail.person ? { object: detail.person.object, id: detail.person.id } : null, channel: channel === 'note' ? 'secure' : channel } });
+      if (channel === 'email' || channel === 'secure') for (const d of r.documentIds) void files.addDocument(d);
       setTemplate(r); write(r.body); if (r.subject) setSubject(r.subject); if (outside) setPurpose(r.purpose);
     } catch (e) { message.error(errorText(e)); }
   };

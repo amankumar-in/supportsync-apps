@@ -302,7 +302,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const templates = await svc.templatesFor(ctx.agency.id, ctx.user.id);
     if (body.templateId) {
       const r = await svc.renderFor(ctx.agency, templates, body.templateId, person, { name: ctx.user.name, title: ctx.membership.title });
-      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
+      return { templateId: r.template.id, name: r.template.name, language: r.template.language, purpose: r.template.purpose, channel: r.template.channel, approved: r.template.approved === true, usedFallback: r.usedFallback, documentIds: (r.template as { document_ids?: string[] | null }).document_ids ?? [], body: r.body, subject: r.subject, missing: r.missing, sms: smsSegments(r.body) };
     }
     return { fields: mergeFieldsIn(body.text ?? ''), sms: smsSegments(body.text ?? '') };
   });

@@ -1,6 +1,7 @@
 // Communications: conversations (the shared inbox), team queues, message templates and broadcasts.
 // The messages themselves, staff chat and the delivery queue live in tables owned by
 // modules/messaging (they are not edited as ordinary records).
+import { query } from '../db/client.js';
 import { memberContentSql } from '../modules/messaging/member-content.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
@@ -88,7 +89,7 @@ defineObject({
     pick('language', 'Language', 'language', { default: 'english', required: true }), ref('variant_of_id', 'Language variant of', 'message_template'),
     pick('folder', 'Folder', 'template_folder'), pick('scope', 'Visibility', 'template_scope', { default: 'team' }),
     pick('todo_kind', 'To-do type', 'todo_kind', { help: 'For member to-dos.' }), text('subject', 'Subject or title', { maxLength: 200 }), area('body', 'Message', { required: true, searchable: true }),
-    text('shortcut', 'Shortcut', { maxLength: 30 }),
+    text('shortcut', 'Shortcut', { maxLength: 30 }), json('document_ids', 'Files', { listOf: 'document' }),
     bool('approved', 'Approved for external sending', { default: false, readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }),
     pick('used_for', 'Sent for', 'template_use', { help: 'The product sends this template by itself for that event, in place of its own words.' }),
     bool('active', 'Active', { default: true }), num('use_count', 'Use count', { readOnly: true }),
@@ -98,6 +99,9 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       const body = String(next.body ?? existing?.body ?? '');
+      // A saved reply goes to anybody: a file of one member never travels in it (COMM-263).
+      const files = (next.document_ids as string[] | null | undefined) ?? [];
+      if (files.length && (await query(`select 1 from o_document where agency_id = $1 and id = any($2::uuid[]) and (member_id is not null or coalesce(sensitive, false))`, [ctx.agencyId, files])).length) throw fieldError('document_ids', 'Choose files that are not about one member.');
       if ((next.channel ?? existing?.channel) === 'sms' && body.length > 600) throw badRequest('Text message templates can be at most 600 characters.');
       if (['secure_prompt', 'sensitive'].includes(String(next.purpose ?? existing?.purpose)) && /\{\{\s*(?!agency\.|link\.|me\.|(?:member|person)\.(?:first_name|preferred_name))/.test(body)) {
         throw badRequest('This kind of template cannot include details about the person. Use only their first name, your agency’s name and the link.');
