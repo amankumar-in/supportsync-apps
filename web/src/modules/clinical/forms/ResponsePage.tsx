@@ -1,39 +1,59 @@
-// One filled-in form: fill it page by page with autosave, see scores and alerts as answers come in,
-// complete it, sign it, send it to the member, verify what a member sent, amend it after signing,
-// submit it for review, and reassess. Nothing is sent or signed without a person pressing a button.
-import { CheckCircleOutlined, EditOutlined, ExclamationCircleOutlined, FileDoneOutlined, HistoryOutlined, LinkOutlined, PrinterOutlined, ReloadOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
+// One filled-in form, read and written as a document: the answers are filled in where they stand, the sections and what each still misses are beside the
+// paper, and the one solid button leads to the next missing answer, then to signing. It is also where a member's answers are checked, a signed form is
+// corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
+// addendum) and its flowsheets (required and incomplete). The owner approved the picture of this page on 2026-12-23.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Divider, Dropdown, Input, List, Modal, Progress, Radio, Segmented, Select, Space, Steps, Tag, Timeline, Tooltip, Typography } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { App, Button, Checkbox, ConfigProvider, Input, Modal, Radio, Segmented, Select, Skeleton, Space } from 'antd';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { ApiError } from '../../../lib/api';
 import { listRecords } from '../../../lib/records';
-import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
+import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
+import { Icon } from '../../../ui/Icon';
+import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, Status, type Situation, type Tone } from '../../../ui/Page';
+import { TimeChart } from '../../../ui/TimeChart';
 import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
-import { Phrases } from '../notes/phrases';
-import { RecordFiles } from '../../documents/files/RecordFiles';
 import { act as runAction } from '../../cards/data';
-import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
-import { tr, type Answers, type Lang } from '../forms-eval';
-import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
-import { openQuestions, unansweredWords, type Unanswered } from '../forms-eval';
+import { RecordFiles } from '../../documents/files/RecordFiles';
+import { MemberFacts } from '../../members/Head';
+import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
+import { displayValue, isEmpty, isInput, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
+import { Phrases } from '../notes/phrases';
+import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
-import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
+import '../../../styles/assessment.css';
 
 const DELIVERY = [{ value: 'in_person', label: 'In person' }, { value: 'telephone', label: 'Telephone' }, { value: 'video', label: 'Video' }, { value: 'member_online', label: 'Member online' }, { value: 'offline_field', label: 'Offline in the field' }];
-const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
+const STATUS: Record<string, [Tone, string]> = { draft: ['info', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
+const FILLED_BY: Record<string, string> = { member: 'Member', staff_assisted: 'Staff with member' };
+const answers_ = (n: number) => `${n} ${n === 1 ? 'answer' : 'answers'}`;
 
 export function ResponsePage() {
   const { id } = useParams();
   const query = useClinical<ResponseView>(['response', id], id ? `/responses/${id}` : null);
-  const { can, meta } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
-  if (query.isLoading) return <div className="ss-page"><Card loading /></div>;
-  if (query.error || !query.data) return <div className="ss-page"><LoadError page error={query.error} onRetry={() => void query.refetch()} /></div>;
-  return <DocumentPage pen={pen} me={meta.user.id}><ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} reading={pen.reading} /></DocumentPage>;
+  const { can } = useMeta(); const writes = query.data?.response.status === 'draft' && can('form_response.edit'); const pen = useDocumentPen('form_response', id ?? '', writes, query.refetch, query.data?.response.updated_at);
+  if (query.isLoading) return <Page><Skeleton active title paragraph={{ rows: 2 }} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
+  if (query.error || !query.data) {
+    const status = query.error instanceof ApiError ? query.error.status : 0;
+    return <Page><Nothing title={status === 403 ? 'You can’t open this form' : status === 404 ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || status === 404 ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? 'An administrator can give you access.' : status === 404 ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page>;
+  }
+  return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} pen={pen} />;
 }
 
-function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Another window writes in it. */ reading: boolean }) {
+/** Another window writes: who, and the way to take over. It stands in the page's one notice. */
+function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
+  const { modal } = App.useApp(); if (pen.state !== 'other') return null;
+  const self = pen.holder?.id === me; const who = pen.holder?.name ?? 'Somebody else';
+  return { tone: 'info', title: self ? 'You are writing this in another window' : `${who} is writing this`, why: 'You can read along. New answers appear as they are saved.',
+    action: <ConfigProvider componentDisabled={false}><Button loading={pen.taking} onClick={() => modal.confirm({ title: 'Take over writing?', content: self ? 'The other window can no longer save.' : `${who} can no longer save. What is saved so far stays.`, okText: 'Take over', onOk: pen.take })}>Take over</Button></ConfigProvider> };
+}
+
+interface Unit { key: string; title: string; attr: 'page' | 'section'; fields: FormField[] }
+
+function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: DocumentPen }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { message, modal } = App.useApp();
@@ -41,23 +61,24 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
   const client = useQueryClient();
   const refresh = useRefreshClinical();
   const ask = useAsk();
+  const reading = pen.reading;
   const [view, setView] = useState<ResponseView>(initial);
   const r = view.response;
   const def = view.definition;
   const editable = r.status === 'draft' && can('form_response.edit') && !reading;
   const [answers, setAnswers] = useState<Answers>(r.answers ?? {});
   const [lang, setLang] = useState<Lang>((r.language as Lang) ?? 'en');
-  const [pageIndex, setPageIndex] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
   const [saveState, setSaveState] = useState<'saved' | 'saving' | 'unsaved' | 'failed'>('saved');
   const [busy, setBusy] = useState<string | null>(null);
   const [linkOpen, setLinkOpen] = useState(params.get('send') === '1');
+  const [verifying, setVerifying] = useState(false);
   const ctx = useMemo(() => ({ member: { age: (r as Record<string, unknown>).member_age ?? null } }), [r]);
   const evaluation = useFormEvaluation(def, answers, { ctx, lang }) ?? view.evaluation;
-  const reachable = (evaluation?.pages ?? def.pages.map((p) => ({ key: p.key, visible: true, reachable: true }))).filter((p) => p.visible && p.reachable);
-  const page = reachable[Math.min(pageIndex, reachable.length - 1)];
-  const scores = Object.values(evaluation?.scores ?? {});
+  // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
+  const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
+  const title = tr(def.title, lang) || r.form_name;
 
   // ----- Autosave -----
   const pending = useRef<Answers | null>(null);
@@ -94,6 +115,15 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
 
+  /** To a question, wherever it stands, with the keyboard in it. */
+  const goTo = (field: string) => {
+    const key = field.split('.')[0]!;
+    window.setTimeout(() => {
+      const el = document.getElementById(fieldDomId('ff', key)) ?? document.querySelector<HTMLElement>(`.rs-paper [data-field="${CSS.escape(key)}"]`);
+      if (!el) return; el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => el.querySelector<HTMLElement>('input, textarea, select, [tabindex], button')?.focus({ preventScroll: true }), 250);
+    }, 60);
+  };
   const act = async (name: string, work: () => Promise<ResponseView | void>, done?: string) => {
     setBusy(name);
     try {
@@ -105,26 +135,25 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
       return next;
     } catch (e) {
       const fields = (e as { fields?: Array<{ path: string; message: string }> }).fields;
-      if (fields?.length) { setShowErrors(true); const first = fields[0]!.path.replace(/^answers\./, ''); focusFormField('ff', first); }
+      if (fields?.length) { setShowErrors(true); goTo(fields[0]!.path.replace(/^answers\./, '')); }
       void message.error(errorText(e));
     } finally { setBusy(null); }
   };
 
-  const goTo = (field: string) => {
-    const key = field.split('.')[0]!; const target = reachable.findIndex((p) => def.pages.find((dp) => dp.key === p.key)?.sections.some((s) => s.fields.some((f) => f.key === key)));
-    if (target >= 0) setPageIndex(target); window.setTimeout(() => focusFormField('ff', key), 60);
+  // ----- What is still missing -----
+  const needed = editable ? evaluation?.errors ?? [] : [];
+  const missing = needed.filter((e) => isEmpty(answers[e.field.split('.')[0]!])).length;
+  const last = useRef<string | null>(null);
+  const nextMissing = () => {
+    setShowErrors(true); if (!needed.length) return;
+    const at = needed.findIndex((e) => e.field === last.current); const e = needed[(at + 1) % needed.length]!; last.current = e.field; goTo(e.field);
   };
   const [listing, setListing] = useState(false); const open = evaluation && r.category === 'assessment' && r.fill_source !== 'member' ? openQuestions(def, evaluation, lang) : [];
   const complete = async (unanswered?: Unanswered[]) => {
     setShowErrors(true);
     if (!unanswered && r.category === 'assessment' && evaluation && (open.length > 0 || !evaluation.complete)) { setListing(true); return; }
     if (evaluation && !evaluation.complete) {
-      const first = evaluation.errors[0];
-      if (first) {
-        const target = reachable.findIndex((p) => def.pages.find((dp) => dp.key === p.key)?.sections.some((s) => s.fields.some((f) => f.key === first.field.split('.')[0])));
-        if (target >= 0) setPageIndex(target);
-        window.setTimeout(() => focusFormField('ff', first.field.split('.')[0]!), 60);
-      }
+      if (evaluation.errors[0]) goTo(evaluation.errors[0].field);
       void message.warning(`${evaluation.errors.length} ${evaluation.errors.length === 1 ? 'answer needs' : 'answers need'} correction before you can complete the form.`);
       return;
     }
@@ -133,7 +162,7 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
   };
   const sign = () => modal.confirm({
-    title: 'Sign form?', icon: <FileDoneOutlined />, okText: 'Sign form',
+    title: 'Sign form?', okText: 'Sign form',
     content: <span>Signing as <strong>{meta.user.name}</strong>. After signing, changes require an amendment.</span>,
     onOk: () => act('sign', () => cPost<ResponseView>(`/responses/${r.id}/sign`), 'Signed'),
   });
@@ -150,156 +179,185 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
   };
   const submitReview = async () => { await act('review', async () => { await cPost(`/responses/${r.id}/submit-for-review`, {}); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Submitted for review'); };
   const decide = async (decision: 'approved' | 'returned') => {
-    const comment = await ask({ title: decision === 'approved' ? 'Approve form' : 'Return form', label: decision === 'approved' ? 'Comment' : 'Comments', required: decision === 'returned' });
+    const comment = await ask({ title: decision === 'approved' ? 'Approve form' : 'Return form', label: decision === 'approved' ? 'Comment' : 'Comments', required: decision === 'returned', okText: decision === 'approved' ? 'Approve' : 'Return' });
     if (comment === null) return;
     await act('decide', async () => { await cPost(`/responses/${r.id}/review`, { decision, comment }); return cGet<ResponseView>(`/responses/${r.id}`); }, decision === 'approved' ? 'Approved' : 'Returned');
   };
+  const patched = (next: Record<string, unknown>) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); };
 
   const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
   const marks = Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK]));
-  const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
-  const actions = (
-    <Space wrap>
-      <Typography.Text type="secondary" className="cl-save-state" role="status" aria-live="polite">{editable ? { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState] : ''}</Typography.Text>
-      {def.languages.length > 1 && <Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" />}
-      {editable && <Button icon={<SendOutlined />} onClick={() => setLinkOpen(true)}>Send to member</Button>}
-      {editable && <Button type="primary" icon={<CheckCircleOutlined />} loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>}
-      {r.status === 'completed' && (view.needsSignature !== false) && can('notes.sign') && <Button type="primary" icon={<FileDoneOutlined />} loading={busy === 'sign'} onClick={sign}>Sign form</Button>}
-      <Dropdown trigger={['click']} menu={{ items: [
-        { key: 'print', icon: <PrinterOutlined />, label: 'Print' },
-        ...(r.status !== 'draft' && r.review_status !== 'pending' ? [{ key: 'review', icon: <SendOutlined />, label: 'Submit for review' }] : []),
-        ...(r.review_status === 'pending' && can('notes.cosign') ? [{ key: 'approve', label: 'Approve' }, { key: 'return', label: 'Return' }] : []),
-        ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', icon: <EditOutlined />, label: 'Amend form' }] : []),
-        ...(r.status !== 'draft' ? [{ key: 'reassess', icon: <ReloadOutlined />, label: 'Reassess' }] : []),
-        { key: 'history', icon: <HistoryOutlined />, label: 'Audit trail' },
-      ], onClick: ({ key }) => {
-        if (key === 'print') navigate(`/forms/responses/${r.id}/print`);
-        else if (key === 'review') void submitReview();
-        else if (key === 'approve') void decide('approved');
-        else if (key === 'return') void decide('returned');
-        else if (key === 'amend') void amend();
-        else if (key === 'reassess') void reassess();
-        else if (key === 'history') navigate(`/o/form_response/${r.id}`);
-      } }}><Button>More</Button></Dropdown>
-    </Space>
-  );
-
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
-  return (
-    <div className="ss-page cl-response">
-      {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-      <PageHead
-        kind={<span>{r.number} · <MemberLink id={r.member_id} name={memberName} /></span>}
-        title={tr(def.title, lang) || r.form_name}
-        tags={<><Tag color={STATUS[r.status]?.color}>{STATUS[r.status]?.label}</Tag>{r.version && <Tag>v{r.version}</Tag>}{r.practice_mode && <Tag color="orange">Practice</Tag>}{r.review_status === 'pending' && <Tag color="gold">Pending review</Tag>}{r.review_status === 'returned' && <Tag color="red">Returned</Tag>}</>}
-        sub={<span>Administered {formatDate(r.administered_on)}{r.signed_at ? ` · Signed ${formatDateTime(r.signed_at)} · ${r.signer_name}${r.signer_credentials ? `, ${r.signer_credentials}` : ''}` : ''}</span>}
-        back="/forms/responses" extra={actions}
-      />
-      {view.watermark && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${view.watermark}: practice mode until the agency is designated to use this tool for referrals.`} />}
-      {r.review_status === 'returned' && r.review_comment && <Alert type="error" showIcon className="ss-gap-bottom" title="Returned" description={r.review_comment} />}
-      {isMemberReported && <VerifyBanner view={view} onDone={(next) => { setView(next); refresh(); }} />}
-      <div className="cl-response-grid">
-        <div className="cl-response-main">
-          {reachable.length > 1 && editable && (
-            <Steps size="small" titlePlacement="vertical" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} className="cl-response-steps"
-              items={reachable.map((p) => ({ title: tr(def.pages.find((x) => x.key === p.key)?.title, lang) || 'Page' }))} />
-          )}
-          {editable && evaluation && <Progress percent={evaluation.progress.percent} size="small" format={() => `${evaluation.progress.answered} of ${evaluation.progress.total} answered`} className="cl-response-progress" />}
-          <Card className="cl-response-card">
-            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} openWords={words} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
-            {editable && reachable.length > 1 && (
-              <div className="cl-response-nav">
-                <Button disabled={pageIndex === 0} onClick={() => { setPageIndex(pageIndex - 1); window.scrollTo({ top: 0 }); }}>Back</Button>
-                <span className="ss-toolbar-spacer" />
-                {pageIndex < reachable.length - 1 ? <Button type="primary" onClick={() => { setPageIndex(pageIndex + 1); window.scrollTo({ top: 0 }); }}>Next</Button> : <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete</Button>}
-              </div>
-            )}
-          </Card>
-          {r.form_key === 'dhcs_8765_b' && (
-            <Card size="small" title="Supporting documents" className="ss-gap-top">
-              {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><Typography.Text type="secondary">No destination contact filled</Typography.Text><Button size="small" onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
-              <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
-            </Card>
-          )}
-          {(r.amendments?.length ?? 0) > 0 && (
-            <Card size="small" title="Amendments" className="ss-gap-top">
-              <Timeline items={r.amendments!.map((a) => ({ content: <div><Typography.Text strong>{formatDateTime(a.at)} · {a.by_name ?? a.by}</Typography.Text><div className="cl-muted">Reason: {a.reason}</div><div className="cl-prewrap">{a.text}</div></div> }))} />
-            </Card>
-          )}
-        </div>
-        <aside className="cl-response-side">
-          {evaluation?.stop && <Alert type="error" showIcon icon={<WarningOutlined />} title="Stopped early" description={<>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <><br /><strong>Crisis protocol: </strong><span className="cl-prewrap">{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span></>}</>} />}
-          {(evaluation?.alerts.length ?? 0) > 0 && (
-            <Card size="small" title={<span><ExclamationCircleOutlined /> Alerts</span>}>
-              <List size="small" dataSource={evaluation!.alerts} renderItem={(a) => <List.Item><Space orientation="vertical" size={2}><SeverityTag severity={a.severity} /><span>{a.message}</span>{a.task && <Typography.Text type="secondary" className="cl-muted">Creates a follow-up task on completion</Typography.Text>}</Space></List.Item>} />
-            </Card>
-          )}
-          {scores.length > 0 && !evaluation?.stop && (
-            <Card size="small" title="Scores">
-              {scores.map((s) => <div key={s.key} className="cl-score-row"><Typography.Text type="secondary">{s.label}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} /></div>)}
-            </Card>
-          )}
-          {r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer') && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
-          {Boolean((r as { level_of_care?: LevelOfCare | null }).level_of_care) && r.status !== 'draft' && <LevelCard responseId={r.id} held={(r as unknown as { level_of_care: LevelOfCare }).level_of_care} levels={(def.scoring?.[0]?.bands ?? []).map((b) => tr(b.label, lang))} onDone={() => { void act('level', () => cGet<ResponseView>(`/responses/${r.id}`), 'Level of care recorded'); }} />}
-          <Trend memberId={r.member_id} formKey={r.form_key} current={r.id} />
-          {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} memberId={r.member_id} override={r.override} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
-          <Card size="small" title="Form details">
-            <Descriptions size="small" column={1} items={[
-              { key: 'by', label: 'Completed by', children: r.fill_source === 'member' ? 'Member' : r.fill_source === 'staff_assisted' ? 'Staff with member' : 'Staff' },
-              ...(r.category === 'note_template' ? [] : [{ key: 'how', label: 'How it was given', children: editable ? <Select size="small" className="ss-full" placeholder="Select" aria-label="How it was given" value={(r as { given_by_method?: string | null }).given_by_method ?? undefined} options={DELIVERY} onChange={(givenBy) => void act('delivery', async () => { await cPost(`/responses/${r.id}/delivery`, { givenBy }); return cGet<ResponseView>(`/responses/${r.id}`); })} /> : DELIVERY.find((d) => d.value === (r as { given_by_method?: string | null }).given_by_method)?.label ?? 'Not recorded' }]),
-              { key: 'lang', label: 'Language', children: r.language === 'es' ? 'Spanish' : 'English' },
-              ...(r.due_date ? [{ key: 'due', label: 'Due', children: formatDate(r.due_date) }] : []),
-              ...(r.prior_response_id ? [{ key: 'prior', label: 'Prior response', children: <a onClick={() => navigate(`/forms/responses/${r.prior_response_id}`)}>Open</a> }] : []),
-              ...(r.link_expires_at ? [{ key: 'link', label: 'Member link', children: r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}` }] : []),
-              ...(def.source ? [{ key: 'src', label: 'Source', children: [def.source.name, def.source.edition].filter(Boolean).join(', ') }] : []),
-            ]} />
-            {def.license?.attribution && <Typography.Paragraph type="secondary" className="cl-muted">{def.license.attribution}</Typography.Paragraph>}
-          </Card>
-        </aside>
-      </div>
-      {linkOpen && <MemberLinkDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
-      <Divider className="cl-no-print" />
+
+  // ----- The sections: the form's pages, or the titled sections of its only page -----
+  const units = useMemo<Unit[]>(() => {
+    const shown = def.pages.filter((p) => { const s = evaluation?.pages.find((x) => x.key === p.key); return s?.reachable !== false && s?.visible !== false; });
+    const inputs = (fields: FormField[]) => fields.filter((f) => isInput(f) && !f.wordingPending && evaluation?.visible[f.key] !== false);
+    const all: Unit[] = shown.length > 1
+      ? shown.map((p) => ({ key: p.key, title: tr(p.title, lang) || 'Page', attr: 'page', fields: inputs(p.sections.flatMap((s) => s.fields)) }))
+      : (shown[0]?.sections ?? []).filter((s) => tr(s.title, lang)).map((s) => ({ key: s.key, title: tr(s.title, lang), attr: 'section', fields: inputs(s.fields) }));
+    return all.filter((u) => u.fields.length);
+  }, [def, evaluation, lang]);
+  const answered = (f: FormField) => !isEmpty(answers[f.key]) || words.has(f.key);
+  const total = units.length ? units.reduce((n, u) => n + u.fields.length, 0) : evaluation?.progress.total ?? 0;
+  const done = units.length ? units.reduce((n, u) => n + u.fields.filter(answered).length, 0) : evaluation?.progress.answered ?? 0;
+  const toUnit = (u: Unit) => document.querySelector(`.rs-paper [data-${u.attr}="${CSS.escape(u.key)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
+  // ----- The one next step -----
+  const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
+  const pendingReview = r.review_status === 'pending';
+  const maySign = r.status === 'completed' && view.needsSignature !== false && can('notes.sign');
+  const mayApprove = pendingReview && can('notes.cosign');
+  const step = editable ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : maySign ? 'sign' : null;
+  const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
+    : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
+      : step === 'verify' ? <Button type="primary" onClick={() => setVerifying(true)}>Verify answers</Button>
+        : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
+          : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button> : null;
+  const menu = [
+    ...(step === 'missing' ? [{ key: 'complete', label: 'Complete form', onClick: () => void complete() }] : []),
+    ...(editable ? [{ key: 'send', label: 'Send to member', onClick: () => setLinkOpen(true) }] : []),
+    ...(maySign && step !== 'sign' ? [{ key: 'sign', label: 'Sign form', onClick: sign }] : []),
+    { key: 'print', label: 'Print', onClick: () => void navigate(`/forms/responses/${r.id}/print`) },
+    ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
+    ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
+    ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
+    { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
+  ];
+  const [tone, status] = pendingReview ? ['info' as Tone, 'Pending review'] : r.review_status === 'returned' ? ['warn' as Tone, 'Returned'] : STATUS[r.status] ?? ['none' as Tone, r.status];
+
+  const alerts = evaluation?.alerts ?? []; const grave = alerts.filter((a) => a.severity === 'critical' || a.severity === 'high'); const mild = alerts.filter((a) => !grave.includes(a));
+  const follow = (a: { task?: unknown }) => (a.task && r.status === 'draft' ? 'A follow-up task is made when the form is completed.' : undefined);
+  const penSituation = usePenSituation(pen, meta.user.id);
+  const notices: Array<Situation | null | false | undefined | ''> = [
+    penSituation,
+    evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b>{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span>}</> },
+    ...grave.map((a): Situation => ({ tone: 'bad', title: a.message, why: follow(a) })),
+    r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
+    isMemberReported && { tone: 'warn', title: 'Member-reported answers. Verify them before use.' },
+    view.watermark && { tone: 'info', title: view.watermark, why: 'Practice mode until the agency is designated to use this tool for referrals.' },
+  ];
+
+  const saved = { saved: 'Saved', saving: 'Saving…', unsaved: 'Unsaved changes', failed: 'Not saved' }[saveState];
+  const languages = def.languages.length > 1 && <ConfigProvider componentDisabled={false}><Segmented size="small" value={lang} onChange={(v) => setLang(v as Lang)} options={def.languages.map((l) => ({ value: l, label: l === 'es' ? 'Español' : 'English' }))} aria-label="Language" /></ConfigProvider>;
+  const locked = r.status === 'signed' || r.status === 'amended' ? `Locked since it was signed on ${formatDateTime(r.signed_at)}.` : r.status === 'completed' ? `Completed${r.completed_at ? ` ${formatDateTime(r.completed_at as string)}` : ''}. The answers can’t be changed.` : null;
+  const bar = (
+    <div className={`rs-bar${needed.length && showErrors ? ' is-bad' : ''}`} role="status">
+      {locked ? <><Icon name="lock" /><span>{locked}</span></> : <>
+        <Icon name={needed.length ? 'warning' : done >= total ? 'check' : 'info'} />
+        {editable && needed.length > 0 && <b>{missing === needed.length ? `${needed.length} required ${needed.length === 1 ? 'answer is' : 'answers are'} missing` : `${answers_(needed.length)} to correct or add`}</b>}
+        <span className="rs-count">{done} of {total} answered</span>
+      </>}
+      <span className="rs-bar-end">
+        {editable && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
+        {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}
+        {languages}
+      </span>
     </div>
+  );
+
+  const givenBy = (r as { given_by_method?: string | null }).given_by_method;
+  const facts: Array<[string, ReactNode] | false> = [
+    ['Date administered', formatDate(r.administered_on)],
+    ['Completed by', FILLED_BY[String(r.fill_source)] ?? 'Staff'],
+    r.category !== 'note_template' && ['How it was given', editable
+      ? <Select className="ss-full" placeholder="Select" aria-label="How it was given" value={givenBy ?? undefined} options={DELIVERY} onChange={(v) => void act('delivery', async () => { await cPost(`/responses/${r.id}/delivery`, { givenBy: v }); return cGet<ResponseView>(`/responses/${r.id}`); })} />
+      : DELIVERY.find((d) => d.value === givenBy)?.label ?? 'Not recorded'],
+    ['Language', r.language === 'es' ? 'Spanish' : 'English'],
+    Boolean(r.prior_response_id) && ['Earlier response', <Link key="p" to={`/forms/responses/${String(r.prior_response_id)}`}>Open the earlier one</Link>],
+    Boolean(r.link_expires_at) && ['Member link', r.link_used_at ? `Used ${formatDateTime(r.link_used_at)}` : `Expires ${formatDateTime(r.link_expires_at)}`],
+  ];
+  const source = def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null;
+
+  const next = step === 'verify' ? 'Verify the member’s answers' : step === 'approve' ? 'Approve or return it' : step === 'sign' ? 'Sign the form' : pendingReview ? 'A reviewer approves or returns it' : null;
+  const level = (r as unknown as { level_of_care?: LevelOfCare | null }).level_of_care;
+  const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
+  const side = (
+    <>
+      {next && <Side title="Next step"><p className="rs-next">{next}</p></Side>}
+      {units.length > 1 && <Side title="Sections"><ul className="rs-sections">{units.map((u) => {
+        const miss = needed.filter((e) => u.fields.some((f) => f.key === e.field.split('.')[0])).length; const count = u.fields.filter(answered).length;
+        const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
+        return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{miss ? `${miss} missing` : `${count} of ${u.fields.length}`}</em></button></li>;
+      })}</ul></Side>}
+      {scores.length > 0 && !evaluation?.stop && <Side title={scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} /></div>)}</Side>}
+      <Trend memberId={r.member_id} formKey={r.form_key} name={title} />
+      {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
+      {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}
+      {level && r.status !== 'draft' && <LevelBlock responseId={r.id} held={level} levels={(def.scoring?.[0]?.bands ?? []).map((b) => tr(b.label, lang))} onDone={() => { void act('level', () => cGet<ResponseView>(`/responses/${r.id}`), 'Level of care recorded'); }} />}
+      {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} memberId={r.member_id} override={r.override} onDone={patched} />}
+    </>
+  );
+
+  return (
+    <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
+      <Page className="rs">
+        {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
+        <Head title={title} tab={title} status={<Status tone={tone}>{status}</Status>} back={{ to: '/forms/responses', label: 'Form responses' }}
+          about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
+          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' && <Button onClick={() => void decide('returned')}>Return</Button>}</MoreActions>{main}</ConfigProvider>} />
+        <Notice of={notices} />
+        <Columns document side={side}>
+          {bar}
+          <article className="rs-paper">
+            <header className="rs-letter">
+              <p><b>{meta.agency.name}</b><span>{title}{r.version ? `, version ${r.version}` : ''}</span></p>
+              <dl>{facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+            </header>
+            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} staffNotes marks={marks} openWords={words} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
+            {(r.amendments?.length ?? 0) > 0 && (
+              <section className="rs-part">
+                <h2>Amendments</h2>
+                <ol className="rs-amendments">{r.amendments!.map((a, i) => <li key={i}><b>{formatDateTime(a.at)} · {a.by_name ?? a.by}</b><span>Reason: {a.reason}</span><p>{a.text}</p></li>)}</ol>
+              </section>
+            )}
+            {(r.signed_at || maySign) && (
+              <section className="rs-part">
+                <h2>Signature</h2>
+                {r.signed_at ? <p><b>{r.signer_name}{r.signer_credentials ? `, ${r.signer_credentials}` : ''}</b><span className="rs-quiet">Signed {formatDateTime(r.signed_at)}</span></p> : <p className="rs-quiet">Not signed</p>}
+              </section>
+            )}
+            {(source || def.license?.attribution) && <footer className="rs-source">{source && <p>Source: {source}</p>}{def.license?.attribution && <p>{def.license.attribution}</p>}</footer>}
+          </article>
+          {r.form_key === 'dhcs_8765_b' && (
+            <section className="rs-files">
+              <h2>Supporting documents</h2>
+              {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><span className="rs-quiet">No destination contact filled</span><Button onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
+              <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
+            </section>
+          )}
+        </Columns>
+        {linkOpen && <MemberLinkDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
+        {verifying && <VerifyDialog view={view} onClose={() => setVerifying(false)} onDone={(next) => { setView(next); setVerifying(false); refresh(); }} />}
+      </Page>
+    </ConfigProvider>
   );
 }
 
-/** Score history for the same tool, newest last, to see change over time. */
-function Trend({ memberId, formKey, current }: { memberId: string; formKey: string; current: string }) {
+/** The same tool over time: a chart from the second day on. Scores of one day are said in words, since a chart of them would be one upright line. */
+function Trend({ memberId, formKey, name }: { memberId: string; formKey: string; name: string }) {
   const q = useClinical<{ points: ScorePoint[] }>(['scores', memberId, formKey], memberId && formKey ? `/members/${memberId}/scores/${formKey}` : null);
-  const points = (q.data?.points ?? []).filter((p) => p.total_score !== null);
+  const points = (q.data?.points ?? []).filter((p) => p.total_score !== null).map((p) => ({ on: p.administered_on.slice(0, 10), value: Number(p.total_score), means: p.score_band }));
   if (points.length < 2) return null;
-  const max = Math.max(...points.map((p) => p.total_score ?? 0), 1);
-  return (
-    <Card size="small" title="Over time">
-      <div className="cl-trend" role="img" aria-label={`Scores over time: ${points.map((p) => `${formatDate(p.administered_on)} ${p.total_score}`).join(', ')}`}>
-        {points.slice(-10).map((p, i) => (
-          <Tooltip key={i} title={`${formatDate(p.administered_on)}: ${p.total_score}${p.score_band ? ` (${p.score_band})` : ''}`}>
-            <div className={`cl-trend-bar${(p as { id?: string }).id === current ? ' is-current' : ''}`}><span className={`cl-trend-fill cl-h-${Math.round(((p.total_score ?? 0) / max) * 10)}`} /><span className="cl-trend-value">{p.total_score}</span></div>
-          </Tooltip>
-        ))}
-      </div>
-    </Card>
-  );
+  const days = [...new Map(points.map((p) => [p.on, p])).values()];
+  return <Side title="Over time">{days.length > 1 ? <TimeChart label={`${name}: scores over time`} whole height={160} lines={[{ name, points: days }]} /> : <ul className="rs-alerts">{points.map((p, i) => <li key={i}><span><b>{p.value}</b>{p.means ? ` ${p.means}` : ''} · {formatDate(p.on)}</span></li>)}</ul>}</Side>;
 }
 
 /** A form the member filled in through a link: staff check each answer before it counts or updates the record. */
-function VerifyBanner({ view, onDone }: { view: ResponseView; onDone: (next: ResponseView) => void }) {
+function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (next: ResponseView) => void; onClose: () => void }) {
   const { message } = App.useApp();
-  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
   const fields = view.definition.pages.flatMap((p) => p.sections.flatMap((s) => s.fields)).filter((f) => view.response.answers?.[f.key] !== undefined && !['heading', 'instructions', 'calculated', 'score'].includes(f.type));
   const [accept, setAccept] = useState<string[]>(fields.map((f) => f.key));
   return (
-    <>
-      <Alert type="warning" showIcon className="ss-gap-bottom" title="Member-reported answers. Verify them before use." action={<Button size="small" type="primary" onClick={() => setOpen(true)}>Verify answers</Button>} />
-      <Modal open={open} title="Verify member answers" okText="Confirm verified answers" onCancel={() => setOpen(false)} width={640} destroyOnHidden
-        onOk={async () => { try { onDone(await cPost<ResponseView>(`/responses/${view.response.id}/verify`, { acceptFields: accept })); setOpen(false); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); } }}>
-        <Typography.Paragraph type="secondary">Only selected answers update the member record. Others stay member-reported.</Typography.Paragraph>
-        <Checkbox.Group value={accept} onChange={(v) => setAccept(v as string[])} className="cl-verify-list">
-          {fields.map((f) => <Checkbox key={f.key} value={f.key}><strong>{tr(f.label)}</strong>: {String(view.response.answers?.[f.key] ?? '')}</Checkbox>)}
-        </Checkbox.Group>
-      </Modal>
-    </>
+    <Modal open title="Verify member answers" okText="Confirm verified answers" confirmLoading={busy} onCancel={onClose} width={640} destroyOnHidden
+      onOk={async () => { setBusy(true); try { onDone(await cPost<ResponseView>(`/responses/${view.response.id}/verify`, { acceptFields: accept })); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); setBusy(false); } }}>
+      <p className="rs-quiet">Only selected answers update the member record. Others stay member-reported.</p>
+      <Checkbox.Group value={accept} onChange={(v) => setAccept(v as string[])} className="rs-verify">
+        {fields.map((f) => <Checkbox key={f.key} value={f.key}><span className="rs-quiet">{tr(f.label)}</span><b>{displayValue(f, view.response.answers?.[f.key]) || 'Not answered'}</b></Checkbox>)}
+      </Checkbox.Group>
+    </Modal>
   );
 }
 
@@ -308,18 +366,18 @@ function MemberLinkDialog({ responseId, onClose }: { responseId: string; onClose
   const { message } = App.useApp();
   const [days, setDays] = useState(7);
   const [link, setLink] = useState<{ path: string; expiresAt: string } | null>(null);
-  const make = async () => { try { setLink(await cPost(`/responses/${responseId}/member-link`, { days })); } catch (e) { void message.error(errorText(e)); } };
+  const [busy, setBusy] = useState(false);
+  const make = async () => { setBusy(true); try { setLink(await cPost(`/responses/${responseId}/member-link`, { days })); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   const url = link ? `${location.origin}${link.path}` : '';
   return (
-    <Modal open title="Send form to member" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
-      <Typography.Paragraph type="secondary">Single-use link, no sign-in. Answers are marked member-reported until verified.</Typography.Paragraph>
-      <Space><span>Link expires in</span><Select value={days} onChange={setDays} options={[1, 3, 7, 14, 30].map((d) => ({ value: d, label: `${d} ${d === 1 ? 'day' : 'days'}` }))} aria-label="Link expiry" /><Button type="primary" icon={<LinkOutlined />} onClick={() => void make()}>Create link</Button></Space>
-      {link && (
-        <div className="ss-gap-top">
+    <Modal open title="Send form to member" onCancel={onClose} footer={link ? <Button onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void make()}>Create link</Button></>} destroyOnHidden>
+      <p className="rs-quiet">Single-use link, no sign-in. Answers are marked member-reported until verified.</p>
+      {link ? (
+        <>
           <Input.Search readOnly value={url} enterButton="Copy" onSearch={() => { void navigator.clipboard.writeText(url); void message.success('Link copied'); }} aria-label="Member link" />
-          <Typography.Text type="secondary">Expires {formatDateTime(link.expiresAt)}. The link is shown once.</Typography.Text>
-        </div>
-      )}
+          <p className="rs-quiet">Expires {formatDateTime(link.expiresAt)}. The link is shown once.</p>
+        </>
+      ) : <Space><span>Link expires in</span><Select value={days} onChange={setDays} options={[1, 3, 7, 14, 30].map((d) => ({ value: d, label: `${d} ${d === 1 ? 'day' : 'days'}` }))} aria-label="Link expiry" /></Space>}
     </Modal>
   );
 }
@@ -338,17 +396,17 @@ function ScreeningOverride({ responseId, memberId, override, onDone }: { respons
   const referrals = useQuery({ queryKey: ['records', 'referral_out', 'member', memberId], queryFn: () => listRecords('referral_out', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 }), enabled: attach });
   const o = ref.data?.screeningOverride;
   return (
-    <Card size="small" title="Clinical override">
-      {override ? <Typography.Text>{override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · {String(override.by_name ?? '')}, {String(override.practitioner_type ?? '')} · {String(override.rationale ?? '')}</Typography.Text> : <Typography.Text type="secondary">No override</Typography.Text>}
-      <Space wrap className="ss-gap-top">
-        {!override && license.data?.license && <Button size="small" onClick={() => setOpen(true)}>Override result</Button>}
-        {can('referral_out.edit') && <Button size="small" onClick={() => setAttach(true)}>Attach to referral</Button>}
+    <Side title="Clinical override">
+      <p className={override ? undefined : 'rs-quiet'}>{override ? `${override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · ${String(override.by_name ?? '')}, ${String(override.practitioner_type ?? '')} · ${String(override.rationale ?? '')}` : 'No override'}</p>
+      <Space wrap>
+        {!override && license.data?.license && <Button onClick={() => setOpen(true)}>Override result</Button>}
+        {can('referral_out.edit') && <Button onClick={() => setAttach(true)}>Attach to referral</Button>}
       </Space>
-      {!override && license.data && !license.data.license && <Typography.Paragraph type="secondary" className="cl-muted">Your staff record has no verified license of a type that can override.</Typography.Paragraph>}
+      {!override && license.data && !license.data.license && <p className="rs-quiet">Your staff record has no verified license of a type that can override.</p>}
       <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">
-          <Typography.Text type="secondary">{license.data?.license ? `${license.data.license.type} · ${license.data.license.standing}` : ''}</Typography.Text>
+          <span className="rs-quiet">{license.data?.license ? `${license.data.license.type} · ${license.data.license.standing}` : ''}</span>
           <Radio.Group value={reason} onChange={(e) => setReason(e.target.value)} className="cl-stack-radio">
             {Object.entries(o?.reasons ?? {}).map(([k, v]) => <Radio key={k} value={k}>{v.text}</Radio>)}
           </Radio.Group>
@@ -360,7 +418,7 @@ function ScreeningOverride({ responseId, memberId, override, onDone }: { respons
         <Select className="ss-full" placeholder="Select referral" aria-label="Outgoing referral" value={referralId} onChange={setReferralId} loading={referrals.isLoading} notFoundContent="No outgoing referrals"
           options={(referrals.data?.records ?? []).map((x) => ({ value: String(x.id), label: `${String(x.number)} · ${String(x.organization_name ?? (x._labels as Record<string, string> | undefined)?.organization_id ?? 'Referral')}` }))} />
       </Modal>
-    </Card>
+    </Side>
   );
 }
 
@@ -372,20 +430,20 @@ function SudOffer({ responseId, offer, onDone }: { responseId: string; offer: Su
   const { can } = useMeta();
   const set = async (state: string) => { try { onDone(await cPost<Record<string, unknown>>(`/responses/${responseId}/substance-referral`, { state })); } catch (e) { void message.error(errorText(e)); } };
   return (
-    <Card size="small" title="Substance use assessment referral">
-      {offer ? <Typography.Text>{SUD_WORDS[offer.state]} · {offer.by_name} · {formatDateTime(offer.at)}</Typography.Text> : <Typography.Text type="secondary">Offer the referral and record the answer</Typography.Text>}
-      {can('form_response.edit') && (!offer || offer.state === 'offered') && <Space wrap className="ss-gap-top">
-        {!offer && <Button size="small" onClick={() => void set('offered')}>Offered</Button>}
-        <Button size="small" onClick={() => void set('accepted')}>Accepted</Button>
-        <Button size="small" onClick={() => void set('declined')}>Declined</Button>
+    <Side title="Substance use assessment referral">
+      <p className={offer ? undefined : 'rs-quiet'}>{offer ? `${SUD_WORDS[offer.state]} · ${offer.by_name} · ${formatDateTime(offer.at)}` : 'Offer the referral and record the answer'}</p>
+      {can('form_response.edit') && (!offer || offer.state === 'offered') && <Space wrap>
+        {!offer && <Button onClick={() => void set('offered')}>Offered</Button>}
+        <Button onClick={() => void set('accepted')}>Accepted</Button>
+        <Button onClick={() => void set('declined')}>Declined</Button>
       </Space>}
-    </Card>
+    </Side>
   );
 }
 
 type LevelOfCare = { recommended: string; chosen?: string; reason?: string | null; by_name?: string; at?: string };
 /** The level the tool recommends and the level a clinician chose, both kept. */
-function LevelCard({ responseId, held, levels, onDone }: { responseId: string; held: LevelOfCare; levels: string[]; onDone: () => void }) {
+function LevelBlock({ responseId, held, levels, onDone }: { responseId: string; held: LevelOfCare; levels: string[]; onDone: () => void }) {
   const { can } = useMeta();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
@@ -393,9 +451,13 @@ function LevelCard({ responseId, held, levels, onDone }: { responseId: string; h
   const [reason, setReason] = useState('');
   const differs = Boolean(level) && level !== held.recommended;
   return (
-    <Card size="small" title="Level of care">
-      <Descriptions size="small" column={1} items={[{ key: 'r', label: 'Recommended', children: held.recommended }, { key: 'c', label: 'Clinician’s level', children: held.chosen ? `${held.chosen} · ${held.by_name ?? ''} · ${formatDate(held.at)}` : 'Not recorded' }, ...(held.reason ? [{ key: 'why', label: 'Reason', children: held.reason }] : [])]} />
-      {can('notes.sign') && <Button size="small" onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
+    <Side title="Level of care">
+      <dl className="rs-kv">
+        <div><dt>Recommended</dt><dd>{held.recommended}</dd></div>
+        <div><dt>Clinician’s level</dt><dd>{held.chosen ? `${held.chosen} · ${held.by_name ?? ''} · ${formatDate(held.at)}` : 'Not recorded'}</dd></div>
+        {held.reason && <div><dt>Reason</dt><dd>{held.reason}</dd></div>}
+      </dl>
+      {can('notes.sign') && <Button onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
       <Modal open={open} title="Record level of care" okText="Record level of care" okButtonProps={{ disabled: !level || (differs && !reason.trim()) }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { await runAction('record_level_of_care', { response_id: responseId, level, reason: differs ? reason : undefined }); setOpen(false); onDone(); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">
@@ -403,6 +465,6 @@ function LevelCard({ responseId, held, levels, onDone }: { responseId: string; h
           {differs && <Input.TextArea placeholder="Reason" aria-label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} />}
         </Space>
       </Modal>
-    </Card>
+    </Side>
   );
 }

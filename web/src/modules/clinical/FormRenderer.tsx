@@ -464,7 +464,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const fields = section.fields.filter((f) => visible(f.key));
     if (!fields.length) return null;
     return (
-      <section key={section.key} className="cl-form-section">
+      <section key={section.key} className="cl-form-section" data-section={section.key}>
         {section.title && <Typography.Title level={5} className="cl-form-section-title">{tr(section.title, lang)}</Typography.Title>}
         {section.description && <Typography.Paragraph type="secondary" className="cl-form-section-desc">{tr(section.description, lang)}</Typography.Paragraph>}
         <div className="cl-form-grid">{renderFields(fields)}</div>
@@ -476,7 +476,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={lang}>
       {pages.map((page) => (
-        <div key={page.key} className="cl-form-page">
+        <div key={page.key} className="cl-form-page" data-page={page.key}>
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}
           {page.sections.map(renderSection)}
         </div>

@@ -13,16 +13,9 @@
 .cl-form-desc.ant-typography { min-height: 44px; margin-bottom: 8px; }
 
 /* One filled-in form: the form on the left, results on the right. */
-.cl-response-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 16px; align-items: start; }
-.cl-response-main { min-width: 0; display: grid; gap: 12px; }
-.cl-response-side { display: grid; gap: 12px; position: sticky; top: 72px; }
-.cl-response-steps.ant-steps { margin-bottom: 4px; }
-.cl-response-progress.ant-progress { margin: 0; }
 .cl-response-nav { display: flex; gap: 8px; margin-top: 20px; padding-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
-.cl-save-state.ant-typography { font-size: 13px; }
 .cl-score-row { display: grid; gap: 4px; padding: 6px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cl-score-row:last-of-type { border-bottom: 0; }
-.cl-verify-list.ant-checkbox-group { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .cl-public-head { justify-content: space-between; width: 100%; }
 
 /* Small bar charts for scores and vital signs over time (heights in tenths). */
@@ -73,8 +66,6 @@
 .cl-print-source { margin-top: 16px; font-size: 11px; }
 
 @media (max-width: 991px) {
-  .cl-response-grid { grid-template-columns: 1fr; }
-  .cl-response-side { position: static; }
   .cl-health-tabs.ant-tabs { flex-direction: column; }
 }
 
