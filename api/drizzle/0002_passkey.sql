@@ -16,4 +16,4 @@ ALTER TABLE "passkey" ADD CONSTRAINT "passkey_user_id_user_id_fk" FOREIGN KEY ("
 --> statement-breakpoint
 CREATE INDEX "passkey_user_id_idx" ON "passkey" USING btree ("user_id");
 --> statement-breakpoint
-CREATE INDEX "passkey_credential_id_idx" ON "passkey" USING btree ("credential_id");
+CREATE UNIQUE INDEX "passkey_credential_id_idx" ON "passkey" USING btree ("credential_id");

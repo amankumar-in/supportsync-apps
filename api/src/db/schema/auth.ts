@@ -1,7 +1,7 @@
 import { now } from '../../lib/clock.js';
 // Tables owned by Better Auth (users, sessions, sign-in accounts, verification tokens).
 // Column names follow Better Auth's core schema; see https://www.better-auth.com/docs/concepts/database
-import { boolean, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
+import { uniqueIndex, boolean, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core';
 
 export const user = pgTable('user', {
   id: text('id').primaryKey(),
@@ -118,5 +118,5 @@ export const passkey = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }),
     aaguid: text('aaguid'),
   },
-  (table) => [index('passkey_user_id_idx').on(table.userId), index('passkey_credential_id_idx').on(table.credentialID)],
+  (table) => [index('passkey_user_id_idx').on(table.userId), uniqueIndex('passkey_credential_id_idx').on(table.credentialID)],
 );
