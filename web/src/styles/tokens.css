@@ -20,6 +20,7 @@
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* The page frame, the same on every screen: the title never moves */
   --ss-menu: 232px; --ss-top: 56px; --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px;
+  --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 6px;
   /* Older names, kept until the last screen that uses them has moved */
   --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
