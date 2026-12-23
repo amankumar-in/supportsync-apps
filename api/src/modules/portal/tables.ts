@@ -56,6 +56,15 @@ registerDdl(
   `create table if not exists portal_upload (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, todo_id uuid not null, account_id uuid,
      name text not null, size integer not null, sha256 text not null, received integer not null default 0, created_at timestamptz not null)`,
+  // A file sent from Documents has no to-do until it has arrived whole (PORT-154).
+  `alter table portal_upload alter column todo_id drop not null`,
+  `alter table portal_upload add column if not exists category text`,
+  `alter table portal_upload add column if not exists for_message boolean not null default false`,
+  // What a member saved or put away in their own list of conversations. Staff see every message as before (PORT-164).
+  `create table if not exists portal_thread_mark (
+     agency_id uuid not null references agency(id) on delete cascade, account_id uuid not null, thread_id uuid not null,
+     saved boolean not null default false, hidden_at timestamptz, primary key (account_id, thread_id))`,
+  // A member asks us to send their records to someone else (PORT-157). Nothing goes until a signed release is on file.
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
   // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
   `alter table portal_todo add column if not exists source_key text`,
