@@ -54,6 +54,8 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
 
   const touch = () => setDirty(true);
+  // A helper who may not sign: the way to their record, where the authority is kept.
+  const refused = recipients.find((r) => r.kind === 'helper' && r.contact_id && problem?.startsWith(`${r.name} cannot sign`))?.contact_id;
   const colorOf = useMemo(() => new Map(recipients.map((s, i) => [s.local, i % 6])), [recipients]);
   const active = who && eligible.some((s) => s.local === who) ? who : eligible[0]?.local ?? null;
   const current = picked.length === 1 ? boxes.find((b) => b.local === picked[0]) ?? null : null;
@@ -234,7 +236,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         ) : (
           <><MoreActions items={menu} /><Button loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
-      <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : refused ? <Button onClick={() => void navigate(`/o/member_contact/${refused}`)}>Open their record</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
       <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : (
         <>
           <Side title="Recipients" extra={!correcting && <Dropdown menu={{ items: addItems }} trigger={['click']}><Button size="small" icon={<Icon name="plus" />}>Add</Button></Dropdown>}>

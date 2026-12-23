@@ -8,7 +8,8 @@ export interface MemberFacts { date_of_birth?: unknown; is_minor_consent?: unkno
 export interface Authority { memberOnly: boolean; minor: boolean; /** The result in a few words. */ short: string; /** Why, said to the sender before sending. */ why: string }
 
 const PARENT = /parent|guardian|conservator|court|foster/i;
-const REPRESENTATIVE = /guardian|conservator|court|attorney|representative|surrogate|parent/i;
+/** For an adult: a conservator, a court order, or the agent the member named in a power of attorney. Being a parent gives no authority over an adult. */
+const REPRESENTATIVE = /guardian|conservator|court|attorney|health ?care agent|representative|surrogate/i;
 const day = (value: unknown) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value ?? '').slice(0, 10));
 
 export function authorityFor(member: MemberFacts, today: string): Authority {
@@ -27,6 +28,7 @@ export function helperProblem(helper: HelperFacts, today: string, authority: Aut
   if (helper.valid_until && day(helper.valid_until) < today) return 'Their permission to sign has expired.';
   if (!helper.authority_verified_on) return 'Their authority to sign has not been checked yet.';
   const basis = helper.authority_basis?.trim();
-  if (basis && !(authority.minor ? PARENT : REPRESENTATIVE).test(basis)) return authority.minor ? 'Their authority is not that of a parent, guardian, conservator or court order.' : 'Their authority does not let them sign for an adult.';
+  if (!basis) return 'What gives them authority to sign is not recorded.';
+  if (!(authority.minor ? PARENT : REPRESENTATIVE).test(basis)) return authority.minor ? 'Their authority is not that of a parent, guardian, conservator or court order.' : 'Their authority does not let them sign for an adult.';
   return null;
 }

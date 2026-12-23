@@ -6,7 +6,7 @@ import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import {
-  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicSignedCopy, publicState,
+  createRequest, inbox, issueLink, myLink, publicAsk, publicConsent, publicDecline, publicDocument, publicExplain, publicIdentity, publicSample, publicSendCode, publicSign, publicScan, publicSignedCopy, publicState,
   documentSettings, placeHelp, recordVerbal, remind, requestDetail, saveSetup, sendRequest, SIGNER_ROLES, staffExplained, startInPerson, suggestSigners, verifyRequest, voidRequest,
 } from './esign.js';
 import { lockHandedOver, unlockRoute } from './handover.js';
@@ -229,6 +229,11 @@ export async function esignRoutes(app: FastifyInstance) {
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/decline', async (request) => {
     throttle(request);
     return publicDecline(request.params.token, z.object({ reason: z.string().max(1000) }).parse(request.body).reason, request.ip);
+  });
+  app.get<{ Params: { token: string } }>('/api/public/sign/:token/scan', async (request, reply) => {
+    throttle(request);
+    const file = await publicScan(request.params.token, request.ip);
+    return reply.header('content-type', file.mime).header('content-disposition', `attachment; filename="${file.name.replace(/[^\w .-]/g, '')}"`).header('cache-control', 'no-store').send(file.bytes);
   });
   app.get<{ Params: { token: string } }>('/api/public/sign/:token/copy', async (request, reply) => {
     throttle(request);

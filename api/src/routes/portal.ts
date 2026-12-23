@@ -163,7 +163,7 @@ export async function portalRoutes(app: FastifyInstance) {
     // The state's revocation is signed there and then.
     return { ...result, path: request_id ? (await wired.openRequest(view, request_id)).path : null };
   });
-  app.post('/api/portal/electronic-documents', async (request) => setElectronic(await portal.requireView(request), z.object({ on: z.boolean() }).parse(request.body).on, language(request.body)));
+  app.post('/api/portal/electronic-documents', async (request) => { const body = z.object({ on: z.boolean(), password: z.string().max(200).optional() }).parse(request.body); return setElectronic(await portal.requireView(request), body.on, language(request.body), body.password); });
 
   app.get('/api/portal/sign', async (request) => wired.listToSign(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));

@@ -50,7 +50,6 @@ describe.skipIf(!url)('release of information', () => {
   it('names who signs for the member and by what right', async () => {
     const child = await engine.createRecord(ctx, 'member', { first_name: 'ZZTEST', last_name: 'Child', date_of_birth: dates.addMonths(today, -100), status: 'active' }, { system: true });
     const parent = await engine.createRecord(ctx, 'member_contact', { member_id: child.id, first_name: 'ZZTEST', last_name: 'Parent', relationship: 'parent', may_sign: true, authority_basis: 'Parent of a minor', authority_verified_on: today }, { system: true });
-    await (await import('../../src/db/client.js')).query(`insert into portal_grant (agency_id, member_id, contact_id, scopes, basis, starts_on, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,'{todos}','parent_guardian_of_minor','2026-01-01','zz','ZZTEST',now(),now())`, [ctx.agency.id, child.id, parent.id]);
     const r = await send.sendConsents(ana, { member_id: child.id, forms: [key.release], delivery: 'paper', signers: [{ kind: 'helper', contact_id: parent.id }], release: release() }); const text = await words(r.requests[0].id);
     expect(text).toMatch(/Signs for the member ZZTEST Parent/); expect(text).toContain('Authority to sign Parent of a minor');
   });
