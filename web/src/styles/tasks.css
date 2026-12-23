@@ -176,10 +176,10 @@
 .tk-cal-cell.is-today .tk-cal-date { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ant-color-primary); color: var(--ant-color-white); font-weight: 600; }
 .tk-cal-item { border: 0; text-align: start; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); cursor: pointer; line-height: 1.3; }
 .tk-cal-item > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-.tk-cal-all { display: flex; flex-direction: column; gap: 4px; max-width: 320px; max-height: 320px; overflow-y: auto; }
+.tk-cal-all { display: flex; flex-direction: column; gap: 4px; max-width: var(--ss-side); max-height: var(--ss-side); overflow-y: auto; }
 .tk-cal-item.is-overdue { background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
 .tk-cal-item.is-done { text-decoration: line-through; opacity: 0.6; }
-.tk-cal-more.ant-btn { align-self: start; padding: 0; font-size: 12px; }
+.tk-cal-more.ant-btn { align-self: start; padding: 0; font-size: var(--ss-text-small); }
 @media (max-width: 767px) {
   /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */
   .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "sel chk main due more" "sel chk acts acts acts"; }
