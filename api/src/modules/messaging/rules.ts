@@ -413,7 +413,7 @@ export function evaluateSend(input: SendInput): SendDecision {
       }
       // 9. Details that belong in the secure inbox.
       const details = purpose === 'secure_prompt' || purpose === 'sensitive' ? [] : detectDetails(`${input.subject ?? ''}\n${input.outsideBody ?? input.body}`);
-      if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message instead.`);
+      if (details.length) fail('details', `This looks like it includes ${details.join(' and ')}. Details like this cannot go by ${channelWord(channel)}. Send a secure message${channel === 'email' ? ', or choose Secure' : ''} instead.`);
       // 10. Agency name and opt-out wording in every text.
       const text = input.outsideBody ?? input.body; const nothing = Boolean(recipient.discreet?.problem);
       if (nothing) { /* No words were made, so there is nothing to check. */ }

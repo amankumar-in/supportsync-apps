@@ -751,6 +751,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const secure = input.channel === 'email' ? input.secure : undefined;
   if (secure && ((input.cc?.length ?? 0) > 0 || (input.bcc?.length ?? 0) > 0)) throw badRequest('A secure email goes to one person. Take the copies out.');
   // The files of a secure email are read on our page, so they are checked like any file, not like files that travel by email.
+  if (secure && !body) throw badRequest('The email is empty.');
   if (secure) purpose = 'secure_prompt';
   const files = await filesFor(ctx, threadId, secure ? { ...input, channel: 'secure' } : input, person, aboutMember(thread, person), secure ? 'operational' : purpose);
 
