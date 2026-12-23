@@ -4,7 +4,7 @@
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useParams } from 'react-router';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -39,6 +39,9 @@ import '../../../styles/note.css';
 
 const see = (el: Element | null | undefined) => { el?.scrollIntoView({ behavior: 'smooth', block: 'center' }); return el; };
 const press = (id: string) => { const el = see(document.getElementById(id)) as HTMLElement | null; window.setTimeout(() => { el?.focus({ preventScroll: true }); el?.click(); }, 250); };
+/** Where a field stands on the page, for a link that asks for one (?field=duration_minutes), such as from a billing check. */
+const FACT: Record<string, string> = { type: 'nt-type', service_date: 'nt-date', contact_method: 'nt-method', start_time: 'nt-time', end_time: 'nt-time', duration_minutes: 'nt-time', place_of_service: 'nt-place', episode_id: 'nt-episode', participants: 'nt-who', core_services: 'nt-core' };
+const BILLED = ['service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'billable'];
 function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }
 
 function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
@@ -70,6 +73,9 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
     if (note.sensitive && !note.restriction_reason) add('Restriction reason is required.', () => setOpen('privacy')); return list;
   }, [note, template, evaluation, content, draft, id, core]);
   const needed = useMemo(() => new Set(edit ? [...(!note.service_date ? ['service_date'] : []), ...(!note.contact_method ? ['contact_method'] : []), ...(note.billable && !note.duration_minutes && !(note.start_time && note.end_time) ? ['time'] : [])] : []), [edit, note]);
+
+  const wanted = useSearchParams()[0].get('field') ?? ''; const led = useRef(false);
+  useEffect(() => { if (!wanted || !edit || !core || led.current) return undefined; led.current = true; const t = window.setTimeout(() => { if (FACT[wanted]) press(FACT[wanted]); else if (BILLED.includes(wanted)) setOpen('billing'); else toPart(core, partKey(id, wanted)); }, 400); return () => window.clearTimeout(t); }, [wanted, edit, core, id]);
 
   // The page is drawn again when its sections change, not with every letter.
   const comments = view.words.comments; const looks = { edit, template, evaluation, plan, comments: new Set(comments.map((c) => c.id)) };

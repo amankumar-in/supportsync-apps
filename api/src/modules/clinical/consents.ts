@@ -108,7 +108,7 @@ export async function endConsent(ctx: Ctx, id: string, input: { endedOn: string;
   return { consent: saved };
 }
 
-export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean }
+export interface DiscloseRequest { memberId: string; category: DisclosureCategory; recipientName?: string | null; recipientOrganizationId?: string | null; purpose?: string; on?: string; outOfState?: boolean; /** Only this consent counts, for a request that rests on one signed release. */ consentId?: string | null }
 /**
  * The check made before sharing: may this kind of this member's information go to this recipient today?
  * Returns yes or no with the reason in plain words. It reads the consent ledger; it changes nothing.
@@ -116,7 +116,7 @@ export interface DiscloseRequest { memberId: string; category: DisclosureCategor
 export async function canDisclose(ctx: Ctx, request: DiscloseRequest): Promise<ShareDecision & { category: DisclosureCategory; on: string }> {
   if (!(disclosureCategories as readonly string[]).includes(request.category)) throw badRequest('Choose the kind of information.');
   const on = request.on ?? todayOf(ctx);
-  const rows = await memberConsents(ctx, request.memberId);
+  const rows = (await memberConsents(ctx, request.memberId)).filter((c) => !request.consentId || c.id === request.consentId);
   const decision = mayShare(rows.map(facts), {
     category: request.category, on, purpose: request.purpose, recipient_name: request.recipientName, recipient_organization_id: request.recipientOrganizationId,
     out_of_state: request.outOfState, housing_consent_required: settingsOf(ctx).housingConsentRequired,
@@ -218,7 +218,7 @@ export async function consentInForce(agencyId: string, memberId: string, type: s
 
 // ----- Requests sent before forms were answered by the signer (their answers were typed by staff) -----
 /** When the signer has signed, the consent is recorded from what was sent, with the request as its evidence. */
-async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Promise<void> {
+export async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Promise<void> {
   const payload = request.payload as { kind?: string; consent?: Row } | null;
   if (payload?.kind !== 'consent' || !payload.consent) return;
   const [has] = await query(`select 1 from o_consent where agency_id = $1 and signature_request_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, request.id]);
@@ -227,4 +227,3 @@ async function consentFromSignedRequest(ctx: Ctx, request: RecordRow): Promise<v
   const signedOn = todayOf(ctx);
   await createRecord(ctx, 'consent', sys({ ...payload.consent, method: 'electronic', signature_request_id: request.id, signed_on: signedOn, received_on: signedOn, document_id: request.signed_document_id ?? null }), { system: true });
 }
-void import('../documents/esign.js').then(({ onRequestCompleted }) => onRequestCompleted((ctx, request) => consentFromSignedRequest(ctx, request as unknown as RecordRow)));

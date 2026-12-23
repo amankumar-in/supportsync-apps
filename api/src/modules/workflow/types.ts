@@ -166,7 +166,7 @@ export type Action =
   | { type: 'change_stage'; stage: string; target?: string; onlyIf?: ConditionGroup }
   | { type: 'assign_owner'; field?: string; rule: AssigneeRule; onlyIf?: ConditionGroup }
   | { type: 'notify'; to: AssigneeRule; title: string; body?: string; onlyIf?: ConditionGroup }
-  | { type: 'queue_message'; channel: 'email' | 'sms'; to: string; templateKey?: string; subject?: string; body?: string; onlyIf?: ConditionGroup }
+  | { type: 'queue_message'; channel: 'email' | 'sms'; to: string; templateId?: string; templateName?: string; onlyIf?: ConditionGroup }
   | { type: 'create_record'; object: string; values: Record<string, unknown>; onlyIf?: ConditionGroup }
   | { type: 'start_workflow'; definitionKey: string; onlyIf?: ConditionGroup }
   | { type: 'generate_document'; templateKey: string; title?: string; onlyIf?: ConditionGroup }
@@ -175,13 +175,17 @@ export type Action =
 
 const onlyIf = { onlyIf: conditionGroupSchema.optional() };
 const text = (max: number) => z.string().min(1).max(max);
+/** What is still missing in the messages among these actions. A saved draft may have gaps; a rule or a published workflow may not. */
+export function messageProblems(actions: Action[] | undefined): string[] {
+  return (actions ?? []).flatMap((a) => (a.type !== 'queue_message' ? [] : a.to === 'owner' ? ['Use “Send notification” to tell a colleague. Messages go to people outside the staff.'] : a.templateId || a.templateName ? [] : ['Choose a message template for each message.']));
+}
 export const actionSchema: z.ZodType<Action> = z.union([
   z.object({ type: z.literal('create_task'), subject: text(255), description: z.string().max(5000).optional(), assignTo: assigneeRuleSchema.optional(), dueIn: durationSchema.optional(), priority: z.string().max(40).optional(), taskType: z.string().max(40).optional(), ...onlyIf }),
   z.object({ type: z.literal('update_fields'), target: z.string().max(60).optional(), values: z.record(z.string(), z.unknown()), ...onlyIf }),
   z.object({ type: z.literal('change_stage'), stage: text(80), target: z.string().max(60).optional(), ...onlyIf }),
   z.object({ type: z.literal('assign_owner'), field: z.string().max(60).optional(), rule: assigneeRuleSchema, ...onlyIf }),
   z.object({ type: z.literal('notify'), to: assigneeRuleSchema, title: text(200), body: z.string().max(2000).optional(), ...onlyIf }),
-  z.object({ type: z.literal('queue_message'), channel: z.enum(['email', 'sms']), to: text(200), templateKey: z.string().max(80).optional(), subject: z.string().max(300).optional(), body: z.string().max(10000).optional(), ...onlyIf }),
+  z.object({ type: z.literal('queue_message'), channel: z.enum(['email', 'sms']), to: text(200), templateId: z.uuid().optional(), templateName: z.string().max(120).optional(), ...onlyIf }),
   z.object({ type: z.literal('create_record'), object: text(60), values: z.record(z.string(), z.unknown()), ...onlyIf }),
   z.object({ type: z.literal('start_workflow'), definitionKey: text(120), ...onlyIf }),
   z.object({ type: z.literal('generate_document'), templateKey: text(120), title: z.string().max(200).optional(), ...onlyIf }),

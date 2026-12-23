@@ -12,6 +12,8 @@ import { audit } from '../../platform/audit.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
+import { reserved } from '../programs/remediation.js';
+import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { careManagerOf, closeTask, createTask } from '../clinical/common.js';
 import { ASTHMA, benefitOf, CHW, chwYear, DOULA, limitsFor, type Benefit, type Evidence, type EvidenceKind, type Facts, type Limit, type Service } from './rules.js';
 
@@ -65,7 +67,8 @@ export async function benefitLimits(ctx: Ctx, line: Row, programType: string | n
   const benefit = benefitOf(programType); if (!benefit || !line.service_code) return null; const memberId = String(line.member_id);
   const preg = benefit === 'doula' ? await pregnancies(ctx.agency.id, memberId) : []; const all = await services(ctx.agency.id, memberId, benefit, preg); const service = all.find((x) => x.id === line.id); if (!service) return null;
   const [evidence, prior, ecm] = await Promise.all([evidenceOf(ctx.agency.id, memberId, benefit), priorUse(ctx.agency.id, memberId, service.pregnancy_id), ecmOn(ctx.agency.id, memberId, service.on)]);
-  const found = limitsFor(benefit, { service, others: all.filter((x) => x.id !== line.id), evidence: evidence.map(asEvidence), prior, ecm });
+  const warn = benefit === 'chw' ? ruleNumber(await ruleFor(query, ctx.agency.id, line, 'chw_warn_units', service.on)) : null; const held = benefit === 'asthma' ? await reserved(ctx.agency.id, memberId, String(line.id)) : 0;
+  const found = limitsFor(benefit, { service, others: all.filter((x) => x.id !== line.id), evidence: evidence.map(asEvidence), prior, ecm, reserved: held, ...(warn !== null ? { chwWarnAt: warn } : {}) });
   // Before the thirteenth unit somebody asks for the written plan of care, while there is time.
   const today = agencyToday(ctx); const planned = evidence.some((e) => e.kind === 'chw_plan' && e.from <= today && (!e.to || e.to >= today));
   if (!planned && found.some((x) => x.code === 'chw_near' || x.code === 'chw_plan')) await createTask(ctx, { subject: 'Get a written plan of care for community health worker services', assignee_id: (await careManagerOf(ctx, line.episode_id as string | null)) ?? (line.rendering_user_id as string | null), due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: (line.episode_id as string | null) ?? null, source: 'Benefit limits', source_key: `benefit:${memberId}:chw_plan` });

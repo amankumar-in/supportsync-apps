@@ -7,7 +7,7 @@ import { WINDOW_ID } from '../../lib/activity';
 import { activeAgency, api } from '../../lib/api';
 import { Notice, type Situation } from '../Page';
 
-export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing';
+export type PenObject = 'note' | 'care_plan' | 'form_response' | 'plan_form' | 'case_closing' | 'form_definition';
 export interface Pen { state: 'checking' | 'mine' | 'other' | 'reading'; holder: { id: string; name: string; since: string } | null; tab: string; take: () => void; taking: boolean }
 const EVERY = 15_000;
 

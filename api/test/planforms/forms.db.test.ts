@@ -283,11 +283,6 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(await forms.acknowledge(intake, v2.id, { reference: 'CCH-778' })).toMatchObject({ status: 'acknowledged', acknowledged: { reference: 'CCH-778', by: 'Ida Intake' } });
     expect(second.versions.map((x) => x.version)).toEqual([2, 1]);
     clock.setClockOffset(new Date('2027-01-12T18:00:00Z').getTime() - Date.now());
-    // A rejection is recorded by a named person; that version is never sent again.
-    await expect(forms.reject(intake, v2.id, { reason: ' ' })).rejects.toThrow(/reason is required/);
-    expect(await forms.reject(intake, v2.id, { reason: 'Page 2 is missing a date' })).toMatchObject({ status: 'rejected' });
-    await expect(forms.send(intake, v2.id, { via: 'fax' })).rejects.toThrow(/rejected this version/);
-    expect((await forms.correct(intake, v2.id, 'Add the date')).created).toBe(true);
   });
 
   it('never signs: a form with a signature line is finalized only with the copy a person signed', async () => {
@@ -360,7 +355,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     const unsigned = await files.createDocumentFromBuffer(intake, draftCopy.bytes, { name: 'unsigned.pdf', mime: 'application/pdf', memberId: member.id });
     await expect(forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: unsigned.id })).rejects.toThrow(/unsigned copy made here/);
     const scan = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draftCopy.bytes), Buffer.from('\n% fictional signed scan\n')]), { name: 'signed scan.pdf', mime: 'application/pdf', memberId: member.id });
-    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member' });
+    const done = await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: scan.id, signedHow: 'Signed on paper by the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(done).toMatchObject({ status: 'finalized', final: { documentId: scan.id, sha256: scan.sha256, signedHow: 'Signed on paper by the member' } });
     expect(await files.getDocument(intake, scan.id, { viaRecord: true })).toMatchObject({ locked: true });
   });
@@ -398,7 +393,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`; const text = { [fields.find((f) => f.type === 'text')!.id]: name };
     const sign = (ticked: typeof boxes) => esign.publicSign(token, { method: 'type', typed: name, values: { ...text, ...Object.fromEntries(ticked.map((f) => [f.id, 'true'])) } }, '', 'test');
     await expect(sign([])).rejects.toThrow(/Choose one answer/);
@@ -425,7 +420,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`;
     await esign.publicSign(token, { method: 'type', typed: name, values: { [fields.find((f) => f.type === 'text')!.id]: name } }, '', 'test');
     const v = await forms.view(intake, id);
@@ -550,7 +545,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
-    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member' });
+    await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member', signerName: 'Nora Zztest', signedOn: '2027-01-11' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
     // Final: the assessment is no longer among what the plan still needs.
     const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);

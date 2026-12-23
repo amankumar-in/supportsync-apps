@@ -17,6 +17,7 @@ import { assertCan, requireMember } from '../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
+import { withoutDots } from '../modules/billing/restricted.js';
 import * as claims from '../modules/billing/claims.js';
 import * as denials from '../modules/billing/denials.js';
 import { filingStatus, filingTerms } from '../modules/billing/deadlines.js';
@@ -85,11 +86,12 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
-    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; note_id: string | null; note_number: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null }>(
-      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, l.outreach_attempt_id as attempt_id,
+    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
+      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
+              f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id,
               l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
-         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.service_line_id = l.id and n.deleted_at is null
-        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by l.service_date, f.created_at`, [ctx.agency.id, ctx.user.id]);
+         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
+        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]);
     return { fixes: rows };
   });
 
@@ -137,7 +139,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.patch<{ Params: { id: string } }>('/api/billing/receipts/:id', async (request) => mb.updateReceipt(await requireMember(request), params(request), Object.fromEntries(Object.entries(receiptInput(receiptBody.partial().parse(request.body))).filter(([, v]) => v !== undefined))));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/issue', async (request) => mb.issueReceipt(await requireMember(request), params(request), z.object({ how: z.enum(['print', 'email', 'text']) }).parse(request.body).how));
   app.post<{ Params: { id: string } }>('/api/billing/receipts/:id/void', async (request) => mb.voidReceipt(await requireMember(request), params(request), z.object({ comment: z.string().max(300) }).parse(request.body).comment));
-  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r, 'print'), text: mb.receiptText(ctx, r, 'text') }; });
+  app.get<{ Params: { id: string } }>('/api/billing/receipts/:id/text', async (request) => { const ctx = await requireMember(request); const { getRecord } = await import('../platform/engine.js'); const r = await getRecord(ctx, 'member_receipt', params(request)); return { print: mb.receiptText(ctx, r) }; });
   app.get('/api/billing/till', async (request) => {
     const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
     return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });
@@ -269,7 +271,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'setup.agency');
     const body = z.object({
       facility: facilityInput.transform(claims.facilityDefaults), separationOfDuty: z.boolean(), documenterCannotApprove: z.boolean(), telehealthMethods: z.array(z.string().max(40)).max(20), outreachNoteTypes: z.array(z.string().max(60)).max(20),
-      eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
+      eligibilityWindow: z.enum(['service_date', 'same_day', 'same_month']), billUnreachedAttempts: z.boolean(), filingWarnDays: z.number().int().min(0).max(365), holdEscalationDays: z.number().int().min(0).max(90), claimTargetDays: z.number().int().min(1).max(90), chargeApproval: z.boolean(), maxLinesPerClaim: z.number().int().min(1).max(50), underpaymentTolerance: z.number().min(0).max(100),
       contractualCarcs: z.array(z.string().max(5)).max(50), caseRateCarcs: z.array(z.string().max(5)).max(50), chargePolicy: z.enum(['contract', 'fee_schedule']), denialCategoryMap: z.record(z.string().regex(/^[A-Z0-9]{1,4}$/), z.enum(['eligibility', 'authorization', 'coding', 'duplicate', 'timely_filing', 'missing_information', 'provider_enrollment', 'coordination_of_benefits', 'medical_necessity', 'payer_error', 'other'])).refine((m) => Object.keys(m).length <= 200, 'At most 200 codes.'), autoPost: z.boolean(), autoSecondary: z.boolean(), overpaymentReturnDays: z.number().int().min(1).max(365),
       noResponseDays: z.number().int().min(1).max(365), claimsPerBatch: z.number().int().min(1).max(500), unbilledEligibility: z.enum(['off', 'daily', 'weekly']), posByContactMethod: z.record(z.string().max(40), z.string().regex(/^\d{2}$/)), followUpOwnerId: z.string().max(100).nullable(), followUpWarnDays: z.number().int().min(1).max(120), writeOffSeniorAbove: z.number().min(0).max(1_000_000).nullable(),
       edi: z.object({ senderId: z.string().max(15).nullable(), senderQualifier: z.string().length(2), submitterName: z.string().max(60).nullable(), submitterId: z.string().max(80).nullable(), contactName: z.string().max(60).nullable(), contactPhone: z.string().max(20).nullable(), contactEmail: z.email().nullable(), usageIndicator: z.enum(['T', 'P']), transport: z.enum(['download', 'stedi', 'sftp']) }).partial(),
@@ -308,6 +310,8 @@ export async function billingRoutes(app: FastifyInstance) {
       minutes: z.number().min(0).max(1440).nullable().optional(), payer_id: id.nullable().optional(), program_id: id.nullable().optional(), episode_id: id.nullable().optional(), place_of_service: z.string().max(2).nullable().optional(),
       diagnoses: z.array(z.string().max(8)).max(4).optional(), rendering_user_id: z.string().nullable().optional(), charge: z.number().min(0).nullable().optional(), is_outreach: z.boolean().optional(), telehealth: z.boolean().optional(),
       start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(), calendar_event_id: id.nullable().optional(),
+      service_to: date.nullable().optional(), line_note: z.string().trim().max(80, 'A line note has at most 80 characters.').nullable().optional(), site_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(), referring_provider_id: id.nullable().optional(),
+      authorization_id: id.nullable().optional(), coverage_id: id.nullable().optional(), claim_form: z.enum(['837p', '837i']).nullable().optional(), no_claim: z.boolean().optional(),
     }).parse(request.body);
     reply.code(201);
     return { charge: await lines.createCharge(ctx, body) };
@@ -358,8 +362,9 @@ export async function billingRoutes(app: FastifyInstance) {
       reason, service_date: date.optional(), service_code: z.string().regex(/^[A-Za-z0-9]\d{3}[A-Za-z0-9]$/).transform((v) => v.toUpperCase()).nullable().optional(), revenue_code: revenueCode.nullable().optional(), non_covered: z.number().min(0).nullable().optional(), modifier_1: mod, modifier_2: mod, modifier_3: mod, modifier_4: mod,
       units: z.number().min(0).optional(), minutes: z.number().min(0).max(1440).nullable().optional(), charge: z.number().min(0).optional(), place_of_service: z.string().max(2).optional(),
       diagnosis_1: z.string().max(8).nullable().optional(), diagnosis_2: z.string().max(8).nullable().optional(), diagnosis_3: z.string().max(8).nullable().optional(), diagnosis_4: z.string().max(8).nullable().optional(), authorization_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(),
+      service_to: date.nullable().optional(), line_note: z.string().trim().max(80).nullable().optional(), start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(),
     }).parse(request.body);
-    const { reason: why, ...patch } = body;
+    const { reason: why, ...given } = body; const patch = withoutDots(given);
     return { charge: await claims.correctLine(ctx, params(request), patch, why) };
   });
 
@@ -384,10 +389,10 @@ export async function billingRoutes(app: FastifyInstance) {
     const day = today(ctx);
     const settings = billingSettings(ctx);
     const counts = await query<Row>(
-      `select count(*) filter (where status = 'ready' and claim_id is null)::int as ready, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
+      `select count(*) filter (where status = 'ready' and claim_id is null and ($4::boolean is not true or approved_at is not null))::int as ready, count(*) filter (where status in ('ready', 'encounter_only') and claim_id is null and approved_at is null and $4::boolean)::int as to_approve, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
               count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + $3::int))::int as deadline_risk,
-              coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
-         from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays]);
+              coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null and ($4::boolean is not true or approved_at is not null)), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
+         from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays, settings.chargeApproval]);
     const claimCounts = await query<Row>(`select status, count(*)::int as count, coalesce(sum(total_charge), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('draft', 'approved', 'rejected', 'submitted', 'accepted') group by 1`, [ctx.agency.id]);
     return { asOf: day, charges: counts[0], claims: claimCounts, holds: (await reports.holdsByReason(ctx)).byFirstReason };
   });

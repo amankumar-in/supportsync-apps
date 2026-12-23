@@ -180,9 +180,10 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_c_youth', memberId: member.id }))).message).toBe('This form is for members age 20 and younger.');
       const started = await forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(started.response.practice_mode).toBe(true); expect(started.watermark).toBe('NOT FOR REFERRAL');
-      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/How it was given/);
-      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' }, [], 'telephone');
-      expect(done.response).toMatchObject({ given_by_method: 'telephone', completed_by: manager.user.id });
+      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/how the answers were given/);
+      await forms.saveResponse(manager, started.response.id, {}, { merge: true, answerSource: 'phone' });
+      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
+      expect(done.response).toMatchObject({ answer_source: 'phone', completed_by: manager.user.id });
       expect((await forms.recordSudOffer(manager, started.response.id, 'declined')).sud_offer).toMatchObject({ state: 'declined', by: manager.user.id });
       expect(done.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' });
       expect(done.tasks).toHaveLength(0); // practice mode: no referral task
@@ -207,7 +208,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
       const protocol = { ...designated, agency: { ...designated.agency, settings: { clinical: { screeningDesignated: true, crisisProtocol: 'ZZTEST call the on-call clinician' } } } };
-      const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' }, [], 'video');
+      await forms.saveResponse(manager, real.response.id, {}, { merge: true, answerSource: 'video' });
+      const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' });
       expect(stopped.crisisProtocol).toBe('ZZTEST call the on-call clinician');
       expect(stopped.response).toMatchObject({ outcome: 'crisis', total_score: null });
       expect(stopped.response.stop_reason).toMatch(/Emergency or crisis/);

@@ -44,6 +44,10 @@ interface Values {
   more: Record<string, unknown>;
 }
 
+/** Services that are given in groups. The domestic violence ones are offered only to people who work with those groups. */
+const DV_GROUPS = ['dv_survivor', 'dv_accountability'];
+const GROUP_SERVICES = ['parenting_class', 'county_counseling', ...DV_GROUPS, 'bh_plan', 'bh_county', 'bh_ffs'];
+
 const asKind = (k: unknown): Kind => (['appointment', 'event', 'out_of_office', 'focus_time', 'blocked'].includes(String(k)) ? (k as Kind) : 'event');
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -73,7 +77,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     attendees: ((e.attendees as Attendee[] | null) ?? []), guest_permissions: { modify: false, invite: true, see_guests: true, ...((e.guest_permissions as object) ?? {}) },
     color: (e.color as string | null) ?? null, visibility: ((e.visibility as Values['visibility']) ?? 'default'), show_as: ((e.show_as as Values['show_as']) ?? (e.kind === 'out_of_office' ? 'busy' : 'busy')),
     reminders: (e.reminders as Reminder[] | null) ?? [], use_default_reminders: e.use_default_reminders !== false && !((e.reminders as Reminder[] | null)?.length),
-    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k === 'open_registration' || k.startsWith('c_')) && x !== null && x !== undefined)),
+    description: String(e.description ?? ''), auto_decline: e.auto_decline !== false && e.kind === 'out_of_office', out_of_office_message: String(e.out_of_office_message ?? ''), time_off_type: (e.time_off_type as string | null) ?? null, attachments: (e.attachments as Values['attachments'] | null) ?? [], more: Object.fromEntries(Object.entries(e).filter(([k, x]) => (BILLING_FIELDS.includes(k) || k === 'open_registration' || k === 'group_service' || k.startsWith('c_')) && x !== null && x !== undefined)),
   };
 }
 
@@ -138,6 +142,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const isAppt = v.kind === 'appointment';
   const writable = (boot?.calendars ?? []).filter((c) => (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const canSeeMembers = can('member.view');
+  const groupServices = (picklist('plan_service')?.options ?? []).filter((s) => GROUP_SERVICES.includes(s.value) && (can('dv.roster') || !DV_GROUPS.includes(s.value))).map((s) => ({ value: s.value, label: s.label }));
   // The entry moves to the calendar of the person it is for, unless it is on a shared or room calendar.
   const forStaff = (id: string): Partial<Values> => {
     const own = boot?.staff.find((p) => p.id === id)?.calendar_id;
@@ -339,8 +344,15 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               <Space wrap className="ss-gap-top">
                 <Switch checked={v.is_group} onChange={(on) => set('is_group', on)} /> <span>Group session</span>
                 {v.is_group && <InputNumber min={1} max={500} value={v.capacity ?? undefined} onChange={(n) => set('capacity', n ?? null)} addonBefore="Capacity" aria-label="Capacity" />}
-                {v.is_group && <Checkbox checked={v.more.open_registration === true} onChange={(e) => set('more', { ...v.more, open_registration: e.target.checked })}>Members can sign up in the member website</Checkbox>}
+                {v.is_group && !DV_GROUPS.includes(String(v.more.group_service)) && <Checkbox checked={v.more.open_registration === true} onChange={(e) => set('more', { ...v.more, open_registration: e.target.checked })}>Members can sign up in the member website</Checkbox>}
               </Space>
+            )}
+            {type?.group_allowed && v.is_group && (
+              <div className="cal-editor-pair ss-gap-top">
+                <Select allowClear placeholder="Group service" aria-label="Group service" value={(v.more.group_service as string | null) ?? undefined} options={groupServices}
+                  onChange={(s) => set('more', { ...v.more, group_service: s ?? null, ...(DV_GROUPS.includes(String(s)) ? { open_registration: false } : {}) })} />
+                {!v.member_id && <RecordSelect object="program" value={v.program_id} label={event?._labels?.program_id ?? null} placeholder="Program" onChange={(id: never) => set('program_id', id)} />}
+              </div>
             )}
           </Field>
         )}

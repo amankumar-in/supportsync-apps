@@ -7,6 +7,11 @@ import { ApiError } from '../../lib/api';
 import { act } from '../cards/data';
 import { errorText } from '../clinical/api';
 import type { FormView } from './data';
+import { MergeEditor } from '../documents/merge/MergeEditor';
+import type { Group } from '../documents/merge/model';
+
+/** The fields a consent form may print. */
+const CONSENT_FIELDS: Group[] = [{ key: 'agency', label: 'Your agency', fields: [{ path: 'agency.name', label: 'Name' }, { path: 'agency.phone', label: 'Phone' }] }, { key: 'member', label: 'Member', fields: [{ path: 'member.full_name', label: 'Full name' }] }];
 
 interface Values {
   name: string; consent_type: string; valid_months: number | null; body: string; summary?: string; what_it_means?: string; questions: Array<{ key?: string; text: string; answers: string[]; yes: number; consent_type?: string | null }>;
@@ -63,7 +68,7 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
           <Form.Item name="consent_type" label="Consent type" rules={[{ required: true, message: 'Consent type is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={types} /></Form.Item>
           <Form.Item name="valid_months" label="Consent ends after (months)" extra="Leave empty for no end date."><InputNumber min={1} max={120} precision={0} className="ss-full" /></Form.Item>
         </div>
-        <Form.Item name="body" label="Text" extra="Start a heading with ## and a list item with a hyphen. Merge fields: {{agency.name}}, {{agency.phone}}, {{member.full_name}}." rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 10, maxRows: 24 }} maxLength={60000} /></Form.Item>
+        <Form.Item name="body" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><MergeEditor groups={CONSENT_FIELDS} label="Text" /></Form.Item>
 
         <Typography.Title level={5}>Questions on the form</Typography.Title>
         <Form.List name="questions">

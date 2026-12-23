@@ -138,7 +138,7 @@ describe.skipIf(!url)('screening and assessment', () => {
     expect(String((await assignment()).response_id)).toBe(first); // nothing is stacked on an unanswered one
     const link = await forms.createMemberLink(cm, first);
     await forms.publicSave(link.token, Object.fromEntries(Array.from({ length: 9 }, (_, i) => [`q${i + 1}`, 1])), true);
-    expect((await forms.getResponse(cm, first)).response).toMatchObject({ status: 'completed', verified: false, given_by_method: 'member_online' });
+    expect((await forms.getResponse(cm, first)).response).toMatchObject({ status: 'completed', verified: false, fill_source: 'member' });
     later(62); await measures.runMeasures(admin.agency.id);
     expect(String((await assignment()).response_id)).not.toBe(first);
     const trend = await measures.measureTrends(admin, member.id);

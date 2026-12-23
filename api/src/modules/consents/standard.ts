@@ -114,6 +114,7 @@ export const STARTER_FORMS: StarterForm[] = [
   {
     name: 'Telehealth consent', consent_type: 'telehealth_video', source: 'DHCS Telehealth Policy Implementation, Patient Consent: Model Language. Fill the example; do not change other words.',
     summary: 'You choose if you want visits by video or by phone.', what_it_means: 'You can still have visits in person. You can change your mind at any time.',
+    check_question: 'Can you still have visits in person?', check_options: ['Yes', 'No', 'Only if the agency agrees'], check_answer: 'Yes',
     body: [
       '1. I agree to receive health care services via telehealth. I understand that:',
       'a. I have the right to access Medi-Cal covered services through an in-person, face-to-face visit or through telehealth.',
@@ -131,15 +132,52 @@ export const STARTER_FORMS: StarterForm[] = [
   {
     name: 'Notice of privacy practices: receipt', consent_type: 'privacy_notice', source: OURS,
     summary: 'You confirm that you received our privacy notice.', what_it_means: 'Signing means you received the notice. It does not give any new permission.',
+    check_question: 'Does signing give any new permission to share your information?', check_options: ['No', 'Yes'], check_answer: 'No',
     body: ['I received the Notice of Privacy Practices of {{agency.name}}, dated [DATE OF THE NOTICE].', '', 'The notice explains how my information may be used and shared, and my rights. I can ask for another copy at any time.'].join('\n'),
     spanish: {
       title: 'Aviso de prácticas de privacidad: recibo', summary: 'Usted confirma que recibió nuestro aviso de privacidad.', what_it_means: 'Firmar significa que recibió el aviso. No da ningún permiso nuevo.',
+      check_question: '¿Firmar da algún permiso nuevo para compartir su información?', check_option_0: 'No', check_option_1: 'Sí',
       body: ['Recibí el Aviso de prácticas de privacidad de {{agency.name}}, con fecha [FECHA DEL AVISO].', '', 'El aviso explica cómo se puede usar y compartir mi información, y mis derechos. Puedo pedir otra copia en cualquier momento.'].join('\n'),
+    },
+  },
+  {
+    // The key of each question is the topic it allows (messaging/rules.ts), without its underscore: an answer of yes is what lets that kind of text go out.
+    name: 'Text messages', consent_type: 'text_messaging', source: OURS,
+    summary: 'You choose what we may text you about.', what_it_means: 'You can say no and still get all services. Reply STOP to any text to stop them all.',
+    check_question: 'How can you stop the texts?', check_options: ['Reply STOP to any of them', 'You cannot stop them', 'Only by writing a letter'], check_answer: 'Reply STOP to any of them',
+    body: [
+      'I agree to get text messages from {{agency.name}} at the phone number I gave, about what I choose below. Some texts are sent automatically.', '',
+      '- Agreeing is not a condition of getting services.', '- [HOW OFTEN TEXTS ARE SENT]', '- [MESSAGE AND DATA RATES, OR “TEXTS ARE FREE TO YOU”]',
+      '- Texts are not private. Other people who use the phone may see them. We do not write health details in a text.', '- I can stop at any time: reply STOP, change it on the member website, or tell {{agency.name}}.',
+      '- I will tell {{agency.name}} if my phone number changes.',
+    ].join('\n'),
+    questions: [
+      { key: 'appointments', text: 'May we text you about your appointments?', answers: YES_NO, yes: 0 },
+      { key: 'todos', text: 'May we text you when there is something for you to do or a document to sign?', answers: YES_NO, yes: 0 },
+      { key: 'secureNotice', text: 'May we text you when you have a new secure message?', answers: YES_NO, yes: 0 },
+      { key: 'notices', text: 'May we text you news and notices from the agency, such as a change of office hours?', answers: YES_NO, yes: 0 },
+      { key: 'safetyCall', text: 'May we text you to ask you to call us?', answers: YES_NO, yes: 0 },
+    ],
+    spanish: {
+      title: 'Mensajes de texto', summary: 'Usted elige sobre qué podemos enviarle mensajes de texto.', what_it_means: 'Puede decir que no y seguir recibiendo todos los servicios. Responda STOP a cualquier mensaje para no recibir más.',
+      check_question: '¿Cómo puede dejar de recibir los mensajes?', check_option_0: 'Responder STOP a cualquiera de ellos', check_option_1: 'No se puede', check_option_2: 'Solo por carta',
+      body: [
+        'Acepto recibir mensajes de texto de {{agency.name}} en el número de teléfono que di, sobre lo que elijo abajo. Algunos mensajes se envían de forma automática.', '',
+        '- Aceptar no es una condición para recibir servicios.', '- [CON QUÉ FRECUENCIA SE ENVÍAN MENSAJES]', '- [TARIFAS DE MENSAJES Y DATOS, O “LOS MENSAJES SON GRATIS PARA USTED”]',
+        '- Los mensajes de texto no son privados. Otras personas que usan el teléfono pueden verlos. No escribimos detalles de salud en un mensaje de texto.', '- Puedo dejar de recibirlos en cualquier momento: responder STOP, cambiarlo en el sitio web para miembros o avisar a {{agency.name}}.',
+        '- Avisaré a {{agency.name}} si cambia mi número de teléfono.',
+      ].join('\n'),
+      question_appointments: '¿Podemos enviarle mensajes de texto sobre sus citas?', answer_appointments_0: 'Sí', answer_appointments_1: 'No',
+      question_todos: '¿Podemos enviarle un mensaje de texto cuando tenga algo por hacer o un documento por firmar?', answer_todos_0: 'Sí', answer_todos_1: 'No',
+      question_secureNotice: '¿Podemos enviarle un mensaje de texto cuando tenga un nuevo mensaje seguro?', answer_secureNotice_0: 'Sí', answer_secureNotice_1: 'No',
+      question_notices: '¿Podemos enviarle por mensaje de texto avisos de la agencia, como un cambio de horario?', answer_notices_0: 'Sí', answer_notices_1: 'No',
+      question_safetyCall: '¿Podemos enviarle un mensaje de texto para pedirle que nos llame?', answer_safetyCall_0: 'Sí', answer_safetyCall_1: 'No',
     },
   },
   {
     name: 'Recording and AI note-taking', consent_type: 'recording', source: OURS,
     summary: 'You choose if we may record visits and use an AI tool to help write notes.', what_it_means: 'Saying no does not change your services. You can change your mind at any time.',
+    check_question: 'If you say no, do your services change?', check_options: ['No', 'Yes'], check_answer: 'No',
     body: [
       '{{agency.name}} asks for your permission to record some calls and visits, and to use an AI tool that helps staff write notes.', '',
       '- Why: [PURPOSE]', '- Who can see or hear it: [ROLES]', '- How long we keep it: [RETENTION PERIOD]', '- Saying no will not change your services. You can change your mind at any time, and we will stop from then on.', '- Staff will ask everyone at the start of each recorded call or visit.',
@@ -150,6 +188,7 @@ export const STARTER_FORMS: StarterForm[] = [
     ],
     spanish: {
       title: 'Grabación y notas con inteligencia artificial', summary: 'Usted elige si podemos grabar visitas y usar una herramienta de inteligencia artificial que ayuda a escribir notas.', what_it_means: 'Decir que no no cambia sus servicios. Puede cambiar de opinión en cualquier momento.',
+      check_question: '¿Cambian sus servicios si dice que no?', check_option_0: 'No', check_option_1: 'Sí',
       body: [
         '{{agency.name}} le pide permiso para grabar algunas llamadas y visitas, y para usar una herramienta de inteligencia artificial que ayuda al personal a escribir notas.', '',
         '- Para qué: [PROPÓSITO]', '- Quién puede verlo u oírlo: [PUESTOS]', '- Cuánto tiempo lo guardamos: [PLAZO]', '- Decir que no no cambiará sus servicios. Puede cambiar de opinión en cualquier momento y dejaremos de hacerlo desde entonces.', '- El personal preguntará a todos al inicio de cada llamada o visita grabada.',

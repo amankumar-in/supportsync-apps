@@ -47,6 +47,7 @@ registerModule({
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
     { path: '/forms', element: page(() => import('./forms/FormsPage'), 'FormsPage') },
     { path: '/forms/responses', element: page(() => import('./forms/ResponsesPage'), 'ResponsesPage') },
+    { path: '/forms/packets', element: page(() => import('./forms/PacketsPage'), 'PacketsPage') },
     { path: '/forms/responses/:id', element: page(() => import('./forms/ResponsePage'), 'ResponsePage') },
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
@@ -74,7 +75,7 @@ registerModule({
     { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
     { key: 'clinical-supervision', label: 'Supervision and review', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },
     { key: 'clinical-goal-library', label: 'Goal and action library', path: '/care-plans/library', group: 'clinical', permission: 'care_plan_template.view', order: 45 },
-    { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'setup.customize', order: 6 },
+    { key: 'setup-forms', label: 'Forms and note templates', path: '/setup/forms', group: 'setup', permission: 'forms.build', order: 6 },
     { key: 'setup-screening', label: 'Screening and assessment', path: '/setup/screening', group: 'setup', permission: 'setup.customize', order: 6 },
   ],
 });

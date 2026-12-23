@@ -1,21 +1,21 @@
-// Setup → Automation: the agency's own rules ("when this happens, do that"), what they did, the message
-// templates they use, the messages they prepared, and ready-made rules to start from.
+// Setup → Automation: the agency's own rules ("when this happens, do that"), what they did, the
+// messages they sent or could not send, and ready-made rules to start from.
 import { CopyOutlined, DeleteOutlined, EditOutlined, HistoryOutlined, PlusOutlined, ReloadOutlined, SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Dropdown, Empty, Form, Grid, Input, Modal, Radio, Result, Segmented, Select, Skeleton, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Empty, Grid, Input, Result, Segmented, Select, Skeleton, Switch, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDateTime, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { describeAction, MergeInput } from '../shared/ActionsEditor';
+import { describeAction } from '../shared/ActionsEditor';
 import { describeConditions } from '../shared/ConditionEditor';
 import { useBuilderOptions } from '../shared/options';
 import type { Rule, RuleRun } from '../types';
-import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, useTemplates, type Recipe, type StoredTemplate } from './data';
+import { ACTION_STATUS, CATEGORIES, RECIPES, RUN_STATUS, SERVER_STARTERS, triggerSentence, useMessages, useRefreshAutomation, useRules, useRuns, type Recipe } from './data';
 import { RuleEditor, type RuleDraft } from './RuleEditor';
 import { DataTable } from '../../../platform/DataTable';
 
-const TABS = [{ key: 'rules', label: 'Rules' }, { key: 'runs', label: 'Run history' }, { key: 'templates', label: 'Message templates' }, { key: 'messages', label: 'Prepared messages' }, { key: 'starters', label: 'Starter rules' }];
+const TABS = [{ key: 'rules', label: 'Rules' }, { key: 'runs', label: 'Run history' }, { key: 'messages', label: 'Messages' }, { key: 'starters', label: 'Starter rules' }];
 
 function LoadError({ error, retry }: { error: unknown; retry: () => void }) {
   return <Result status="warning" title="Could not load data" subTitle={error instanceof Error ? error.message : undefined} extra={<Button onClick={retry}>Retry</Button>} />;
@@ -120,11 +120,11 @@ function RunsTab() {
     <>
       <div className="ss-list-toolbar">
         <Select className="au-filter-wide" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Rule" aria-label="Rule" value={ruleId} onChange={(id) => { setParams(id ? { rule: id } : {}, { replace: true }); setPage(1); }} options={(rulesData?.rules ?? []).map((r) => ({ value: r.id, label: r.name }))} />
-        <Select className="au-filter" allowClear placeholder="Outcome" aria-label="Outcome" value={status} onChange={(s) => { setStatus(s); setPage(1); }} options={['success', 'partial', 'failed', 'waiting', 'stopped_loop', 'cancelled'].map((s) => ({ value: s, label: RUN_STATUS[s]!.label }))} />
+        <Select className="au-filter" allowClear placeholder="Outcome" aria-label="Outcome" value={status} onChange={(s) => { setStatus(s); setPage(1); }} options={['success', 'partial', 'no_action', 'failed', 'waiting', 'stopped_loop', 'cancelled'].map((s) => ({ value: s, label: RUN_STATUS[s]!.label }))} />
         <span className="ss-toolbar-spacer" />
         <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
       </div>
-      <DataTable<RuleRun> opens={null}
+      <DataTable<RuleRun> opens={null} cards={['Rule', 'Outcome', 'Actions', 'Record']}
         rowKey="id" loading={isLoading} dataSource={data?.runs ?? []} scroll={{ x: 'max-content' }}
         pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true, showTotal: (total) => `${total.toLocaleString('en-US')} ${total === 1 ? 'run' : 'runs'}` }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={'No runs'} /> }}
@@ -137,7 +137,7 @@ function RunsTab() {
               <ol className="au-run-steps">
                 {run.steps.map((step) => (
                   <li key={step.index}>
-                    <Tag color={ACTION_STATUS[step.status]?.color} variant="filled">{ACTION_STATUS[step.status]?.label ?? step.status}</Tag>
+                    <Tag color={ACTION_STATUS[step.status]?.color} variant="filled">{ACTION_STATUS[step.status]?.label ?? step.status}</Tag>{' '}
                     <span><Typography.Text strong>{options?.actionTypes.find((t) => t.key === step.type)?.label.replace(/ \(.*\)$/, '') ?? step.type}</Typography.Text> <Typography.Text type="secondary">{step.detail}</Typography.Text></span>
                   </li>
                 ))}
@@ -158,102 +158,32 @@ function RunsTab() {
   );
 }
 
-// ---------- Message templates ----------
+// ---------- Messages ----------
 
-function TemplateForm({ template, existingKeys, open, onClose }: { template: StoredTemplate | null; existingKeys: string[]; open: boolean; onClose: (changed: boolean) => void }) {
-  const { message } = App.useApp();
-  const [form] = Form.useForm<StoredTemplate & { object: string }>();
-  const { data: options } = useBuilderOptions();
-  const [busy, setBusy] = useState(false);
-  const channel = Form.useWatch('channel', form) ?? template?.channel ?? 'email';
-  const object = Form.useWatch('object', form) ?? 'member';
-  const creating = !template;
-  const submit = async (values: StoredTemplate & { object: string }) => {
-    const key = template?.key ?? (values.key || values.name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 't_$1').slice(0, 80));
-    if (creating && existingKeys.includes(key)) { form.setFields([{ name: 'name', errors: ['A template with this name already exists.'] }]); return; }
-    setBusy(true);
-    try {
-      await api('/api/automation/message-templates', { method: 'PUT', json: { key, name: values.name.trim(), channel: values.channel, subject: values.channel === 'email' ? values.subject || null : null, body: values.body, active: values.active ?? true } });
-      message.success(creating ? 'Template created' : 'Template saved');
-      onClose(true);
-    } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save template.'); }
-    finally { setBusy(false); }
-  };
-  return (
-    <Modal title={creating ? 'New message template' : `Edit “${template.name}”`} open={open} onCancel={() => onClose(false)} onOk={() => form.submit()} okText="Save" okButtonProps={{ loading: busy }} destroyOnHidden width={640}>
-      <Form form={form} layout="vertical" requiredMark={false} preserve={false} initialValues={{ channel: 'email', active: true, object: 'member', ...template }} onFinish={(values) => void submit(values)}>
-        <Form.Item name="name" label="Template name" rules={[{ required: true, min: 2, message: 'Template name is required.' }, { max: 160 }]}><Input /></Form.Item>
-        <Form.Item name="channel" label="Channel"><Radio.Group disabled={!creating} options={[{ value: 'email', label: 'Email' }, { value: 'sms', label: 'SMS' }]} /></Form.Item>
-        <Form.Item name="object" label="Merge fields from" extra="A merge field missing on the record is left empty.">
-          <Select showSearch={{ optionFilterProp: 'label' }} options={(options?.objects ?? []).map((o) => ({ value: o.key, label: o.label }))} />
-        </Form.Item>
-        {channel === 'email' && <Form.Item name="subject" label="Subject" rules={[{ max: 300 }]}><MergeInput object={object} maxLength={300} aria-label="Subject" /></Form.Item>}
-        <Form.Item name="body" label="Message" rules={[{ required: true, message: 'Message is required.' }]} extra={channel === 'sms' ? 'Do not include health details in text messages.' : undefined}>
-          <MergeInput object={object} multiline maxLength={10000} aria-label="Message" />
-        </Form.Item>
-        <Form.Item name="active" label="Active" valuePropName="checked"><Switch checkedChildren="Yes" unCheckedChildren="No" /></Form.Item>
-      </Form>
-    </Modal>
-  );
-}
-
-function TemplatesTab() {
-  const { data, isLoading, error, refetch } = useTemplates();
-  const refresh = useRefreshAutomation();
-  const [editing, setEditing] = useState<StoredTemplate | null>(null);
-  const [open, setOpen] = useState(false);
-  if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const templates = data?.templates ?? [];
-  return (
-    <>
-      <div className="ss-list-toolbar">
-        <span className="ss-toolbar-spacer" />
-        <Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true); }}>New template</Button>
-      </div>
-      <DataTable<StoredTemplate> opens={{ run: (t) => { setEditing(t); setOpen(true); } }}
-        rowKey="key" loading={isLoading} dataSource={templates} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No message templates"><Button type="primary" icon={<PlusOutlined />} onClick={() => { setEditing(null); setOpen(true); }}>New template</Button></Empty> }}
-        columns={[
-          { title: 'Name', render: (_, t) => <button type="button" className="au-link-button" onClick={() => { setEditing(t); setOpen(true); }}>{t.name}</button> },
-          { title: 'Channel', width: 130, render: (_, t) => <Tag variant="filled" color={t.channel === 'sms' ? 'cyan' : 'blue'}>{t.channel === 'sms' ? 'SMS' : 'Email'}</Tag> },
-          { title: 'Subject', render: (_, t) => <Typography.Text type="secondary" ellipsis className="ss-cell-text">{t.subject || t.body}</Typography.Text> },
-          { title: 'Active', width: 100, render: (_, t) => (t.active === false ? <Tag>No</Tag> : <Tag color="green" variant="filled">Yes</Tag>) },
-          { title: 'Last modified', width: 190, render: (_, t) => formatDateTime(t.updated_at) },
-        ]}
-      />
-      <TemplateForm template={editing} existingKeys={templates.map((t) => t.key)} open={open} onClose={(changed) => { setOpen(false); if (changed) refresh(); }} />
-    </>
-  );
-}
-
-// ---------- Messages waiting ----------
-
+const MESSAGE_STATUS: Record<string, { label: string; color: string }> = { queued: { label: 'Queued', color: 'blue' }, sent: { label: 'Sent', color: 'green' }, delivered: { label: 'Delivered', color: 'green' }, failed: { label: 'Failed', color: 'red' }, blocked: { label: 'Not sent', color: 'orange' }, refused: { label: 'Not sent', color: 'orange' } };
 function MessagesTab() {
-  const [status, setStatus] = useState<string>('held');
-  const { data, isLoading, error, refetch, isFetching } = useMessages(status === 'all' ? undefined : status);
-  const { data: templates } = useTemplates();
-  const { object: getObject, personName } = useMeta();
+  const [status, setStatus] = useState<string>('all');
+  const { data, isLoading, error, refetch } = useMessages(status === 'all' ? undefined : status);
+  const { object: getObject, can } = useMeta();
   if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const statusInfo: Record<string, { label: string; color: string }> = { queued: { label: 'Queued', color: 'blue' }, held: { label: 'Held', color: 'orange' }, sent: { label: 'Sent', color: 'green' }, failed: { label: 'Failed', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
+  const none = <span className="ss-empty" />;
   return (
     <>
       <div className="ss-list-toolbar">
-        <Segmented value={status} onChange={(value) => setStatus(String(value))} options={[{ value: 'held', label: 'Held' }, { value: 'queued', label: 'Queued' }, { value: 'all', label: 'All' }]} />
+        <Segmented value={status} onChange={(value) => setStatus(String(value))} options={[{ value: 'all', label: 'All' }, { value: 'queued', label: 'Queued' }, { value: 'sent', label: 'Sent' }, { value: 'not_sent', label: 'Not sent' }]} />
         <span className="ss-toolbar-spacer" />
-        <Tooltip title="Refresh"><Button icon={<ReloadOutlined spin={isFetching} />} aria-label="Refresh" onClick={() => void refetch()} /></Tooltip>
+        {can('message_template.view') && <Link to="/messages/templates"><Button>Message templates</Button></Link>}
       </div>
-      <Alert type="info" showIcon className="ss-gap-bottom" title="Message text is not shown here. Held messages show the reason." />
-      <DataTable opens={null}
+      <DataTable opens={null} cards={['Status', 'Reason', 'To', 'Template', 'Related record']}
         rowKey="id" loading={isLoading} dataSource={data?.messages ?? []} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
-        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={status === 'held' ? 'No held messages' : 'No messages'} /> }}
+        locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages" /> }}
         columns={[
           { title: 'Created', width: 190, render: (_, m) => formatDateTime(m.created_at) },
-          { title: 'Channel', width: 120, render: (_, m) => (m.channel === 'sms' ? 'SMS' : 'Email') },
-          { title: 'To', width: 160, render: (_, m) => (m.to_member_id ? <Link to={`/o/member/${m.to_member_id}`}>Member</Link> : m.to_user_id ? personName(m.to_user_id) : 'Address') },
-          { title: 'Related record', width: 180, render: (_, m) => (m.object && m.record_id ? <Link to={`/o/${m.object}/${m.record_id}`}>Open {getObject(m.object)?.label.toLowerCase() ?? 'record'}</Link> : <span className="ss-empty">—</span>) },
-          { title: 'Name', render: (_, m) => (m.template_key ? templates?.templates.find((t) => t.key === m.template_key)?.name ?? m.template_key : <Typography.Text type="secondary">Rule text</Typography.Text>) },
-          { title: 'Status', width: 140, render: (_, m) => <Tag color={statusInfo[m.status]?.color} variant="filled">{statusInfo[m.status]?.label ?? m.status}</Tag> },
-          { title: 'Hold reason', render: (_, m) => m.hold_reason ?? <span className="ss-empty">—</span> },
+          { title: 'To', width: 150, render: (_, m) => <>{m.member_id ? <Link to={`/o/member/${m.member_id}`}>Member</Link> : 'Other'} by {m.channel === 'sms' ? 'text' : 'email'}</> },
+          { title: 'Template', width: 200, render: (_, m) => m.template ?? none },
+          { title: 'Related record', width: 180, render: (_, m) => (m.object && m.record_id ? <Link to={`/o/${m.object}/${m.record_id}`}>{getObject(m.object)?.label ?? 'Record'}</Link> : none) },
+          { title: 'Status', width: 120, render: (_, m) => <Tag color={MESSAGE_STATUS[m.status]?.color} variant="filled">{MESSAGE_STATUS[m.status]?.label ?? m.status}</Tag> },
+          { title: 'Reason', width: 340, render: (_, m) => m.reason ?? (m.status === 'queued' && m.scheduled_at ? `Leaves ${formatDateTime(m.scheduled_at)}` : none) },
         ]}
       />
     </>
@@ -347,8 +277,7 @@ export function AutomationSetup() {
         items={[
           { key: 'rules', label: 'Rules', children: <RulesTab onOpen={openRule} onNew={() => startNew()} onCopy={(copy) => startNew(copy)} /> },
           { key: 'runs', label: 'Run history', children: <RunsTab /> },
-          { key: 'templates', label: 'Message templates', children: <TemplatesTab /> },
-          { key: 'messages', label: 'Prepared messages', children: <MessagesTab /> },
+          { key: 'messages', label: 'Messages', children: <MessagesTab /> },
           { key: 'starters', label: 'Starter rules', children: <StartersTab onUse={(recipe) => startNew({ name: recipe.title, description: recipe.description, object: recipe.object, category: recipe.category, enabled: false, body: JSON.parse(JSON.stringify(recipe.body)) as Recipe['body'] })} /> },
         ]}
       />

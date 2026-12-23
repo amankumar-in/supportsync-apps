@@ -34,14 +34,17 @@ const changed = (next: Record<string, unknown>, existing: Record<string, unknown
 const keepDefaults = () => {};
 
 // ----- Dropdown lists -----
-list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')], true);
+list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')]);
 list('form_status', 'Form status', [c('draft', 'Draft', 'default'), c('published', 'Published', 'green'), c('retired', 'Retired', 'default', true)], true);
 list('form_filler', 'Completed by', [c('staff', 'Staff'), c('member', 'Member (through a link)')], true);
 list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form'), c('not_recorded', 'License not recorded', 'red')], true);
 list('form_response_status', 'Response status', [c('draft', 'In progress', 'default'), c('completed', 'Completed', 'blue'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan')], true);
+list('form_answer_source', 'Answers given', [c('in_person', 'In person'), c('phone', 'By phone'), c('video', 'By video'), c('paper', 'From paper')], true);
+list('form_signature_status', 'Signature', [c('waiting', 'Waiting for signature', 'gold'), c('signed', 'Signed', 'green'), c('declined', 'Declined', 'orange')], true);
+list('form_packet_status', 'Packet status', [c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
+list('form_assignment_status', 'Assignment status', [c('open', 'Open', 'gold'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Member'), c('staff_assisted', 'Staff with the member')], true);
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
-list('form_delivery', 'How it was given', [c('in_person', 'In person'), c('telephone', 'Telephone'), c('video', 'Video'), c('member_online', 'Member online'), c('offline_field', 'Offline in the field')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
@@ -96,6 +99,7 @@ list('vaccine_declined_by', 'Declined by', [c('member', 'Member'), c('parent', '
 list('immunization_status', 'Status', [c('given', 'Given', 'green'), c('reported', 'Reported by member', 'blue'), c('declined', 'Declined', 'orange'), c('due', 'Due', 'gold')]);
 list('transition_type', 'Event type', [c('ed_visit', 'Emergency department visit'), c('hospital_admission', 'Hospital stay'), c('psychiatric_admission', 'Psychiatric hospital stay'), c('snf', 'Skilled nursing stay'), c('residential_treatment', 'Residential treatment'), c('custody_release', 'Release from custody'), c('housing_change', 'Housing change'),
   c('plan_change', 'Change of health plan'), c('coverage_loss', 'Loss of coverage'), c('moved_away', 'Move out of the area'), c('incarceration', 'Went into custody'), c('provider_change', 'New ECM provider'), c('death', 'Death'), c('other', 'Other')]);
+list('case_decision', 'Case after a transition', [c('continues', 'Services continue', 'green'), c('ends', 'Services end here', 'orange')], true);
 list('transition_status', 'Transition status', [c('open', 'Open', 'blue'), c('closed', 'Closed', 'default', true)], true);
 list('transition_early_end', 'Reason', [c('died', 'Member died'), c('declined', 'Member declined further support'), c('changed', 'Member changed plan or provider'), c('error', 'Recorded in error')], true);
 list('care_path', 'Care path', [c('review', 'Needs review', 'gold'), c('high', 'High risk', 'red'), c('lower', 'Lower risk', 'blue'), c('maternal_high', 'High intensity', 'red'), c('maternal_moderate', 'Moderate intensity', 'blue')], true);
@@ -149,6 +153,7 @@ defineObject({
     bool('wording_pending', 'Wording pending', { readOnly: true }),
     pick('license_status', 'License status', 'form_license_status'), area('license_note', 'License terms'), bool('license_confirm_needed', 'License confirmation required', { readOnly: true }),
     datetime('license_confirmed_at', 'License confirmed date', { readOnly: true }), user('license_confirmed_by', 'License confirmed by', { readOnly: true }), text('license_reference', 'License reference', { readOnly: true }),
+    json('rules', 'Limits, alerts and schedule', {}), json('translation_reviews', 'Translator reviews', { readOnly: true }), json('publish_request', 'Waiting for approval', { readOnly: true }),
     text('source_name', 'Source'), text('source_edition', 'Edition'), num('min_age', 'Minimum age', { min: 0, max: 120 }), num('max_age', 'Maximum age', { min: 0, max: 120 }),
   ],
   sections: [
@@ -181,7 +186,7 @@ defineObject({
   fields: [
     ref('form_id', 'Form', 'form_definition', { required: true }), num('version', 'Version', { required: true, readOnly: true }),
     json('definition', 'Published definition', { readOnly: true }), datetime('published_at', 'Published date', { readOnly: true }), user('published_by', 'Published by', { readOnly: true }),
-    text('change_note', 'Change note', { maxLength: 1000 }), text('checksum', 'Checksum', { readOnly: true }), date('retired_on', 'Retired date'),
+    text('change_note', 'Change note', { maxLength: 1000 }), text('checksum', 'Checksum', { readOnly: true }), date('retired_on', 'Retired date'), date('effective_on', 'Effective date', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Version', columns: 2, fields: ['form_id', 'version', 'published_at', 'published_by', 'change_note', 'retired_on', 'checksum'] }],
   listColumns: ['form_id', 'version', 'published_at', 'published_by', 'change_note'],
@@ -198,7 +203,8 @@ defineObject({
     text('form_key', 'Form key', { readOnly: true }), text('form_name', 'Form', { readOnly: true, searchable: true }), pick('category', 'Category', 'form_category', { readOnly: true }),
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
     pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 5 }),
-    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('given_by_method', 'How it was given', 'form_delivery'), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
+    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
+    pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
@@ -213,7 +219,7 @@ defineObject({
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
   sections: [
-    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'given_by_method', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
+    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'answer_source', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
     { key: 'result', label: 'Result', columns: 3, fields: ['total_score', 'score_band', 'outcome', 'stop_reason', 'flags', 'practice_mode'] },
     { key: 'sign', label: 'Signature', columns: 3, fields: ['completed_at', 'completed_by', 'verified', 'verified_by', 'verified_at', 'signed_at', 'signed_by', 'signer_name', 'signer_credentials', 'review_status', 'reviewed_by', 'reviewed_at', 'review_comment'] },
   ],
@@ -227,6 +233,28 @@ defineObject({
       }
     },
   },
+});
+
+defineObject({
+  key: 'form_packet', label: 'Form packet', plural: 'Form packets', group: 'clinical', icon: 'form', route: '/forms/packets', description: 'Forms and consents given together', nameField: 'name',
+  fields: [
+    text('name', 'Packet name', { required: true, searchable: true }), area('description', 'Description'), pick('status', 'Status', 'form_packet_status', { default: 'active' }),
+    json('items', 'Forms and consents', { ownScreen: true }), ref('program_id', 'Program', 'program'),
+    json('triggers', 'Sent automatically', { ownScreen: true }), num('due_days', 'Due after (days)', { min: 0, max: 365 }), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), json('schedule', 'Time points', { ownScreen: true }),
+  ],
+  sections: [{ key: 'main', label: 'Packet', columns: 2, fields: ['name', 'status', 'description', 'program_id', 'due_days', 'reminder_days'] }],
+  listColumns: ['name', 'status', 'program_id'], defaultSort: { field: 'name', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
+});
+
+defineObject({
+  key: 'form_assignment', label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
+  fields: [
+    text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
+    pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
+    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 5 }), text('sent_how', 'Sent by', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Assignment', columns: 3, fields: ['number', 'name', 'member_id', 'episode_id', 'packet_id', 'status', 'due_date', 'reminder_days', 'sent_how'] }],
+  listColumns: ['number', 'name', 'member_id', 'status', 'due_date', 'sent_how'], defaultSort: { field: 'due_date', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
 });
 
 // ----- Notes: draft history and group sessions -----
@@ -665,6 +693,7 @@ defineObject({
     user('owner_user_id', 'Follow-up owner', { help: 'Left empty, it goes to the lead of a recent transition or the care manager.' }), user('backup_user_id', 'Backup owner'), datetime('acknowledged_at', 'Acknowledgment date', { readOnly: true }), user('acknowledged_by', 'Acknowledged by', { readOnly: true }),
     bool('readmission', 'Readmission within 30 days', { readOnly: true }), area('notes', 'Notes'),
     datetime('ack_due_at', 'Acknowledgment due', { readOnly: true }), datetime('escalated_at', 'Escalation date', { readOnly: true }), bool('ends_service', 'Ends ECM services', { readOnly: true }), user('taken_over_from', 'Transferred from', { readOnly: true }), text('source_detail', 'Source detail', { }),
+    pick('case_decision', 'Case after this', 'case_decision', { readOnly: true }), user('case_decided_by', 'Decided by', { readOnly: true }), date('case_decided_on', 'Decided on', { readOnly: true }), area('case_decision_reason', 'Reason for the decision', { readOnly: true }),
     // Transitional care (rules in modules/clinical/tcs-rules.ts): who confirmed the path, what was found, and the clocks that follow.
     pick('status', 'Status', 'transition_status', { default: 'open', readOnly: true }), json('steps', 'Step history', { readOnly: true }),
     pick('care_path', 'Care path', 'care_path', { readOnly: true }), json('screen_answers', 'Risk screen', { readOnly: true }), user('screened_by', 'Path confirmed by', { readOnly: true }), date('screened_on', 'Path confirmed on', { readOnly: true }), area('screen_note', 'Risk screen note', { readOnly: true }),
@@ -679,7 +708,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Event', columns: 3, fields: ['number', 'member_id', 'episode_id', 'type', 'facility', 'facility_organization_id', 'admit_date', 'discharge_date', 'reason', 'diagnosis_code', 'disposition', 'planned', 'source', 'source_detail', 'learned_on', 'readmission', 'ends_service'] },
-    { key: 'follow', label: 'Follow-up', columns: 3, fields: ['owner_user_id', 'backup_user_id', 'follow_up_due', 'follow_up_done_on', 'follow_up_how', 'follow_up_note_id', 'pcp_visit_on', 'discharge_papers_received', 'medication_reconciliation_id', 'ack_due_at', 'acknowledged_at', 'acknowledged_by', 'escalated_at', 'taken_over_from', 'notes'] },
+    { key: 'follow', label: 'Follow-up', columns: 3, fields: ['owner_user_id', 'backup_user_id', 'follow_up_due', 'follow_up_done_on', 'follow_up_how', 'follow_up_note_id', 'pcp_visit_on', 'discharge_papers_received', 'medication_reconciliation_id', 'ack_due_at', 'acknowledged_at', 'acknowledged_by', 'escalated_at', 'taken_over_from', 'case_decision', 'case_decided_by', 'case_decided_on', 'case_decision_reason', 'notes'] },
     { key: 'path', label: 'Transitional care', columns: 3, fields: ['status', 'care_path', 'screened_on', 'screened_by', 'plan_aware_at', 'direct_notice', 'manager_told_at', 'visit_due', 'visit_provider', 'prior_transition_id', 'visit_moved_to_id', 'team_told_on', 'team_told_how', 'screen_note'] },
     { key: 'discharge', label: 'Discharge plan', columns: 3, fields: ['assessed_on', 'assessed_by', 'assessment_shared_with', 'destination', 'safety_barriers', 'medical_barriers', 'social_barriers', 'summary_requested_on', 'summary_received_on', 'plan_language', 'plan_accepted', 'plan_understood', 'pcp_sent_on', 'pcp_received_on', 'facility_sent_on', 'facility_received_on'] },
     { key: 'medicines', label: 'Medication reconciliation', columns: 3, fields: ['facility_med_review_on', 'facility_med_review_by', 'licensed_med_review_on', 'licensed_med_review_by', 'med_barriers'] },

@@ -24,6 +24,7 @@ import { settingsOf } from '../modules/clinical/common.js';
 import * as consents from '../modules/clinical/consents.js';
 import * as forms from '../modules/clinical/forms.js';
 import '../modules/clinical/measures.js';
+import { formsRoutes } from '../modules/forms/routes.js';
 import type { FormDefinition } from '../modules/clinical/forms-eval.js';
 import * as health from '../modules/clinical/health.js';
 import * as transitions from '../modules/clinical/transitions.js';
@@ -93,7 +94,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post('/api/clinical/forms', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.object({
-      key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/, 'Use lowercase letters, numbers and underscores for the short key.'), name: z.string().min(2).max(200), category: z.enum(['note_template', 'instrument', 'assessment', 'consent', 'intake', 'other']).optional(),
+      key: z.string().regex(/^[a-z][a-z0-9_]{1,59}$/, 'Use lowercase letters, numbers and underscores for the short key.'), name: z.string().min(2).max(200), category: z.string().max(60).optional(),
       description: z.string().max(2000).nullish(), definition: definition.optional(), note_types: z.array(z.string()).optional(), program_id: z.uuid().nullish(), copyFromId: z.uuid().optional(),
     }).parse(request.body);
     return reply.code(201).send(await forms.createForm(ctx, { ...body, definition: body.definition as unknown as FormDefinition | undefined }));
@@ -107,9 +108,10 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.put<{ Params: { id: string } }>('/api/clinical/forms/:id/draft', async (request) => {
     const ctx = await requireMember(request);
     const body = z.object({ definition, version: z.string().optional() }).parse(request.body);
+    await requirePen(ctx, 'form_definition', id.parse(request.params).id, undefined);
     return forms.saveFormDraft(ctx, id.parse(request.params).id, body.definition as unknown as FormDefinition, body.version);
   });
-  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, z.object({ changeNote: z.string().max(1000).nullish() }).parse(request.body ?? {}).changeNote));
+  app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/publish', async (request) => forms.publishForm(await requireMember(request), id.parse(request.params).id, ...(({ changeNote: c, effectiveOn: e }) => [c, e] as const)(z.object({ changeNote: z.string().max(1000).nullish(), effectiveOn: z.iso.date().nullish() }).parse(request.body ?? {}))));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/retire', async (request) => forms.retireForm(await requireMember(request), id.parse(request.params).id, z.object({ retire: z.boolean().default(true) }).parse(request.body ?? {}).retire));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/confirm-license', async (request) => forms.confirmLicense(await requireMember(request), id.parse(request.params).id, z.object({ reference: z.string().min(3).max(250) }).parse(request.body).reference));
   app.post<{ Params: { id: string } }>('/api/clinical/forms/:id/load-wording', async (request) => forms.loadWording(await requireMember(request), id.parse(request.params).id, z.object({ definition }).parse(request.body).definition as unknown as FormDefinition));
@@ -125,14 +127,14 @@ export async function clinicalRoutes(app: FastifyInstance) {
   // ----- Forms: responses (screenings, assessments, any completed form) -----
   app.post('/api/clinical/responses', async (request, reply) => {
     const body = z.object({
-      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(), givenBy: z.enum(['in_person', 'telephone', 'video', 'member_online', 'offline_field']).optional(),
+      formId: z.uuid().optional(), formKey: z.string().max(60).optional(), memberId: z.uuid(), episodeId: z.uuid().nullish(), language: z.enum(['en', 'es']).optional(), fillSource: z.enum(['staff', 'member', 'staff_assisted']).optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(),
       dueDate: day.nullish(), noteId: z.uuid().nullish(), sensitive: z.boolean().optional(),
     }).refine((b) => b.formId || b.formKey, 'Choose the form.').parse(request.body);
     return reply.code(201).send(await forms.startResponse(await requireMember(request), body));
   });
   app.get<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => forms.getResponse(await requireMember(request), id.parse(request.params).id));
   app.patch<{ Params: { id: string } }>('/api/clinical/responses/:id', async (request) => {
-    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional() }).parse(request.body);
+    const body = z.object({ answers, merge: z.boolean().optional(), version: z.string().optional(), answerSource: z.enum(['in_person', 'phone', 'video', 'paper']).nullish(), confirmed: z.array(z.string().max(120)).max(400).optional() }).parse(request.body);
     return forms.saveResponse(await requireMember(request), id.parse(request.params).id, body.answers, body);
   });
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/complete', async (request) => forms.completeResponse(await requireMember(request), id.parse(request.params).id, ...(({ answers: a, unanswered: u }) => [a, u] as const)(z.object({ answers: answers.optional(), unanswered: z.array(z.object({ field: z.string().max(120), state: z.enum(['declined', 'not_asked']), reason: z.string().trim().max(500).nullish() })).max(400).default([]) }).parse(request.body ?? {}))));
@@ -159,15 +161,13 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.get('/api/clinical/need-codes', async (request) => (await import('../modules/clinical/needs.js')).needCodes(await requireMember(request)));
   app.get<{ Params: { memberId: string } }>('/api/clinical/members/:memberId/risk', async (request) => (await import('../modules/clinical/needs.js')).riskView(await requireMember(request), z.uuid().parse(request.params.memberId)));
   app.get('/api/clinical/override-license', async (request) => ({ license: await forms.overrideLicense(await requireMember(request)) }));
-  app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/delivery', async (request) => forms.setDelivery(await requireMember(request), id.parse(request.params).id, z.object({ givenBy: z.enum(['in_person', 'telephone', 'video', 'member_online', 'offline_field']) }).parse(request.body).givenBy));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/substance-referral', async (request) => forms.recordSudOffer(await requireMember(request), id.parse(request.params).id, z.object({ state: z.enum(['offered', 'accepted', 'declined']) }).parse(request.body).state));
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/attach-referral', async (request) => forms.attachToReferral(await requireMember(request), id.parse(request.params).id, z.object({ referralId: z.uuid() }).parse(request.body).referralId));
   app.get<{ Querystring: { withinDays?: string; mine?: string } }>('/api/clinical/assessments/due', async (request) => forms.assessmentsDue(await requireMember(request), { withinDays: request.query.withinDays ? Number(request.query.withinDays) : undefined, mine: bool(request.query.mine) }));
   app.get<{ Params: { memberId: string; formKey: string } }>('/api/clinical/members/:memberId/scores/:formKey', async (request) => forms.scoreHistory(await requireMember(request), z.uuid().parse(request.params.memberId), z.string().max(60).parse(request.params.formKey)));
 
   // Member link: no sign-in. The token in the path is the only key; nothing from the member's record is returned.
-  app.get<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => forms.publicForm(request.params.token));
-  app.post<{ Params: { token: string } }>('/api/public/forms/:token', async (request) => { const body = z.object({ answers, submit: z.boolean().default(false) }).parse(request.body); return forms.publicSave(request.params.token, body.answers, body.submit); });
+  await app.register(formsRoutes);
 
   // ----- Notes -----
   app.get<{ Querystring: { noteType?: string } }>('/api/clinical/note-templates', async (request) => notes.noteTemplatesFor(await requireMember(request), request.query.noteType));

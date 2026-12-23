@@ -51,7 +51,7 @@ export function DepositsTab() {
             ...(phone ? [] : [{ title: 'Description', key: 'desc', render: (_: unknown, r: RecordRow) => <span className="bl-wrap">{String(r.description ?? '')}</span> }, { title: 'Reference', key: 'ref', render: (_: unknown, r: RecordRow) => (r.reference ? <span className="bl-code">{String(r.reference)}</span> : '—') }]),
             { title: 'Status', key: 's', render: (_, r) => <PickTag list="bank_deposit_status" value={r.status} /> },
             { title: 'Remittance', key: 'rem', render: (_, r) => (r.remittance_id ? <Link to={paths.remittance(String(r.remittance_id))}>{label(r, 'remittance_id', 'Open')}</Link> : <span className="bl-hint">{String(r.match_note ?? '')}</span>) },
-            ...(canPost ? [{ title: '', key: 'act', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" type="primary" ghost onClick={() => setMatching(r)}>Match</Button> : <Button size="small" icon={<UndoOutlined />} onClick={() => undo(r)}>Undo</Button>) }] : []),
+            ...(canPost ? [{ title: '', key: 'act', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" onClick={() => setMatching(r)}>Match</Button> : <Button size="small" icon={<UndoOutlined />} onClick={() => undo(r)}>Undo</Button>) }] : []),
           ]}
         />
       )}

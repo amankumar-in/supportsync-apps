@@ -64,6 +64,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
+  if ((kind === 'todo' || kind === 'todo_overdue') && memberId) return `/o/member/${memberId}?tab=member-app`;
   if (kind === 'group_evidence') return `/calendar?event=${id}`;
   if (kind === 'med_order' && step === 'unrecorded' && day) return `/medications?day=${day}`;
   if (kind === 'med_dose' || kind === 'med_movement') return step === 'witness' ? '/medications?tab=confirm' : kind === 'med_dose' ? '/medications' : '/medications?tab=stored';

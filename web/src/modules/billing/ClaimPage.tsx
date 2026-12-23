@@ -13,7 +13,8 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords, useSaveRecord } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput } from '../../platform/FieldInput';
-import { CorrectChargeModal, diagnosesOf } from './chargeShared';
+import { CorrectChargeDrawer } from './ChargeForm';
+import { diagnosesOf } from './chargeShared';
 import { ClaimForms } from './ClaimForms';
 import { ClaimExtraCard } from './ClaimExtra';
 import { FacilityTab } from './FacilityTab';
@@ -239,7 +240,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
 
       <ApproveModal claims={approving ? [claim] : null} onClose={() => setApproving(false)} />
       <ReasonModal request={reason} onClose={() => setReason(null)} />
-      <CorrectChargeModal charge={correcting} onClose={() => setCorrecting(null)} />
+      <CorrectChargeDrawer charge={correcting} onClose={() => setCorrecting(null)} />
       <RecordSubmissionModal open={recording} claim={claim} route={route} onClose={() => setRecording(false)} />
       <EditClaimModal open={editing} claim={claim} onClose={() => setEditing(false)} />
       <StatusCheckModal open={statusCheck} claim={claim} onClose={() => setStatusCheck(false)} />
