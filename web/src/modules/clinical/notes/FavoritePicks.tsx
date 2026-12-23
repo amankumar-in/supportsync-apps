@@ -27,7 +27,7 @@ export function FavoritePicks({ onClose }: { onClose: () => void }) {
         <Form layout="vertical">
           <Form.Item label="Pick list" required><Select value={key} onChange={(v) => { setKey(v); setChanged(null); }} options={q.data.lists.map((l) => ({ value: l.key, label: l.label }))} /></Form.Item>
           {can('setup.customize') && <Form.Item label="For" required><Choose label="For" value={scope} onChange={(v) => { setScope(v); setChanged(null); }} options={[{ value: 'me', label: 'Me' }, { value: 'agency', label: 'Agency' }]} /></Form.Item>}
-          <Form.Item label="Favorites" required><Select mode="multiple" showSearch={searchBox(list?.options.length ?? 0)} value={values} onChange={setChanged} options={(list?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item label="Favorites"><Select mode="multiple" showSearch={searchBox(list?.options.length ?? 0)} value={values} onChange={setChanged} options={(list?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         </Form>
       )}
     </Modal>
