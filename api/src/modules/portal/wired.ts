@@ -2,6 +2,7 @@
 // (documents), forms and the care plan (clinical). Each part is shown only when the agency has that module, and
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
+import { tr, type LText } from '../clinical/forms-eval.js';
 import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
@@ -184,7 +185,9 @@ export async function confirmAppointment(view: View, id: string) {
   if (row.status === 'confirmed' || row.confirmation_status === 'confirmed') return { ok: true };
   if (row.status !== 'scheduled' || row.end_at.getTime() < now().getTime()) throw conflict('This appointment can no longer be confirmed here. Please call us.');
   const ctx = portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  await updateRecord(ctx, 'calendar_event', row.id, { status: 'confirmed', confirmation_status: 'confirmed', confirmed_at: now().toISOString(), confirmed_via: view.self ? 'member website' : 'member website (helper)' }, { system: true });
+  // The calendar's own step, so that one place decides what confirming writes.
+  const { changeStatus } = await import('../scheduling/actions.js');
+  await changeStatus({ ...ctx, can: (p) => p === 'calendar_event.edit' }, row.id, 'confirm', { confirmed_via: view.self ? 'member website' : 'member website (helper)' });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_confirmed', detail: { event: row.id } });
   return { ok: true };
 }
@@ -304,10 +307,12 @@ export async function listForms(view: View) {
   if (!has(view, 'clinical') || !allowed(view, { scope: 'todos' }).allow) return [];
   return safely('forms', [], async () => {
     const rules = await episodeRules(view);
-    const rows = await query<{ id: string; episode_id: string | null; form_name: string; due_date: string | null; sensitive: boolean }>(
-      `select id, episode_id, form_name, due_date::text as due_date, coalesce(sensitive, false) as sensitive from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
+    const rows = await query<{ id: string; episode_id: string | null; form_name: string; due_date: string | null; sensitive: boolean; titles: LText | null }>(
+      `select id, episode_id, form_name, due_date::text as due_date, coalesce(sensitive, false) as sensitive,
+        (select v.definition -> 'title' from o_form_version v where v.id = o_form_response.form_version_id and v.agency_id = o_form_response.agency_id) as titles
+        from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
     // A form marked restricted is the member's own: its title alone can say as much as the answers.
-    return rows.filter((r) => (view.self || !r.sensitive) && rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
+    return rows.filter((r) => (view.self || !r.sensitive) && rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: (view.lang === 'es' && tr(r.titles, 'es')) || r.form_name, due_on: r.due_date, can_open: true }));
   });
 }
 
@@ -324,7 +329,8 @@ export async function openForm(view: View, id: string) {
 
 export async function callMeAboutForm(view: View, id: string) {
   noPreview(view);
-  const form = (await listForms(view)).find((f) => f.id === id);
+  // Staff read the task, so it names the form as they know it.
+  const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
   await followUp(view, `Call the member about the form “${form.title}”`, 'Reason: the member asked for help with this form.', 'call');
   return { ok: true };
