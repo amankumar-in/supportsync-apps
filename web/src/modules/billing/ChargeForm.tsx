@@ -176,7 +176,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
       if (more) { set(PER_LINE); form.setFields([...Object.keys(PER_LINE)].map((name) => ({ name: name as never, touched: false, errors: [] }))); setBusy(null); } else onClose();
     } catch (e) { setError(placeError(form as unknown as FormInstance, e)); setBusy(null); }
   };
-  const codeNote = p?.code === 'unknown_code' ? 'This code is not in Service codes. The charge will be held.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers. The charge will be held.' : p?.name;
+  const codeNote = p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : p?.name;
 
   return (
     <Drawer open onClose={cancel} size={640} rootClassName="bl-phone-drawer" title="Add charge" destroyOnHidden
