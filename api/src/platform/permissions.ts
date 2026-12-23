@@ -18,6 +18,7 @@ export const specialPermissions = [
   { key: 'data.import', group: 'Data', label: 'Import records from files' },
   { key: 'data.bulk_edit', group: 'Data', label: 'Change many records at once' },
   { key: 'data.merge_members', group: 'Data', label: 'Merge member records' },
+  { key: 'task.extend', group: 'Data', label: 'Extend any overdue task' },
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },
   { key: 'scheduling.override_conflicts', group: 'Scheduling', label: 'Book over a conflict (double booking, time off, outside working hours) after giving a reason' },
   { key: 'scheduling.override_authorization', group: 'Scheduling', label: 'Book past an authorization’s dates or units after giving a reason' },

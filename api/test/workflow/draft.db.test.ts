@@ -50,7 +50,9 @@ describe.skipIf(!url)('a workflow draft', () => {
     const { body } = await defs.getVersion(id, 'published'); const open = body.clocks.find((c) => !c.confirmed)!;
     await expect(change((b) => { Object.assign(clock(b, open.key), { confirmed: true, amount: 10 }); })).rejects.toThrow(/is not confirmed, so it cannot be a deadline yet/);
     await expect(change((b) => { Object.assign(clock(b, open.key), { confirmed: true, amount: 10, label: 'AGENCY' }); })).rejects.toThrow(/is not confirmed/);
-    const saved = await change((b) => { Object.assign(clock(b, open.key), { confirmed: true, amount: 10, confirmationNote: 'Provider agreement, section 4.2' }); });
+    // Somebody else's rule also needs the edition that was read and the day.
+    if (open.label !== 'AGENCY') await expect(change((b) => { Object.assign(clock(b, open.key), { confirmed: true, amount: 10, confirmationNote: 'Provider agreement, section 4.2' }); })).rejects.toThrow(/edition of its source and the day/);
+    const saved = await change((b) => { Object.assign(clock(b, open.key), { confirmed: true, amount: 10, confirmationNote: 'Provider agreement, section 4.2', edition: '2026', confirmedOn: '2026-12-01' }); });
     expect(saved.problems).toEqual([]); await defs.discardDraft(agencyId, id);
   });
 

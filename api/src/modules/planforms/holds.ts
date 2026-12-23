@@ -2,6 +2,7 @@
 // verified, it holds that one form: it says exactly what is waiting and what will clear it, and makes a task for a
 // named person. A hold never stops notes, tasks, outreach or any other form. Only a person clears a hold, saying how
 // the cause was resolved; no rule, schedule or automatic step can.
+import { audit } from '../../platform/audit.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -52,9 +53,18 @@ export async function syncHolds(ctx: Ctx, record: RecordRow, form: FormDef, subj
       subject: `Form on hold: ${form.title}`.slice(0, 200), description: `${r.reason}\nWhat will clear it: ${r.clears}\nOnly this form is held. Notes, tasks, outreach and other forms carry on.`,
       assignee_id: owner, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', priority: 'high', source: 'Form hold', source_key: `form_hold:${String(record.id)}:${r.code}`,
     }).catch(logFailure('Task for a form hold'));
+    if (r.code === 'unverified_plan') {
+      // Billing decides about the billing line in billing; nothing is released from the hold's own task (TASK-200).
+      const [biller] = await query<{ user_id: string }>(`select s.user_id from membership s join role o on o.id = s.role_id where s.agency_id = $1 and s.status = 'active' and o.key = 'billing_specialist' order by s.user_id limit 1`, [ctx.agency.id]);
+      if (biller) await createTask(ctx, {
+        subject: `Check billing: coverage not verified for ${form.title}`.slice(0, 200), description: r.reason, assignee_id: biller.user_id, member_id: subject.member ? String(subject.member.id) : null,
+        episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Form hold', source_key: `form_hold_billing:${String(record.id)}`,
+      }).catch(logFailure('Billing follow-up for a form hold'));
+    }
     const [row] = await query<HoldRow>(
       `insert into form_hold (agency_id, plan_form_id, episode_id, member_id, form_title, code, reason, clears_when, owner_id, task_id, opened_at, opened_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning *`,
       [ctx.agency.id, record.id, subject.episode?.id ?? record.episode_id ?? null, subject.member?.id ?? record.member_id ?? null, form.title, r.code, r.reason, r.clears, owner, task?.id ?? null, now(), ctx.user.id]);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: 'plan_form', recordId: String(record.id), recordLabel: '', summary: `Hold opened: ${r.reason}` });
     open.push(row!);
   }
   return open;
@@ -69,6 +79,7 @@ export async function clearHold(ctx: Ctx, holdId: string, how: string, stillTher
   if (!text) throw badRequest('Say how the cause was resolved.');
   if (await stillThere(hold)) throw conflict(`The cause is still there: ${hold.reason} ${hold.clears_when}`);
   const [done] = await query<HoldRow>(`update form_hold set cleared_at = $2, cleared_by = $3, cleared_by_name = $4, cleared_how = $5 where id = $1 and cleared_at is null returning *`, [hold.id, now(), ctx.user.id, ctx.user.name, text]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: 'plan_form', recordId: String(hold.plan_form_id), recordLabel: '', summary: `Hold cleared: ${text}` });
   await closeTask(ctx, `form_hold:${hold.plan_form_id}:${hold.code}`).catch(logFailure('Closing the task of a form hold'));
   return done ?? hold;
 }

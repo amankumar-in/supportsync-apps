@@ -439,10 +439,10 @@ export async function setupRoutes(app: FastifyInstance) {
 
   // ----- A member's whole story (Overview tab) -----
   /** Supervisor dashboard: counts only (CM-S19). */
-  app.get<{ Querystring: { scope?: string; program?: string } }>('/api/home/supervisor', async (request) => {
+  app.get<{ Querystring: { scope?: string; program?: string; site?: string } }>('/api/home/supervisor', async (request) => {
     const ctx = await requireMember(request);
     if (!(ctx.role.key === 'supervisor' || ctx.can('setup.users') || ctx.can('setup.customize'))) throw forbidden('The supervisor dashboard is for supervisors.');
-    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null);
+    return supervisorDashboard(ctx, request.query.scope === 'all' ? 'all' : 'team', request.query.program ? z.string().uuid().parse(request.query.program) : null, request.query.site ? z.string().uuid().parse(request.query.site) : null);
   });
 
   /** Case overview for one member (CM-S06). */
