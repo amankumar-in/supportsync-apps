@@ -14,8 +14,9 @@ import { audit } from '../../platform/audit.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { getForm, byToken, formFor, openVersion, saveFor, type FillRow } from '../clinical/forms.js';
 import type { Answers, FormDefinition } from '../clinical/forms-eval.js';
+import { lockHandedOver } from '../documents/handover.js';
 import { discard, receive } from '../documents/storage.js';
-import { allowed, requireView, type View } from '../portal/service.js';
+import { allowed, episodeRules, requireView, type View } from '../portal/service.js';
 import { gate, linkRow, proveIdentity, splitToken } from './access.js';
 import { signNow } from './after.js';
 import { assign, assignmentLink, cancelAssignment, itemStates, memberAssignments, namedItems, packetInput, savePacket, type AssignmentItem, type PacketItem } from './assign.js';
@@ -97,6 +98,9 @@ function memberMay(view: View, write: boolean) {
 async function memberRow(view: View, id: string): Promise<{ row: FillRow; def: FormDefinition }> {
   const [row] = await query<FillRow>(`select * from o_form_response where agency_id = $1 and id = $2 and member_id = $3 and deleted_at is null and fill_source = 'member' and coalesce(practice_mode, false) = false`, [view.agency.id, id, view.member.id]);
   if (!row) throw notFound('Form');
+  // The same rule as the list of to-dos, asked again for the form itself: a helper who has the address of one gets no more than the list shows.
+  // Outside their access it reads as not there.
+  if (!view.self && (row.sensitive || !(await episodeRules(view)).see('todos', row.episode_id))) throw notFound('Form');
   if (row.status !== 'draft') throw new HttpError(410, 'already_submitted', 'This form was already sent in. Thank you.');
   return { row, def: await openVersion(row) };
 }
@@ -167,6 +171,8 @@ export async function formsRoutes(app: FastifyInstance) {
     const token = await gated(r);
     const { token: bare, item } = splitToken(token);
     const link = await linkRow(bare);
+    // Handed over on a staff device: from here on that staff sign-in does nothing until its password is entered again, as with signing.
+    if (link?.kiosk) await lockHandedOver(r, link.created_by, link.agency_id);
     if (link?.kind === 'assignment' && item === null) {
       if (link.expires_at.getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
       const [a] = await query<{ name: string; member_id: string; items: AssignmentItem[]; language: string; status: string; agency: string; timezone: string; settings: Record<string, unknown> }>(`select s.name, s.member_id, s.items, s.language, s.status, a.name as agency, a.timezone, a.settings from o_form_assignment s join agency a on a.id = s.agency_id where s.id = $1 and s.agency_id = $2 and s.deleted_at is null`, [link.target_id, link.agency_id]);
@@ -186,6 +192,13 @@ export async function formsRoutes(app: FastifyInstance) {
     const link = await linkRow(splitToken(token).token);
     return saveFor(row, def, body.answers, body.submit, 'link', { known: Boolean(link && link.identity_check !== 'none'), confirmed: body.confirmed });
   });
+  // The turn on a handed-over device is over, because it was finished or left: the link stops working, and nothing can be read through it again.
+  app.post('/api/public/forms/:token/end', async (r) => {
+    limit(r, 60);
+    const link = await linkRow(splitToken(tokenOf(r)).token);
+    if (link?.kiosk) await query(`delete from form_link where token_hash = $1`, [link.token_hash]);
+    return { ok: true };
+  });
   app.post('/api/public/forms/:token/identity', async (r) => { limit(r, 30); return proveIdentity(tokenOf(r), z.object({ date_of_birth: z.string().max(10).optional(), code: z.string().max(12).optional() }).parse(r.body)); });
   const fieldOf = (r: FastifyRequest) => z.string().max(60).parse((r.params as { field: string }).field);
   app.get('/api/public/forms/:token/pdf/:field', async (r, reply) => { limit(r, 120); const token = tokenOf(r); await gate(token, proofOf(r) ?? z.object({ proof: z.string().max(80).optional() }).parse(r.query).proof); const { row, def } = await byToken(token); return inline(reply, await fileFor(row.agency_id, def, fieldOf(r))); });
@@ -200,13 +213,14 @@ export async function formsRoutes(app: FastifyInstance) {
     const view = await requireView(r); memberMay(view, false);
     const { row, def } = await memberRow(view, idParam(r));
     const settings = await settingsNow(view.agency.id);
-    return { ...formFor(row, def, true), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
+    // Answers carried from the member's last copy are theirs: a helper who may see to-dos does not read them.
+    return { ...formFor(row, def, view.self), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
   });
   app.post('/api/portal/forms/:id', async (r) => {
     const view = await requireView(r); memberMay(view, true);
     const body = fillInput.parse(r.body);
     const { row, def } = await memberRow(view, idParam(r));
-    return saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: true, confirmed: body.confirmed });
+    return saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: view.self, confirmed: body.confirmed, helper: view.self ? null : view.actorName });
   });
   app.get('/api/portal/forms/:id/pdf/:field', async (r, reply) => { const view = await requireView(r); memberMay(view, false); const { def } = await memberRow(view, idParam(r)); return inline(reply, await fileFor(view.agency.id, def, fieldOf(r))); });
   app.post('/api/portal/forms/:id/files/:field', async (r) => {

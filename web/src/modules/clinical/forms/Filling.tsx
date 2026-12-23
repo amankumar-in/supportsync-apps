@@ -23,18 +23,20 @@ const WORDS = {
 /** Answers waiting for a connection. Nothing else is kept on a device, and this goes once they are sent. */
 const PREFIX = 'ss-form-waiting:';
 export const clearWaitingForms = () => { for (let i = localStorage.length - 1; i >= 0; i--) { const k = localStorage.key(i); if (k?.startsWith(PREFIX)) localStorage.removeItem(k); } };
-const read = (key: string): Answers | null => { try { return JSON.parse(localStorage.getItem(PREFIX + key) ?? 'null') as Answers | null; } catch { return null; } };
-const keep = (key: string, answers: Answers | null) => { try { if (answers) localStorage.setItem(PREFIX + key, JSON.stringify(answers)); else localStorage.removeItem(PREFIX + key); } catch { /* a full or closed store only means no offline copy */ } };
+const read = (key: string): Answers | null => { if (!key) return null; try { return JSON.parse(localStorage.getItem(PREFIX + key) ?? 'null') as Answers | null; } catch { return null; } };
+const keep = (key: string, answers: Answers | null) => { if (!key) return; try { if (answers) localStorage.setItem(PREFIX + key, JSON.stringify(answers)); else localStorage.removeItem(PREFIX + key); } catch { /* a full or closed store only means no offline copy */ } };
 
 export interface FillingProps {
   view: FillView;
-  /** Names the copy kept on the device while offline. Never holds anything about the person. */
+  /** Names the copy kept on the device while offline. Never holds anything about the person. Empty on a handed-over device: nothing is kept there. */
   storageKey: string;
+  /** A staff device handed to the person for this one turn: nothing of theirs stays on it, so no printed or saved copy either. */
+  shared?: boolean;
   lang: Lang;
   save: (answers: Answers, submit: boolean, confirmed: string[]) => Promise<Sent>;
   upload?: (field: string, file: File) => Promise<FileValue>;
   assets?: ComponentProps<typeof FormRenderer>['assets'];
-  onSent?: () => void;
+  onSent?: (sent: Sent) => void;
   /** Where "Sign now" leads. */
   onSign?: (url: string) => void;
 }
@@ -42,7 +44,7 @@ export interface FillingProps {
 /** An answer from the server that says no. A lost connection, or a server that is starting again, is not one: the answers are kept and sent later. */
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, lang, save, upload, assets, onSent, onSign }: FillingProps) {
+export function Filling({ view, storageKey, shared, lang, save, upload, assets, onSent, onSign }: FillingProps) {
   const def = view.definition; const t = WORDS[lang];
   const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
@@ -101,7 +103,7 @@ export function Filling({ view, storageKey, lang, save, upload, assets, onSent, 
   const toReview = () => { setShowErrors(true); if (errors.length) { goTo(errors[0]!.field); return; } setReview(true); window.scrollTo({ top: 0 }); moved(); };
   const submit = async () => {
     setBusy(true); setProblem(''); window.clearTimeout(timer.current);
-    try { const r = await save(answers, true, confirmed); keep(storageKey, null); setSent(r); onSent?.(); }
+    try { const r = await save(answers, true, confirmed); keep(storageKey, null); setSent(r); onSent?.(r); }
     catch (e) { if (refused(e)) setProblem(e.message); else { keep(storageKey, answers); setState('offline'); } }
     finally { setBusy(false); }
   };
@@ -110,10 +112,10 @@ export function Filling({ view, storageKey, lang, save, upload, assets, onSent, 
   if (sent) return (
     <div className="cl-fill-done">
       <Nothing title={t.done} action={<div className="cl-fill-nav is-center">
-        <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>
+        {!shared && <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>}
         {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
       </div>}>{sent.closing ?? t.doneSub}</Nothing>
-      <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" assets={assets} /></div>
+      {!shared && <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" assets={assets} /></div>}
     </div>
   );
   const percent = evaluation.progress.percent;

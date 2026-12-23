@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { isEcmType } from '../casework/program-rules.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
@@ -520,7 +521,7 @@ async function reassessMonths(ctx: Ctx, response: RecordRow, general: number | n
   const [program] = response.program_id ? await query<{ type: string | null }>(`select type from o_program where agency_id = $1 and id = $2`, [ctx.agency.id, response.program_id]) : [];
   const [template] = response.program_id ? await query<{ reassess_months: number | string | null }>(`select reassess_months from o_assessment_template where agency_id = $1 and program_id = $2 and form_id = $3 and active and deleted_at is null limit 1`, [ctx.agency.id, response.program_id, response.form_id]) : [];
   if (template) return template.reassess_months ? Number(template.reassess_months) : null;
-  return response.category === 'assessment' && program?.type !== 'ecm' ? general : null;
+  return response.category === 'assessment' && !isEcmType(program?.type) ? general : null;
 }
 
 export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = []) {
@@ -782,7 +783,7 @@ export async function createMemberLink(ctx: Ctx, id: string, days = 7) {
 }
 
 interface LinkRow { id: string; agency_id: string; member_id: string; episode_id: string | null; form_version_id: string; form_name: string; number: string; language: string; status: string; answers: Answers; carried?: { from: string; values: Answers } | null; history: Array<Snapshot & { source?: string }>; link_expires_at: string; link_used_at: string | null; created_by: string; practice_mode: boolean }
-export interface FillRow extends LinkRow { form_id: string }
+export interface FillRow extends LinkRow { form_id: string; sensitive: boolean }
 export async function byToken(given: string): Promise<{ row: FillRow; def: FormDefinition }> {
   const { token, item } = splitToken(given);
   if (!/^[A-Za-z0-9_-]{30,60}$/.test(token)) throw notFound('Form');
@@ -839,7 +840,7 @@ export function formFor(row: FillRow, def: FormDefinition, known = false) {
 export async function publicForm(token: string) { const { row, def } = await byToken(token); return formFor(row, def); }
 export async function publicSave(token: string, answers: Answers, submit: boolean) { const { row, def } = await byToken(token); return saveFor(row, def, answers, submit, 'link'); }
 
-export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[] } = {}) {
+export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[]; /** A helper filling it on the member website, by name. */ helper?: string | null } = {}) {
   const lang = (row.language === 'es' ? 'es' : 'en') as Lang;
   const at = now();
   const known = new Set(allFields(def).map((f) => f.key));
@@ -848,7 +849,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   // A file answer may only name files sent with this form: never another record's.
   const mine = new Set((await query<{ document_id: string }>(`select document_id from doc_link where agency_id = $1 and object = 'form_response' and record_id = $2`, [row.agency_id, row.id])).map((l) => l.document_id));
   for (const f of allFields(def)) if (f.type === 'file' && Array.isArray(clean[f.key])) clean[f.key] = (clean[f.key] as Array<{ id?: string }>).filter((x) => x.id && mine.has(x.id));
-  const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: 'Member', answers: clean, source: 'member' }];
+  const history = [...(row.history ?? []).filter((h) => h.source !== 'member'), { at: at.toISOString(), by: 'member', by_name: options.helper ? `${options.helper} (helper)` : 'Member', answers: clean, source: 'member' }];
   // What they were shown from last time and changed or confirmed loses its mark.
   const shown = carriedFor(row, def, options.known ?? false);
   const carried = row.carried ? Object.fromEntries(Object.entries(row.carried.values).filter(([k, v]) => !(k in shown) || (!options.confirmed?.includes(k) && JSON.stringify(clean[k] ?? null) === JSON.stringify(v)))) : null;
@@ -882,16 +883,16 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
     [row.id, row.agency_id, JSON.stringify(final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
   );
-  await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : 'The member sent in the form on the member website', changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
+  await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : options.helper ? `${options.helper} (helper, member website)` : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : `${options.helper ? 'A helper' : 'The member'} sent in the form on the member website`, changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
   await query(
     `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
      values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
     [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Check the form the member sent in (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
-      'The member completed this form. Check the answers, then choose what is saved to their record.', `form_response:${row.id}:verify`],
+      `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action','A form a member sent in needs your attention today','Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at]);
-  const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation);
+  const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation, !options.helper);
   return { saved: true, submitted: true, closing: evaluation.closing, sign: after.sign };
 }

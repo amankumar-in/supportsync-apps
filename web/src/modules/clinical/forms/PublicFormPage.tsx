@@ -2,8 +2,8 @@
 // and nothing from their record shown. A handed-over device uses the same page and returns to staff with their password or PIN.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, Skeleton } from 'antd';
-import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useCallback, useEffect, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { API_URL } from '../../../config';
 import { BirthDate } from '../../../platform/BirthDate';
@@ -19,8 +19,8 @@ import '../../../styles/clinical.css';
 interface ListView { list: { title: string; agency: string; language: Lang; theme: FormTheme; items: Array<{ index: number; kind: string; name: string; state: string; required: boolean }> } }
 
 const WORDS = {
-  en: { birth: 'Date of birth', needBirth: 'Enter your date of birth.', needCode: 'Enter the code.', code: 'Code', open: 'Open', back: 'All forms', done: 'Done', started: 'Started', todo: 'To do', signature: 'Waiting for signature', consent: 'Sent to you separately', optional: 'Optional', gone: 'This link is not working', failed: 'This didn’t open', thanks: 'Thank you', retry: 'Try again', ret: 'Return to staff', secret: 'Password or PIN', cancel: 'Cancel', confirm: 'Return', allDone: 'All done. Thank you.' },
-  es: { birth: 'Fecha de nacimiento', needBirth: 'Escriba su fecha de nacimiento.', needCode: 'Escriba el código.', code: 'Código', open: 'Abrir', back: 'Todos los formularios', done: 'Listo', started: 'Empezado', todo: 'Pendiente', signature: 'Falta la firma', consent: 'Se le envió por separado', optional: 'Opcional', gone: 'Este enlace no funciona', failed: 'No se pudo abrir', thanks: 'Gracias', retry: 'Reintentar', ret: 'Devolver al personal', secret: 'Contraseña o PIN', cancel: 'Cancelar', confirm: 'Devolver', allDone: 'Todo listo. Gracias.' },
+  en: { handBack: 'Please hand this device back.', stillThere: 'Are you still there?', stillWhy: 'This closes soon so that nobody else sees your answers. What you wrote is saved.', keepGoing: 'Keep going', birth: 'Date of birth', needBirth: 'Enter your date of birth.', needCode: 'Enter the code.', code: 'Code', open: 'Open', back: 'All forms', done: 'Done', started: 'Started', todo: 'To do', signature: 'Waiting for signature', consent: 'Sent to you separately', optional: 'Optional', gone: 'This link is not working', failed: 'This didn’t open', thanks: 'Thank you', retry: 'Try again', ret: 'Return to staff', secret: 'Password or PIN', cancel: 'Cancel', confirm: 'Return', allDone: 'All done. Thank you.' },
+  es: { handBack: 'Por favor, devuelva este aparato.', stillThere: '¿Sigue ahí?', stillWhy: 'Esto se cerrará pronto para que nadie más vea sus respuestas. Lo que escribió está guardado.', keepGoing: 'Continuar', birth: 'Fecha de nacimiento', needBirth: 'Escriba su fecha de nacimiento.', needCode: 'Escriba el código.', code: 'Código', open: 'Abrir', back: 'Todos los formularios', done: 'Listo', started: 'Empezado', todo: 'Pendiente', signature: 'Falta la firma', consent: 'Se le envió por separado', optional: 'Opcional', gone: 'Este enlace no funciona', failed: 'No se pudo abrir', thanks: 'Gracias', retry: 'Reintentar', ret: 'Devolver al personal', secret: 'Contraseña o PIN', cancel: 'Cancelar', confirm: 'Devolver', allDone: 'Todo listo. Gracias.' },
 };
 
 export function PublicFormPage() {
@@ -38,6 +38,11 @@ export function PublicFormPage() {
   const q = useQuery({ queryKey: ['public-clinical-form', address, proof], queryFn: () => api<FillView | ListView>(`/api/public/forms/${address}`, { headers }),
     // A server that was restarting is asked again; a refusal is not.
     retry: (n, e) => n < 2 && !(e instanceof ApiError && e.status > 0 && e.status < 500), staleTime: Infinity, gcTime: 0 });
+  // A handed-over device: the turn ends when everything is sent or when nobody touches it, and the link ends with it.
+  const [over, setOver] = useState(false);
+  const end = useCallback(() => { // If it cannot be told, the screen is cleared all the same and the link runs out on its own within two hours.
+    void api(`/api/public/forms/${token}/end`, { json: {} }).catch(() => undefined); sessionStorage.removeItem(`ss-form-proof:${token}`); setOver(true); client.removeQueries({ queryKey: ['public-clinical-form'] }); }, [client, token]);
+  const [idle, stay] = useIdle(kiosk && !over, end);
   const data = q.data;
   const lang: Lang = chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks);
   const t = WORDS[lang];
@@ -45,6 +50,13 @@ export function PublicFormPage() {
   const list = data && 'list' in data ? data.list : null;
   const form = data && !('list' in data) ? data : null;
   const theme = list?.theme ?? form?.theme;
+  // On a handed-over device: a list of one form is that form, and a list with nothing left to do ends the turn.
+  const [only, setOnly] = useState(false);
+  useEffect(() => {
+    if (!kiosk || !list || over) return;
+    if (list.items.every((x) => x.state === 'done' || x.state === 'waiting_signature' || !x.required)) end();
+    else if (list.items.length === 1 && list.items[0]!.kind === 'form') { setOnly(true); setItem(list.items[0]!.index); }
+  }, [kiosk, list, over, end]);
   const languages = list ? (['en', 'es'] as Lang[]) : form?.definition.languages ?? ['en', 'es'];
   const save = (answers: Answers, submit: boolean, confirmed: string[]) => api<Sent>(`/api/public/forms/${address}`, { json: { answers, submit, confirmed }, headers });
   const upload = async (field: string, file: File): Promise<FileValue> => {
@@ -59,7 +71,8 @@ export function PublicFormPage() {
   return (
     <PublicFrame agency={{ name: list?.agency ?? form?.agency ?? '', branding: theme?.logo ? { logoUrl: theme.logo } : null }} lang={lang} tools={<>{languages.length > 1 && <LanguageSwitch lang={lang} setLang={(next) => { setChosen(next); if (!data) window.setTimeout(() => void q.refetch(), 0); }} />}{kiosk && <ReturnToStaff lang={lang} />}</>}>
       <div className={`cl-public ${themeClass(theme)}`}>
-        {q.isPending ? <Skeleton active />
+        {over ? <Nothing title={t.handBack} />
+          : q.isPending ? <Skeleton active />
           : needs ? <Check kind={needs} lang={lang} onDone={prove} />
             : !data ? <Gone error={q.error} lang={lang} retry={() => void q.refetch()} />
               : list ? (
@@ -78,14 +91,35 @@ export function PublicFormPage() {
                 </>
               ) : form && (
                 <>
-                  {item !== null && <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => { setItem(null); void client.invalidateQueries({ queryKey: ['public-clinical-form', token] }); }}>{t.back}</Button>}
+                  {item !== null && !only && <Button type="text" className="cl-no-print" icon={<Icon name="back" />} onClick={() => { setItem(null); void client.invalidateQueries({ queryKey: ['public-clinical-form', token] }); }}>{t.back}</Button>}
                   <h1 className="cl-fill-title">{form.title}</h1>
-                  <Filling key={address} view={form} storageKey={address.slice(-24)} lang={lang} save={save} upload={upload} assets={assets} onSign={(url) => window.location.assign(url)} />
+                  <Filling key={address} view={form} shared={kiosk} storageKey={kiosk ? '' : address.slice(-24)} lang={lang} save={save} upload={upload} assets={assets} onSent={kiosk ? (sent) => { if (!sent.sign) window.setTimeout(item === null ? end : () => setItem(null), THANKS_MS); } : undefined} onSign={(url) => window.location.assign(url)} />
                 </>
               )}
       </div>
+      <Modal open={idle} title={t.stillThere} onCancel={stay} footer={<Button type="primary" size="large" onClick={stay}>{t.keepGoing}</Button>}>{t.stillWhy}</Modal>
     </PublicFrame>
   );
+}
+
+/** How long the thank-you stays, how long without a touch before asking, and how long the question waits. */
+const THANKS_MS = 20_000; const ASK_MS = 120_000; const END_MS = 30_000;
+/** Watches a handed-over device for being left: it asks first, then ends. */
+function useIdle(on: boolean, end: () => void): [boolean, () => void] {
+  const [asking, setAsking] = useState(false);
+  const [touched, setTouched] = useState(0);
+  const stay = useCallback(() => { setAsking(false); setTouched((n) => n + 1); }, []);
+  useEffect(() => {
+    if (!on) return undefined;
+    let ask = 0; let over = 0;
+    const start = () => { window.clearTimeout(ask); window.clearTimeout(over); setAsking(false); ask = window.setTimeout(() => { setAsking(true); over = window.setTimeout(end, END_MS); }, ASK_MS); };
+    const events = ['pointerdown', 'keydown', 'input', 'scroll'] as const;
+    // A touch while it is asking answers the question too.
+    events.forEach((name) => window.addEventListener(name, start, true));
+    start();
+    return () => { window.clearTimeout(ask); window.clearTimeout(over); events.forEach((name) => window.removeEventListener(name, start, true)); };
+  }, [on, end, touched]);
+  return [on && asking, stay];
 }
 
 /** Why nothing opened: already sent in, a link that no longer works, or a server that didn't answer and can be asked again. */
@@ -112,14 +146,13 @@ function Check({ kind, lang, onDone }: { kind: 'needs_birth_date' | 'needs_code'
 
 /** Coming back from a handed-over device needs the staff member's own password or PIN. */
 function ReturnToStaff({ lang }: { lang: Lang }) {
-  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
   const t = WORDS[lang];
   const check = async (v: { secret: string }) => {
     setBusy(true);
-    try { await api('/api/security/signing/check', { json: v }); navigate('/forms?tab=assigned'); }
+    try { await api('/api/esign/unlock', { json: v }); window.location.assign('/forms?tab=assigned'); }
     catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : t.gone] }]); }
     finally { setBusy(false); }
   };

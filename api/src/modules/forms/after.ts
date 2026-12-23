@@ -86,7 +86,7 @@ export async function afterComplete(ctx: Ctx, response: RecordRow, def: FormDefi
 }
 
 /** The same, for a form the member sent in: done in the name of the person who started it, and the signing page is handed back to the member. */
-export async function afterMember(agencyId: string, responseId: string, def: FormDefinition, evaluation: FormEvaluation): Promise<{ sign: string | null }> {
+export async function afterMember(agencyId: string, responseId: string, def: FormDefinition, evaluation: FormEvaluation, /** False when a helper sent it: the member's signing page is for the member. */ maySign = true): Promise<{ sign: string | null }> {
   const system = await systemCtx(agencyId);
   const response = await getRecord(system, 'form_response', responseId, { system: true });
   // In the name of the person who started the form, so that a signature request has someone who asked for it.
@@ -97,7 +97,7 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   await receipt(ctx, saved).catch(logFailure('The receipt for a member’s form was not sent'));
-  if (!saved.signature_request_id) return { sign: null };
+  if (!maySign || !saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
 }
 
