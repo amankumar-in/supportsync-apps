@@ -168,3 +168,4 @@
 .pt-picked span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .pt-sent { display: grid; justify-items: center; gap: var(--ss-16); padding: var(--ss-32) 0; text-align: center; }
 .pt-sent-mark { display: grid; place-items: center; width: var(--ss-48); height: var(--ss-48); border-radius: 50%; background: var(--ss-coral-tint); color: var(--ss-good); }
+.pt-known { font-size: var(--ss-20); font-weight: 600; overflow-wrap: anywhere; }

@@ -1,0 +1,56 @@
+// A photo or paper sent in pieces. A phone that loses its connection asks how much arrived and sends the rest (PORT-091). The same
+// file sent twice continues the first try, so nothing is filed twice. The finished file is checked and filed like any other upload.
+import { createHash } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
+import { badRequest, notFound } from '../../lib/errors.js';
+import { discard, receive } from '../documents/storage.js';
+import type { UploadCategory } from './access.js';
+import { assertCanRespond, respondTodo, todoEpisode, type View } from './service.js';
+import { storeUpload } from './wired.js';
+
+export const UPLOAD_PIECE = 256 * 1024;
+const MOST = 25 * 1024 * 1024;
+interface UploadRow { id: string; todo_id: string; name: string; size: number; sha256: string; received: number }
+const mine = async (view: View, id: string) => {
+  const [row] = await query<UploadRow>(`select id, todo_id, name, size, sha256, received from portal_upload where agency_id = $1 and id = $2 and account_id is not distinct from $3`, [view.agency.id, id, view.account?.id ?? null]);
+  if (!row) throw notFound('Upload');
+  await assertCanRespond(view, row.todo_id);
+  return row;
+};
+
+export async function startUpload(view: View, todoId: string, file: { name: string; size: number; sha256: string }) {
+  await assertCanRespond(view, todoId);
+  if (file.size > MOST) throw badRequest('This file is too large. Choose one under 25 MB.');
+  await query(`delete from portal_upload where agency_id = $1 and created_at < $2`, [view.agency.id, new Date(now().getTime() - 2 * 86_400_000)]);
+  const [before] = await query<{ id: string; received: number }>(`select id, received from portal_upload where agency_id = $1 and todo_id = $2 and account_id is not distinct from $3 and sha256 = $4 and size = $5`, [view.agency.id, todoId, view.account?.id ?? null, file.sha256, file.size]);
+  if (before) return { upload: before.id, received: before.received, piece: UPLOAD_PIECE };
+  const [row] = await query<{ id: string }>(`insert into portal_upload (agency_id, todo_id, account_id, name, size, sha256, created_at) values ($1, $2, $3, $4, $5, $6, $7) returning id`, [view.agency.id, todoId, view.account?.id ?? null, file.name, file.size, file.sha256, now()]);
+  return { upload: row!.id, received: 0, piece: UPLOAD_PIECE };
+}
+
+/** A piece that is not the next one changes nothing: the answer says where to go on from. */
+export async function addPiece(view: View, id: string, at: number, body: unknown) {
+  const row = await mine(view, id);
+  if (!Buffer.isBuffer(body) || !body.length || body.length > UPLOAD_PIECE || at + body.length > row.size) throw badRequest('This part of the file could not be read. Send it again.');
+  if (at !== row.received) return { received: row.received };
+  await query(`insert into portal_upload_part (upload_id, at, bytes) values ($1, $2, $3) on conflict do nothing`, [row.id, at, body]);
+  await query(`update portal_upload set received = $2 where id = $1 and received = $3`, [row.id, at + body.length, at]);
+  return { received: at + body.length };
+}
+
+export async function finishUpload(view: View, id: string, category: UploadCategory) {
+  const row = await mine(view, id);
+  if (row.received !== row.size) throw badRequest('Part of the file is still missing. Send it again.');
+  const parts = await query<{ bytes: Buffer }>(`select bytes from portal_upload_part where upload_id = $1 order by at`, [row.id]);
+  const whole = Buffer.concat(parts.map((p) => p.bytes));
+  if (createHash('sha256').update(whole).digest('hex') !== row.sha256) { await query(`delete from portal_upload where id = $1`, [row.id]); throw badRequest('The file did not arrive whole. Send it again.'); }
+  const received = await receive(Readable.from([whole]));
+  try {
+    const file = await storeUpload(view, row.name, received, await todoEpisode(view, row.todo_id));
+    const result = await respondTodo(view, row.todo_id, { file, category });
+    await query(`delete from portal_upload where id = $1`, [row.id]);
+    return result;
+  } finally { await discard(received); }
+}

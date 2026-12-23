@@ -2,6 +2,7 @@
 // sign in, see their to-dos, answer one, write to the care team, set how they want to be contacted, and ask for their
 // records. A staff sign-in alone opens nothing here, another agency sees nothing, and a used link is dead.
 // Every person is fictional.
+import { createHash } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -420,6 +421,40 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/profile', staff)).statusCode).toBe(403);
   });
 
+  it('keeps a new phone off the record until staff verify it, and shows the member what is being checked', async () => {
+    const before = (await db.query<{ phone: string | null }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone;
+    await call('PUT', '/api/portal/profile', member, { phone: '805-555-0199' });
+    expect((await db.query<{ phone: string | null }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toBe(before);
+    expect((await call('GET', '/api/portal/profile', member)).json()).toMatchObject({ phone: '8055550199', checking: expect.arrayContaining(['phone']) });
+    const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; type: string; member_id: string; reported: string; on_file: string }>;
+    const mine = queue.find((i) => i.type === 'details' && i.member_id === memberId)!;
+    expect(mine.reported).toContain('8055550199');
+    expect((await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' })).statusCode).toBe(200);
+    expect((await db.query<{ phone: string }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toContain('555');
+    expect((await call('GET', '/api/portal/profile', member)).json().checking).toEqual([]);
+  });
+
+  it('shows a number to the member only when it is confirmed, and takes a file in pieces that resume', async () => {
+    const todos = `/api/members/${memberId}/portal/todos`;
+    const refused = await call('POST', todos, staff, { kind: 'confirm', title: 'Check your phone', question: 'Is this your phone?', fact: 'phone' });
+    expect(refused.json().message).toMatch(/not confirmed/);
+    const id = (await call('POST', todos, staff, { kind: 'upload', title: 'Send a photo' })).json().id as string;
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.alloc(600_000, 'a'), Buffer.from('\n%%EOF')]);
+    const sha256 = createHash('sha256').update(file).digest('hex');
+    const start = () => call('POST', `/api/portal/todos/${id}/uploads`, member, { name: 'card.pdf', size: file.length, sha256 });
+    const first = (await start()).json() as { upload: string; received: number; piece: number };
+    const put = (at: number) => app.inject({ method: 'PUT', url: `/api/portal/uploads/${first.upload}?at=${at}`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: file.subarray(at, at + first.piece) });
+    expect((await put(0)).json()).toEqual({ received: first.piece });
+    expect((await call('POST', `/api/portal/uploads/${first.upload}/finish`, member, { category: 'id' })).json().message).toMatch(/still missing/);
+    // The connection dropped: starting again says how much is already there, and the same file is not begun twice.
+    const again = (await start()).json() as { upload: string; received: number };
+    expect(again).toMatchObject({ upload: first.upload, received: first.piece });
+    expect((await put(0)).json()).toEqual({ received: first.piece });
+    for (let at = again.received; at < file.length; at += first.piece) await put(at);
+    expect((await call('POST', `/api/portal/uploads/${first.upload}/finish`, member, { category: 'id' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_upload where todo_id = $1`, [id]))[0]!.n).toBe(0);
+  });
+
   it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {
     const portal = await import('../../src/modules/portal/service.js');
     const late = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Your new phone number', question: 'What is your new phone number?', due_on: '2020-01-02' })).json().id as string;
@@ -505,6 +540,18 @@ describe.skipIf(!url)('member app journey', () => {
     const overview = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
     expect(overview.todos.find((t: { id: string }) => t.id === refused.id).notice.sent).toBe(false);
     expect(overview.todo_notice).toMatchObject({ sent: false });
+  });
+
+  it('tells a helper who may see to-dos, and nobody else about a private one', async () => {
+    const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
+    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'member_choice', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string };
+    const token = invite.path.split('/').pop()!.split('?')[0]!;
+    const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    expect(accepted.statusCode, accepted.body).toBe(200);
+    const make = async (only: boolean) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', only_member: only })).json() as { notice: { helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } };
+    expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
+    expect((await make(true)).notice.helpers).toBeUndefined();
   });
 
   it('shows medications and shared results, and turns a refill request into one task', async () => {

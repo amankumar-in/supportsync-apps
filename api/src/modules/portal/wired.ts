@@ -315,7 +315,7 @@ export async function downloadDocument(view: View, id: string): Promise<{ name: 
 }
 
 /** A file sent for an upload to-do. Checked like every other upload, fingerprinted, and filed as member reported. */
-export async function storeUpload(view: View, fileName: string, received: Received): Promise<{ name: string; mime: string; size: number; sha256: string; document_id: string | null }> {
+export async function storeUpload(view: View, fileName: string, received: Received, episodeId: string | null = null): Promise<{ name: string; mime: string; size: number; sha256: string; document_id: string | null }> {
   const name = cleanName(fileName);
   const { mime } = checkFileType(name, received.head);
   const kept = await keepBlob(view.agency.id, received, mime);
@@ -325,7 +325,7 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
     try {
       const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id), {
         name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.`,
-        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }], sensitive: view.member.is_minor_consent,
+        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }, ...(episodeId ? [{ object: 'episode', recordId: episodeId }] : [])], sensitive: view.member.is_minor_consent,
       });
       documentId = doc.id;
     } catch (error) { console.error('Member website: the upload was kept but could not be filed as a document', error); }

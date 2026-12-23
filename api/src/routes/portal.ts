@@ -22,6 +22,9 @@ import * as portal from '../modules/portal/service.js';
 import { UPLOAD_CATEGORIES } from '../modules/portal/access.js';
 import { memberCoverage, sendCard } from '../modules/portal/coverage.js';
 import { receiveCard } from '../modules/cards/receive.js';
+import { decideChange } from '../modules/portal/changes.js';
+import { addPiece, finishUpload, startUpload, UPLOAD_PIECE } from '../modules/portal/uploads.js';
+import { staffQueue } from '../modules/portal/queue.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
@@ -96,10 +99,17 @@ export async function portalRoutes(app: FastifyInstance) {
     const category = z.enum(UPLOAD_CATEGORIES).catch('other').parse((part.fields.category as { value?: unknown } | undefined)?.value);
     const received = await receive(part.file);
     try {
-      const file = await wired.storeUpload(view, part.filename || 'Upload', received);
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received, await portal.todoEpisode(view, todo));
       return await portal.respondTodo(view, todo, { file, category });
     } finally { await discard(received); }
   });
+
+  // The same file in pieces: a dropped connection sends only what is missing.
+  app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: UPLOAD_PIECE + 1024 }, (_request, body, done) => done(null, body));
+  app.post<{ Params: { id: string } }>('/api/portal/todos/:id/uploads', async (request) => startUpload(await portal.requireView(request), id.parse(request.params).id,
+    z.object({ name: z.string().min(1).max(200), size: z.number().int().positive(), sha256: z.string().regex(/^[0-9a-f]{64}$/) }).parse(request.body)));
+  app.put<{ Params: { id: string }; Querystring: { at?: string } }>('/api/portal/uploads/:id', async (request) => addPiece(await portal.requireView(request), uuid.parse(request.params.id), z.coerce.number().int().min(0).parse(request.query.at), request.body));
+  app.post<{ Params: { id: string } }>('/api/portal/uploads/:id/finish', async (request) => finishUpload(await portal.requireView(request), uuid.parse(request.params.id), z.object({ category: z.enum(UPLOAD_CATEGORIES).catch('other') }).parse(request.body).category));
 
   app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
@@ -223,12 +233,16 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/members/portal-queue', async (request) => {
     const ctx = await requireMember(request);
     if (!ctx.can('member.view')) throw forbidden('Your role cannot see members.');
-    return portal.staffQueue(ctx);
+    return staffQueue(ctx);
   });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
-    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional() }).parse(request.body);
+    const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
     reply.code(201);
     return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
+  });
+  app.post<{ Params: { id: string; change: string } }>('/api/members/:id/portal/changes/:change/action', async (request) => {
+    const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
+    return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);

@@ -179,6 +179,9 @@ export const TODO_KINDS = ['answer', 'upload', 'confirm', 'rsvp', 'review'] as c
 export const UPLOAD_CATEGORIES = ['id', 'insurance', 'income', 'other'] as const;
 export type UploadCategory = (typeof UPLOAD_CATEGORIES)[number];
 export type TodoKind = (typeof TODO_KINDS)[number];
+/** What a confirm to-do may show a member, and only once it is verified as theirs (PORT-079). */
+export const TODO_FACTS = ['phone', 'email'] as const;
+export type TodoFact = (typeof TODO_FACTS)[number];
 export const TODO_STATES = ['open', 'reported', 'verified', 'returned', 'call_requested', 'done', 'cancelled'] as const;
 export type TodoState = (typeof TODO_STATES)[number];
 

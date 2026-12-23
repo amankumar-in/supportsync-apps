@@ -8,7 +8,8 @@ import { Link, useNavigate, useParams } from 'react-router';
 import { formatMoney } from '../lib/format';
 import { ReadAloud } from '../platform/ReadAloud';
 import { Icon, type IconName } from '../ui/Icon';
-import { papi, papiUpload, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
+import { formatPhone } from '../lib/format';
+import { papi, sendInPieces, type Appointment, type FormItem, type Home, type Me, type PortalError, type Todo, type ToSign, type UploadCategory } from './api';
 import { clockTime, longDate, usePortal } from './context';
 import { Loading, Trouble, VisitLines } from './pages';
 import { Card } from './parts';
@@ -142,10 +143,8 @@ function Upload({ todo, onSent }: { todo: Todo; onSent: () => void }) {
   const send = async () => {
     if (!file) return setProblem(t.pickFirst);
     if (!category) return setProblem(t.whatIsIt);
-    const form = new FormData();
-    form.append('category', category); form.append('file', file, file.name);
     setProblem(null); setState(0);
-    try { await papiUpload(`/api/portal/todos/${todo.id}/upload`, form, setState); onSent(); }
+    try { await sendInPieces(todo.id, file, category, setState); onSent(); }
     catch (e) {
       // A send that reached us before the connection dropped is already on file: it is not sent twice.
       if ((e as PortalError).status === 409) return onSent();
@@ -269,6 +268,7 @@ export function TodoPage() {
           {todo.status === 'call_requested' && <p className="pt-returned">{t.weCallBody}</p>}
           {todo.detail && <p className="pt-detail">{todo.detail}</p>}
           {todo.question && <p className="pt-question">{todo.question}</p>}
+          {todo.known && <p className="pt-known">{todo.known.includes('@') ? todo.known : formatPhone(todo.known)}</p>}
           {(todo.detail || todo.question) && <ReadAloud text={words(todo)} language={todo.not_translated ? 'en' : lang} start={t.readAloud} stop={t.stopReading} />}
           {todo.kind === 'upload' ? <Upload todo={todo} onSent={done} /> : <Ask todo={todo} onSent={done} />}
           {todo.status !== 'call_requested' && <Button size="large" block icon={<Icon name="phone" />} loading={calling} onClick={() => void callMe()}>{todo.not_translated ? t.callMyLanguage : t.callMe}</Button>}
