@@ -38,7 +38,7 @@
 .ri-conflict-pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ri-conflict-pair > div { display: grid; gap: 4px; padding: 6px 8px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); }
 .ri-raw .ant-descriptions-item-label { width: 45%; font-size: 12px; }
-@media (max-width: 1199px) { @media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
+@media (max-width: 991px) { .ri-layout { grid-template-columns: 1fr; } .ri-views { position: static; display: flex; overflow-x: auto; } .ri-view { white-space: nowrap; } }
 @media (max-width: 767px) { .ri-grid { grid-template-columns: 1fr; } .ri-search, .ri-program { width: 100%; } }
 .ri-left { min-width: 0; }
 .ri-files { padding-bottom: 14px; }
