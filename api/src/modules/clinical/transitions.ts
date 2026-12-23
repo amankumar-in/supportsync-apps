@@ -55,6 +55,10 @@ function templateFor(ctx: Ctx, type: string): TemplateTask[] {
   return Array.isArray(own) && own.length ? own : DEFAULT_TASKS[type] ?? [];
 }
 
+const RELEASE_CONTACT = DEFAULT_TASKS.custody_release![0]!;
+/** Days after a release until the member must be contacted, as the agency set it. Null when the agency took this task out. */
+export const releaseContact = (ctx: Ctx): { subject: string; days: number } | null => { const t = templateFor(ctx, 'custody_release').find((x) => x.subject === RELEASE_CONTACT.subject); return t ? { subject: t.subject, days: t.dueDays } : null; };
+
 /** Stops every message to a member whose death is recorded: what is queued is blocked now, and the sender refuses anything later. */
 export async function stopMessagesFor(ctx: Ctx, memberId: string, date: string | null): Promise<{ blocked: number }> {
   const member = await getRecord(ctx, 'member', memberId, { system: true });
@@ -96,7 +100,10 @@ onRecordEvent(async (event) => {
   const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = caseProgram?.type === 'ecm';
   const about = (s: string) => (ecm ? s : s.replace('what happens to their ECM with the new plan', 'what happens to their services with the new plan').replace('which ECM provider now serves', 'who now serves').replace('whether ECM with this agency ends', 'whether the case ends').replace(' If ECM ends, start', ' If it ends, start'));
   const facts = (INFORMATION[type] ?? []).filter((x) => ecm || !/\bECM\b/.test(x));
+  // The custody stay owns the dates of a release and asks for the first meeting (programs/reentry.ts), so the contact is not asked for a second time here.
+  const { stayOf } = await import('../programs/custody-link.js'); const stay = await stayOf(ctx, record);
   for (const [index, t] of templateFor(ctx, type).entries()) {
+    if (stay && ((type === 'custody_release' && t.subject === RELEASE_CONTACT.subject) || (type === 'incarceration' && index === 0 && t.subject === DEFAULT_TASKS.incarceration![0]!.subject && stay.expected_release_on))) continue;
     const due = addDays(happened, t.dueDays);
     const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due < today ? today : due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));

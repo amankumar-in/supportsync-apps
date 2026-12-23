@@ -31,6 +31,7 @@ Only the server side of area 13 is written, and not all of it. Areas 14 and 02 a
 ## Half done
 - Domestic violence groups are enforced (`programs/groups.ts`): `checkGroup` on every save of a calendar entry, `safeContactProblem` in the one check before a message (`messaging/rules.ts`, `safe_contact`) and `unsafeAddress` (`programs/reach.ts`, every place a number can stand) when it leaves. `authorizedFor` says who may be served: a plan authorization or a county referral.
 - `dv.roster` reaches the standard roles of existing agencies once through `compliance/role-sync.ts`.
+- County referrals are finished: queue and page (`web/src/modules/county`), `county-work.ts` (the one next step, the queue, reading the county's document), `safe-contact.ts` (the check per contact detail).
 - `remediation_item.charge_id` is never written, so a delivered item leaves the reservation by its status only.
 - `group_size` and `pregnancy_notice_days`, `chw_continuation`, `outreach_days`, `provider_change_days` partly: check each has a user; a rule that nothing reads should be used or removed.
 - The county report due date falls back to 15 days after the month when the contract rule is empty. It is marked not confirmed.
@@ -43,7 +44,7 @@ maternal (195, 197, 199); case management referral (204); behavioral health reco
 fields per program (024); capacity shown (028); configuration history (029); form choice by one rule (016, 241); plan code differences (244, 245); dual plans (247); goals linked to a finding (078); engagement status confirmed by a person (056).
 
 ## Next, as planned
-1. Run the untested suites one folder at a time and fix. 2. Screens: program page (tabs Rules, Services, Capacity on `/o/program/:id`), the case page parts, closing page additions, county referral page (`/county-referrals`, already the record type's route), custody and transfer dialogs, amendments.
+1. Run the untested suites one folder at a time and fix. 2. Screens: program page (tabs Rules, Services, Capacity on `/o/program/:id`), the case page parts, closing page additions, custody and transfer dialogs, amendments.
 3. The rest of area 13, tracker with proof, handover to the coordinator. 4. Reporting. 5. Customization.
 
 ## Points from others, still open

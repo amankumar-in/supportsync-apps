@@ -5,6 +5,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { seedFederalHolidays } from '../../lib/us-holidays.js';
 import { restoreSeparateContacts } from '../billing/lines.js';
+import { remindEndingGrants } from '../portal/service.js';
 import { fillTaskGaps } from '../tasks/defaults.js';
 import { clearSetupCache } from '../workflow/store.js';
 import { fillMissingDates } from './due-dates.js';
@@ -52,7 +53,7 @@ async function removeUnreportedAwareness(agencyId?: string): Promise<void> {
 const milestones = async (agencyId?: string) => { const { askAtAge21, reviewPostHospitalStays } = await import('../programs/milestones.js'); await askAtAge21(agencyId); await reviewPostHospitalStays(agencyId); await (await import('../programs/transfers.js')).runDueTransfers(); };
 
 export async function keepRecordsInStep(agencyId?: string): Promise<void> {
-  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, milestones })) {
+  for (const [what, part] of Object.entries({ startHolidayLists, carryCareTeams, carrySupervisors, appointmentsToTheirStaff, removeUnreportedAwareness, fillMissingDates, fillTaskGaps, restoreSeparateContacts, milestones, remindEndingGrants })) {
     try { await part(agencyId); } catch (error) { console.error(`Upkeep: ${what} failed`, error); }
   }
 }

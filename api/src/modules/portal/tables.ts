@@ -25,6 +25,14 @@ registerDdl(
      created_at timestamptz not null, updated_at timestamptz not null)`,
   `create index if not exists portal_grant_member_idx on portal_grant (agency_id, member_id)`,
   `create index if not exists portal_grant_account_idx on portal_grant (agency_id, account_id)`,
+  // Proof, the two named people and the Episodes a grant covers (MEMB-051, 058; PORT-075). Grants made before stay as they were: approved, every Episode that is not sensitive.
+  `alter table portal_grant add column if not exists episodes uuid[] not null default '{}'`,
+  `alter table portal_grant add column if not exists proof text, add column if not exists checked_by text, add column if not exists checked_by_name text`,
+  // Only when the columns are new: from then on an empty approval means waiting for it.
+  `do $$ begin if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'portal_grant' and column_name = 'approved_at') then
+     alter table portal_grant add column approved_at timestamptz, add column approved_by text, add column approved_by_name text;
+     update portal_grant set approved_at = created_at, approved_by = created_by, approved_by_name = created_by_name;
+   end if; end $$`,
   // A simple to-do staff give a member. Works without any other module.
   `create table if not exists portal_todo (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,
@@ -48,6 +56,15 @@ registerDdl(
   `create table if not exists portal_upload (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, todo_id uuid not null, account_id uuid,
      name text not null, size integer not null, sha256 text not null, received integer not null default 0, created_at timestamptz not null)`,
+  // A file sent from Documents has no to-do until it has arrived whole (PORT-154).
+  `alter table portal_upload alter column todo_id drop not null`,
+  `alter table portal_upload add column if not exists category text`,
+  `alter table portal_upload add column if not exists for_message boolean not null default false`,
+  // What a member saved or put away in their own list of conversations. Staff see every message as before (PORT-164).
+  `create table if not exists portal_thread_mark (
+     agency_id uuid not null references agency(id) on delete cascade, account_id uuid not null, thread_id uuid not null,
+     saved boolean not null default false, hidden_at timestamptz, primary key (account_id, thread_id))`,
+  // A member asks us to send their records to someone else (PORT-157). Nothing goes until a signed release is on file.
   `create table if not exists portal_upload_part (upload_id uuid not null references portal_upload(id) on delete cascade, at integer not null, bytes bytea not null, primary key (upload_id, at))`,
   // The work a to-do stands for, so that both are finished together (clinical/plan-work.ts).
   `alter table portal_todo add column if not exists source_key text`,

@@ -134,7 +134,7 @@ export async function contradictions(ctx: Ctx, episode: RecordRow, code: string 
   }
   if (means === 'unreachable') {
     const [o] = await query<{ tries: number; last: string | null }>(
-      `select (select count(*)::int from o_outreach_attempt a where a.agency_id = $1 and a.episode_id = $2 and a.deleted_at is null and a.outcome in ('left_message', 'no_answer', 'wrong_number', 'not_home')) as tries,
+      `select (select count(*)::int from o_outreach_attempt a where a.agency_id = $1 and a.episode_id = $2 and a.deleted_at is null and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and a.outcome in ('left_message', 'no_answer', 'wrong_number', 'not_home')) as tries,
               (select max(n.service_date)::text from o_note n where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.encounter_status, 'completed') = 'completed' and n.contact_method is not null and coalesce(n.member_present, true)) as last`, [ctx.agency.id, episode.id]);
     if ((o?.tries ?? 0) < 2) out.push(`${count(o?.tries ?? 0, 'unsuccessful attempt')} on file.`);
     if (o?.last && calendarDaysBetween(o.last.slice(0, 10), today) <= 30) out.push(`A contact with the member is on file for ${new Date(`${o.last.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.`);
