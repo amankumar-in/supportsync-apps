@@ -482,9 +482,10 @@ registerDdl(
 async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<void> {
   const SETUP = ['terms_not_confirmed', 'rate_not_set', 'no_contract', 'unit_rule_missing', 'no_filing_rule'];
   for (const h of holds.filter((x) => SETUP.includes(x.code))) {
-    const key = `Finish the payer contract setup (${String(line.contract_id ?? 'no contract').slice(0, 8)})`;
-    if ((await rows(ctx, 'task', `t.subject like $2 and t.status not in ('done', 'cancelled')`, [`${key}%`], 'limit 1')).length) continue;
-    await create(ctx, 'task', { subject: `${key}: ${h.message}`.slice(0, 250), type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
+    const key = `payer_contract:${String(line.contract_id ?? 'none')}:setup`;
+    if ((await rows(ctx, 'task', `t.source_key = $2 and t.status not in ('done', 'cancelled')`, [key], 'limit 1')).length) continue;
+    const [c] = line.contract_id ? await rows(ctx, 'payer_contract', 't.id = $2', [line.contract_id], 'limit 1') : [];
+    await create(ctx, 'task', { subject: `Finish the payer contract setup${c ? ` for ${String(c.name)}` : ''}: ${h.message}`.slice(0, 250), source_key: key, type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message}\n\nCharges under this contract wait until it is fixed in Billing setup, under Payer contracts.`, source: 'Billing' });
   }
   const mine = holds.filter((x) => !SETUP.includes(x.code));
   const before = await query<{ owner_id: string | null }>(`delete from billing_fix where line_id = $1 returning owner_id`, [line.id]);

@@ -14,6 +14,9 @@ import { helpTopics, pages } from './guide.js';
 import type { ToolSpec } from './provider.js';
 import { asAssistant } from './scope.js';
 
+/** Where a record is worked on. Record types without a page of their own open on the plain record page. */
+const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
+export const recordPage = (type: string, id: string): string => `${PAGES[type] ?? `/o/${type}`}/${id}`;
 export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string }
 /** One request to the app, as the person. */
 export async function call(c: Caller, method: string, url: string, body?: unknown): Promise<{ status: number; body: unknown }> {
@@ -155,10 +158,10 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     }
     case 'search_guidance': return runTool(c, 'run_action', JSON.stringify({ name: 'search_guidance', input: args }), all);
     case 'open_page': {
-      const title = String(args.title ?? 'Page').slice(0, 80); if (type && args.id) { if (!isUuid(args.id)) return failed('Opened a page', 'id must be the id of the record.'); return { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path: `record:${type}:${args.id}`, title } }; }
+      const title = String(args.title ?? 'Page').slice(0, 80); if (type && args.id) { if (!isUuid(args.id)) return failed('Opened a page', 'id must be the id of the record.'); return { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path: recordPage(type, String(args.id)), title } }; }
       const path = safePath(String(args.path ?? '')); return path ? { model: JSON.stringify({ ok: true }), ok: true, title: `Opened ${title}`, open: { path, title } } : failed('Opened a page', 'That is not a page of the app. Use a path from the page list, or a record type and id.');
     }
-    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 5).map((q: any) => ({ question: String(q?.question ?? '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 160)) })).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
+    case 'ask_user': { const questions = (Array.isArray(args.questions) ? args.questions : []).slice(0, 3).map((q: any) => ({ question: String(q?.question ?? '').slice(0, 400), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((x: unknown) => String(x).slice(0, 160)) })).filter((q: { question: string }) => q.question); return questions.length ? { model: '', ok: true, title: 'Asked', ask: questions } : failed('Asked', 'Send at least one question.'); }
     case 'get_help': return { model: JSON.stringify({ topics: helpTopics(String(args.search ?? '')) }), ok: true, title: 'Read the help' };
     case 'run_action': {
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
