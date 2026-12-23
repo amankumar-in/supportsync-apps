@@ -86,4 +86,16 @@ registerDdl(
   `alter table video_visit add column if not exists private boolean not null default false`,
   `alter table visit_staff_invite add column if not exists purpose text not null default 'care'`,
   `alter table visit_staff_invite add column if not exists agreed jsonb`,
+  // What staff dictated after a session, or as a file, waiting to become a draft.
+  `create table if not exists visit_dictation (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, owner_id text not null, owner_name text not null, member_id uuid, visit_id uuid references video_visit(id) on delete set null, name text not null, mime text not null, size int not null, seconds int,
+     sealed bytea, words bytea, status text not null, problem text, simulated boolean not null default false, made_at timestamptz not null, matched_at timestamptz, deleted_at timestamptz)`,
+  `create index if not exists visit_dictation_owner_idx on visit_dictation (agency_id, owner_id, made_at)`,
+  // Drafts of notes and of summaries for the member. The text is sealed, belongs to its writer alone until approved, and is deleted when it expires.
+  `create table if not exists visit_scribe (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, visit_id uuid references video_visit(id) on delete cascade, dictation_id uuid references visit_dictation(id) on delete cascade, owner_id text not null, owner_role text, member_id uuid, kind text not null, status text not null, stage text, problem text,
+     options jsonb not null default '{}', template_form_id uuid, template_version int, note_type text, sealed bytea, model text, config text, created_at timestamptz not null, made_at timestamptz, session_ended_at timestamptz, expires_at timestamptz, warned_at timestamptz,
+     decided_at timestamptz, decided_by text, decided_by_name text, edit_class text, kept real, rating text, rating_reasons jsonb, rating_text text, note_id uuid, sent_at timestamptz)`,
+  `create index if not exists visit_scribe_visit_idx on visit_scribe (visit_id)`,
+  `create index if not exists visit_scribe_open_idx on visit_scribe (agency_id, status)`,
 );

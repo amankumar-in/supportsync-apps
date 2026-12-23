@@ -451,7 +451,7 @@ export async function endSession(ctx: Ctx, id: string) {
   const { stopHere } = await import('./here.js'); await stopHere(ctx, visit, 'the session ended');
   await query(`update video_visit set status = 'ended', ended_at = $2, ended_by = $3 where id = $1 and status = 'open'`, [visit.id, now(), ctx.user.id]);
   await writeLog(visit, { kind: 'session_ended', label: ctx.user.name, userId: ctx.user.id });
-  await markSession(visit, 'ended');
+  await markSession(visit, 'ended'); draftLater(visit.id);
   return visitView(ctx, id);
 }
 /** A call that was made on another phone. It is kept and shown as entered by hand. */
@@ -583,6 +583,8 @@ export async function logFallback(ctx: Ctx, id: string, input: { what: 'called_c
   return visitView(ctx, id);
 }
 
+/** The note draft starts by itself after a session, without holding anybody up. */
+const draftLater = (visitId: string): void => { void import('./scribe.js').then((m) => m.afterSession(visitId)).catch((e) => console.error('Note draft after a session:', (e as Error).message)); };
 /** The session's state on its appointment, so that the agency's own automations can react to it (member arrived, session open, ended, draft ready). A date of a series that is not yet an entry of its own is left alone. */
 export async function markSession(visit: Pick<VisitRow, 'id' | 'agency_id' | 'event_id' | 'occurrence'>, state: 'member_arrived' | 'open' | 'ended' | 'draft_ready'): Promise<void> {
   if (visit.occurrence) return;
@@ -634,7 +636,7 @@ export async function closeFinishedVisits(at: Date = now(), occupied: (visitId: 
       const ended = await query(`update video_visit set status = 'ended', ended_at = $2 where id = $1 and status = 'open' returning id`, [visit.id, last?.at ?? slot.end]);
       if (!ended.length) continue;
       await query(`update visit_seat set state = 'left', left_at = coalesce(left_at, last_seen_at, $2) where visit_id = $1 and state in ('waiting', 'admitted')`, [visit.id, last?.at ?? slot.end]);
-      await writeLog(visit, { kind: 'closed_automatically', label: 'System' }); await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended');
+      await writeLog(visit, { kind: 'closed_automatically', label: 'System' }); await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended'); draftLater(visit.id);
       closed += 1;
       if (visit.host_id && !visit.outcome) {
         const { notifyUsers } = await import('../scheduling/notify.js');
@@ -717,7 +719,7 @@ export const touchSeat = (id: string, patch: Partial<Pick<SeatRow, 'state' | 'ho
 export const endVisit = async (visit: VisitRow, by: Pick<SeatRow, 'id' | 'name' | 'role' | 'user_id' | 'how' | 'device' | 'guest_role'>) => {
   await query(`update video_visit set status = 'ended', ended_at = $2, ended_by = $3 where id = $1 and status <> 'ended'`, [visit.id, now(), by.user_id]);
   await writeLog(visit, { kind: 'ended_for_everyone', seat: by });
-  await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended');
+  await (await import('./share.js')).fileVisit(visit.id); await markSession(visit, 'ended'); draftLater(visit.id);
 };
 export const refreshVisit = (id: string) => query<VisitRow>(`select * from video_visit where id = $1`, [id]).then((r) => r[0] ?? null);
 export const agencyOf = (id: string) => query<AgencyRow>(`select * from agency where id = $1`, [id]).then((r) => r[0] ?? null);

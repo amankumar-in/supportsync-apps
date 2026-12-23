@@ -48,6 +48,14 @@ export async function visitHarness(url: string) {
     program = (await engine.createRecord(admin, 'program', { name: 'ZZTEST ECM', type: 'ecm' }, { system: true })).id;
     app = Fastify(); await app.register((await import('@fastify/websocket')).default); await app.register((await import('../../src/routes/visits.js')).visitRoutes); await app.ready(); setNow('2027-04-20T17:00:00Z');
 
+  /** Meets everything recording, transcription and AI drafts ask for, through the records the app itself uses. */
+  const openGate = async () => {
+    const { saveAnswer } = await import('../../src/modules/platform-console/readiness/questionnaire.js'); await saveAnswer(ana.agency.id, 'Q21', 'yes', { name: 'ZZTEST Owner', via: 'agency', userId: admin.user.id } as never);
+    const { addStarterForms, allForms, saveForm } = await import('../../src/modules/consents/forms.js'); await addStarterForms(admin); const form = (await allForms(ana.agency.id)).find((f) => f.questions.some((q) => q.consent_type === 'recording'))!; const t = form.wording.english.texts; const fill = (s?: string) => (s ?? '').replace(/\[[\p{Lu}][^\]\p{Ll}]{2,}\]/gu, 'ZZTEST filled');
+    await saveForm(admin, { form_key: form.key, name: form.name, consent_type: form.consent_type, valid_months: form.valid_months, body: fill(t.body), summary: fill(t.summary) || null, what_it_means: fill(t.what_it_means) || null, verbal_allowed: form.verbal_allowed, verbal_script: fill(t.verbal_script) || null, in_use: true, questions: form.questions.map((q) => ({ key: q.key, text: q.text, answers: q.answers, yes: q.yes, consent_type: q.consent_type })) } as never);
+    await db.query(`update agency set settings = jsonb_set(jsonb_set(settings, '{visits}', coalesce(settings->'visits', '{}'::jsonb)), '{visits,speechToText}', '"simulator"') where id = $1`, [ana.agency.id]); await fresh(admin);
+    for (const on of [{ recording: true }, { transcription: true }, { notes: true }]) { await run(admin, 'save_recording_rules', on); await fresh(admin); } await fresh(admin, ana, ben, priya, tom);
+  };
   const close = async () => { clock.setClockOffset(0); await app.close(); await new Promise((r) => setTimeout(r, 300)); await db.pool.end(); };
-  return { db, engine, actions, visits, rec, run, app, admin, ana, ben, priya, tom, program, setNow, fresh, connect, member, consent, book, inRoom, state, kinds, trail, agree, close };
+  return { db, engine, actions, visits, rec, run, app, admin, ana, ben, priya, tom, program, setNow, fresh, connect, member, consent, book, inRoom, state, kinds, trail, agree, openGate, close };
 }

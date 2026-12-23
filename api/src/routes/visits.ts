@@ -16,6 +16,7 @@ import { badRequest, HttpError } from '../lib/errors.js';
 import { attach, startHub } from '../modules/visits/hub.js';
 import { processorProblem } from '../modules/platform-console/processors.js';
 import * as share from '../modules/visits/share.js';
+import * as more from '../modules/visits/scribe-more.js';
 import * as visits from '../modules/visits/service.js';
 
 const id = z.object({ id: z.string().uuid() });
@@ -43,14 +44,19 @@ export async function visitRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/visits/:id/staff-notes', async (request) => care.saveStaffNotes(await requireMember(request), id.parse(request.params).id, z.object({ text: z.string().max(20000) }).parse(request.body).text));
   app.post<{ Params: { id: string } }>('/api/visits/:id/invite-staff', async (request) => care.inviteStaff(await requireMember(request), id.parse(request.params).id, ...((b: { user_id: string; purpose: 'care' | 'observe' }) => [b.user_id, b.purpose] as const)(z.object({ user_id: z.string().min(1).max(80), purpose: z.enum(['care', 'observe']).default('care') }).parse(request.body))));
   // The sound recording arrives as the raw file the browser made.
-  app.addContentTypeParser(/^audio\/(webm|ogg|mp4)/, { parseAs: 'buffer', bodyLimit: 19 * 1024 * 1024 }, (_request, body, done) => done(null, body));
+  app.addContentTypeParser(/^(audio|video)\//, { parseAs: 'buffer' }, (_request, body, done) => done(null, body));
   app.get<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request) => rec.recordings(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/visits/:id/recordings', async (request, reply) => {
+  app.post<{ Params: { id: string } }>('/api/visits/:id/recordings', { bodyLimit: 19 * 1024 * 1024 }, async (request, reply) => {
     const q = z.object({ seconds: z.coerce.number().int().min(0).max(6 * 3600).optional(), capture: z.uuid().optional() }).parse(request.query);
     reply.code(201);
     return rec.saveRecording(await requireMember(request), id.parse(request.params).id, { audio: request.body as Buffer, mime: String(request.headers['content-type'] ?? ''), seconds: q.seconds ?? null, captureId: q.capture ?? null });
   });
   const both = z.object({ id: z.string().uuid(), rid: z.string().uuid() });
+  app.post('/api/visits/dictations', { bodyLimit: 60 * 1024 * 1024 }, async (request, reply) => {
+    const q = z.object({ name: z.string().trim().max(160).default('Dictation'), member: z.uuid().optional(), visit: z.uuid().optional(), template: z.uuid().optional(), seconds: z.coerce.number().int().min(0).max(4 * 3600).optional() }).parse(request.query); if (!Buffer.isBuffer(request.body)) throw badRequest('The file did not arrive. Try again.'); reply.code(201);
+    return more.addDictation(await requireMember(request), { name: q.name, mime: String(request.headers['content-type'] ?? ''), audio: request.body, seconds: q.seconds ?? null, memberId: q.member ?? null, visitId: q.visit ?? null, template: q.template });
+  });
+  app.get<{ Params: { id: string } }>('/api/visits/dictations/:id/audio', async (request, reply) => { const r = await more.dictationSound(await requireMember(request), id.parse(request.params).id); return reply.header('content-type', r.mime).header('cache-control', 'no-store').send(r.bytes); });
   app.get<{ Params: { id: string; rid: string } }>('/api/visits/:id/recordings/:rid/audio', async (request, reply) => { const p = both.parse(request.params); const down = (request.query as { download?: string }).download === '1'; const r = await rec.recordingAudio(await requireMember(request), p.id, p.rid, down); if (down) reply.header('content-disposition', `attachment; filename="session-recording.${r.mime.includes('mp4') ? 'm4a' : r.mime.includes('ogg') ? 'ogg' : 'webm'}"`); reply.header('content-type', r.mime).header('cache-control', 'no-store'); return reply.send(r.bytes); });
   // Files in the chat, for the people in the visit: the seat's own ticket opens them, so a member needs no account.
   app.addContentTypeParser('application/octet-stream', { parseAs: 'buffer', bodyLimit: 26 * 1024 * 1024 }, (_request, body, done) => done(null, body));

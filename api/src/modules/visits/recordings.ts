@@ -135,6 +135,7 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
       await addVersion(rec, adapter.key, segments, null);
       await query(`update visit_recording set transcript_status = 'done' where id = $1`, [rec.id]);
       await writeLog(visit, { kind: 'transcript_made', label: user.name, userId: user.id, detail: { source: adapter.label } });
+      await import('./scribe.js').then((m) => m.afterSession(visit.id)).catch((e) => console.error('Note draft after a transcript:', (e as Error).message));
     } catch (error) {
       await query(`update visit_recording set transcript_status = 'failed', transcript_error = $2 where id = $1`, [rec.id, (error instanceof Error ? error.message : 'The transcript could not be made.').slice(0, 300)]);
     }
@@ -310,6 +311,8 @@ async function wipe(recordingId: string, part: Part, by: string | null, reason: 
       const [r] = await q<{ visit_id: string; capture_id: string | null }>(`update visit_recording set transcript = null, transcript_status = null where id = $1 returning visit_id, capture_id`, [recordingId]);
       await q(`delete from visit_transcript where recording_id = $1`, [recordingId]);
       if (r?.capture_id) await q(`delete from visit_caption where visit_id = $1 and capture_id = $2`, [r.visit_id, r.capture_id]);
+      // A draft holds the words it rests on, so it goes with them.
+      if (r) await q(`update visit_scribe set sealed = null, status = case when status in ('ready', 'making') or (kind = 'summary' and sent_at is null) then 'expired' else status end, problem = null where visit_id = $1 and dictation_id is null and status in ('ready', 'making', 'approved', 'failed')`, [r.visit_id]);
     }
     await q(`update visit_recording r set deleted_at = $2, deleted_by = $3, delete_reason = $4 where id = $1 and deleted_at is null and ($5 or (audio_deleted_at is not null and not exists (select 1 from visit_transcript t where t.recording_id = r.id)))`, [recordingId, now(), by, reason.slice(0, 300), part === 'all']);
   });

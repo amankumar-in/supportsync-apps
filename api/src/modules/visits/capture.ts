@@ -55,7 +55,7 @@ export async function prerequisites(agency: AgencyRow): Promise<Gate> {
 }
 
 const NAMES: Record<Capture, string> = { recording: 'Recording', transcription: 'Transcription', notes: 'AI note drafts' };
-async function agencyGate(agency: AgencyRow, settings: VisitSettings): Promise<Gate> {
+export async function agencyGate(agency: AgencyRow, settings: VisitSettings): Promise<Gate> {
   const out = await prerequisites(agency); const c = settings.capture;
   const on = { recording: settings.features.recording, transcription: c.transcription, notes: c.notes };
   for (const k of CAPTURES) if (!on[k]) out[k].unshift({ key: 'off', text: `${NAMES[k]} is turned off for this agency.`, to: '/admin/video-visits' });
@@ -122,6 +122,16 @@ export async function askerOf(agencyId: string, userId: string | null): Promise<
   return { roleId: r?.id ?? null, roleKey: r?.key ?? null, seesTags: r?.permissions.includes('phi.sensitive') ?? false };
 }
 const NEUTRAL = 'This session cannot be recorded. Write the note by hand.';
+
+/** What stops a draft from words that staff dictated themselves. Nobody is recorded, so no recording agreement is asked for; the services and the member's no still count. */
+export async function dictationStops(agency: AgencyRow, memberId: string | null, who: Asker): Promise<Stop[]> {
+  const settings = visitSettings(agency); const out = (await agencyGate(agency, settings)).notes.filter((s) => !s.key.startsWith('form_') && s.key !== 'answer');
+  if (who.roleId && settings.capture.except.notes.roles.includes(who.roleId)) out.push({ key: 'role', text: `${NAMES.notes} is turned off for your role.` }); if (!memberId) return out;
+  const [m] = await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [memberId, agency.id]); if (!m) return [{ key: 'member', text: 'That member is not on file.' }];
+  if ((await aiChoice(agency, m.id)).state === 'declined') out.push({ key: 'ai_consent', text: 'The member said no to AI note-taking.', to: `/o/member/${m.id}?tab=consents` });
+  const closed = (await tagsOf(agency.id, [m], null, null)).filter((t) => { const a = settings.capture.tags[t]; return !a?.ai || (t === 'part2' && !a.lawyer); }); if (closed.length) out.push({ key: 'sensitive', text: who.seesTags ? `The Privacy Officer has not allowed this for: ${closed.map((t) => TAGS[t]).join(', ')}.` : 'AI cannot be used for this member. Write the note by hand.' });
+  return out;
+}
 
 /** May this session be recorded, transcribed, drafted from? An empty list means yes. */
 export async function sessionGate(agency: AgencyRow, visit: VisitRow, who: Asker): Promise<Gate> {

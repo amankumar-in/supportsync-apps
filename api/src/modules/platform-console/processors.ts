@@ -37,7 +37,7 @@ export function approvalProblem(p: Pick<Processor, 'countries' | 'baa_reference'
   return null;
 }
 export async function saveProcessor(o: Operator, i: ProcessorInput): Promise<string> {
-  const at = now(); const today = at.toISOString().slice(0, 10);
+  const at = now(); const today = dayIn(DEFAULT_ZONE, at);
   const [before] = i.id ? await query<Processor>(`select ${COLUMNS} from pc_processor where id = $1 and removed_at is null`, [i.id]) : [];
   if (i.id && !before) throw notFound('Service');
   const [same] = await query(`select 1 from pc_processor where service = $1 and provider = $2 and removed_at is null and id is distinct from $3`, [i.service, i.provider, i.id ?? null]);

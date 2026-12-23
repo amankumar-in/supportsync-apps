@@ -29,7 +29,19 @@ export interface CaptureSettings {
 export interface WaitingContent { for: 'agency' | 'program' | 'staff'; id: string | null; en: string; es: string; mediaId: string | null; /** What the picture or video shows, for people who cannot see it. */ alt: string }
 /** The interpreter service the agency uses. Without one, the button says so and offers a guest link. */
 export interface InterpreterService { name: string; phone: string | null; email: string | null; instructions: string | null }
+/** How note drafts are made. Nothing here can switch off a rule of the draft itself (scribe-write.ts). */
+export interface ScribeSettings {
+  /** The draft is made by itself when a recorded session is over. */ auto: boolean;
+  /** Note templates that may be drafted, by form id. Null: all of them. */ templates: string[] | null;
+  /** Sections a draft leaves empty, by template ("none" is a note without a template). */ leaveOut: Record<string, string[]>;
+  length: 'brief' | 'detailed'; style: 'bullets' | 'narrative'; person: 'first' | 'third';
+  /** Reasons to choose from when a draft was not good. */ reasons: string[];
+  /** Contact details a conversation may suggest. The list can only be shortened. */ fields: string[];
+  /** Lists health conditions that were named, for a clinician to pick from by hand. */ diagnoses: boolean;
+  memberSummary: boolean; /** Staff who may approve a summary in Spanish. */ spanishReviewers: string[];
+}
 export interface VisitSettings {
+  scribe: ScribeSettings;
   /** The join link opens this many minutes before the start. */
   opensMinutesBefore: number;
   /** The join link stops working this many hours after the end. */
@@ -81,6 +93,7 @@ export const VISIT_DEFAULTS: VisitSettings = {
   waitingMessage: { en: 'Thank you for joining. Your care team member will let you in shortly.', es: 'Gracias por conectarse. Un miembro de su equipo de cuidado le dará acceso en breve.' },
   closingMessage: { en: 'Your visit has ended. Thank you.', es: 'Su visita ha terminado. Gracias.' },
   identifiers: ['Full name', 'Date of birth', 'Address', 'Medi-Cal ID (CIN)', 'Photo ID shown on camera', 'Known to staff by sight or voice'],
+  scribe: { auto: true, templates: null, leaveOut: {}, length: 'detailed', style: 'narrative', person: 'third', reasons: ['Something was missing', 'Something was wrong', 'Wrong person or speaker', 'Too long', 'Too short', 'Wording'], fields: ['phone', 'phone_alt', 'email', 'address_line1', 'address_line2', 'city', 'zip'], diagnoses: false, memberSummary: false, spanishReviewers: [] },
   identifiersRequired: 0, identifiersByProgram: {}, waiting: [], personalRooms: false, saveChat: false, showNext: true, interpreter: null, visitName: { en: 'Video visit', es: 'Visita por video' },
   quickReplies: ['I am running about 5 minutes late.', 'I will be with you in a moment.', 'Please check that your camera and microphone are on.'],
   features: { chat: true, screenShare: true, guests: true, reactions: true, whiteboard: true, breakouts: true, files: true, snapshots: true, recording: false, captions: false }, speechToText: 'none', speechLanguage: 'auto',
@@ -128,6 +141,12 @@ function captureSettings(raw: unknown): CaptureSettings {
   };
 }
 
+function scribeSettings(raw: unknown): ScribeSettings {
+  const c = (raw ?? {}) as Record<string, any>; const d = VISIT_DEFAULTS.scribe; const texts = (v: unknown, n = 200) => (Array.isArray(v) ? [...new Set(v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim().slice(0, 120)))].slice(0, n) : null);
+  return { auto: c.auto !== false, templates: texts(c.templates), leaveOut: Object.fromEntries(Object.entries(c.leaveOut ?? {}).map(([k, v]) => [k, texts(v) ?? []])), length: c.length === 'brief' ? 'brief' : 'detailed', style: c.style === 'bullets' ? 'bullets' : 'narrative', person: c.person === 'first' ? 'first' : 'third',
+    reasons: texts(c.reasons, 12)?.length ? texts(c.reasons, 12)! : d.reasons, fields: texts(c.fields)?.filter((f) => d.fields.includes(f)) ?? d.fields, diagnoses: c.diagnoses === true, memberSummary: c.memberSummary === true, spanishReviewers: texts(c.spanishReviewers) ?? [] };
+}
+
 export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSettings {
   const raw = ((agency.settings ?? {}) as Record<string, unknown>).visits as Record<string, unknown> | undefined ?? {};
   const f = (raw.features ?? {}) as Record<string, unknown>;
@@ -150,6 +169,6 @@ export function visitSettings(agency: Pick<AgencyRow, 'settings'>): VisitSetting
     consentText: two(raw.consentText, d.consentText),
     consentApprovedBy: typeof raw.consentApprovedBy === 'string' && raw.consentApprovedBy.trim() ? raw.consentApprovedBy.trim().slice(0, 200) : null,
     consentApprovedOn: typeof raw.consentApprovedOn === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw.consentApprovedOn) ? raw.consentApprovedOn : null,
-    capture: captureSettings(raw.capture),
+    capture: captureSettings(raw.capture), scribe: scribeSettings(raw.scribe),
   };
 }
