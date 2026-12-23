@@ -18,6 +18,10 @@ import { systemCtx } from '../workflow/store.js';
 import { takeInquiry } from './inquiries.js';
 
 registerDdl(
+  // Made here and not in the routes, which load later: a new, empty database had the changes before the table.
+  `create table if not exists lead_form (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, token text not null unique,
+     config jsonb not null default '{}', active boolean not null default true, submissions integer not null default 0, created_by text, created_at timestamptz not null)`,
   `alter table lead_form add column if not exists approved_by text`,
   `alter table lead_form add column if not exists approved_at timestamptz`,
   `alter table lead_form add column if not exists approved_config jsonb`,
