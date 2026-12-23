@@ -14,8 +14,9 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { codeFor } from '../casework/closing-reasons.js';
+import { isEcmType } from '../casework/program-rules.js';
 
-const NAME: Record<string, string> = { ecm: 'Enhanced Care Management', ccm: 'Complex Care Management' }; const SYS = { system: true } as const;
+const NAME = (type: string) => (isEcmType(type) ? 'Enhanced Care Management' : type === 'ccm' ? 'Complex Care Management' : null); const SYS = { system: true } as const;
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const taskKey = (id: string) => `transfer:${id}`;
 
@@ -25,10 +26,10 @@ defineAction({
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); if (['closing', 'closed'].includes(String(e.stage))) throw conflict('This episode is closing or closed.');
     const types = await query<{ id: string; type: string }>(`select id, type from o_program where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [e.program_id, i.to_program_id]]); const from = types.find((t) => t.id === e.program_id)?.type ?? ''; const to = types.find((t) => t.id === i.to_program_id)?.type ?? '';
-    if (!NAME[from] || !NAME[to] || from === to) throw fieldError('to_program_id', 'A transfer is between Enhanced Care Management and Complex Care Management.');
+    if (!NAME(from) || !NAME(to) || NAME(from) === NAME(to)) throw fieldError('to_program_id', 'A transfer is between Enhanced Care Management and Complex Care Management.');
     const open = await query(`select 1 from o_care_transfer where agency_id = $1 and from_episode_id = $2 and status in ('requested', 'accepted') and deleted_at is null`, [ctx.agency.id, e.id]); if (open.length) throw conflict('A transfer is already open for this episode.');
     const t = await createRecord(ctx, 'care_transfer', { member_id: e.member_id, from_episode_id: e.id, to_program_id: i.to_program_id, reason: i.reason, owner_user_id: i.owner_user_id, status: 'requested', requested_on: agencyToday(ctx) }, SYS);
-    await createTask(ctx, { subject: `Record the plan’s answer on transfer ${String(t.number)}`, assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), description: `${NAME[from]} goes on until the plan accepts in writing.` });
+    await createTask(ctx, { subject: `Record the plan’s answer on transfer ${String(t.number)}`, assignee_id: i.owner_user_id, member_id: String(e.member_id), episode_id: e.id, due_date: agencyToday(ctx), source: 'Program transfer', source_key: taskKey(t.id), description: `${NAME(from)} goes on until the plan accepts in writing.` });
     return { id: t.id };
   },
 });
@@ -56,7 +57,7 @@ export async function switchPrograms(ctx: Ctx, transferId: string): Promise<stri
     const [locked] = await query<{ status: string }>(`select status from o_care_transfer where id = $1 and agency_id = $2 for update`, [transferId, ctx.agency.id]); if (locked?.status !== 'accepted') throw conflict('This transfer is not waiting to take effect.');
     const t = await getRecord(ctx, 'care_transfer', transferId, SYS); const e = await getRecord(ctx, 'episode', String(t.from_episode_id), SYS); const on = day(t.effective_on)!; const [p] = await query<{ type: string }>(`select type from o_program where id = $1`, [e.program_id]);
     const why = `Transferred with ${String(t.number)}`;
-    await updateRecord(ctx, 'episode', e.id, { stage: 'closed', closure_reason: codeFor(p?.type, p?.type === 'ecm' ? 'lower_level' : 'referred') ?? codeFor(p?.type, 'other'), closed_on: on, benefit_end: e.enrolled_on ? on : null, closure_notes: `${why}. ${String(t.decision_reference ?? '')}`.trim() }, { ...SYS, reason: why });
+    await updateRecord(ctx, 'episode', e.id, { stage: 'closed', closure_reason: codeFor(p?.type, isEcmType(p?.type) ? 'lower_level' : 'referred') ?? codeFor(p?.type, 'other'), closed_on: on, benefit_end: e.enrolled_on ? on : null, closure_notes: `${why}. ${String(t.decision_reference ?? '')}`.trim() }, { ...SYS, reason: why });
     const next: RecordRow = await createRecord(ctx, 'episode', { member_id: e.member_id, program_id: t.to_program_id, payer_id: e.payer_id, site_id: e.site_id, prior_episode_id: e.id, care_manager_id: t.owner_user_id, backup_care_manager_id: e.backup_care_manager_id ?? null, supervisor_id: e.supervisor_id ?? null, stage: 'referral', engagement_status: 'pending' }, { ...SYS, reason: why });
     await updateRecord(ctx, 'care_transfer', transferId, { status: 'done', to_episode_id: next.id }, SYS); return next.id;
   });

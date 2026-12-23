@@ -7,6 +7,7 @@ import { openSql } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { isFosterCase } from './gates.js';
+import { isEcmSql } from './program-rules.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
 
@@ -98,7 +99,7 @@ export async function undatedCases(ctx: Ctx, which: ClockKey, mine: boolean) {
 export async function fillMissingDates(agencyId?: string): Promise<number> {
   const rows = await query<{ id: string; agency_id: string }>(
     `select e.id, e.agency_id from o_episode e join o_program p on p.id = e.program_id
-      where e.deleted_at is null and e.stage = 'enrolled' and p.type = 'ecm' ${agencyId ? 'and e.agency_id = $1' : ''}
+      where e.deleted_at is null and e.stage = 'enrolled' and ${isEcmSql('p')} ${agencyId ? 'and e.agency_id = $1' : ''}
         and ((e.assessment_due is null and e.assessment_done is null) or (e.care_plan_due is null and e.care_plan_done is null) or e.benefit_start is null)`, agencyId ? [agencyId] : []);
   if (!rows.length) return 0;
   const [{ systemCtx }, { getRecord, updateRecord }, { firstEcmService }] = await Promise.all([import('../workflow/store.js'), import('../../platform/engine.js'), import('./gates.js')]);

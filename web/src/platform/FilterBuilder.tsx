@@ -4,6 +4,7 @@ import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import type { FieldDef, Filter, FilterOp, ObjectDef } from '../lib/types';
 import { DateInput, LookupInput, PicklistInput, UserInput } from './FieldInput';
 
+/** The questions that can be asked of each kind of field. */
 export const OPS: Record<string, Array<{ value: FilterOp; label: string }>> = {
   text: [{ value: 'contains', label: 'contains' }, { value: 'not_contains', label: 'does not contain' }, { value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'starts_with', label: 'starts with' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],
   number: [{ value: 'eq', label: 'equals' }, { value: 'ne', label: 'does not equal' }, { value: 'gt', label: 'is greater than' }, { value: 'gte', label: 'is at least' }, { value: 'lt', label: 'is less than' }, { value: 'lte', label: 'is at most' }, { value: 'between', label: 'is between' }, { value: 'is_empty', label: 'is empty' }, { value: 'is_not_empty', label: 'is not empty' }],

@@ -2,6 +2,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext } from 'react';
 import { api } from '../../../lib/api';
+import type { Alias, Words } from '../shared/words';
 import type { Anchor, BuilderOptions, ClockDef, ClockUnit, DefinitionDetail, DefinitionRow, Lane, PhaseDef, Responsibility, SourceLabel, StepDef, TemplateSummary, WorkflowBody } from '../types';
 
 /** The live API sends problems as plain sentences (types.ts describes objects), a record of label definitions and guidance as an object. */
@@ -12,7 +13,8 @@ export interface Detail extends Omit<DefinitionDetail, 'draft' | 'versions'> { d
 export type Part = 'steps' | 'clocks' | 'responsibilities' | 'phases' | 'lanes';
 export type PartItem = StepDef | ClockDef | Responsibility | PhaseDef | Lane;
 
-export interface DiffResult { from: number; to: number; addedSteps: Array<{ key: string; title: string }>; removedSteps: Array<{ key: string; title: string }>; changedSteps: Array<{ key: string; title: string }>; changedClocks: Array<{ key: string; name: string }>; removedClocks: Array<{ key: string; name: string }> }
+export interface PartChange { part: string; key: string; name: string; kind: 'added' | 'removed' | 'changed'; fields: Array<{ label: string; before: string | null; after: string | null }> }
+export interface DiffResult { from: number; to: number; changes: PartChange[] }
 export interface ApplyResult { toVersion: number; dryRun: boolean; instances: Array<{ instanceId: string; subjectId: string; fromVersion: number; toVersion: number; openStepsClosed: string[]; stepsAdded: number; stepsRenamed: number }> }
 export interface InstanceRow { id: string; subject_id: string; subject_object?: string; subject_label: string | null; status: string; version: number; started_at: string; completed_at?: string | null; open_steps: number; overdue_steps: number }
 export interface CalendarSettings {
@@ -58,50 +60,72 @@ export const MODE_WORDS: Record<PhaseDef['mode'], string> = { once: 'Once', ongo
 export const LANE_TYPE_WORDS: Record<Lane['type'], string> = { agency: 'Agency staff', system: 'System', payer: 'Health plan', regulator: 'Regulator', member: 'Member', partner: 'Partner' };
 export const LABELS: SourceLabel[] = ['LAW', 'PLAN', 'AGENCY', 'SS', 'TV'];
 
-export function anchorWords(anchor: Anchor | null | undefined, body: WorkflowBody, options?: BuilderOptions): string {
-  if (!anchor) return 'no date set';
+type Say = Pick<Editor, 'body' | 'options' | 'words' | 'subject'>;
+/** What a length counts from: "the record is created", "“Welcome call” is done". */
+export function anchorWords(anchor: Anchor | null | undefined, { body, options, words, subject }: Say): string {
+  if (!anchor) return 'a date that is not chosen';
   switch (anchor.type) {
-    case 'named': return (options?.anchors.find((a) => a.type === 'named' && a.name === anchor.name)?.label ?? anchor.name.replace(/_/g, ' ')).toLowerCase();
-    case 'step_done': return `“${body.steps.find((s) => s.key === anchor.step)?.title ?? anchor.step}” is done`;
-    case 'date_field': return `the date in ${anchor.path}`;
-    case 'clock': return `the deadline “${body.clocks.find((c) => c.key === anchor.clock)?.name ?? anchor.clock}”`;
-    case 'previous_step_done': return 'previous step is done';
-    case 'step_available': return 'step is ready';
-    default: return 'workflow start';
+    case 'named': return low(options?.anchors.find((a) => a.type === 'named' && a.name === anchor.name)?.label ?? 'a date that no longer exists');
+    case 'step_done': return `“${body.steps.find((s) => s.key === anchor.step)?.title ?? 'a step that no longer exists'}” is done`;
+    case 'date_field': return anchor.path ? `“${words.place(subject, anchor.path).label}”` : 'a field that is not chosen';
+    case 'clock': return `the deadline “${body.clocks.find((c) => c.key === anchor.clock)?.name ?? 'that no longer exists'}”`;
+    case 'previous_step_done': return 'the previous step is done';
+    case 'step_available': return 'the step is ready';
+    default: return 'the workflow starts';
+  }
+}
+const low = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+export interface Length { amount?: number | null; unit?: ClockUnit; direction?: 'after' | 'before'; anchor?: Anchor | null }
+/** "30 calendar days after “Authorization: Decided on”" */
+export function ruleWords(rule: Length, say: Say): string {
+  if (rule.amount === null || rule.amount === undefined || !rule.unit) return 'Length not known';
+  const words = UNIT_WORDS[rule.unit];
+  if (!rule.anchor) return `${rule.amount} ${rule.amount === 1 ? words[0] : words[1]}${rule.unit === 'attempts' ? '' : ', start not chosen'}`;
+  return `${rule.amount} ${rule.amount === 1 ? words[0] : words[1]} ${rule.direction ?? 'after'} ${anchorWords(rule.anchor, say)}`;
+}
+
+/** What finishes a step, in words. */
+export function completionWords(step: StepDef, { body: _body, options, words, subject }: Say): string {
+  const c = step.completion;
+  switch (c.mode) {
+    case 'manual': return 'A person marks it as done';
+    case 'auto': return 'Passes by itself';
+    case 'record_event': { const e = c.event; if (!e?.object) return 'A record that is not chosen'; const when = words.conditions(e.object, e.conditions); return `${words.typeName(e.object)} ${e.on === 'created' ? 'added' : e.on === 'updated' ? 'changed' : 'added or changed'}${when ? `, if ${when}` : ''}`; }
+    case 'field_value': return words.conditions(subject, c.field) || 'A field that is not chosen';
+    case 'form_signed': return `“${options?.forms.find((f) => f.key === c.form)?.name ?? 'A form that is not chosen'}” is signed`;
+    default: return 'Its date arrives';
   }
 }
 
-/** "30 calendar days after authorization decision" */
-export function ruleWords(rule: { amount?: number | null; unit?: ClockUnit; direction?: 'after' | 'before'; anchor?: Anchor | null }, body: WorkflowBody, options?: BuilderOptions): string {
-  if (rule.amount === null || rule.amount === undefined || !rule.unit) return 'Not set';
-  const words = UNIT_WORDS[rule.unit] ?? [rule.unit, rule.unit];
-  return `${rule.amount} ${rule.amount === 1 ? words[0] : words[1]} ${rule.direction ?? 'after'} ${anchorWords(rule.anchor, body, options)}`;
-}
+/** The kinds of days as people choose them: the record types a workflow reads by the name it gives them. */
+export const aliasesOf = (body: WorkflowBody | null) => (body?.context ?? []).map((c) => ({ alias: c.alias, object: c.object }));
 
+export interface Check { message: string; step?: string; tab?: string }
 /** Checks the server does not make. They never block publishing; they point at things worth a look. */
-export function softChecks(body: WorkflowBody): Array<{ message: string; step?: string; tab?: string }> {
-  const out: Array<{ message: string; step?: string; tab?: string }> = [];
+export function softChecks(body: WorkflowBody): Check[] {
+  const out: Check[] = [];
   const incoming = new Set<string>();
   for (const step of body.steps) for (const branch of step.next) if (branch.kind !== 'reference') incoming.add(branch.to);
   for (const phase of body.phases) for (const key of phase.entry) incoming.add(key);
   for (const rule of body.start ?? []) if (rule.step) incoming.add(rule.step);
   const resolvers = new Map(body.responsibilities.map((r) => [r.key, r]));
   for (const step of body.steps) {
-    if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” is unreachable. No arrow, phase start, or starting point leads to it.` });
+    if (!incoming.has(step.key) && !step.informational && !step.routine) out.push({ step: step.key, message: `“${step.title}” cannot be reached. No step, phase or starting point leads to it.` });
     const needsPerson = !step.informational && !['auto', 'timer'].includes(step.completion.mode) && (step.completion.mode === 'manual' || step.completion.allowManual);
-    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has no responsible role, so no task is created.` });
-    if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an unlabeled outcome. Label every arrow.` });
+    if (needsPerson && !step.role) out.push({ step: step.key, message: `“${step.title}” has nobody responsible, so it makes no task.` });
+    if ((step.kind === 'decision' || step.exclusive) && step.next.some((b) => b.kind !== 'reference' && !b.label)) out.push({ step: step.key, message: `“${step.title}” is a decision with an answer that has no name.` });
     if (!step.next.some((b) => b.kind !== 'reference') && !step.ends && !step.informational && !step.routine && body.phases.find((p) => p.key === step.phase)?.mode === 'once' && step.kind !== 'milestone') {
-      out.push({ step: step.key, message: `“${step.title}” has no next step. Add an arrow or mark it as an end step.` });
+      out.push({ step: step.key, message: `“${step.title}” leads nowhere. Add a next step, or say that it ends the phase or the workflow.` });
     }
   }
   for (const role of body.responsibilities) {
-    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no assignment rule.` });
-    else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” still needs setup.` });
+    if (!role.resolve.length) out.push({ tab: 'people', message: `“${role.label}” has no rule for who it is.` });
+    else if (role.needsSetup) out.push({ tab: 'people', message: `“${role.label}” still needs to be set up.` });
   }
   const used = new Set(body.steps.map((s) => s.role).filter(Boolean));
-  for (const key of used) if (key && !resolvers.has(key)) out.push({ tab: 'people', message: `A step uses undefined responsibility “${key}”.` });
-  for (const phase of body.phases) if (!body.steps.some((s) => s.phase === phase.key)) out.push({ tab: 'phases', message: `Phase “${phase.title}” has no steps.` });
+  for (const key of used) if (key && !resolvers.has(key)) for (const step of body.steps.filter((s) => s.role === key)) out.push({ step: step.key, message: `“${step.title}” belongs to a responsibility that no longer exists.` });
+  for (const phase of body.phases) if (!body.steps.some((s) => s.phase === phase.key)) out.push({ tab: 'steps', message: `Phase “${phase.title}” has no steps.` });
   return out;
 }
 
@@ -113,6 +137,9 @@ export interface Editor {
   saving: boolean;
   options: BuilderOptions | undefined;
   subject: string;
+  /** Names of fields, choices and people, with the records this workflow reads. */
+  words: Words;
+  aliases: Alias[];
   /** Adds or replaces one item. Sends only that item when it can. */
   savePart: (part: Part, item: PartItem, previousKey?: string) => Promise<boolean>;
   removePart: (part: Part, key: string) => Promise<boolean>;

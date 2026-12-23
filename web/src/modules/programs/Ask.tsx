@@ -11,5 +11,5 @@ export function Ask({ title, ok, done, onClose, run, children, initial, wide, da
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setProblem(null);
     try { await run(v); await client.invalidateQueries(); void message.success(done); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This could not be saved. Try again.'); setBusy(false); }
   };
-  return <Modal open title={title} width={wide ? 640 : 480} destroyOnHidden onCancel={close} okText={ok} okButtonProps={{ loading: busy, danger }} onOk={() => void save()}><Form form={form} layout="vertical" requiredMark={false} initialValues={initial} onValuesChange={() => setDirty(true)}>{children}</Form>{problem && <Alert type="error" showIcon title={problem} />}</Modal>;
+  return <Modal open title={title} width={wide ? 640 : 480} destroyOnHidden onCancel={close} okText={ok} okButtonProps={{ loading: busy, danger }} onOk={() => void save()}><Form form={form} layout="vertical" initialValues={initial} onValuesChange={() => setDirty(true)}>{children}</Form>{problem && <Alert type="error" showIcon title={problem} />}</Modal>;
 }

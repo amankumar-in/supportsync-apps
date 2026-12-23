@@ -10,9 +10,11 @@ import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
-import { asksCoverage, rulesFor } from './program-rules.js';
+import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
+
+const careManaged = (rules: ProgramRules) => rules.ecm || rules.type === 'ccm';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 const OPEN_STAGES = ['referral', 'outreach', 'enrolled', 'closing'];
@@ -81,7 +83,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   if (coverage && coverage.active === false) holds.push({ kind: 'Coverage', reason: `The latest eligibility check (${coverage.run_at}) says coverage is not active.`, link: `/eligibility?member=${memberId}` });
   // Only a case that an insurer pays for waits for a coverage answer.
   if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) holds.push({ kind: 'Coverage', reason: 'Plan not verified: coverage has not been checked.', link: `/eligibility?member=${memberId}` });
-  if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && await rulesFor(query, ctx.agency.id, episode.program_id).then((r) => r.ecm || r.type === 'ccm')) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
+  if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
   if (stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode!.program_id)).ecm) { const [rec] = await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and service_key = 'recuperative_care' and coalesce(stage, '') not in ('closed') limit 1`, [ctx.agency.id, memberId]); if (rec) holds.push({ kind: 'Duplicate care', reason: 'The member also has recuperative care. A person checks that the two do not cover the same work.', link: `/tasks?member=${memberId}` }); }
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   if ((charges[0]?.n ?? 0) > 0 && ctx.can('service_line.view')) holds.push({ kind: 'Billing', reason: `${charges[0]!.n} charge${charges[0]!.n === 1 ? ' is' : 's are'} on hold.`, link: `/billing/charges?show=held&member=${memberId}` });

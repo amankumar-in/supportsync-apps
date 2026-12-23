@@ -18,7 +18,7 @@ describe.skipIf(!url)('programs and health plans', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-programs-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Programs by plan', slug, timezone: 'America/Los_Angeles' }); const { ctxForUser } = await import('../../src/modules/reports/store.js');
     const user = async (role: string, name: string) => (await ctxForUser(agency.id, await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[role]!, name, email: `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!; ctx = await user('agency_admin', 'Avery Admin'); second = await user('supervisor', 'Sam Supervisor');
     const { runAction } = await import('../../src/platform/actions.js'); act = (name, input, as = ctx) => runAction(as, name, input); today = (await import('../../src/lib/agency-date.js')).agencyToday(ctx);
-    for (const type of ['ecm', 'cs', 'ccm', 'chw', 'capts', 'reentry']) id[type] = (await make('program', { name: `ZZTEST ${type}`, type }, false)).id;
+    for (const type of ['ecm', 'cs', 'ccm', 'chw', 'capts', 'reentry', 'prerelease']) id[type] = (await make('program', { name: `ZZTEST ${type}`, type }, false)).id;
     id.plan = (await make('payer', { name: 'ZZTEST Plan A', type: 'medi_cal_mcp' }, false)).id; id.other = (await make('payer', { name: 'ZZTEST Plan B', type: 'medi_cal_mcp' }, false)).id; id.county = (await make('payer', { name: 'ZZTEST County', type: 'county' }, false)).id;
     id.contract = (await make('payer_contract', { name: 'ZZTEST contract', payer_id: id.plan, effective_from: '2026-01-01', status: 'active' }, false)).id; id.paper = (await make('document', { name: 'ZZTEST county letter.pdf' }, false)).id;
   }, 180_000);
@@ -37,6 +37,9 @@ describe.skipIf(!url)('programs and health plans', () => {
       expect(await at(id.plan!, today)).toMatchObject({ value: '5', confirmed: true, from: 'plan', source: 'ZZTEST Contract, page 12', confirmed_by: ctx.user.id }); expect(await at(id.other!, today)).toMatchObject({ value: '3', from: 'start' });
       const later = addDays(today, 30); await act('set_program_rule', { program_id: id.ecm, payer_id: id.plan, rule_key: 'outreach_attempts', value: '6', confirmed: true, source_document: 'ZZTEST Amendment', effective_from: later });
       expect((await at(id.plan!, addDays(later, -1)))!.value).toBe('5'); expect((await at(id.plan!, later))!.value).toBe('6');
+      // The setup history has the old value beside the new one, with who set it (PROG-029).
+      const said = (await db.query(`select before, after, user_name from setup_change where agency_id = $1 and kind = 'program_rule' and item = $2 order by number desc limit 1`, [ctx.agency.id, `${id.ecm}:${id.plan}:outreach_attempts`]))[0] as any;
+      expect(said).toMatchObject({ before: { Confirmed: 'Yes', Source: 'ZZTEST Contract, 12' }, after: { Source: 'ZZTEST Amendment' }, user_name: ctx.user.name }); expect(said.before.Value).toMatch(/5/); expect(said.after.Value).toMatch(/6/);
     });
     it('the outreach minimum of a case follows its plan, and different methods count where the plan asks for them', async () => {
       const e = await caseIn('ecm'); const { onOutreach } = await import('../../src/modules/casework/engine.js'); const call = async (method: string) => onOutreach(ctx, await make('outreach_attempt', { member_id: e.member_id, episode_id: e.id, attempted_at: `${addDays(today, -2)}T18:00:00Z`, method, outcome: 'no_answer' }, false));
@@ -188,7 +191,29 @@ describe.skipIf(!url)('programs and health plans', () => {
   it('says on the case what the program and plan still leave open, and asks once at 21 and once for a missing workflow', async () => {
     const e = await caseIn('ecm', { stage: 'enrolled', enrolled_on: addDays(today, -100), backup_care_manager_id: null }); const { caseOverview } = await import('../../src/modules/casework/overview.js'); const o = await caseOverview(ctx, String(e.member_id)); expect(o.program).toMatchObject({ type: 'ecm', contacts: { least: 3, average: 0, low: true }, outreach: { attempts: 5, confirmed: true } }); expect(o.holds.map((h) => h.reason)).toEqual(expect.arrayContaining(['No backup care manager.', 'Plan not verified: coverage has not been checked.']));
     const born = addDays(today, 40); const young = await person({ date_of_birth: `${Number(born.slice(0, 4)) - 21}${born.slice(4)}` }); const y = await make('episode', { member_id: young.id, program_id: id.ecm, payer_id: id.plan, stage: 'enrolled', care_manager_id: ctx.user.id }, false); const { askAtAge21 } = await import('../../src/modules/programs/milestones.js'); await askAtAge21(ctx.agency.id); await askAtAge21(ctx.agency.id); expect(await tasks(`episode:${y.id}:age21`)).toHaveLength(1);
-    const m1 = await person(); const m2 = await person(); for (const m of [m1, m2]) await make('episode', { member_id: m.id, program_id: id.reentry, payer_id: id.plan, stage: 'referral' }); await expect.poll(async () => (await tasks(`program:${id.reentry}:%`)).length).toBe(1);
+    const m1 = await person(); const m2 = await person(); for (const m of [m1, m2]) await make('episode', { member_id: m.id, program_id: id.prerelease, payer_id: id.plan, stage: 'referral' }); await expect.poll(async () => (await tasks(`program:${id.prerelease}:%`)).length).toBe(1);
+  });
+
+  it('treats a case after release from custody as ECM: its rules, dates, closing codes and transfers, and never beside another ECM case; care before release is not ECM', async () => {
+    const { isEcmType, isEcmSql, rulesOf } = await import('../../src/modules/casework/program-rules.js'); const { reasonsOf } = await import('../../src/modules/casework/closing-reasons.js');
+    expect(['ecm', 'reentry', 'prerelease', 'ccm', 'cs', '', null, undefined].map(isEcmType)).toEqual([true, true, false, false, false, false, false, false]);
+    const { type: _a, ...ecm } = rulesOf('ecm'); const { type: _b, ...after } = rulesOf('reentry'); expect(after).toEqual(ecm); expect(rulesOf('prerelease')).toMatchObject({ ecm: false, firstService: false }); expect(reasonsOf('reentry')).toEqual(reasonsOf('ecm'));
+    expect((await db.query<{ type: string }>(`select p.type from o_program p where p.agency_id = $1 and ${isEcmSql('p')} order by 1`, [ctx.agency.id])).map((r) => r.type)).toEqual(['ecm', 'reentry']); expect(await db.query(`select 1 from (select null::text as type) p where not ${isEcmSql('p')}`)).toHaveLength(1);
+    const e = await caseIn('reentry', { stage: 'enrolled', enrolled_on: addDays(today, -100), backup_care_manager_id: null });
+    // Only one open ECM case for a member, whichever of the two programs it is in, and none beside Complex Care Management.
+    await expect(make('episode', { member_id: e.member_id, program_id: id.ecm, payer_id: id.plan, stage: 'referral' })).rejects.toThrow(/already has an open Enhanced Care Management episode .*Care after release goes on in that episode/);
+    await expect(make('episode', { member_id: e.member_id, program_id: id.ccm, payer_id: id.plan, stage: 'referral' })).rejects.toThrow(/can’t have both/);
+    const { caseOverview } = await import('../../src/modules/casework/overview.js'); expect((await caseOverview(ctx, String(e.member_id))).holds.map((h) => h.reason)).toContain('No backup care manager.');
+    const { enrollmentNeeds } = await import('../../src/modules/casework/gates.js'); const fresh = await caseIn('reentry', { stage: 'referral' }); expect((await enrollmentNeeds(db.query as any, ctx.agency.id, fresh, today)).map((g) => g.key)).toEqual(expect.arrayContaining(['agreement', 'consent', 'service']));
+    const rules = await act('show_program_rules', { program_id: id.reentry, payer_id: id.plan }); expect(rules.rules.map((r: any) => r.key)).toEqual(expect.arrayContaining(['outreach_attempts', 'monthly_contacts', 'reentry_billing'])); expect(rules.rules.find((r: any) => r.key === 'outreach_attempts')).toMatchObject({ value: '3' });
+    const shown = await act('show_case_program', { episode_id: e.id }); expect(shown.program.can_transfer).toBe(true); expect(shown.transfer_to.map((t: any) => t.id)).toEqual([id.ccm]);
+    await expect(act('request_program_transfer', { episode_id: e.id, to_program_id: id.ecm, reason: 'ZZTEST', owner_user_id: ctx.user.id })).rejects.toThrow(/between Enhanced Care Management and Complex Care Management/);
+    // A new agency's first program for care after release gets the ECM workflow, as its first ECM program does. Care before release gets none.
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const { ctxForUser } = await import('../../src/modules/reports/store.js'); const slug = `zztest-release-${Date.now()}`; const fresh2 = await createAgency({ name: 'ZZTEST Release', slug, timezone: 'America/Los_Angeles' });
+    const admin = (await ctxForUser(fresh2.id, await addUserToAgency({ agencyId: fresh2.id, roleId: fresh2.roles.agency_admin!, name: 'Rae Admin', email: `rae@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!;
+    const made = await engine.createRecord(admin, 'program', { name: 'ZZTEST after release', type: 'reentry' }); const before = await engine.createRecord(admin, 'program', { name: 'ZZTEST before release', type: 'prerelease' });
+    const flow = (program: string) => db.query<{ template_key: string; name: string }>(`select template_key, name from wf_definition where agency_id = $1 and program_id = $2`, [fresh2.id, program]);
+    await expect.poll(() => flow(made.id), { timeout: 20_000 }).toEqual([{ template_key: 'cencal_ecm', name: 'CenCal Health ECM after release' }]); expect(await flow(before.id)).toEqual([]);
   });
 
   it('asks a person once about ECM beside recuperative care, and about health worker charges when an ECM start is entered late or moved back', async () => {

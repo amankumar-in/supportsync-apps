@@ -1,66 +1,52 @@
-// The editor for one workflow: flow canvas, phases board, steps, deadlines, people, starting points, problems,
-// compare, publish, apply to running cases, calendar. Edits go to the draft; running cases never change until
-// a published version is applied to them.
-import { CheckCircleOutlined, CloudUploadOutlined, DownOutlined, EditOutlined, ExportOutlined, ImportOutlined, PlusOutlined, SettingOutlined, SyncOutlined, WarningOutlined } from '@ant-design/icons';
+// The editor of one workflow: its steps (chart, phases, list), deadlines, people and starting points, then the review that puts a draft in use, the cases that
+// follow it and its versions. Changes go to the draft; a running case changes only when somebody moves it to a newer version.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Checkbox, Col, Dropdown, Form, Grid, Input, Modal, Result, Row, Select, Skeleton, Space, Tabs, Tag, Tooltip, Typography, Upload } from 'antd';
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { App, Button, Checkbox, Form, Input, Skeleton, Tabs, Upload } from 'antd';
+import { useEffect, useMemo, useState } from 'react';
+import { useParams, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
-import { formatDateTime } from '../../../lib/format';
-import { useMeta } from '../../../lib/meta';
+import { count, formatDate } from '../../../lib/format';
 import { LookupInput } from '../../../platform/FieldInput';
+import { Count, Head, MoreActions, Nothing, Notice, Page, Status } from '../../../ui/Page';
+import { Ask } from '../../programs/Ask';
 import { useBuilderOptions } from '../shared/options';
-import type { StepDef, WorkflowBody } from '../types';
-import { CalendarSettingsPanel } from './CalendarSettings';
-import { downloadJson, EditorContext, errorText, softChecks, useDefinitions, useRefreshWorkflows, type Detail, type Editor, type Part, type PartItem } from './model';
-import { ClocksEditor, PeopleEditor, ProblemsList, StartEditor, StepsTable } from './Parts';
-import { PhasesBoard } from './PhasesBoard';
-import { ApplyModal, CompareView, InstancesList, PublishModal } from './Publish';
+import { useWords, type Alias } from '../shared/words';
+import type { Responsibility, StepDef, WorkflowBody } from '../types';
+import { Cases, MoveCases } from './Cases';
+import { Deadlines } from './Deadlines';
+import { exportWorkflow, readWorkflowFile } from './files';
+import { aliasesOf, EditorContext, errorText, softChecks, useDefinitions, useRefreshWorkflows, type Detail, type Editor, type Part, type PartItem } from './model';
+import { People } from './People';
+import { Review, ReviewDialogs, useReview } from './Review';
+import { Start } from './Start';
 import { StepPanel } from './StepPanel';
-import { readWorkflowFile } from './WorkflowsSetup';
-import { Back } from '../../../ui/Page';
+import { Steps } from './Steps';
+import { Versions, viewOf } from './Versions';
 
-const FlowCanvas = lazy(() => import('./FlowCanvas').then((m) => ({ default: m.FlowCanvas })));
+const NO_ALIASES: Alias[] = [];
+const NO_PEOPLE: Responsibility[] = [];
+// Links from before the tabs were joined.
+const OLD_TABS: Record<string, string> = { flow: 'steps', phases: 'steps', clocks: 'deadlines', problems: 'review', compare: 'versions', calendar: 'steps' };
 
-function SettingsModal({ detail, open, onClose }: { detail: Detail; open: boolean; onClose: (changed: boolean) => void }) {
-  const { message } = App.useApp();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  const d = detail.definition;
-  const save = async () => {
-    const values = await form.validateFields();
-    setBusy(true);
-    try {
-      await api(`/api/workflow/definitions/${d.id}`, { method: 'PATCH', json: { name: values.name, description: values.description || null, programId: values.programId || null, payerId: values.payerId || null, autoStart: Boolean(values.autoStart) } });
-      message.success('Saved');
-      onClose(true);
-    } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
-  };
+function Settings({ detail, onClose }: { detail: Detail; onClose: () => void }) {
+  const d = detail.definition; const type = useWords().typeName(d.subject_object).toLowerCase();
   return (
-    <Modal open={open} title="Workflow settings" okText="Save" onOk={() => void save()} confirmLoading={busy} onCancel={() => onClose(false)} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ name: d.name, description: d.description ?? '', programId: d.program_id ?? undefined, payerId: d.payer_id ?? undefined, autoStart: d.auto_start }}>
-        <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }, { min: 2, max: 120 }]}><Input /></Form.Item>
-        <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
-        <Row gutter={12}>
-          <Col xs={24} sm={12}><Form.Item name="programId" label="Program"><LookupInput object="program" initialLabel={d.program_name ?? undefined} placeholder="Program" /></Form.Item></Col>
-          <Col xs={24} sm={12}><Form.Item name="payerId" label="Health plan"><LookupInput object="payer" initialLabel={d.payer_name ?? undefined} placeholder="Health plan" /></Form.Item></Col>
-        </Row>
-        <Form.Item name="autoStart" valuePropName="checked" className="ss-tight"><Checkbox>Auto-start on new records</Checkbox></Form.Item>
-      </Form>
-    </Modal>
+    <Ask title="Workflow settings" ok="Save settings" done="Settings saved" onClose={onClose} initial={{ name: d.name, description: d.description ?? '', programId: d.program_id ?? undefined, payerId: d.payer_id ?? undefined, autoStart: d.auto_start }}
+      run={(v) => api(`/api/workflow/definitions/${d.id}`, { method: 'PATCH', json: { name: v.name, description: v.description || null, programId: v.programId || null, payerId: v.payerId || null, autoStart: Boolean(v.autoStart) } })}>
+      <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }, { min: 2, message: 'Name needs at least 2 letters.' }]}><Input maxLength={120} /></Form.Item>
+      <Form.Item name="description" label="Description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+      <Form.Item name="programId" label="Program"><LookupInput object="program" initialLabel={d.program_name ?? undefined} placeholder="All programs" /></Form.Item>
+      <Form.Item name="payerId" label="Health plan"><LookupInput object="payer" initialLabel={d.payer_name ?? undefined} placeholder="All health plans" /></Form.Item>
+      <Form.Item name="autoStart" valuePropName="checked"><Checkbox>Start by itself for each new {type}</Checkbox></Form.Item>
+    </Ask>
   );
 }
 
 export function DefinitionEditor() {
   const { id = '' } = useParams();
- 
   const client = useQueryClient();
   const refreshAll = useRefreshWorkflows();
-  const { meta } = useMeta();
   const { message, modal } = App.useApp();
-  const screens = Grid.useBreakpoint();
-  const small = !screens.md;
   const [params, setParams] = useSearchParams();
   const queryKey = useMemo(() => ['workflow', 'definition', id], [id]);
   const { data: detail, isLoading, error, refetch } = useQuery({ queryKey, queryFn: () => api<Detail>(`/api/workflow/definitions/${id}`) });
@@ -74,12 +60,11 @@ export function DefinitionEditor() {
   const [problems, setProblems] = useState<string[]>([]);
   const [saving, setSaving] = useState(0);
   const [panel, setPanel] = useState<{ key: string | null; preset?: Partial<StepDef> } | null>(null);
-  const [publishOpen, setPublishOpen] = useState(false);
-  const [applyOpen, setApplyOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const tab = params.get('tab') ?? (small ? 'steps' : 'flow');
-  const setTab = (key: string) => { const next = new URLSearchParams(params); next.set('tab', key); setParams(next, { replace: true }); };
+  const asked = params.get('tab') ?? 'steps'; const tab = OLD_TABS[asked] ?? asked;
+  const setTab = (key: string) => setParams((p) => { const next = new URLSearchParams(p); next.set('tab', key); for (const k of ['view', 'phase', 'state', 'step']) next.delete(k); return next; }, { replace: true });
 
   const mode: number | 'draft' | 'published' | null = viewing ?? (detail ? (detail.draft ? 'draft' : detail.published ? 'published' : null) : null);
   const older = useQuery({
@@ -100,7 +85,7 @@ export function DefinitionEditor() {
   const readOnly = mode !== 'draft';
   const apply = (next: WorkflowBody) => setBody(next);
   const failed = async (e: unknown) => {
-    message.error(e instanceof ApiError && e.fields.length ? `${e.message}` : errorText(e, 'Could not save changes.'));
+    message.error(e instanceof ApiError && e.fields.length ? e.message : errorText(e, 'Could not save changes.'));
     await client.invalidateQueries({ queryKey });
   };
 
@@ -156,135 +141,88 @@ export function DefinitionEditor() {
     } catch (e) { apply(current); await failed(e); return false; } finally { setSaving((n) => n - 1); }
   };
 
-  const editor: Editor | null = detail && body ? {
-    definition: { ...detail.definition, running: listRow?.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? 0 }, body, readOnly, saving: saving > 0, options: options.data, subject: detail.definition.subject_object,
-    savePart, removePart, saveBody, openStep: (key) => setPanel({ key }), newStep: (preset) => setPanel({ key: null, preset }),
-  } : null;
+  // The draft is looked at together with the review only there; everywhere else the check would be asked for after each change.
+  const review = useReview(detail, tab === 'review' && mode === 'draft', (p) => { setViewing(null); if (p.runningOnOlder) setMoving(true); });
+  const context = body?.context; const aliases = useMemo(() => (context ? aliasesOf({ context } as WorkflowBody) : NO_ALIASES), [context]);
+  const words = useWords(aliases, body?.responsibilities ?? NO_PEOPLE);
   const soft = useMemo(() => (body ? softChecks(body) : []), [body]);
+  const back = { to: '/setup/workflows', label: 'Workflows' };
 
-  if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
+  if (isLoading) return <Page><Head title="Workflow" back={back} /><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   if (error || !detail) {
-    const status = error instanceof ApiError ? error.status : 500;
-    return <Result status={status === 404 ? '404' : 'warning'} title={status === 404 ? 'Workflow not found' : 'Could not load workflow'} subTitle={status === 404 ? undefined : errorText(error)} extra={<Space><Button onClick={() => void refetch()}>Retry</Button><Link to="/setup/workflows"><Button type="primary">Back to workflows</Button></Link></Space>} />;
+    const gone = error instanceof ApiError && error.status === 404;
+    return <Page><Head title="Workflow" back={back} /><Nothing title={gone ? 'This workflow does not exist' : 'The workflow could not be loaded'} action={gone ? undefined : <Button onClick={() => void refetch()}>Try again</Button>}>{gone ? undefined : errorText(error)}</Nothing></Page>;
   }
-  const d = { ...detail.definition, running: listRow?.running ?? detail.definition.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? detail.definition.running_on_older_version ?? 0, program_name: detail.definition.program_name ?? listRow?.program_name ?? null, payer_name: detail.definition.payer_name ?? listRow?.payer_name ?? null };
-  const objectLabel = meta.objects.find((o) => o.key === d.subject_object)?.label ?? d.subject_object;
+  const d = { ...listRow, ...detail.definition, running: listRow?.running ?? 0, running_on_older_version: listRow?.running_on_older_version ?? 0, program_name: detail.definition.program_name ?? listRow?.program_name ?? null, payer_name: detail.definition.payer_name ?? listRow?.payer_name ?? null };
+  const editor: Editor | null = body ? { definition: d, body, readOnly, saving: saving > 0, options: options.data, subject: d.subject_object, words, aliases, savePart, removePart, saveBody, openStep: (key) => setPanel({ key }), newStep: (preset) => setPanel({ key: null, preset }) } : null;
 
   const openDraft = async () => {
     setBusy(true);
-    try {
-      await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
-      await client.invalidateQueries({ queryKey });
-      setViewing('draft');
-      message.success(detail.published ? `Draft created from version ${detail.published.version}. Active cases are not affected until you publish and apply it.` : 'Draft created');
-    } catch (e) { message.error(errorText(e, 'Could not create draft.')); } finally { setBusy(false); }
+    try { await api(`/api/workflow/definitions/${id}/draft`, { json: {} }); await refreshAll(); setViewing('draft'); message.success('Draft created'); }
+    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const discardDraft = () => modal.confirm({
-    title: 'Discard draft?', okText: 'Discard', okButtonProps: { danger: true },
-    content: detail.published ? `All changes since version ${detail.published.version} are lost. The published version is unchanged.` : 'This workflow was never published, so discarding the draft leaves it with no steps.',
-    onOk: async () => {
-      try { await api(`/api/workflow/definitions/${id}/draft`, { method: 'DELETE' }); setViewing(null); await refreshAll(); message.success('Draft discarded'); }
-      catch (e) { message.error(errorText(e, 'Could not discard draft.')); }
-    },
+  const discard = () => modal.confirm({
+    title: 'Discard this draft?', okText: 'Discard draft', okButtonProps: { danger: true }, content: detail.published ? `Everything changed since version ${detail.published.version} is lost. That version stays in use.` : 'The workflow was never published, so all its steps are lost.',
+    onOk: async () => { try { await api(`/api/workflow/definitions/${id}/draft`, { method: 'DELETE' }); setViewing(null); await refreshAll(); message.success('Draft discarded'); } catch (e) { message.error(errorText(e)); } },
   });
-  const exportJson = () => {
-    if (!body) return;
-    const version = mode === 'draft' ? detail.draft?.version : mode === 'published' ? detail.published?.version : mode;
-    downloadJson(`${d.key}-v${version ?? ''}${mode === 'draft' ? '-draft' : ''}.json`, { format: 'supportsync.workflow', exportedAt: new Date().toISOString(), name: d.name, description: d.description, subjectObject: d.subject_object, version, body });
-  };
+  const number = mode === 'draft' ? detail.draft?.version : mode === 'published' ? detail.published?.version : mode ?? undefined;
   const importInto = async (file: File) => {
     try {
       const parsed = await readWorkflowFile(file);
       modal.confirm({
-        title: 'Replace draft?', okText: 'Replace draft',
-        content: `The file has ${parsed.body.steps.length} ${parsed.body.steps.length === 1 ? 'step' : 'steps'} in ${parsed.body.phases.length} ${parsed.body.phases.length === 1 ? 'phase' : 'phases'}. The current draft is replaced. The published version and active cases are unchanged.`,
+        title: 'Replace the draft?', okText: 'Replace draft', content: `The file has ${count(parsed.body.steps.length, 'step')} in ${count(parsed.body.phases.length, 'phase')}. What is in the draft now is lost.`,
         onOk: async () => {
-          if (!detail.draft) await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
-          setSaving((n) => n + 1);
           try {
-            const result = await api<{ problems: string[] }>(`/api/workflow/definitions/${id}/draft`, { method: 'PUT', json: { body: parsed.body, notes: 'Imported from a file.' } });
-            await client.invalidateQueries({ queryKey });
-            setViewing('draft');
-            message.success(result.problems.length ? `Imported. ${result.problems.length} ${result.problems.length === 1 ? 'issue' : 'issues'} to fix before publishing.` : 'Imported into draft');
-          } catch (e) { message.error(errorText(e, 'Could not import file.')); } finally { setSaving((n) => n - 1); }
+            if (!detail.draft) await api(`/api/workflow/definitions/${id}/draft`, { json: {} });
+            await api(`/api/workflow/definitions/${id}/draft`, { method: 'PUT', json: { body: parsed.body, notes: 'Imported from a file.' } }); await refreshAll(); setViewing('draft'); message.success('Imported into the draft');
+          } catch (e) { message.error(errorText(e)); }
         },
       });
     } catch (e) { message.error(errorText(e)); }
     return false;
   };
-
-  const versionOptions = [
-    ...(detail.draft ? [{ value: 'draft' as const, label: `Draft v${detail.draft.version} (editing)` }] : []),
-    ...detail.versions.filter((v) => v.status !== 'draft').sort((a, b) => b.version - a.version).map((v) => ({ value: v.status === 'published' ? ('published' as const) : v.version, label: `${v.status === 'published' ? 'Published' : 'Older'} v${v.version}` })),
-  ];
-  const problemCount = problems.length;
+  const versions = [...detail.versions].sort((a, b) => b.version - a.version); const waiting = tab === 'review' && review.waiting;
+  const about = [`${words.typeName(d.subject_object)} workflow`, d.program_name, d.payer_name, detail.published && `Version ${detail.published.version} in use since ${formatDate(detail.published.publishedAt)}`, count(d.running, 'active case')].filter(Boolean).join(' · ');
+  const main = !detail.draft ? { label: 'Create draft', run: () => void openDraft() } : readOnly ? { label: 'Open draft', run: () => setViewing('draft') } : tab === 'review' ? review.main : { label: 'Review draft', run: () => setTab('review') };
+  const second = tab === 'review' ? review.other : null; const n = (value: number) => (value ? <Count n={value} /> : null);
 
   return (
-    <div className="ss-page wfb-editor">
-      <header className="ss-record-head">
-        <div className="ss-record-title">
-          <Back to="/setup/workflows" label="Workflows" />
-          <div>
-            <Typography.Title level={3} className="ss-page-title">{d.name}</Typography.Title>
-            <Typography.Text type="secondary" className="ss-record-kind">{objectLabel} workflow{d.program_name ? ` · ${d.program_name}` : ''}{d.payer_name ? ` · ${d.payer_name}` : ''}</Typography.Text>
-            <div className="wfb-chips wfb-head-chips">
-              {detail.published ? <Tooltip title={`Published ${formatDateTime(detail.published.publishedAt)}`}><Tag color="green" variant="filled" icon={<CheckCircleOutlined />}>Published v{detail.published.version}</Tag></Tooltip> : <Tag>Unpublished</Tag>}
-              {detail.draft && <Tooltip title={`Last modified ${formatDateTime(detail.draft.updatedAt)}`}><Tag color="gold" variant="filled" icon={<EditOutlined />}>Draft v{detail.draft.version}</Tag></Tooltip>}
-              {d.status === 'archived' && <Tag>Archived</Tag>}
-              <Tag>{d.running} active</Tag>
-              {d.running_on_older_version > 0 && <Tag color="orange" variant="filled">{d.running_on_older_version} on an older version</Tag>}
-              {!readOnly && <Typography.Text type="secondary" className="wfb-save-state" aria-live="polite">{saving > 0 ? <><SyncOutlined spin /> Saving…</> : 'Saved'}</Typography.Text>}
-            </div>
-          </div>
-        </div>
-        <div className="ss-record-actions">
-          {versionOptions.length > 1 && <Select className="wfb-version-pick" aria-label="Version" value={mode ?? undefined} options={versionOptions} onChange={(value) => setViewing(value)} />}
-          {!detail.draft && <Button type="primary" icon={<EditOutlined />} loading={busy} onClick={() => void openDraft()}>Create draft</Button>}
-          {detail.draft && mode === 'draft' && <Button type="primary" icon={<CloudUploadOutlined />} onClick={() => setPublishOpen(true)}>Publish</Button>}
-          {d.running_on_older_version > 0 && detail.published && <Button icon={<SyncOutlined />} onClick={() => setApplyOpen(true)}>Apply to active cases</Button>}
-          <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'settings', icon: <SettingOutlined />, label: 'Workflow settings', onClick: () => setSettingsOpen(true) },
-            { key: 'export', icon: <ExportOutlined />, label: 'Export version', onClick: exportJson },
-            { key: 'import', icon: <ImportOutlined />, label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => importInto(file)}><span>Import into draft</span></Upload> },
-            ...(detail.published ? [{ key: 'apply', icon: <SyncOutlined />, label: 'Apply published version', onClick: () => setApplyOpen(true) }] : []),
-            ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', danger: true, label: 'Discard draft', onClick: discardDraft }] : []),
-          ] }}>
-            <Button aria-label="More actions">More <DownOutlined /></Button>
-          </Dropdown>
-        </div>
-      </header>
-
-      {readOnly && detail.draft && <Alert type="info" showIcon className="ss-gap-bottom" title={`Viewing ${mode === 'published' ? 'published version' : `version ${mode}`} (read-only)`} action={<Button size="small" onClick={() => setViewing('draft')}>Open draft</Button>} />}
-      {readOnly && !detail.draft && detail.published && <Alert type="info" showIcon className="ss-gap-bottom" title={`Published version (v${detail.published.version}). Create a draft to edit.`} action={<Button size="small" type="primary" loading={busy} onClick={() => void openDraft()}>Create draft</Button>} />}
-      {!readOnly && problemCount > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" icon={<WarningOutlined />} title={`${problemCount} ${problemCount === 1 ? 'issue' : 'issues'} to fix before publishing`} action={<Button size="small" onClick={() => setTab('problems')}>Show</Button>} />}
-
-      {!editor || !body ? (typeof mode === 'number' && older.error ? <Result status="warning" title="Could not load version" subTitle={errorText(older.error)} /> : mode === null ? (
-        <Result title="No steps" extra={<Button type="primary" loading={busy} onClick={() => void openDraft()}>Create draft</Button>} />
-      ) : <Skeleton active paragraph={{ rows: 8 }} />) : (
+    <Page className="wfb-editor">
+      <Head title={d.name} back={back} about={about} status={d.status === 'archived' ? <Status tone="none">Archived</Status> : mode === 'draft' ? <Status tone="info">Draft of version {number}</Status> : mode === 'published' ? <Status tone="good">In use</Status> : number ? <Status tone="none">Version {number}, not in use</Status> : undefined}
+        actions={<>
+          <MoreActions items={[
+            { key: 'settings', label: 'Workflow settings', onClick: () => setSettingsOpen(true) },
+            ...(versions.length > 1 ? [{ key: 'version', label: 'Show version', children: versions.map((v) => ({ key: `v${v.version}`, label: `Version ${v.version}${v.status === 'draft' ? ' (draft)' : v.status === 'published' ? ' (in use)' : ''}`, disabled: v.version === number, onClick: () => setViewing(viewOf(v)) })) }] : []),
+            ...(body ? [{ key: 'export', label: 'Export', onClick: () => exportWorkflow(d, number ?? 1, body, mode === 'draft') }] : []),
+            { key: 'import', label: <Upload accept=".json,application/json" showUploadList={false} beforeUpload={importInto}><span>Import into draft</span></Upload> },
+            ...(detail.published && d.running_on_older_version > 0 ? [{ key: 'move', label: `Move cases to version ${detail.published.version}`, onClick: () => setMoving(true) }] : []),
+            ...(detail.draft ? [{ type: 'divider' as const }, { key: 'discard', label: 'Discard draft', danger: true, onClick: discard }] : []),
+          ]} />
+          {second && <Button loading={review.busy} onClick={second.run}>{second.label}</Button>}
+          {main && <Button type="primary" loading={busy || review.busy} onClick={main.run}>{main.label}</Button>}
+        </>} />
+      <Notice of={[
+        saving > 0 ? null : waiting && review.query.data?.approval && !review.query.data.approval.forMe && { tone: 'info', title: `Waiting for ${review.query.data.approval.approver.name} to approve`, why: 'Changing the draft withdraws the request.' },
+        !readOnly && tab !== 'review' && problems.length > 0 && { tone: 'warn', title: `${count(problems.length, 'thing')} to fix before this draft can be used`, action: <Button onClick={() => setTab('review')}>Show</Button> },
+        detail.published && d.running_on_older_version > 0 && { tone: 'info', title: `${count(d.running_on_older_version, 'active case')} ${d.running_on_older_version === 1 ? 'follows' : 'follow'} an earlier version`, action: <Button onClick={() => setMoving(true)}>Move cases</Button> },
+      ]} />
+      {!editor || !body ? (typeof mode === 'number' && older.error ? <Nothing title="This version could not be loaded" action={<Button onClick={() => void older.refetch()}>Try again</Button>}>{errorText(older.error)}</Nothing> : mode === null ? <Nothing title="No steps" /> : <Skeleton active paragraph={{ rows: 8 }} />) : (
         <EditorContext.Provider value={editor}>
-          <Tabs
-            className="wfb-tabs" activeKey={tab} onChange={setTab} destroyOnHidden
-            tabBarExtraContent={!readOnly && !small ? <Button icon={<PlusOutlined />} onClick={() => editor.newStep()}>Add step</Button> : undefined}
-            items={[
-              { key: 'flow', label: 'Flow', children: <Suspense fallback={<Skeleton active />}><FlowCanvas /></Suspense> },
-              { key: 'phases', label: 'Phases', children: <PhasesBoard /> },
-              { key: 'steps', label: `Steps (${body.steps.length})`, children: <StepsTable /> },
-              { key: 'clocks', label: `Deadlines (${body.clocks.length})`, children: <ClocksEditor /> },
-              { key: 'people', label: 'Responsibilities', children: <PeopleEditor /> },
-              { key: 'start', label: 'Start rules', children: <StartEditor /> },
-              { key: 'problems', label: <span>Issues <Badge count={problemCount} size="small" /> {soft.length > 0 && <Badge count={soft.length} size="small" color="var(--ant-color-warning)" />}</span>, children: <ProblemsList problems={problems} soft={soft} onTab={setTab} /> },
-              { key: 'compare', label: 'Versions', children: <CompareView detail={detail} onView={(version) => setViewing(version)} /> },
-              { key: 'cases', label: `Active cases (${d.running})`, children: <InstancesList definitionId={id} latest={detail.published?.version ?? null} onApply={() => setApplyOpen(true)} /> },
-              { key: 'calendar', label: 'Calendar', children: <CalendarSettingsPanel /> },
-            ]}
-          />
-          <StepPanel state={panel} onClose={() => { setPanel(null); if (params.get('step')) { const next = new URLSearchParams(params); next.delete('step'); setParams(next, { replace: true }); } }} />
+          <Tabs className="ss-view-tabs" activeKey={tab} onChange={setTab} destroyOnHidden items={[
+            { key: 'steps', label: <>Steps{n(body.steps.length)}</>, children: <Steps /> },
+            { key: 'deadlines', label: <>Deadlines{n(body.clocks.length)}</>, children: <Deadlines /> },
+            { key: 'people', label: 'People', children: <People /> },
+            { key: 'start', label: 'Start', children: <Start /> },
+            { key: 'review', label: <>Review{n(readOnly ? 0 : problems.length)}</>, children: mode === 'draft' ? <Review review={review} problems={problems} soft={soft} onTab={setTab} /> : <Nothing title="No draft is open">Changes are made in a draft, which is reviewed here before it is used.</Nothing> },
+            { key: 'cases', label: <>Cases{n(d.running)}</>, children: <Cases definitionId={id} latest={detail.published?.version ?? null} /> },
+            { key: 'versions', label: 'Versions', children: <Versions detail={detail} onView={(v) => { setViewing(v); setTab('steps'); }} /> },
+          ]} />
+          <StepPanel state={panel} onClose={() => { setPanel(null); if (params.get('step')) setParams((p) => { const next = new URLSearchParams(p); next.delete('step'); return next; }, { replace: true }); }} />
+          <ReviewDialogs review={review} running={d.running} />
         </EditorContext.Provider>
       )}
-
-      <PublishModal open={publishOpen} detail={detail} problems={problems} softCount={soft.length} onClose={async (published) => { setPublishOpen(false); if (published) { setViewing(null); await refreshAll(); if (published.runningOnOlder > 0) setApplyOpen(true); } }} onShowProblems={() => { setPublishOpen(false); setTab('problems'); }} />
-      <ApplyModal open={applyOpen} definitionId={id} version={detail.published?.version ?? null} onClose={async (changed) => { setApplyOpen(false); if (changed) await refreshAll(); }} />
-      <SettingsModal key={`${d.updated_at}`} detail={{ ...detail, definition: d }} open={settingsOpen} onClose={async (changed) => { setSettingsOpen(false); if (changed) await refreshAll(); }} />
-    </div>
+      {moving && <MoveCases definitionId={id} onClose={(changed) => { setMoving(false); if (changed) void refreshAll(); }} />}
+      {settingsOpen && <Settings detail={{ ...detail, definition: d }} onClose={() => setSettingsOpen(false)} />}
+    </Page>
   );
 }

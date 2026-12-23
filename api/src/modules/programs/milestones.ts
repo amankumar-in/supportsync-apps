@@ -4,6 +4,7 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
+import { isEcmSql } from '../casework/program-rules.js';
 import { createTask } from '../clinical/common.js';
 import { systemCtx } from '../workflow/store.js';
 import { POST_HOSPITAL_ENDS } from './deliveries.js';
@@ -12,7 +13,7 @@ import { ruleFor, ruleNumber } from './rules.js';
 export async function askAtAge21(agencyId?: string): Promise<number> {
   const rows = await query<{ id: string; agency_id: string; member_id: string; program_id: string; payer_id: string | null; lead: string | null; turns: string; form: string | null }>(
     `select e.id, e.agency_id, e.member_id, e.program_id, e.payer_id, e.care_manager_id as lead, to_char(m.date_of_birth + interval '21 years', 'YYYY-MM-DD') as turns, (select f.form_title from o_plan_form f where f.episode_id = e.id and f.deleted_at is null and f.status = 'draft' limit 1) as form
-       from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id where e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type in ('ecm', 'ccm', 'bh') and m.deleted_at is null
+       from o_episode e join o_member m on m.id = e.member_id join o_program p on p.id = e.program_id where e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and (${isEcmSql('p')} or p.type in ('ccm', 'bh')) and m.deleted_at is null
         and m.date_of_birth + interval '21 years' between agency_day(e.agency_id, $1::timestamptz) and agency_day(e.agency_id, $1::timestamptz) + 365 ${agencyId ? 'and e.agency_id = $2' : ''}
         and not exists (select 1 from o_task t where t.agency_id = e.agency_id and t.source_key = 'episode:' || e.id::text || ':age21')`, agencyId ? [now(), agencyId] : [now()]);
   let n = 0;

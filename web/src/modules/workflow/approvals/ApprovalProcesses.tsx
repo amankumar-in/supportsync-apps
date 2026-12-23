@@ -9,8 +9,9 @@ import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { ObjectDef } from '../../../lib/types';
 import { PicklistInput, UserInput } from '../../../platform/FieldInput';
-import { ActionsEditor, describeAction } from '../shared/ActionsEditor';
-import { ConditionEditor, describeConditions } from '../shared/ConditionEditor';
+import { ActionsEditor } from '../shared/ActionsEditor';
+import { ConditionEditor } from '../shared/ConditionEditor';
+import { useWords } from '../shared/words';
 import { useBuilderOptions } from '../shared/options';
 import type { Action, ApprovalProcess, Approver, ConditionGroup, ProcessBody } from '../types';
 import { SIGNATURE_NOTE } from './common';
@@ -160,6 +161,7 @@ function ProcessEditor({ draft, onChange, onClose, onSaved }: { draft: Draft; on
 
 export function ApprovalProcesses() {
   const { can, object: getObject, personName, meta } = useMeta();
+  const words = useWords();
   const { message } = App.useApp();
   const client = useQueryClient();
   const allowed = can('setup.customize');
@@ -191,9 +193,9 @@ export function ApprovalProcesses() {
     return (
       <div className="wf-process-summary">
         <div>{(body?.steps ?? []).map((s, i) => <span key={i} className="wf-process-step"><Tag>{i + 1}</Tag>{s.label}: {approverText(s.approver, def, roleName, personName)}</span>)}</div>
-        {body?.entry?.conditions.length ? <Typography.Text type="secondary">Entry criteria: {describeConditions(p.object, body.entry) || `${body.entry.conditions.length} ${body.entry.conditions.length === 1 ? 'condition' : 'conditions'}`}</Typography.Text> : null}
+        {body?.entry?.conditions.length ? <Typography.Text type="secondary">Entry criteria: {words.conditions(p.object, body.entry)}</Typography.Text> : null}
         {body?.lockFields?.length ? <Typography.Text type="secondary">Locks: {body.lockFields.includes('*') ? 'entire record' : body.lockFields.map((k) => def?.fields.find((f) => f.key === k)?.label ?? k).join(', ')}</Typography.Text> : null}
-        {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].length ? <Typography.Text type="secondary">Actions: {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].map((a) => describeAction(a) || a.type.replace(/_/g, ' ')).join('; ')}</Typography.Text> : null}
+        {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].length ? <Typography.Text type="secondary">Actions: {[...(body?.onSubmit ?? []), ...(body?.onApprove ?? []), ...(body?.onReject ?? [])].map((a) => words.action(p.object, a)).join('; ')}</Typography.Text> : null}
       </div>
     );
   };

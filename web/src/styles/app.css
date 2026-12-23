@@ -654,7 +654,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
 /* A lone menu stands level with the name. */
 .ss-stack tbody > tr > td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child)) { position: absolute; inset: var(--ss-8) 0 auto auto; }
-.ss-stack tbody > tr:has(> td[data-place='act']:is(.ss-cell-actions:not(:has(.ant-btn:not(.ant-btn-icon-only))), :has(> .ant-btn-icon-only:only-child))) > td[data-place='first'] { padding-inline-end: 40px !important; }
+.ss-stack tbody > tr:is(:has(> td[data-place='act'] > .ant-btn-icon-only:only-child), :has(> .ss-cell-actions .ant-btn-icon-only):not(:has(> .ss-cell-actions .ant-btn:not(.ant-btn-icon-only)))) > td[data-place='first'] { padding-inline-end: 40px !important; }
 .ss-stack tbody > tr > td:is(:empty, :has(> .ss-empty:only-child)) { display: none; }
 .ss-stack tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
 .ss-stack tbody > tr > .ant-table-selection-column { position: absolute; inset: var(--ss-12) auto auto 0; }

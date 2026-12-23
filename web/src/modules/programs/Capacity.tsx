@@ -60,7 +60,7 @@ function SetCapacity({ ask, program, places, target, onClose }: { ask: Ask; prog
   const number = <InputNumber min={0} max={100000} precision={0} className="ss-full" />;
   return (
     <Modal open title={site ? `Set capacity of ${site.name}` : 'Set capacity'} width={480} destroyOnHidden onCancel={onClose} okText="Save capacity" okButtonProps={{ loading: busy }} onOk={() => void run()}>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ capacity: site ? site.whole.capacity : places.capacity, reserved: places.reserved || null, target }}>
+      <Form form={form} layout="vertical" initialValues={{ capacity: site ? site.whole.capacity : places.capacity, reserved: places.reserved || null, target }}>
         <Form.Item name="capacity" label="Member capacity" validateStatus={problem ? 'error' : undefined} help={problem ?? undefined} extra={site ? 'Members with an active case at this site, in all programs.' : 'Leave empty for no limit.'}>{number}</Form.Item>
         {!site && <><Form.Item name="reserved" label="Reserved places" extra="Kept free, for example for a hospital partner. They count as taken.">{number}</Form.Item><Form.Item name="target" label="Cases for each care manager" extra="For staff without a limit of their own.">{number}</Form.Item></>}
       </Form>

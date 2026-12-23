@@ -6,7 +6,10 @@ import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getObject } from '../../platform/registry.js';
 import { forgetAgencyWorkflows, idle, loadVersion, startInstance, withInstance, type Actor, type DefinitionRow } from './runtime.js';
-import { getTemplate } from './templates/index.js';
+import { compareInWords, asStates } from './describe.js';
+import { refusals } from './guard.js';
+import { recordSetupChange, sameState } from '../../platform/setup-history.js';
+import { getTemplate, templates } from './templates/index.js';
 import { templateProblems } from './messages.js';
 import { messageProblems, validateBody, workflowBodySchema, type StepDef, type WorkflowBody } from './types.js';
 
@@ -56,7 +59,7 @@ async function uniqueKey(agencyId: string, wanted: string): Promise<string> {
 }
 
 const blankBody = (subject: string): WorkflowBody => ({
-  lanes: [{ key: 'agency', name: 'Agency staff', type: 'agency' }, { key: 'system', name: 'SupportSync', type: 'system' }],
+  lanes: [{ key: 'agency', name: 'Agency staff', type: 'agency' }, { key: 'system', name: 'The software', type: 'system' }],
   responsibilities: [{ key: 'owner', label: 'Record owner', resolve: [{ type: 'field', path: 'subject.owner_id' }] }],
   phases: [{ key: 'start', n: 1, title: 'Getting started', mode: 'once', entry: ['first_step'] }],
   steps: [{ key: 'first_step', phase: 'start', title: 'First step', description: '', kind: 'action', lane: 'agency', role: 'owner', completion: { mode: 'manual', allowManual: true }, source: { labels: ['AGENCY'], confirmed: true, citations: [], sources: [] }, next: [] }],
@@ -96,8 +99,15 @@ export async function updateDefinition(agencyId: string, id: string, actor: Acto
       patch.autoStart ?? current.auto_start, patch.status ?? current.status, now(), actor.id],
   );
   forgetAgencyWorkflows(agencyId);
-  await audit({ agencyId, userId: actor.id, userName: actor.name, action: 'setup', object: 'workflow', recordId: id, recordLabel: current.name, summary: `Changed the workflow ${current.name}: ${Object.keys(patch).join(', ')}` });
-  return getDefinition(agencyId, id);
+  const next = await getDefinition(agencyId, id); const [before, after] = await Promise.all([detailsOf(current), detailsOf(next)]);
+  await recordSetupChange({ agencyId, userId: actor.id, userName: actor.name }, { kind: 'workflow', item: id, label: next.name, before, after });
+  const changed = Object.keys(after).filter((k) => before[k] !== after[k]);
+  if (changed.length) await audit({ agencyId, userId: actor.id, userName: actor.name, action: 'setup', object: 'workflow', recordId: id, recordLabel: next.name, summary: `Changed the workflow ${current.name}: ${changed.map((k) => k.toLowerCase()).join(', ')}` });
+  return next;
+}
+async function detailsOf(d: DefinitionRow): Promise<Record<string, string>> {
+  const nameIn = async (table: 'o_program' | 'o_payer', id: string | null) => (id ? (await query<{ name: string }>(`select name from ${table} where agency_id = $1 and id = $2`, [d.agency_id, id]))[0]?.name ?? 'No longer exists' : 'Every one');
+  return { Name: d.name, Description: d.description ?? '', Program: await nameIn('o_program', d.program_id), 'Health plan': await nameIn('o_payer', d.payer_id), 'Starts by itself': d.auto_start ? 'Yes' : 'No', Status: d.status === 'archived' ? 'Archived' : 'In use' };
 }
 
 /** The draft being edited; created from the published version when there is none. */
@@ -119,11 +129,41 @@ export function checkBody(raw: unknown): { body: WorkflowBody; problems: string[
   return { body, problems: [...validateBody(body), ...body.steps.flatMap((s) => messageProblems([...(s.onEnter ?? []), ...(s.onComplete ?? [])]).map((p) => `${s.title}: ${p}`))] };
 }
 
-export async function saveDraft(agencyId: string, definitionId: string, actor: Actor, raw: unknown, notes?: string | null): Promise<{ version: number; problems: string[] }> {
-  const draft = await ensureDraft(agencyId, definitionId, actor);
+const FROM_TEMPLATE = /^(Installed from|Updated to) the template/;
+/** An edited draft is no longer the template: otherwise the next edition of the template would replace what the agency changed. */
+const notesAfter = (draft: VersionRow, body: WorkflowBody, given?: string | null) => given ?? (FROM_TEMPLATE.test(draft.notes ?? '') && !sameState(draft.body, body) ? `Changed after: ${draft.notes}` : draft.notes);
+
+/** What the workflow is measured against: its own published version and, while it is on the current edition, the template it came from. */
+async function standardsOf(definition: DefinitionRow): Promise<WorkflowBody[]> {
+  const template = definition.template_key ? getTemplate(definition.template_key) : undefined;
+  const [published] = definition.published_version ? await query<{ body: WorkflowBody }>(`select body from wf_definition_version where definition_id = $1 and version = $2`, [definition.id, definition.published_version]) : [];
+  return [...(template && (template.version === definition.template_version || !published) ? [template.body] : []), ...(published ? [published.body] : [])];
+}
+/** What the law does not let this workflow change, and the lengths nobody confirmed. */
+async function refusedIn(definition: DefinitionRow, body: WorkflowBody): Promise<Map<string, string>> {
+  const known = templates.flatMap((t) => t.body.clocks).filter((c) => c.confirmed); const standards = await standardsOf(definition);
+  // Confirmed by either of them is confirmed: an agency's own confirmation stands in its published version.
+  const agreed = [...known, ...standards.flatMap((s) => s.clocks.filter((c) => c.confirmed))];
+  return new Map((standards.length ? standards : [null]).flatMap((standard) => refusals(body, standard, agreed)).map((r) => [r.id, r.text]));
+}
+/** Everything that stops a draft from being published, in words. */
+export async function problemsOf(definition: DefinitionRow, raw: unknown): Promise<string[]> {
   const { body, problems } = checkBody(raw);
-  await query(`update wf_definition_version set body = $2, notes = coalesce($3, notes), updated_at = $4, updated_by = $5 where id = $1`, [draft.id, JSON.stringify(body), notes ?? null, now(), actor.id]);
-  return { version: draft.version, problems };
+  return [...new Set([...problems, ...(await refusedIn(definition, body)).values()])];
+}
+/** Refuses a change that breaks one of those rules, and says why. A fault that was there before does not stop work on something else. */
+async function refuseChange(definition: DefinitionRow, before: WorkflowBody, after: WorkflowBody): Promise<void> {
+  const refused = await refusedIn(definition, after); if (!refused.size) return;
+  const old = await refusedIn(definition, before); const fresh = [...refused].filter(([id]) => !old.has(id)).map(([, text]) => text);
+  if (fresh.length) throw badRequest([...new Set(fresh)].slice(0, 3).join(' '));
+}
+
+export async function saveDraft(agencyId: string, definitionId: string, actor: Actor, raw: unknown, notes?: string | null, fromTemplate = false): Promise<{ version: number; problems: string[] }> {
+  const draft = await ensureDraft(agencyId, definitionId, actor); const definition = await getDefinition(agencyId, definitionId);
+  const { body } = checkBody(raw);
+  if (!fromTemplate) await refuseChange(definition, draft.body, body);
+  await query(`update wf_definition_version set body = $2, notes = $3, updated_at = $4, updated_by = $5 where id = $1`, [draft.id, JSON.stringify(body), notesAfter(draft, body, notes), now(), actor.id]);
+  return { version: draft.version, problems: await problemsOf(definition, body) };
 }
 
 /** Changes one part of the draft (a step, a clock, a responsibility, a phase) without sending the whole definition. */
@@ -131,9 +171,10 @@ export async function patchDraft(agencyId: string, definitionId: string, actor: 
   const draft = await ensureDraft(agencyId, definitionId, actor);
   const body = structuredClone(draft.body);
   change(body);
-  const checked = checkBody(body);
-  await query(`update wf_definition_version set body = $2, updated_at = $3, updated_by = $4 where id = $1`, [draft.id, JSON.stringify(checked.body), now(), actor.id]);
-  return { version: draft.version, problems: checked.problems, body: checked.body };
+  const checked = checkBody(body); const definition = await getDefinition(agencyId, definitionId);
+  await refuseChange(definition, draft.body, checked.body);
+  await query(`update wf_definition_version set body = $2, updated_at = $3, updated_by = $4, notes = $5 where id = $1`, [draft.id, JSON.stringify(checked.body), now(), actor.id, notesAfter(draft, checked.body)]);
+  return { version: draft.version, problems: await problemsOf(definition, checked.body), body: checked.body };
 }
 
 export async function discardDraft(agencyId: string, definitionId: string): Promise<void> {
@@ -142,34 +183,39 @@ export async function discardDraft(agencyId: string, definitionId: string): Prom
   await query(`delete from wf_definition_version where definition_id = $1 and status = 'draft'`, [definitionId]);
 }
 
-export async function publishDraft(agencyId: string, definitionId: string, actor: Actor, notes?: string | null): Promise<{ version: number; runningOnOlder: number }> {
+export async function publishDraft(agencyId: string, definitionId: string, actor: Actor, notes?: string | null, fromTemplate = false): Promise<{ version: number; runningOnOlder: number }> {
   const definition = await getDefinition(agencyId, definitionId);
   const [draft] = await query<VersionRow>(`select * from wf_definition_version where definition_id = $1 and status = 'draft' order by version desc limit 1`, [definitionId]);
   if (!draft) throw badRequest('There is no draft to publish.');
-  const { problems } = checkBody(draft.body); problems.push(...await templateProblems(agencyId, definition.subject_object, draft.body.steps.flatMap((s) => [...(s.onEnter ?? []), ...(s.onComplete ?? [])])));
+  const problems = fromTemplate ? checkBody(draft.body).problems : await problemsOf(definition, draft.body);
+  problems.push(...await templateProblems(agencyId, definition.subject_object, draft.body.steps.flatMap((s) => [...(s.onEnter ?? []), ...(s.onComplete ?? [])])));
   if (problems.length) throw badRequest(`Fix these before publishing: ${problems.slice(0, 8).join(' ')}`);
   const at = now();
   await query(`update wf_definition_version set status = 'retired', updated_at = $2 where definition_id = $1 and status = 'published'`, [definitionId, at]);
   await query(`update wf_definition_version set status = 'published', published_at = $2, published_by = $3, notes = coalesce($4, notes), updated_at = $2 where id = $1`, [draft.id, at, actor.id, notes ?? null]);
   await query(`update wf_definition set published_version = $2, updated_at = $3, updated_by = $4 where id = $1`, [definitionId, draft.version, at, actor.id]);
   forgetAgencyWorkflows(agencyId);
+  const previous = definition.published_version ? await getVersion(definitionId, definition.published_version) : null;
+  // The versions keep the whole text; the history keeps what differs, the old value beside the new one.
+  const states = previous ? asStates(await compareInWords(agencyId, definition.subject_object, previous.body, draft.body), previous.version, draft.version) : { before: null, after: { Version: draft.version, Steps: draft.body.steps.length, Deadlines: draft.body.clocks.length } };
+  await recordSetupChange({ agencyId, userId: actor.id, userName: actor.name }, { kind: 'workflow', item: definitionId, label: definition.name, ...states, note: notes ?? null, source: 'publish' });
   await audit({ agencyId, userId: actor.id, userName: actor.name, action: 'setup', object: 'workflow', recordId: definitionId, recordLabel: definition.name, summary: `Published version ${draft.version} of the workflow ${definition.name}` });
   const [older] = await query<{ count: number }>(`select count(*)::int as count from wf_instance where definition_id = $1 and status = 'active' and version < $2`, [definitionId, draft.version]);
   // Running instances stay on the version they started on until someone applies the new one to them.
   return { version: draft.version, runningOnOlder: older?.count ?? 0 };
 }
 
-const comparable = (step: StepDef) => JSON.stringify({ ...step, layout: undefined, guidance: undefined });
+const comparable = (step: StepDef) => ({ ...step, layout: undefined, guidance: undefined });
 
 export function diffBodies(from: WorkflowBody, to: WorkflowBody) {
   const before = new Map(from.steps.map((s) => [s.key, s]));
   const after = new Map(to.steps.map((s) => [s.key, s]));
-  const clocksBefore = new Map(from.clocks.map((c) => [c.key, JSON.stringify(c)]));
+  const clocksBefore = new Map(from.clocks.map((c) => [c.key, c]));
   return {
     addedSteps: to.steps.filter((s) => !before.has(s.key)).map((s) => ({ key: s.key, title: s.title })),
     removedSteps: from.steps.filter((s) => !after.has(s.key)).map((s) => ({ key: s.key, title: s.title })),
-    changedSteps: to.steps.filter((s) => before.has(s.key) && comparable(before.get(s.key)!) !== comparable(s)).map((s) => ({ key: s.key, title: s.title })),
-    changedClocks: to.clocks.filter((c) => clocksBefore.get(c.key) !== JSON.stringify(c)).map((c) => ({ key: c.key, name: c.name })),
+    changedSteps: to.steps.filter((s) => before.has(s.key) && !sameState(comparable(before.get(s.key)!), comparable(s))).map((s) => ({ key: s.key, title: s.title })),
+    changedClocks: to.clocks.filter((c) => !sameState(clocksBefore.get(c.key), c)).map((c) => ({ key: c.key, name: c.name })),
     removedClocks: from.clocks.filter((c) => !to.clocks.some((x) => x.key === c.key)).map((c) => ({ key: c.key, name: c.name })),
   };
 }
@@ -193,7 +239,7 @@ export async function applyVersion(agencyId: string, definitionId: string, actor
       return changes;
     });
     if (!input.dryRun) await withInstance(instance.id, actor, async (run) => { await run.reopenUnproven(before); await run.reevaluate(null); });
-    results.push({ instanceId: instance.id, subjectId: instance.subject_id, fromVersion: instance.version, toVersion: target.version, openStepsClosed: outcome.removedOpen, stepsAdded: outcome.added.length, stepsRenamed: outcome.retitled.length });
+    results.push({ instanceId: instance.id, subjectId: instance.subject_id, fromVersion: instance.version, toVersion: target.version, openStepsClosed: outcome.removedOpen.map((key) => before.get(key)?.title ?? 'A step that was removed'), stepsAdded: outcome.added.length, stepsRenamed: outcome.retitled.length });
   }
   await idle();
   if (!input.dryRun && results.length) await audit({ agencyId, userId: actor.id, userName: actor.name, action: 'setup', object: 'workflow', recordId: definitionId, recordLabel: definition.name, summary: `Applied version ${target.version} of ${definition.name} to ${results.length} running workflow${results.length === 1 ? '' : 's'}` });
@@ -214,11 +260,11 @@ export async function upgradeFromTemplate(agencyId: string, definitionId: string
   await query(`delete from wf_definition_version d using wf_definition_version p where d.definition_id = $1 and d.status = 'draft' and p.definition_id = $1 and p.status = 'published' and d.body = p.body`, [definitionId]);
   const versions = await query<{ status: string; notes: string | null }>(`select status, notes from wf_definition_version where definition_id = $1`, [definitionId]);
   if (versions.some((v) => v.status === 'draft')) return { upgraded: false, reason: 'draft' };
-  if (versions.some((v) => !/^(Installed from|Updated to) the template/.test(v.notes ?? ''))) return { upgraded: false, reason: 'edited' };
+  if (versions.some((v) => !FROM_TEMPLATE.test(v.notes ?? ''))) return { upgraded: false, reason: 'edited' };
   const note = `Updated to the template “${template.name}” (${template.version}).`;
-  await saveDraft(agencyId, definitionId, actor, template.body, note);
+  await saveDraft(agencyId, definitionId, actor, template.body, note, true);
   await query(`update wf_definition_version set notes = $2 where definition_id = $1 and status = 'draft'`, [definitionId, note]);
-  const { version } = await publishDraft(agencyId, definitionId, actor, note);
+  const { version } = await publishDraft(agencyId, definitionId, actor, note, true);
   await query(`update wf_definition set template_version = $2, updated_at = $3 where id = $1`, [definitionId, template.version, now()]);
   const applied = await applyVersion(agencyId, definitionId, actor, { toVersion: version });
   return { upgraded: true, version, applied: applied.instances.length };

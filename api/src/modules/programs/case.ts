@@ -6,6 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { clockSources } from '../casework/due-dates.js';
+import { isEcmType } from '../casework/program-rules.js';
 import { createTask } from '../clinical/common.js';
 import { LEVEL_WORKS } from '../platform-console/readiness/levels.js';
 import { PLANS, PROGRAMS } from '../platform-console/registry.js';
@@ -42,7 +43,7 @@ export async function caseProgram(ctx: Ctx, episode: RecordRow) {
     id: p.id, name: p.name, type: p.type, words: { member: p.word_member, episode: p.word_episode, visit: p.word_visit }, cell, contacts: months, sources,
     service: episode.service_key ? { key: episode.service_key, label: planService(episode.service_key)?.label ?? String(episode.service_key) } : null, contract: { ok: contract.ok, why: contract.why },
     outreach: outreach ? { ...outreach, made } : null, papers: papers.map((x) => ({ id: x.id, label: x.label, state: x.state })), transfer, custody: stay ?? null, housing: p.type === 'cs' ? await housingUse(ctx, String(episode.member_id)) : [],
-    can_transfer: ctx.can('episode.edit') && ['ecm', 'ccm'].includes(p.type) && ['outreach', 'enrolled'].includes(String(episode.stage)) && !transfer,
+    can_transfer: ctx.can('episode.edit') && (isEcmType(p.type) || p.type === 'ccm') && ['outreach', 'enrolled'].includes(String(episode.stage)) && !transfer,
   };
 }
 
