@@ -1,6 +1,7 @@
 // Starting a care plan: from the signed assessment, from a template, or from what the AI finds in signed notes, transcripts and the assessment.
 // All three propose goals with their source on one page; the person keeps, changes or removes each one, and only then is the draft made. The member's own
 // words are never filled in (CLIN-142). Whole-plan templates have versions: a published one never changes, and it says which clinician reviewed it.
+import { isEcmType } from '../casework/program-rules.js';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -163,7 +164,7 @@ defineAction({
   name: 'save_care_plan_template', title: 'Save a care plan template', effect: 'change', permission: ['care_plan_template.edit'], description: 'Saves a whole-plan template as a draft. Changing a published template makes the next version as a draft and leaves the published one in use until the new one is published.',
   input: z.object({ id: z.uuid().nullish().describe('The template that is changed.'), name: words(160).describe('Name.'), program_type: z.string().max(40).nullish().describe('Program.'), population: z.string().max(60).nullish().describe('ECM population of focus.'), condition: z.string().trim().max(160).nullish().describe('Condition.'), summary: z.string().trim().max(300).nullish().describe('One line.'), source: z.string().trim().max(400).nullish().describe('Where the content comes from.'), change_note: z.string().trim().max(400).nullish().describe('What changed.'), goals: z.array(Goal).min(1, 'Add at least one goal.').max(40).describe('Goals with their objectives and actions.') }),
   run: async (ctx, i) => {
-    mayEdit(ctx); const { id, ...v } = i; const have = new Set(v.goals.map((g) => g.domain)); const values: Row = { ...v, consider: i.program_type === 'ecm' ? carePlanDomains.filter(([d]) => !have.has(d)).map(([d]) => d) : [] };
+    mayEdit(ctx); const { id, ...v } = i; const have = new Set(v.goals.map((g) => g.domain)); const values: Row = { ...v, consider: isEcmType(i.program_type) ? carePlanDomains.filter(([d]) => !have.has(d)).map(([d]) => d) : [] };
     if (!id) return { id: String((await sysCreate(ctx, 'care_plan_set', { ...values, version: 1, status: 'draft', lineage_id: randomUUID() })).id) };
     const t = await getRecord(ctx, 'care_plan_set', id); if (t.status === 'draft') { await sysUpdate(ctx, 'care_plan_set', id, { ...values, reviewed_by_name: null, reviewed_on: null }); return { id }; }
     const [open] = await query<{ id: string }>(`select id from o_care_plan_set where agency_id = $1 and lineage_id = $2 and status = 'draft' and deleted_at is null`, [ctx.agency.id, t.lineage_id]); if (open) throw conflict('A draft of the next version is already open. Change that one.');

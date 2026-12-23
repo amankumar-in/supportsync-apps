@@ -52,7 +52,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   ], [memberId, type, authorId, status]);
   const notes = useRecords('note', { q: q.trim() || undefined, filters, sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
   const episodes = useMemberEpisodes(can('note.view') ? memberId || undefined : undefined);
-  const programs = useRecords('program', { filters: [{ field: 'type', op: 'eq', value: 'ecm' }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
+  const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
   if (!member) return null;
   if (!can('note.view')) return <Nothing title="Access denied">Your role does not open notes. An administrator can give access.</Nothing>;
   const active = Boolean(q.trim() || type || authorId || status);

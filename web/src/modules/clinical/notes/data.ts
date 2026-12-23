@@ -31,7 +31,7 @@ export interface NoteRow extends RecordRow {
   returned_at: string | null; return_comment: string | null; amendments: Amendment[] | null; encounter_status: string | null; template_form_id: string | null; template_version: number | null;
   content: Answers | null; shared_section: string | null; group_session_id: string | null; copied_from_note_id: string | null; copied_fields: CopiedFields | null; goal_links: GoalLink[] | null;
   entered_at: string | null; late_entry: boolean | null; late_entry_reason: string | null; sign_due_at: string | null; autosaved_at: string | null; draft_version: number | null;
-  interventions?: string[] | null; responses?: string[] | null; funding_source_id?: string | null; frozen_at?: string | null;
+  /** The appointment it was started from. */ appointment_id?: string | null; interventions?: string[] | null; responses?: string[] | null; funding_source_id?: string | null; frozen_at?: string | null;
   author_role: string | null; content_hash: string | null; next_steps?: NextStep[] | null; attached?: Attached[] | null; ai_origin?: AiOrigin | null; corrects_id?: string | null; correction_reason?: string | null; superseded_by_id?: string | null; error_reason?: string | null; error_at?: string | null;
 }
 export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }

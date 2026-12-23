@@ -237,6 +237,16 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('a shared appointment has one note for each member, found again and never made twice', async () => {
+    const other = String((await make('member', { first_name: 'Zztest', last_name: 'Second', date_of_birth: '1975-02-03', status: 'active' })).id); await make('episode', { member_id: other, program_id: (await make('program', { name: 'ZZTEST Family program', type: 'other', status: 'active' })).id, stage: 'enrolled', care_manager_id: ana.user.id });
+    const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Family visit', appointment_type_id: typeId, member_id: memberId, member_ids: [other], start_at: at(5, 14), end_at: at(5, 15), location_type: 'member_home', override_reason: 'Test' }, { override_reason: 'Test' }); const id = String(visit.event!.id);
+    setNow(at(5, 15, 5)); await actions.changeStatus(ana, id, 'complete');
+    const second = await actions.startNote(ana, id, { member_id: other }); expect(second).toMatchObject({ created: true, event: { note_id: null } }); const first = await actions.startNote(ana, id); expect(first).toMatchObject({ created: true, event: { note_id: first.note.id } });
+    expect(await actions.startNote(ana, id, { member_id: other })).toMatchObject({ created: false, note: { id: second.note.id }, event: { note_id: first.note.id } }); expect(await actions.startNote(ana, id)).toMatchObject({ created: false, note: { id: first.note.id } });
+    const { visitOfNote } = await import('../../src/modules/scheduling/visit-rules.js'); for (const n of [first, second]) expect((await visitOfNote(ana.agency.id, String(n.note.id)))?.event.id).toBe(id);
+    await db.query(`delete from o_calendar_event where id = $1`, [id]); await db.query(`delete from o_note where id = any($1::uuid[])`, [[first.note.id, second.note.id]]); setNow('2027-02-25T18:00:00Z');
+  });
+
   it('room board: a member is on it from check-in, can be moved and taken off, and leaves when the visit ends', async () => {
     const board = await import('../../src/modules/scheduling/board.js');
     const waiting = await make('schedule_resource', { name: 'ZZTEST Waiting area', type: 'waiting_area' });

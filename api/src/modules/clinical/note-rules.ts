@@ -1,6 +1,7 @@
 // The agency's rules for notes: what a note type starts with, what has to be there before it is signed, which codes fit,
 // when an unsigned note is frozen, and what the note page is told about all of it. notes.ts calls these.
 // Precedent: the note type and encounter setup of behavioral health records, and Epic's sign-time checks.
+import { isEcmType } from '../casework/program-rules.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -139,7 +140,7 @@ export async function requiredElements(ctx: Ctx, note: Row): Promise<Array<{ key
   if (status === 'completed' && settings.logNoteTimes && (rule.require_times ?? settings.requireNoteTimes)) keys.add('start_end');
   if (!settings.logNoteTimes) keys.delete('start_end');
   // DHCS: every ECM contact, and every attempt, is tagged with one of the seven core service components (CLIN-024).
-  if (['completed', 'attempted'].includes(status) && (await episodeFacts(ctx, note)).program_type === 'ecm') keys.add('core_service');
+  if (['completed', 'attempted'].includes(status) && isEcmType((await episodeFacts(ctx, note)).program_type)) keys.add('core_service');
   return [...keys].filter((k) => ELEMENTS[k]).map((key) => ({ key, label: ELEMENTS[key]!.label, missing: !ELEMENTS[key]!.has(note) }));
 }
 

@@ -4,6 +4,7 @@
 // the backup and the supervisors when it is not, a prompt to review the care plan, and, where the change may end ECM
 // with this agency, the rule shown as information and a person's decision. A recorded death stops every message to
 // the member at once. Nothing here creates an authorization, switches a payer or tells a plan anything.
+import { isEcmType } from '../casework/program-rules.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -96,7 +97,7 @@ onRecordEvent(async (event) => {
   const today = todayOf(ctx);
   const made: string[] = [];
   // What is said about ECM goes only to a case in ECM.
-  const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = caseProgram?.type === 'ecm';
+  const [caseProgram] = base.episode_id ? await query<{ type: string | null }>(`select p.type from o_episode e join o_program p on p.id = e.program_id where e.id = $1`, [base.episode_id]) : []; const ecm = isEcmType(caseProgram?.type);
   const about = (s: string) => (ecm ? s : s.replace('what happens to their ECM with the new plan', 'what happens to their services with the new plan').replace('which ECM provider now serves', 'who now serves').replace('whether ECM with this agency ends', 'whether the case ends').replace(' If ECM ends, start', ' If it ends, start'));
   const facts = (INFORMATION[type] ?? []).filter((x) => ecm || !/\bECM\b/.test(x));
   // The custody stay owns the dates of a release and asks for the first meeting (programs/reentry.ts), so the contact is not asked for a second time here.
