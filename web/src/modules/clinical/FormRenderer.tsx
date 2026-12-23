@@ -59,13 +59,18 @@ export interface FormRendererProps {
   upload?: (field: string, file: File) => Promise<FileValue>;
   /** Keys of fields that were carried forward or prefilled, with the words to show under them. */
   marks?: Record<string, ReactNode>; /** Why a question has no answer, by field. */ openWords?: Map<string, string>;
+  /** Reading: the words of a long answer with their form, where they have one. */
+  wordsOf?: (key: string) => ReactNode | undefined;
   /** Staff forms: “Write with AI” on long answers. */
   ai?: { place: Place; recordId?: string | null; memberId?: string | null; around?: () => Record<string, string> };
 }
 
 /** Evaluates a form the same way the server does. */
+const localToday = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 export function useFormEvaluation(def: FormDefinition | undefined, answers: Answers, options: { ctx?: Record<string, unknown>; today?: string; lang?: Lang } = {}): FormEvaluation | null {
-  const { ctx, today, lang } = options;
+  const { ctx, lang } = options;
+  // Date limits need a "today": without one they would be silently skipped. The server checks again with the agency's own day.
+  const today = options.today ?? localToday();
   return useMemo(() => {
     if (!def) return null;
     try { return evaluateForm(def, answers, { ctx, today, lang }); } catch { return null; }
@@ -91,7 +96,7 @@ const SignLater = ({ field, lang, record }: { field: FormField; lang: Lang; /** 
 function FormLookup({ object, value, onChange, id, lang }: { object: string; value: unknown; onChange: (value: unknown) => void; id: string; lang: Lang }) {
   const [search, setSearch] = useState('');
   const picked = typeof value === 'object' && value !== null ? (value as { id: string; name?: string }) : typeof value === 'string' && value ? { id: value, name: undefined } : null;
-  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/o/${object}/lookup?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
+  const query = useQuery({ queryKey: ['lookup', object, search, undefined], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>(`/api/forms/lookup/${object}?q=${encodeURIComponent(search)}`), staleTime: 10_000, retry: false });
   const options = [...(query.data?.options ?? [])];
   if (picked && !options.some((o) => o.id === picked.id)) options.unshift({ id: picked.id, name: picked.name ?? 'Selected record' });
   return (
@@ -474,7 +479,7 @@ const stripLabel = (message: string, label: string) => {
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
-export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, upload }: FormRendererProps) {
+export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, today, lang = 'en', readOnly, showErrors, pageKey, touch, idPrefix = 'ff', staffNotes, signedIn = true, marks, openWords, ai, attachTo, upload, wordsOf }: FormRendererProps) {
   const screens = Grid.useBreakpoint();
   const narrow = !screens.md;
   const local = useFormEvaluation(given ? undefined : def, answers, { ctx, today, lang });
@@ -521,7 +526,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
     else if (field.type === 'score') body = <div id={id}><ScoreDisplay evaluation={evaluation} scoreKey={field.score} lang={lang} /></div>;
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
-    else if (locked) body = <div id={id} className="cl-ff-read"><ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} />{field.options?.some((o) => o.other) && !isEmpty(answers[otherKey(field.key)]) && <span>: {String(answers[otherKey(field.key)])}</span>}</div>;
+    else if (locked) body = <div id={id} className="cl-ff-read">{wordsOf?.(field.key) ?? <ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} open={openWords?.get(field.key)} />}{field.options?.some((o) => o.other) && !isEmpty(answers[otherKey(field.key)]) && <span>: {String(answers[otherKey(field.key)])}</span>}</div>;
     else {
       const offered = evaluation?.options?.[field.key];
       const shown = offered ? { ...field, options: field.options?.filter((o) => offered.includes(o.value)) } : field;
@@ -587,9 +592,9 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const fields = section.fields.filter((f) => visible(f.key));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
-    if (section.collapsible && section.title) return <Fold key={section.key} title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold>;
+    if (section.collapsible && section.title) return <div key={section.key} data-section={section.key}><Fold title={words(section.title)} open={!readOnly && fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
     return (
-      <section key={section.key} className="cl-form-section">
+      <section key={section.key} data-section={section.key} className="cl-form-section">
         {section.title && <Typography.Title level={5} className="cl-form-section-title">{words(section.title)}</Typography.Title>}
         {section.description && <Typography.Paragraph type="secondary" className="cl-form-section-desc">{words(section.description)}</Typography.Paragraph>}
         <div className="cl-form-grid">{renderFields(fields)}</div>
@@ -601,7 +606,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={lang}>
       {pages.map((page) => (
-        <div key={page.key} className="cl-form-page">
+        <div key={page.key} data-page={page.key} className="cl-form-page">
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}
           {page.sections.map(renderSection)}
         </div>

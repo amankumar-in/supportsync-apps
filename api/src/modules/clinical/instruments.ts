@@ -506,10 +506,24 @@ export const dhcsOverride = {
 
 export interface StandardForm { definition: FormDefinition; category: 'instrument' | 'note_template' | 'assessment' | 'consent' | 'intake' | 'other'; noteTypes?: string[]; minAge?: number; maxAge?: number }
 
+/** Instruments the library lists and nobody may switch on: no license or permission is recorded for them, and their wording is not shipped or written from memory. */
+const unlicensed = (key: string, title: string): FormDefinition => ({
+  schema: 1, key, title, languages: ['en'], description: 'Listed for the record. The license is not recorded and the wording is not loaded.',
+  pages: [{ key: 'p1', sections: [{ key: 'items', fields: [{ key: 'wording', type: 'instructions', label: 'Wording not loaded', wordingPending: true }] }] }],
+  settings: { whoMayFill: ['staff'] }, source: { name: title, note: 'No source document or edition is on file.' },
+  license: { status: 'not_recorded', confirmBeforeUse: true, terms: 'No license or permission is recorded. Record one before loading the wording.' },
+});
+export const unlicensedInstruments: StandardForm[] = ([
+  ['phq_a', 'PHQ-A (PHQ-9 modified for adolescents)'], ['pcl5', 'PCL-5 (PTSD Checklist for DSM-5)'], ['ace', 'ACE (Adverse Childhood Experiences questionnaire)'], ['mdq', 'MDQ (Mood Disorder Questionnaire)'],
+  ['vanderbilt', 'Vanderbilt ADHD rating scales'], ['psc17', 'PSC-17 (Pediatric Symptom Checklist)'], ['whodas2', 'WHODAS 2.0 (WHO Disability Assessment Schedule)'], ['cans', 'CANS (Child and Adolescent Needs and Strengths)'],
+  ['ansa', 'ANSA (Adult Needs and Strengths Assessment)'], ['locus', 'LOCUS / CALOCUS (level of care utilization system)'], ['prapare', 'PRAPARE'], ['hunger_vital_sign', 'Hunger Vital Sign'],
+] as const).map(([key, title]) => ({ definition: unlicensed(key, title), category: 'instrument' as const }));
+
 export const standardInstruments: StandardForm[] = [
   { definition: phq9, category: 'instrument' }, { definition: phq2, category: 'instrument' }, { definition: gad7, category: 'instrument' },
   { definition: auditC, category: 'instrument' }, { definition: cssrsScreener, category: 'instrument' }, { definition: ahcHrsn, category: 'instrument' },
   { definition: cageAid, category: 'instrument' }, { definition: dast10, category: 'instrument' }, { definition: epds, category: 'instrument' },
   { definition: dhcs8765Adult, category: 'instrument', minAge: 21 },
   { definition: dhcs8765YouthSelf, category: 'instrument', maxAge: 20 }, { definition: dhcs8765YouthBehalf, category: 'instrument', maxAge: 20 },
+  ...unlicensedInstruments,
 ];

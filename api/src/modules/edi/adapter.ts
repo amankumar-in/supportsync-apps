@@ -23,12 +23,19 @@ export type EdiTransaction = '270' | '276' | '278' | '837p' | '837i' | 'ack' | '
 export type EdiRoute = 'sftp' | 'core' | 'stedi' | 'availity' | 'manual';
 
 export interface Envelope { senderId: string; senderQualifier: string; receiverId: string; receiverQualifier: string; applicationReceiver: string; usage: 'T' | 'P' }
-export interface Partner { connection: RecordRow; route: EdiRoute; envelope: Envelope; certified: boolean }
+export interface Partner { connection: RecordRow; route: EdiRoute; envelope: Envelope; profile: ReturnType<typeof profileOf>; certified: boolean }
 export interface SendResult { ok: boolean; route: EdiRoute; reference: string | null; message: string; remotePath?: string | null; response?: unknown }
 
 const list = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.replace(/[{}"]/g, '').split(',').filter(Boolean) : []);
 
 /** The connection a payer uses for a transaction: one that lists it, else the payer's only connection. */
+const SEPARATORS = { star: '*', pipe: '|', colon: ':', greater: '>', tilde: '~', exclamation: '!' } as Record<string, string>;
+/** What the payer's companion guide asks for in the file itself: its separators and which providers carry a taxonomy code. */
+export function profileOf(c: Record<string, unknown>): { delimiters?: { element: string; component: string; segment: string; repetition: string }; taxonomy?: 'both' | 'billing' | 'rendering' | 'none' } {
+  const at = (key: string, standard: string) => SEPARATORS[String(c[key] ?? '')] ?? standard; const d = { element: at('element_separator', '*'), component: at('component_separator', ':'), segment: at('segment_terminator', '~'), repetition: '^' };
+  const own = d.element !== '*' || d.component !== ':' || d.segment !== '~'; return { ...(own ? { delimiters: d } : {}), ...(c.taxonomy_on ? { taxonomy: String(c.taxonomy_on) as 'both' } : {}) };
+}
+
 export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTransaction): Promise<Partner | null> {
   const connection = await connectionFor(ctx, payerId, transaction);
   if (!connection) return null;
@@ -42,6 +49,7 @@ export async function partnerFor(ctx: Ctx, payerId: string, transaction: EdiTran
       receiverId: String(connection.receiver_id ?? payer?.edi_receiver_id ?? payer?.payer_id ?? ''), receiverQualifier: String(connection.receiver_qualifier ?? 'ZZ'),
       applicationReceiver: String(connection.application_receiver ?? connection.receiver_id ?? payer?.edi_receiver_id ?? payer?.payer_id ?? ''), usage,
     },
+    profile: profileOf(connection),
   };
 }
 

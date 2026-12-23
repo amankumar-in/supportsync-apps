@@ -54,15 +54,15 @@ A fact stands once on a page. If it is in the head, it is not in a card below. I
 - Leave everything the page already knows filled in. Do not ask again.
 
 **One way for each of these**, never a second one: a document that is written and signed, `ui/document`; text with fields of a record in it (letters, templates), `documents/merge/MergeEditor.tsx`, with the names of
-the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; a date, `platform/FieldInput` and `platform/pickers`; a chart, `ui/Chart`.
+the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; a date, `platform/FieldInput` and `platform/pickers`; a chart, `ui/Chart`; one person's measurements over time, `ui/TimeChart` (from the second one on: a single value is a sentence, not a chart).
 
 ## 6. Buttons in dialogs and panels
 - At the right end: Cancel, then the solid button, last. On a phone they share the width in the same order. A third one ("Save as draft") stands at the left.
 - The solid button names the action: "Save goal", "Send for approval". Not "OK", "Yes" or "Submit" alone. The message afterwards uses the same word: "Goal saved".
-- "Cancel" leaves without a change. "Close" is for something that was only read.
+- "Cancel" leaves without a change. Where the thing itself is canceled (an appointment, a prescription), the way out is "Keep appointment", not a second "Cancel". "Close" is for something that was only read.
 - While it works the button shows it and cannot be pressed twice. When it fails, the panel stays open, the words stay, and the reason stands at the field or over the buttons.
 - Red only for what destroys something.
-- What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label.
+- What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label. So every field the server refuses when empty carries a `required` rule (or `required` on a `Form.Item` without a name), or it wrongly says "(optional)". Leave out `requiredMark={false}` where needed and optional fields stand together. A labelled on/off switch always has a value: `required`.
 - Where only a few fields may change, the panel shows only those and names the record above them. Not a form of locked fields.
 
 ## 7. When to confirm

@@ -37,8 +37,8 @@ function Editor({ settings, template, onClose }: { settings: { transitionFollowU
       {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
       <Form layout="vertical">
         <div className="clc-form-grid">
-          <Form.Item label="Follow-up due within (days)"><InputNumber className="ss-full" min={1} max={60} value={days} onChange={setDays} /></Form.Item>
-          <Form.Item label="Acknowledgment due within (hours)"><InputNumber className="ss-full" min={1} max={168} value={hours} onChange={setHours} /></Form.Item>
+          <Form.Item required label="Follow-up due within (days)"><InputNumber className="ss-full" min={1} max={60} value={days} onChange={setDays} /></Form.Item>
+          <Form.Item required label="Acknowledgment due within (hours)"><InputNumber className="ss-full" min={1} max={168} value={hours} onChange={setHours} /></Form.Item>
         </div>
       </Form>
       <Typography.Title level={5}>Follow-up tasks by transition type</Typography.Title>

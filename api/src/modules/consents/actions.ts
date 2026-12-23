@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 import { recordPaper, requestDetail } from '../documents/esign.js';
+import { recordWithdrawal } from './withdraw.js';
 import { addStarterForms, approveWording, listForms, retireForm, saveForm, saveTranslation, viewForm } from './forms.js';
 import { consentOptions, sendConsents, signInPerson } from './send.js';
 
@@ -73,7 +74,7 @@ defineAction({
     criteria: z.object({ managed_care: z.boolean().describe('In Medi-Cal managed care.'), bh_services: z.boolean().describe('Receives county behavioral health services.'), ji_prerelease: z.boolean().describe('Receives justice-involved pre-release services.') }).nullable().optional().describe('The three AB 133 answers. Required for the ASCMI form.'),
     release: z.object({
       categories: z.array(z.string().max(60)).describe('Kinds of information, from the Information category list.'), recipient_name: z.string().trim().max(200).nullable().optional().describe('Who may receive it.'), recipient_organization_id: z.uuid().nullable().optional().describe('The recipient, when it is an organization on file.'),
-      purpose: z.string().trim().max(300).nullable().optional().describe('Why it is shared.'), expires_on: z.iso.date().nullable().optional().describe('Date the release ends.'), expiry_event: z.string().trim().max(300).nullable().optional().describe('Event that ends the release, when there is no date.'),
+      purpose: z.string().trim().max(300).nullable().optional().describe('Why it is shared.'), expires_on: z.iso.date().nullable().optional().describe('Date the release ends.'), expiry_event: z.string().trim().max(300).nullable().optional().describe('Event that ends the release, when there is no date.'), longer_asked: z.boolean().nullable().optional().describe('The member asked for an end date more than a year away.'),
     }).nullable().optional().describe('Required for a release of information.'),
     message: z.string().trim().max(1000).nullable().optional().describe('A short note the signer reads. No health details.'),
   }), run: (ctx, i) => sendConsents(ctx, i),
@@ -89,4 +90,12 @@ defineAction({
     request_id: requestId, signer_id: z.uuid('Signer is required.').describe('Who signed the paper.'), scan_id: z.uuid('Scan of the signed paper is required.').describe('The scanned document, already filed on the member.'),
     signed_on: z.iso.date('Date signed is required.').describe('Date written on the paper, YYYY-MM-DD.'), ticked: z.array(z.uuid()).max(100).optional().describe('IDs of the answer boxes marked on the paper, one per question.'),
   }), run: async (ctx, i) => { await recordPaper(ctx, i.request_id, i.signer_id, i); return requestDetail(ctx, i.request_id); },
+});
+defineAction({
+  name: 'record_electronic_withdrawal', title: 'Record withdrawal of electronic consent', effect: 'final', permission: ['member.view', 'consent.edit'],
+  description: 'Records that a member told staff, in person, by phone or in writing, that they take back their agreement to read and sign documents on a screen. Later documents go on paper.',
+  input: z.object({
+    member_id: member, given_by: z.string().max(160).describe('Who said it: the member, or the person speaking for them.'), how: z.enum(['in_person', 'phone', 'writing']).describe('How they said it.'),
+    on: z.iso.date('Date is required.').describe('The day they said it, YYYY-MM-DD.'), note: z.string().max(1000).nullable().optional().describe('Anything else worth keeping.'),
+  }), run: (ctx, i) => recordWithdrawal(ctx, { memberId: i.member_id, givenBy: i.given_by, how: i.how, on: i.on, note: i.note }),
 });

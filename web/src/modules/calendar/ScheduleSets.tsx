@@ -83,11 +83,11 @@ export function SetDialog({ set, shown, onClose }: { set: SharedSet | null; /** 
   };
   return (
     <Modal open title={set ? 'Edit schedule set' : 'New schedule set'} okText="Save" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} width={480} destroyOnHidden>
-      <Form layout="vertical" requiredMark={false}>
-        <Form.Item label="Name" htmlFor="set-name" validateStatus={tried && !name.trim() ? 'error' : undefined} help={tried && !name.trim() ? 'Name is required.' : undefined}><Input id="set-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Form.Item>
-        <Form.Item label="Staff" htmlFor="set-staff" validateStatus={tried && none ? 'error' : undefined} help={tried && none ? 'Choose at least one person or room.' : undefined}><StaffSelect id="set-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} /></Form.Item>
+      <Form layout="vertical">
+        <Form.Item required label="Name" htmlFor="set-name" validateStatus={tried && !name.trim() ? 'error' : undefined} help={tried && !name.trim() ? 'Name is required.' : undefined}><Input id="set-name" value={name} maxLength={60} onChange={(e) => setName(e.target.value)} /></Form.Item>
+        <Form.Item required={!rooms.length} label="Staff" htmlFor="set-staff" validateStatus={tried && none ? 'error' : undefined} help={tried && none ? 'Choose at least one person or room.' : undefined}><StaffSelect id="set-staff" multiple value={staff} onChange={(v: never) => setStaff(v)} /></Form.Item>
         {(boot?.resources ?? []).length > 0 && <Form.Item label="Rooms and equipment" htmlFor="set-rooms"><Select id="set-rooms" mode="multiple" allowClear value={rooms} onChange={setRooms} showSearch={{ optionFilterProp: 'label' }} options={(boot?.resources ?? []).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>}
-        <Form.Item label="Share with"><Radio.Group value={shared} onChange={(e) => setShared(e.target.value)} options={[{ value: 'me', label: 'Only me' }, { value: 'team', label: 'My team', disabled: !onTeam }, ...(boot?.me.can_manage_others ? [{ value: 'agency', label: 'Everyone' }] : [])]} /></Form.Item>
+        <Form.Item required label="Share with"><Radio.Group value={shared} onChange={(e) => setShared(e.target.value)} options={[{ value: 'me', label: 'Only me' }, { value: 'team', label: 'My team', disabled: !onTeam }, ...(boot?.me.can_manage_others ? [{ value: 'agency', label: 'Everyone' }] : [])]} /></Form.Item>
       </Form>
     </Modal>
   );

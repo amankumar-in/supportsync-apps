@@ -14,6 +14,7 @@ import { formContext, sys, todayOf } from '../clinical/common.js';
 import { finalAnswers, keepGiven } from '../clinical/forms.js';
 import { writeXlsx } from '../exchange/table.js';
 import { toCsv } from '../workforce/service.js';
+import { checkLookups, hideLookups } from './lookup.js';
 import { rulesOf } from './rules.js';
 
 export interface ResultsQuery { from?: string; to?: string; programId?: string; status?: string }
@@ -41,7 +42,11 @@ async function rowsOf(ctx: Ctx, formId: string, q: ResultsQuery): Promise<Record
   const day = (r: RecordRow) => String(r.administered_on ?? '').slice(0, 10);
   return out.filter((r) => (!q.from || day(r) >= q.from) && (!q.to || day(r) <= q.to));
 }
-const answersOf = async (ctx: Ctx, rows: RecordRow[]) => new Map((await query<{ id: string; answers: Answers | null }>(`select id, answers from o_form_response where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.id)])).map((r) => [r.id, r.answers ?? {}]));
+/** Answers by response, with a chosen record the reader may not see shown as restricted. */
+async function answersOf(ctx: Ctx, rows: RecordRow[]) {
+  const found = await query<{ id: string; answers: Answers | null; definition: FormDefinition }>(`select r.id, r.answers, v.definition from o_form_response r join o_form_version v on v.id = r.form_version_id where r.agency_id = $1 and r.id = any($2::uuid[])`, [ctx.agency.id, rows.map((r) => r.id)]);
+  return new Map(await Promise.all(found.map(async (r) => [r.id, await hideLookups(ctx, r.definition, r.answers ?? {})] as const)));
+}
 
 export async function formResults(ctx: Ctx, formId: string, q: ResultsQuery = {}): Promise<{ columns: Column[]; rows: ResultRow[]; total: number }> {
   await getRecord(ctx, 'form_definition', formId);
@@ -132,14 +137,21 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   const [version] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);
   if (!version) throw notFound('Form version');
   const def = version.definition; const current = (response.answers ?? {}) as Answers;
-  const next = keepGiven(def, current, answers);
+  const next = await checkLookups(ctx, def, current, keepGiven(def, current, answers));
   if (!ctx.can('phi.sensitive')) for (const f of allFields(def)) if (f.sensitive) next[f.key] = current[f.key];
   const { facts } = await formContext(ctx, String(response.member_id), response.episode_id as string | null);
   const evaluation = evaluateForm(def, next, { ctx: facts, today: todayOf(ctx) });
   if (!evaluation.complete) { const e = badRequest(evaluation.errors[0]!.message); Object.assign(e, { fields: evaluation.errors.map((x) => ({ path: x.field, message: x.message })) }); throw e; }
   const main = def.scoring?.[0] ? evaluation.scores[def.scoring[0].key] : undefined;
   const history = [...((response.history ?? []) as unknown[]).slice(-49), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current, reason: reason.trim() }];
-  return updateRecord(ctx, 'form_response', id, sys({ answers: finalAnswers(def, next, evaluation), history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null }), { system: true, reason: reason.trim() });
+  const final = finalAnswers(def, next, evaluation);
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: final, history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null }), { system: true, reason: reason.trim() });
+  // The record's own history holds the answers as data. This line says in words which question changed, from what, to what.
+  const said = (f: FormField, v: unknown) => (isEmpty(v) ? null : f.sensitive ? 'Restricted' : displayValue(f, v));
+  const changed = allFields(def).filter((f) => isInput(f) && JSON.stringify(current[f.key] ?? null) !== JSON.stringify(final[f.key] ?? null));
+  if (changed.length) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'form_response', recordId: id, recordLabel: `${response.number} ${response.form_name}`, summary: `Corrected an answer: ${reason.trim()}`,
+    changes: Object.fromEntries(changed.map((f) => [tr(f.label, 'en'), { from: said(f, current[f.key]), to: said(f, final[f.key]) }])), ip: ctx.ip, userAgent: ctx.userAgent });
+  return saved;
 }
 
 export async function deleteResponse(ctx: Ctx, id: string, reason: string) {

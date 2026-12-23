@@ -31,7 +31,7 @@ export interface Build270Input {
   controlNumber: number;
   at: Date;
   payer: { name: string; id: string; idQualifier?: 'PI' | 'XV' | 'NI' | 'FI' | 'XX' };
-  provider: { name: string; npi: string; firstName?: string | null; entityType?: '1' | '2'; taxId?: string | null; taxonomy?: string | null };
+  provider: { name: string; npi: string; firstName?: string | null; entityType?: '1' | '2'; taxId?: string | null; /** The number the payer gave the provider. */ payerNumber?: string | null; taxonomy?: string | null };
   subscriber: Person270;
   /** Present when the patient is covered under someone else’s policy. */
   dependent?: (Person270 & { relationship?: '01' | '19' | '34' | null }) | null;
@@ -141,6 +141,7 @@ export function build270(input: Build270Input): Built270 {
   w.add('HL', '2', '1', '21', '1');
   const person = input.provider.entityType === '1';
   w.add('NM1', '1P', person ? '1' : '2', c(input.provider.name), person ? c(input.provider.firstName ?? '', 35) : '', '', '', '', 'XX', input.provider.npi);
+  if (input.provider.payerNumber) w.add('REF', 'N5', c(input.provider.payerNumber, 50));
   if (input.provider.taxId && /^\d{9}$/.test(input.provider.taxId)) w.add('REF', 'TJ', input.provider.taxId);
   if (input.provider.taxonomy) w.add('PRV', 'PE', 'PXC', c(input.provider.taxonomy, 10));
 

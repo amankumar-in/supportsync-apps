@@ -1,311 +1,195 @@
-// Claims: every claim by where it is in its life, with search, filters, bulk check, approve and batch, and export.
-import { CheckOutlined, CheckSquareOutlined, DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined, SearchOutlined, SendOutlined, TagsOutlined, RedoOutlined } from '@ant-design/icons';
-import { Alert, App, Badge, Button, Checkbox, Dropdown, Input, InputNumber, Select, Space, Switch, Tabs, Typography } from 'antd';
-import { DatePicker } from '../../platform/pickers';
-import type { ColumnsType } from 'antd/es/table';
+// Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
+// finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
+// Older links with ?show= or ?status= still open the right tab.
+import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { formatDate, formatDateTime, agencyToday, agencyDay } from '../../lib/format';
+import { DATE_FORMATS } from '../../lib/dates-input';
+import { agencyDay, agencyToday, formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
-import type { Filter } from '../../lib/types';
-import { ApproveModal, ClaimTagList, ClaimTags, ScrubTag } from './claimShared';
+import type { Filter, RecordRow, Sort } from '../../lib/types';
+import { DataTable } from '../../platform/DataTable';
+import { DatePicker } from '../../platform/pickers';
+import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { act } from '../cards/data';
+import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, BillingPage, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, FilterFold, NothingHere, paths, saveCsv, usePhone, usePickLabel } from './shared';
+import { RebillModal, rebillable } from './Rebill';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Batch, Claim } from './types';
-import { RebillModal } from './Rebill';
-import { DataTable, useRowOpens, type RowOpens } from '../../platform/DataTable';
-import { DATE_FORMATS } from '../../lib/dates-input';
 
-type Show = 'draft' | 'approved' | 'submitted' | 'rejected' | 'no_response' | 'adjudicated' | 'balance' | 'closed' | 'all';
-const SHOWS: Show[] = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'adjudicated', 'balance', 'closed', 'all'];
-const EMPTY: Record<Show, string> = {
-  draft: 'No draft claims',
-  approved: 'No approved claims',
-  submitted: 'No submitted claims',
-  rejected: 'No rejected claims',
-  no_response: 'No claims without a response',
-  adjudicated: 'No adjudicated claims',
-  balance: 'No claims with an open balance',
-  closed: 'No closed claims',
-  all: 'No claims',
-};
+const TABS = ['draft', 'approved', 'submitted', 'rejected', 'no_response', 'balance', 'all'] as const;
+type Tab = (typeof TABS)[number];
+const EMPTY: Record<Tab, string> = { draft: 'No draft claims', approved: 'No approved claims', submitted: 'No claims with a payer', rejected: 'No rejected claims', no_response: 'No claims without an answer', balance: 'No claims with an open balance', all: 'No claims' };
+/** Names in the address that earlier links use, and the tab they mean now. */
+const OLD: Record<string, { tab: Tab; state?: string }> = { accepted: { tab: 'submitted' }, adjudicated: { tab: 'all', state: 'adjudicated' }, closed: { tab: 'all', state: 'closed' }, voided: { tab: 'all', state: 'voided' }, superseded: { tab: 'all', state: 'superseded' } };
+const KEYS = ['member', 'payer', 'staff', 'site', 'hold', 'tag', 'worked', 'frequency', 'form', 'prepared', 'batch', 'state', 'from', 'to', 'age', 'min', 'max', 'open', 'filing'] as const;
+type Key = (typeof KEYS)[number];
+const WITH_PAYER = ['submitted', 'accepted'];
+const silentSince = (days: number) => agencyDay().subtract(days, 'day').endOf('day').toISOString();
 
-function presetFilters(show: Show, noResponseDays: number): Filter[] {
-  switch (show) {
-    case 'draft': case 'approved': case 'rejected': case 'adjudicated': return [{ field: 'status', op: 'eq', value: show }];
-    case 'submitted': return [{ field: 'status', op: 'in', value: ['submitted', 'accepted'] }];
-    case 'no_response': return [{ field: 'status', op: 'in', value: ['submitted', 'accepted'] }, { field: 'submitted_at', op: 'lte', value: dayjs().subtract(noResponseDays, 'day').endOf('day').toISOString() }];
+function stateFilters(tab: Tab, silentDays: number): Filter[] {
+  switch (tab) {
+    case 'draft': case 'approved': case 'rejected': return [{ field: 'status', op: 'eq', value: tab }];
+    case 'submitted': return [{ field: 'status', op: 'in', value: WITH_PAYER }];
+    case 'no_response': return [{ field: 'status', op: 'in', value: WITH_PAYER }, { field: 'submitted_at', op: 'lte', value: silentSince(silentDays) }];
     case 'balance': return [{ field: 'status', op: 'in', value: ['adjudicated'] }, { field: 'balance', op: 'gt', value: 0 }];
-    case 'closed': return [{ field: 'status', op: 'in', value: ['closed', 'voided', 'superseded'] }];
     default: return [];
   }
 }
+interface Checked { id: string; number: string; state: 'errors' | 'warnings' | 'clean' | 'sent'; errors: number; warnings: number; first?: string | null }
+interface Asked { claimId?: string; tone: string }
 
 export function ClaimsPage() {
-  const opens: RowOpens<Claim> = { to: (r) => paths.claim(r.id) };
-  const rowOpens = useRowOpens<Claim>();
-  const card = (r: Claim, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
-  const { can, meta, picklist } = useMeta();
-  const { message } = App.useApp();
-  const navigate = useNavigate();
-  const phone = usePhone();
-  const pick = usePickLabel();
-  const refresh = useBillingRefresh();
-  const settings = useSettings();
-  const noResponseDays = settings.data?.settings.noResponseDays ?? 30;
-  const warnDays = settings.data?.settings.filingWarnDays ?? 30;
-  const [params, setParams] = useSearchParams();
-  const asked = params.get('show') ?? params.get('status');
-  const show: Show = asked === 'adjudicated' || asked === 'closed' ? 'all' : SHOWS.includes(asked as Show) ? (asked as Show) : asked === 'accepted' ? 'submitted' : 'draft';
-  const [search, setSearch] = useState(params.get('q') ?? '');
-  const memberId = params.get('member') ?? undefined;
-  const payerId = params.get('payer') ?? undefined;
-  const preparedBy = params.get('prepared') ?? undefined;
-  const frequency = params.get('frequency') ?? undefined;
-  const billingType = params.get('form') ?? undefined;
-  const batch = params.get('batch') ?? undefined;
-  const statusFilter = params.get('state') ?? undefined;
-  const tagFilter = params.get('tag') ?? undefined;
-  const workedFilter = params.get('worked') ?? undefined;
-  const from = params.get('from'); const to = params.get('to');
-  const [minBalance, setMinBalance] = useState<number | null>(null);
-  const [filingRisk, setFilingRisk] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(50);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [approving, setApproving] = useState<Claim[] | null>(null);
-  const [rebilling, setRebilling] = useState<Claim[] | null>(null);
-  const canView = can('claim.view');
-  const canSubmit = can('billing.submit');
-  const canEdit = can('claim.edit');
+  const { can } = useMeta();
+  return can('claim.view') ? <ClaimList /> : <Page><NoAccess what="see claims" /></Page>;
+}
 
-  const update = (changes: Record<string, string | null | undefined>) => setParams((current) => {
-    const next = new URLSearchParams(current);
-    for (const [key, value] of Object.entries(changes)) { if (value === null || value === undefined || value === '') next.delete(key); else next.set(key, value); }
-    return next;
+function ClaimList() {
+  const { can, meta, picklist } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const settings = useSettings();
+  const silentDays = settings.data?.settings.noResponseDays ?? 30; const warnDays = settings.data?.settings.filingWarnDays ?? 30; const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') ?? params.get('show') ?? params.get('status') ?? ''; const old = OLD[asked]; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<Key, string | null>; if (old?.state && !p.state) p.state = old.state;
+  const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : old?.tab ?? (p.member || p.batch ? 'all' : 'draft');
+  const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<Claim[]>([]); const [busy, setBusy] = useState<string | null>(null);
+  const [approving, setApproving] = useState<Claim[] | null>(null); const [rebilling, setRebilling] = useState<Claim[] | null>(null); const [checked, setChecked] = useState<Checked[] | null>(null); const [tagging, setTagging] = useState(false);
+  useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
+  const canSubmit = can('billing.submit'); const canEdit = can('claim.edit');
+
+  const update = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; });
+  const narrow = (changes: Record<string, string | null | undefined>) => { update(old ? { tab, show: null, status: null, state: p.state, ...changes } : changes); setPage(1); setChosen([]); };
+  const go = (next: string) => narrow({ tab: next, show: null, status: null, state: null });
+  const filterList = (): Filter[] => {
+    const eq = (field: string, value: string | null) => (value ? [{ field, op: 'eq' as const, value }] : []); const has = (field: string, value: string | null) => (value ? [{ field, op: 'contains' as const, value }] : []);
+    return [...stateFilters(tab, silentDays), ...eq('member_id', p.member), ...eq('payer_id', p.payer), ...eq('prepared_by', p.prepared), ...eq('frequency', p.frequency), ...eq('form', p.form), ...eq('batch_id', p.batch), ...(tab === 'all' ? eq('status', p.state) : []),
+      ...has('tags', p.tag), ...has('staff_ids', p.staff), ...has('site_ids', p.site), ...has('hold_reasons', p.hold), ...(p.worked ? [{ field: 'worked', op: p.worked === 'yes' ? 'eq' as const : 'ne' as const, value: true }] : []),
+      ...(p.from && p.to ? [{ field: 'service_from', op: 'between' as const, value: [p.from, p.to] }] : []), ...(p.age ? [{ field: 'submitted_at', op: 'lte' as const, value: silentSince(Number(p.age)) }, { field: 'status', op: 'in' as const, value: WITH_PAYER }] : []),
+      ...(p.min ? [{ field: 'total_charge', op: 'gte' as const, value: Number(p.min) }] : []), ...(p.max ? [{ field: 'total_charge', op: 'lte' as const, value: Number(p.max) }] : []), ...(p.open ? [{ field: 'balance', op: 'gte' as const, value: Number(p.open) }] : []),
+      ...(p.filing ? [{ field: 'filing_deadline', op: p.filing === 'past' ? 'lt' as const : 'between' as const, value: p.filing === 'past' ? agencyToday() : [agencyToday(), p.filing === 'near' ? agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') : '2999-12-31'] }] : [])];
+  };
+  const filters = filterList();
+  const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
+  const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
+  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }); const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
+  const rows = (list.data?.records ?? []) as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = list.data?.total ?? 0; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
+
+  const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); refresh(); } };
+  const recheck = (claims: Claim[]) => work('check', async () => { const all: Checked[] = []; for (let i = 0; i < claims.length; i += 200) all.push(...(await act<{ results: Checked[] }>('recheck_claims', { claim_ids: claims.slice(i, i + 200).map((c) => c.id) })).results); setChecked(all); });
+  const askStatus = (claims: Claim[] | null) => work('status', async () => {
+    let answers: Asked[] = [];
+    if (claims) { for (const payer of new Set(claims.map((c) => c.payer_id))) answers.push(...(await billingPost<{ results: Asked[] }>('/status-inquiry', { claimIds: claims.filter((c) => c.payer_id === payer).map((c) => c.id) })).results); }
+    else answers = (await billingPost<{ results: Asked[] }>('/status-inquiry/no-response')).results;
+    const bad = answers.filter((a) => a.tone === 'problem').length; message.success(`Status asked for ${count(answers.length, 'claim')}${bad ? `. ${count(bad, 'claim')} not found or rejected, now under Denials and follow-up` : ''}`); setChosen([]);
   });
-  const filters = useMemo<Filter[]>(() => [
-    ...presetFilters(show, noResponseDays),
-    ...(memberId ? [{ field: 'member_id', op: 'eq' as const, value: memberId }] : []),
-    ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
-    ...(preparedBy ? [{ field: 'prepared_by', op: 'eq' as const, value: preparedBy }] : []),
-    ...(frequency ? [{ field: 'frequency', op: 'eq' as const, value: frequency }] : []),
-    ...(billingType ? [{ field: 'form', op: 'eq' as const, value: billingType }] : []),
-    ...(batch ? [{ field: 'batch_id', op: 'eq' as const, value: batch }] : []),
-    ...(tagFilter ? [{ field: 'tags', op: 'contains' as const, value: tagFilter }] : []),
-    ...(workedFilter === 'yes' ? [{ field: 'worked', op: 'eq' as const, value: true }] : workedFilter === 'no' ? [{ field: 'worked', op: 'ne' as const, value: true }] : []),
-    ...(statusFilter && (show === 'all' || show === 'adjudicated' || show === 'closed') ? [{ field: 'status', op: 'eq' as const, value: statusFilter }] : []),
-    ...(from && to ? [{ field: 'service_from', op: 'between' as const, value: [from, to] }] : []),
-    ...(minBalance ? [{ field: 'balance', op: 'gte' as const, value: minBalance }] : []),
-    ...(filingRisk ? [{ field: 'filing_deadline', op: 'lte' as const, value: agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') }, { field: 'status', op: 'in' as const, value: ['draft', 'approved', 'rejected'] }] : []),
-  ], [tagFilter, workedFilter, show, noResponseDays, memberId, payerId, preparedBy, frequency, billingType, batch, statusFilter, from, to, minBalance, filingRisk, warnDays]);
-  const sortField = show === 'draft' || show === 'approved' ? 'created_at' : show === 'adjudicated' || show === 'balance' ? 'adjudicated_at' : 'submitted_at';
-  const listParams = { q: search || undefined, filters, sort: [{ field: sortField, dir: (show === 'no_response' ? 'asc' : 'desc') as 'asc' | 'desc' }, { field: 'number', dir: 'desc' as const }] };
-  const list = useRecords('claim', { ...listParams, page, pageSize }, canView);
-  const queue = useQueue(canView);
-  const payers = useAll('payer', { sort: [{ field: 'name', dir: 'asc' }] }, canView);
-  const noResponse = useRecords('claim', { filters: presetFilters('no_response', noResponseDays), pageSize: 1 }, canView);
-  const withBalance = useRecords('claim', { filters: presetFilters('balance', noResponseDays), pageSize: 1 }, canView);
+  const markWorked = (claims: Claim[], worked: boolean) => work('worked', async () => { await billingPost('/claims/worked', { claimIds: claims.map((c) => c.id), worked }); message.success(`${count(claims.length, 'claim')} marked ${worked ? 'worked' : 'not worked'}`); setChosen([]); });
+  const groupOf = (c: Claim) => `${c.payer_id}|${c.form === '837i' ? '837i' : '837p'}`;
+  const makeBatches = (claims: Claim[]) => work('batch', async () => {
+    const made: Batch[] = []; const groups = [...new Set(claims.map(groupOf))];
+    for (const g of groups) made.push((await billingPost<{ batch: Batch }>('/batches', { claimIds: claims.filter((c) => groupOf(c) === g).map((c) => c.id) })).batch);
+    setChosen([]); message.success(`${count(made.length, 'batch', 'batches')} created`); navigate(made.length === 1 ? paths.batch(made[0]!.id) : paths.batches);
+  });
+  /** All approved claims that go electronically and are in no batch yet. Claims for a website, paper or an invoice stay where they are. */
+  const batchAll = () => work('batch', async () => {
+    const all = (await listAll<Claim>('claim', { filters: stateFilters('approved', silentDays) }, 5000)).filter(electronic);
+    if (!all.length) { message.info('Every approved claim is in a batch or goes by hand.'); return; }
+    const groups = new Set(all.map(groupOf)).size;
+    modal.confirm({ title: `Create ${count(groups, 'batch', 'batches')} from ${count(all.length, 'approved claim')}?`, okText: groups === 1 ? 'Create batch' : 'Create batches', content: 'One for each payer and billing type. Nothing is sent yet.', onOk: () => makeBatches(all) });
+  });
+  const exportCsv = () => work('export', async () => {
+    const all = await listAll<Claim>('claim', listParams, 10000); const people = new Map(meta.people.map((x) => [x.id, x.name])); const places = new Map((sites.data ?? []).map((x) => [x.id, String(x._name ?? x.name)])); const words = (ids: unknown, names: Map<string, string>) => ((ids as string[] | null) ?? []).map((x) => names.get(x) ?? '').filter(Boolean).join(', ');
+    saveCsv(`claims-${agencyToday()}.csv`, ['Claim', 'Type', 'Billing type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Rendering providers', 'Sites', 'Charged', 'Expected', 'Paid', 'Adjusted', 'Member owes', 'Written off', 'Balance', 'Checks', 'Hold reasons', 'Tags', 'Batch', 'Sent', 'Last answer', 'Decided', 'Filing deadline', 'Prepared by', 'Approved by'],
+      all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_form', r.form), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, words(r.staff_ids, people), words(r.site_ids, places), r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance,
+        r.scrub_results ? (r.scrub_results.errors.length ? 'Needs a fix' : r.scrub_results.warnings.length ? 'Warnings' : 'Passed') : 'Not checked', ((r.hold_reasons as string[] | null) ?? []).map((x) => pick('hold_reason', x)).join(', '), (r.tags ?? []).map((x) => pick('claim_tag', x)).join(', '), r.batch_id, r.submitted_at?.slice(0, 10), r.last_status, r.adjudicated_at?.slice(0, 10), r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
+    message.success(`${count(all.length, 'claim')} exported`);
+  });
 
-  if (!canView) return <BillingPage title="Claims"><NoAccess what="see claims" /></BillingPage>;
-
-  const rows = (list.data?.records ?? []) as Claim[];
-  const chosen = rows.filter((r) => selected.includes(r.id));
-  const drafts = chosen.filter((r) => r.status === 'draft');
-  const approved = chosen.filter((r) => r.status === 'approved' && r.form !== 'invoice' && !r.batch_id);
-  const filtered = Boolean(tagFilter || workedFilter || statusFilter || search || memberId || payerId || preparedBy || frequency || billingType || batch || (from && to) || minBalance || filingRisk);
-  const resetPage = () => { setPage(1); setSelected([]); };
-  const countOf = (status: string) => queue.data?.claims.find((c) => c.status === status)?.count;
-
-  const scrubMany = async (claims: Claim[]) => {
-    setBusy('scrub');
-    try {
-      let clean = 0;
-      for (const c of claims) { const r = await billingPost<{ result: { passed: boolean } }>(`/claims/${c.id}/scrub`); if (r.result.passed) clean += 1; }
-      message.success(`${count(claims.length, 'claim')} scrubbed · ${clean} passed · ${claims.length - clean} ${claims.length - clean === 1 ? 'needs' : 'need'} fixes`);
-      refresh();
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(null); }
-  };
-  const askStatus = async (claims: Claim[] | null) => {
-    setBusy('status');
-    try {
-      let answers: Array<{ tone: string }> = [];
-      if (claims) {
-        const byPayer = new Map<string, string[]>();
-        for (const c of claims) { const l = byPayer.get(c.payer_id) ?? []; l.push(c.id); byPayer.set(c.payer_id, l); }
-        for (const ids of byPayer.values()) answers.push(...(await billingPost<{ results: Array<{ tone: string }> }>('/status-inquiry', { claimIds: ids })).results);
-      } else answers = (await billingPost<{ results: Array<{ tone: string }> }>('/status-inquiry/no-response')).results;
-      const problems = answers.filter((a) => a.tone === 'problem').length;
-      message.success(`Claim status requested for ${count(answers.length, 'claim')}${problems ? ` · ${count(problems, 'claim')} not found or returned; each has a follow-up item` : ''}`);
-      refresh(); setSelected([]);
-    } catch (e) { message.error(errorText(e)); }
-    finally { setBusy(null); }
-  };
-  const tagMany = async (claims: Claim[], add: string[], remove: string[]) => {
-    setBusy('tags');
-    try { await billingPost('/claims/tags', { claimIds: claims.map((c) => c.id), add, remove }); refresh(); message.success(`Tags updated on ${count(claims.length, 'claim')}`); }
-    catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
-  };
-  const markWorked = async (claims: Claim[], worked: boolean) => {
-    setBusy('worked');
-    try { await billingPost('/claims/worked', { claimIds: claims.map((c) => c.id), worked }); refresh(); message.success(`${count(claims.length, 'claim')} marked ${worked ? 'worked' : 'not worked'}`); setSelected([]); }
-    catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
-  };
-  const makeBatches = async (claims: Claim[]) => {
-    setBusy('batch');
-    const byPayer = new Map<string, Claim[]>();
-    for (const c of claims) { const key = `${c.payer_id}|${c.form === '837i' ? '837i' : '837p'}`; const list2 = byPayer.get(key) ?? []; list2.push(c); byPayer.set(key, list2); }
-    const made: Batch[] = [];
-    try {
-      for (const group of byPayer.values()) made.push((await billingPost<{ batch: Batch }>('/batches', { claimIds: group.map((c) => c.id) })).batch);
-      refresh(); setSelected([]);
-      message.success(`${count(made.length, 'batch', 'batches')} prepared`);
-      navigate(made.length === 1 ? paths.batch(made[0]!.id) : paths.batches);
-    } catch (e) { message.error(errorText(e)); refresh(); }
-    finally { setBusy(null); }
-  };
-
-  const exportCsv = async () => {
-    setBusy('export');
-    try {
-      const all = await listAll<Claim>('claim', listParams, 10000);
-      saveCsv(`claims-${agencyToday()}.csv`,
-        ['Claim', 'Type', 'Billing type', 'Status', 'Member', 'Payer', 'Payer claim number', 'Service from', 'Service to', 'Lines', 'Total charge', 'Expected', 'Paid', 'Adjusted', 'Member responsibility', 'Written off', 'Balance', 'Batch', 'Submitted', 'Adjudicated', 'Filing deadline', 'Prepared by', 'Approved by'],
-        all.map((r) => [r.number, pick('claim_frequency', r.frequency), pick('claim_form', r.form), pick('claim_status', r.status), label(r, 'member_id', ''), label(r, 'payer_id', ''), r.payer_claim_number, r.service_from, r.service_to, r.line_count, r.total_charge, r.total_expected, r.total_paid, r.total_adjusted, r.patient_responsibility, r.written_off, r.balance, r.batch_id, r.submitted_at, r.adjudicated_at, r.filing_deadline, label(r, 'prepared_by', ''), label(r, 'approved_by', '')]));
-      message.success(`Exported ${count(all.length, 'claim')}`);
-    } catch (e) { message.error(errorText(e, 'Export failed.')); }
-    finally { setBusy(null); }
-  };
-
-  const columns: ColumnsType<Claim> = [
-    { title: 'Claim', key: 'number', fixed: 'left', render: (_, r) => <Link to={paths.claim(r.id)} className="ss-row-link">{r.number}</Link> },
-    { title: 'Status', key: 'status', render: (_, r) => <ClaimTags claim={r} /> },
-    { title: 'Tags', key: 'tags', render: (_, r) => <ClaimTagList claim={r} /> },
-    { title: 'Member', key: 'member', render: (_, r) => <Link to={paths.record('member', r.member_id)}>{label(r, 'member_id')}</Link> },
+  const before = ['draft', 'approved', 'rejected'].includes(tab); const sent = ['submitted', 'no_response', 'rejected'].includes(tab);
+  const columns: NonNullable<TableProps<Claim>['columns']> = [
+    { title: 'Claim', key: 'number', render: (_, r) => <><b className="ss-keep">{r.number}</b>{kindOf(r) && <span className="bl-under">{kindOf(r)}</span>}</> },
+    { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id') },
-    ...(rows.some((r) => r.form === '837i') ? [{ title: 'Billing type', key: 'form', render: (_: unknown, r: Claim) => (r.form === '837i' ? 'Institutional' : r.form === 'invoice' ? 'Invoice' : 'Professional') }] : []),
-    { title: 'Service dates', key: 'dates', render: (_, r) => <span className="bl-nowrap">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` – ${formatDate(r.service_to)}` : ''}</span> },
-    { title: 'Lines', key: 'lines', align: 'right', render: (_, r) => r.line_count ?? 0 },
-    { title: 'Total charge', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
-    ...(['adjudicated', 'balance', 'closed', 'all'].includes(show) ? [
-      { title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> },
-      { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> },
-    ] : []),
-    ...(show === 'draft' || show === 'approved' || show === 'rejected' ? [
-      { title: 'Scrub', key: 'scrub', render: (_: unknown, r: Claim) => <ScrubTag claim={r} /> },
-      { title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> },
-    ] : []),
-    ...(['submitted', 'no_response', 'rejected', 'adjudicated', 'balance', 'all'].includes(show) ? [
-      { title: 'Payer claim number', key: 'pcn', render: (_: unknown, r: Claim) => (r.payer_claim_number ? <span className="bl-code">{r.payer_claim_number}</span> : <span className="ss-empty">—</span>) },
-      { title: 'Submitted', key: 'sent', render: (_: unknown, r: Claim) => (r.submitted_at ? <span className="bl-nowrap">{formatDateTime(r.submitted_at)}</span> : <span className="ss-empty">—</span>) },
-      { title: 'Last claim status', key: 'last', render: (_: unknown, r: Claim) => ((r as Claim & { last_status?: string | null }).last_status ? <span className="bl-wrap">{(r as Claim & { last_status?: string | null }).last_status}</span> : <span className="ss-empty">None</span>) },
-      { title: 'Age', key: 'age', render: (_: unknown, r: Claim) => (['submitted', 'accepted'].includes(r.status) ? <AgeTag since={r.submitted_at} /> : <span className="ss-empty">—</span>) },
-    ] : []),
-    ...(show === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? <span className="ss-empty">No batch</span> }] : []),
-    ...(show === 'draft' ? [{ title: 'Prepared by', key: 'prepared', render: (_: unknown, r: Claim) => label(r, 'prepared_by') }] : []),
+    { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
+    ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
+    ...(before && tab !== 'rejected' ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Claim) => <ScrubTag claim={r} /> }] : []),
+    ...(sent ? [{ title: 'Last answer', key: 'answer', render: (_: unknown, r: Claim) => <span className="bl-needs">{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : 'None')}</span> }, { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
+    ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
+    ...(before ? [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> }] : []),
+    ...(tab === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? 'None' }] : []),
+    ...(rows.some((r) => r.tags?.length || r.worked) ? [{ title: 'Tags', key: 'tags', render: (_: unknown, r: Claim) => <ClaimTagList claim={r} /> }] : []),
+    { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
+    ...(tab === 'balance' || tab === 'all' ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} /> }] : []),
   ];
 
-  const tab = (key: Show, text: string, n?: number, tone = 'var(--ant-color-text-tertiary)') => ({ key, label: <span>{text} {n ? <Badge count={n} size="small" overflowCount={999} color={tone} /> : null}</span> });
+  const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name })); const listed = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  const one = (key: Key, name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
+  const amount = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} prefix="$" placeholder={name} aria-label={name} defaultValue={p[key] ? Number(p[key]) : undefined} onBlur={(e) => narrow({ [key]: e.target.value.replace(/[^\d.]/g, '') || null })} onPressEnter={(e) => narrow({ [key]: e.currentTarget.value.replace(/[^\d.]/g, '') || null })} />;
+  const main = [one('payer', 'Payer', nameOf(payers)), tab === 'all' ? one('state', 'Status', listed('claim_status')) : one('staff', 'Rendering provider', people)]; const mainKeys: Key[] = ['payer', tab === 'all' ? 'state' : 'staff'];
+  const rest = [...(tab === 'all' ? [one('staff', 'Rendering provider', people)] : []), one('site', 'Site', nameOf(sites)), <DatePicker.RangePicker key="dates" aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />,
+    amount('min', 'Charged at least'), amount('max', 'Charged at most'), ...(before ? [] : [amount('open', 'Balance at least'), one('age', 'Waiting for the payer', [15, 30, 60, 90, 120].map((d) => ({ value: String(d), label: `Over ${d} days` })))]), one('filing', 'Filing limit', [{ value: 'inside', label: 'Inside the limit' }, { value: 'near', label: `Ends within ${warnDays} days` }, { value: 'past', label: 'Past the limit' }]),
+    one('hold', 'Hold reason', listed('hold_reason')), one('tag', 'Tag', listed('claim_tag')), one('worked', 'Worked', [{ value: 'no', label: 'Not worked' }, { value: 'yes', label: 'Worked' }]), one('frequency', 'Claim type', listed('claim_frequency')), one('form', 'Billing type', listed('claim_form')), one('prepared', 'Prepared by', people)];
+  const restOn = KEYS.filter((k) => p[k] && !mainKeys.includes(k) && !['member', 'batch', 'to'].includes(k)).length; const mainOn = mainKeys.filter((k) => p[k]).length;
+  const about = p.member ? `Member ${rows[0] ? label(rows[0], 'member_id', '') : ''}` : p.batch ? `Batch ${p.batch}` : null;
 
+  const drafts = chosen.filter((r) => r.status === 'draft'); const unsent = chosen.filter((r) => ['draft', 'approved'].includes(r.status)); const toBatch = chosen.filter((r) => r.status === 'approved' && electronic(r)); const answered = chosen.filter((r) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(r.status)); const again = chosen.filter(rebillable); const part = (n: number) => (n < chosen.length ? ` ${n}` : '');
+  const steps = [
+    ...(canSubmit && again.length ? [{ key: 'rebill', label: `Rebill${part(again.length)}`, onClick: () => setRebilling(again) }] : []),
+    ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
+    { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
+  ];
+  const tabOf = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
+  const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Ask for all statuses</Button> : null;
   return (
-    <BillingPage
-      title="Claims" wide
-      actions={(
-        <>
-          {show === 'no_response' && canSubmit && <Button icon={<SearchOutlined />} loading={busy === 'status'} disabled={!noResponse.data?.total} onClick={() => void askStatus(null)}>Check claim status (all)</Button>}
-          <Button icon={<DownloadOutlined />} loading={busy === 'export'} onClick={() => void exportCsv()}>Export</Button>
-        </>
-      )}
-    >
-      <Tabs
-        activeKey={show} onChange={(key) => { update({ show: key, status: null }); resetPage(); }}
-        items={[
-          tab('draft', 'Drafts', countOf('draft')),
-          tab('approved', 'Approved', countOf('approved')),
-          tab('submitted', 'Submitted', (countOf('submitted') ?? 0) + (countOf('accepted') ?? 0) || undefined),
-          tab('rejected', 'Rejected', countOf('rejected'), 'var(--ant-color-error)'),
-          tab('no_response', `No response (${count(noResponseDays, 'day')})`, noResponse.data?.total, 'var(--ant-color-warning)'),
-          tab('balance', 'Open balance', withBalance.data?.total),
-          tab('all', 'All'),
-        ]}
-      />
-      <div className="bl-toolbar">
-        <Input allowClear className="bl-search" prefix={<SearchOutlined />} placeholder="Claim, payer claim number, or member" aria-label="Search claims" value={search} onChange={(e) => { setSearch(e.target.value); resetPage(); }} />
-        <Select allowClear className="bl-filter" placeholder="Payer" aria-label="Payer" value={payerId} onChange={(v) => { update({ payer: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} loading={payers.isLoading} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />
-        <FilterFold active={[statusFilter, payerId, frequency, billingType, preparedBy, from, minBalance, filingRisk].filter(Boolean).length}>
-        {show === 'all' && <Select allowClear className="bl-filter" placeholder="Status" aria-label="Status" value={statusFilter} onChange={(v) => { update({ state: v }); resetPage(); }} options={(picklist('claim_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />}
-        <Select allowClear className="bl-filter" placeholder="Tag" aria-label="Tag" value={tagFilter} onChange={(v) => { update({ tag: v }); resetPage(); }} options={(picklist('claim_tag')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
-        <Select allowClear className="bl-filter" placeholder="Worked" aria-label="Worked" value={workedFilter} onChange={(v) => { update({ worked: v }); resetPage(); }} options={[{ value: 'no', label: 'Not worked' }, { value: 'yes', label: 'Worked' }]} />
-        <Select allowClear className="bl-filter" placeholder="Claim type" aria-label="Claim type" value={frequency} onChange={(v) => { update({ frequency: v }); resetPage(); }} options={[{ value: '1', label: 'Original (1)' }, { value: '7', label: 'Replacement (7)' }, { value: '8', label: 'Void (8)' }]} />
-        <Select allowClear className="bl-filter" placeholder="Billing type" aria-label="Billing type" value={billingType} onChange={(v) => { update({ form: v }); resetPage(); }} options={(picklist('claim_form')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
-        <Select allowClear className="bl-filter" placeholder="Prepared by" aria-label="Prepared by" value={preparedBy} onChange={(v) => { update({ prepared: v }); resetPage(); }} showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} />
-        <DatePicker.RangePicker
-          aria-label="Service dates" format={DATE_FORMATS} placeholder={['Service from', 'Service to']} value={from && to ? [dayjs(from), dayjs(to)] : null}
-          onChange={(dates) => { update({ from: dates?.[0]?.format('YYYY-MM-DD') ?? null, to: dates?.[1]?.format('YYYY-MM-DD') ?? null }); resetPage(); }}
-        />
-        <InputNumber className="bl-filter" min={0} prefix="$" placeholder="Minimum balance" aria-label="Minimum balance" value={minBalance} onChange={(v) => { setMinBalance(v); resetPage(); }} />
-        <Space><Switch size="small" checked={filingRisk} onChange={(v) => { setFilingRisk(v); resetPage(); }} aria-label="Near timely filing limit" /><span>Near timely filing limit</span></Space>
-        </FilterFold>
-        <Button icon={<ReloadOutlined />} aria-label="Refresh" onClick={() => { void list.refetch(); void queue.refetch(); }} />
-        {filtered && <Button type="link" onClick={() => { setSearch(''); setMinBalance(null); setFilingRisk(false); update({ tag: null, worked: null, state: null, member: null, payer: null, prepared: null, frequency: null, form: null, batch: null, from: null, to: null, q: null }); resetPage(); }}>Clear filters</Button>}
+    <Page className="ss-list">
+      <Head title="Claims" actions={<><MoreActions items={[{ key: 'export', label: 'Export', onClick: () => void exportCsv() }, ...(before && canEdit ? [{ key: 'check', label: 'Check these again', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('draft', 'Drafts', countOf('draft')), tabOf('approved', 'Approved', countOf('approved')), tabOf('submitted', 'With the payer', countOf(...WITH_PAYER)), tabOf('rejected', 'Rejected', countOf('rejected'), true), tabOf('no_response', 'No answer', silent.data?.total, true), tabOf('balance', 'Open balance', owing.data?.total), tabOf('all', 'All')]} />
+      <div className="ss-list-toolbar">
+        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
+        {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
+        {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, batch: null })}>{about}</Button>}
+        {filtered && <Button type="text" onClick={() => { setText(''); narrow({ q: null, ...Object.fromEntries(KEYS.map((k) => [k, null])) }); }}>Clear</Button>}
       </div>
-      {(memberId || batch) && <Alert type="info" showIcon className="ss-gap-bottom" title={<>Filtered by {memberId ? 'member' : `batch ${batch}`} <Button type="link" size="small" onClick={() => update({ member: null, batch: null })}>Clear filter</Button></>} />}
-
-      {selected.length > 0 && (
-        <div className="bl-bulkbar" role="toolbar" aria-label="Claim actions">
-          <Typography.Text strong>{count(selected.length, 'claim')} selected · <Money value={chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0)} /></Typography.Text>
-          <Space wrap>
-            <Button icon={<SafetyCertificateOutlined />} disabled={!drafts.length} loading={busy === 'scrub'} onClick={() => void scrubMany(drafts)}>Scrub{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>
-            {canSubmit && <Button icon={<CheckOutlined />} disabled={!drafts.length} onClick={() => setApproving(drafts)}>Approve{drafts.length !== selected.length ? ` ${drafts.length} drafts` : ''}</Button>}
-            <Button icon={<SearchOutlined />} disabled={!chosen.some((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status))} loading={busy === 'status'} onClick={() => void askStatus(chosen.filter((c) => ['submitted', 'accepted', 'adjudicated', 'rejected'].includes(c.status)))}>Check claim status</Button>
-            {canSubmit && <Button type="primary" icon={<SendOutlined />} disabled={!approved.length} loading={busy === 'batch'} onClick={() => void makeBatches(approved)}>Create {approved.length > 1 && new Set(approved.map((c) => `${c.payer_id}|${c.form === '837i'}`)).size > 1 ? 'batches (one per payer and billing type)' : 'batch'}</Button>}
-            {canSubmit && <Button icon={<RedoOutlined />} disabled={!chosen.some((c) => !['draft', 'voided', 'superseded'].includes(c.status))} onClick={() => setRebilling(chosen.filter((c) => !['draft', 'voided', 'superseded'].includes(c.status)))}>Rebill</Button>}
-            {canEdit && (
-              <Dropdown trigger={['click']} menu={{ items: [
-                ...(picklist('claim_tag')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: `add:${o.value}`, label: `Add tag: ${o.label}`, onClick: () => void tagMany(chosen, [o.value], []) })),
-                { type: 'divider' as const },
-                ...(picklist('claim_tag')?.options ?? []).filter((o) => chosen.some((c) => (c.tags ?? []).includes(o.value))).map((o) => ({ key: `rm:${o.value}`, label: `Remove tag: ${o.label}`, onClick: () => void tagMany(chosen, [], [o.value]) })),
-              ] }}><Button icon={<TagsOutlined />} loading={busy === 'tags'}>Tags</Button></Dropdown>
-            )}
-            {canEdit && <Button icon={<CheckSquareOutlined />} loading={busy === 'worked'} onClick={() => void markWorked(chosen, !chosen.every((c) => c.worked))}>{chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked'}</Button>}
-            <Button icon={<PrinterOutlined />} onClick={() => navigate(`${paths.claims}/print?ids=${chosen.map((c) => c.id).join(',')}`)}>Print claim forms</Button>
-            <Button type="link" onClick={() => setSelected([])}>Clear selection</Button>
-          </Space>
+      {chosen.length > 0 && (
+        <div className="ss-bulk-bar" role="region" aria-label="Steps for the chosen claims">
+          <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
+          {canSubmit && drafts.length > 0 && <Button size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
+          {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
+          {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Check again{part(unsent.length)}</Button>}
+          {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Ask for status{part(answered.length)}</Button>}
+          <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'}>More steps<Icon name="down" size={12} /></Button></Dropdown>
+          <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
-
-      {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : phone ? (
-        <div className="bl-card-list">
-          {!list.isLoading && !rows.length && <NothingHere text={filtered ? 'No matching claims' : EMPTY[show]} />}
-          {rows.map((r) => (
-            <div key={r.id} {...card(r, `bl-card-item${selected.includes(r.id) ? ' bl-card-chosen' : ''}`)}>
-              <div className="bl-card-item-head">
-                <Checkbox checked={selected.includes(r.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, r.id] : s.filter((x) => x !== r.id)))} aria-label={`Select claim ${r.number}`} />
-                <Link to={paths.claim(r.id)} className="ss-row-link bl-grow">{r.number}</Link>
-                <Money value={r.total_charge} strong />
-              </div>
-              <span>{label(r, 'member_id')} · {label(r, 'payer_id')}</span>
-              <span className="bl-hint">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` – ${formatDate(r.service_to)}` : ''} · {count(Number(r.line_count ?? 0), 'line')}</span>
-              <ClaimTagList claim={r} />
-              <span className="bl-row"><ClaimTags claim={r} />{['draft', 'approved', 'rejected'].includes(r.status) ? <ScrubTag claim={r} /> : null}{Number(r.balance ?? 0) > 0 && ['adjudicated'].includes(r.status) ? <span className="bl-hint">Balance <Money value={r.balance} /></span> : null}</span>
-            </div>
-          ))}
-          {(list.data?.total ?? 0) > pageSize && <Space><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= (list.data?.total ?? 0)} onClick={() => setPage(page + 1)}>Next</Button></Space>}
-        </div>
-      ) : (
-        <DataTable opens={opens}
-          className="bl-table" size="middle" rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }}
-          rowSelection={{ selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]) }}
-          locale={{ emptyText: <NothingHere text={filtered ? 'No matching claims' : EMPTY[show]}>{show === 'draft' && !filtered && <Link to={`${paths.charges}?show=ready`}><Button type="primary">View ready charges</Button></Link>}</NothingHere> }}
-          pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], onChange: (p, size) => { setPage(p); setPageSize(size); }, showTotal: (total) => count(total, 'claim') }}
-        />
+      {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
+        <DataTable<Claim> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.id) }}
+          cards={before && tab !== 'rejected' ? ['Member', 'Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Member', 'Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Member', 'Balance', 'Paid', 'Payer'] : ['Member', 'Last answer', 'Sent', 'Charged', 'Payer']}
+          rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
+          locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
+          pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'claim') }} />
       )}
-      <ApproveModal claims={approving} onClose={() => setApproving(null)} onDone={() => setSelected([])} />
-      <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setSelected([])} />
-    </BillingPage>
+      <ApproveModal claims={approving} onClose={() => setApproving(null)} onDone={() => setChosen([])} />
+      <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />
+      {tagging && <TagDialog claims={chosen} options={listed('claim_tag')} onClose={() => setTagging(false)} onDone={() => { refresh(); setChosen([]); }} />}
+      {checked && <Modal open width={640} title={`${count(checked.length, 'claim')} checked`} onCancel={() => setChecked(null)} footer={<Button onClick={() => setChecked(null)}>Close</Button>}>
+        <DataTable<Checked> size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
+          columns={[{ title: 'Claim', render: (_, x) => <b className="ss-keep">{x.number}</b> }, { title: 'Result', render: (_, x) => (x.state === 'errors' ? <Status tone="bad">{count(x.errors, 'error')}</Status> : x.state === 'warnings' ? <Status tone="warn">{count(x.warnings, 'warning')}</Status> : x.state === 'sent' ? 'Already sent' : 'Passed') }, { title: 'First finding', render: (_, x) => <span className="bl-needs">{x.first}</span> }]} />
+      </Modal>}
+    </Page>
+  );
+}
+const ORDER = ['errors', 'warnings', 'clean', 'sent'];
+/** Goes into a batch: approved for an electronic file and in no batch yet. */
+const electronic = (r: Claim) => r.form !== 'invoice' && !r.batch_id && !['portal', 'paper', 'invoice'].includes(String(r.approved_way ?? r.send_by ?? ''));
+
+function TagDialog({ claims, options, onClose, onDone }: { claims: Claim[]; options: Array<{ value: string; label: string }>; onClose: () => void; onDone: () => void }) {
+  const used = options.filter((o) => claims.some((c) => (c.tags ?? []).includes(o.value))); const { message } = App.useApp();
+  return (
+    <FormDialog<{ add?: string[]; remove?: string[] }> title={`Change tags on ${count(claims.length, 'claim')}`} ok="Save" onClose={onClose}
+      onSave={async (v) => { if (!v.add?.length && !v.remove?.length) throw new Error('Choose a tag to add or remove.'); await billingPost('/claims/tags', { claimIds: claims.map((c) => c.id), add: v.add ?? [], remove: v.remove ?? [] }); message.success('Tags changed'); onDone(); }}>
+      <Form.Item name="add" label="Add"><Select mode="multiple" options={options} showSearch={searchBox(options.length)} /></Form.Item>
+      {used.length > 0 && <Form.Item name="remove" label="Remove"><Select mode="multiple" options={used} showSearch={searchBox(used.length)} /></Form.Item>}
+    </FormDialog>
   );
 }
