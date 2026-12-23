@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
+import { agencyDay, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -72,8 +72,9 @@ defineAction({
   name: 'record_plan_form_answer', title: 'Record the plan’s answer to a form', effect: 'final', permission: ['plan_form.finalize'], description: 'Records whether the health plan accepted or rejected a form that was completed on the screen and sent. The answer is final; after a rejection a correction is a new version.',
   input: z.object({ form_id: formId, answer: z.enum(['accepted', 'rejected'], 'Plan’s answer is required.').describe('What the plan decided.'), on: z.iso.date('Date is required.').describe('The day of the answer.'), reference: z.string().trim().max(200).nullish().describe('The plan’s reference.'), note: z.string().trim().max(2000).nullish().describe('The plan’s reason, for a rejection.') }),
   run: async (ctx, i) => {
-    const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged') throw conflict('Record the plan’s receipt first. An answer needs a form the plan has.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
-    await save(ctx, i.form_id, { answer: i.answer, answered_on: i.on, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note }); return view(ctx, i.form_id);
+    const { record: r } = await load(ctx, i.form_id); if (r.answer) throw conflict('The plan’s answer is already recorded.'); if (r.status !== 'acknowledged' && r.status !== 'sent') throw conflict('Record that the form was sent first. An answer needs a form the plan has.'); if (i.on < (agencyDay(ctx, r.sent_at) ?? i.on)) throw fieldError('on', 'The answer cannot be before the form was sent.'); if (i.on > agencyToday(ctx)) throw fieldError('on', 'The date cannot be in the future.'); if (i.answer === 'rejected' && !i.note) throw fieldError('note', 'The plan’s reason is required.');
+    const received = r.acknowledged_at ? {} : { acknowledged_at: now().toISOString(), acknowledged_by: ctx.user.id, ack_reference: i.reference || 'Came with the plan’s answer' };
+    await save(ctx, i.form_id, { ...received, answer: i.answer, answered_on: i.on, answered_by: ctx.user.id, answer_reference: i.reference || null, answer_note: i.note || null, status: i.answer === 'rejected' ? 'rejected' : 'acknowledged' }, i.answer === 'rejected' ? 'Rejected by the plan' : 'Accepted by the plan'); await afterAnswer(ctx, r, { step: i.answer, reference: i.reference, note: i.note }); return view(ctx, i.form_id);
   },
 });
 defineAction({

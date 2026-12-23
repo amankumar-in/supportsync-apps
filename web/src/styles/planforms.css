@@ -1,6 +1,6 @@
 /* Plan forms: the plan's own PDF with its boxes laid over each page, or the boxes as a list. A box on a page is sized in the page's own points (the overlay's coordinates), and the
    page is always white paper, so sizes and colors there are those of the printed form. */
-.pf-saved { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
+.pf-saved { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
 .pf-saved.is-failed { color: var(--ss-bad); }
 .pf-stages { margin-top: var(--ss-16); }
 .pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-12); }

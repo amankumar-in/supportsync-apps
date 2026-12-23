@@ -27,6 +27,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
   const before = useQuery({ queryKey: ['records', 'document_send', 'of', doc.id], enabled: can('document_send.view') && !off, queryFn: () => listRecords('document_send', { filters: [{ field: 'document_id', op: 'eq', value: doc.id }], pageSize: 1 }) });
   const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
 
+  const payer = Form.useWatch('payer_id', form) as string | undefined;
   const save = async (values: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {
@@ -49,7 +50,7 @@ export function SendDialog({ doc, mode, onRecord, onClose }: { doc: DocumentRow;
           <Form.Item name="recipient" label="Recipient" rules={[{ required: true, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={200} autoFocus /></Form.Item>
           {mode === 'fax' ? (
             <>
-              <Form.Item name="number" label="Fax number" extra="For a health plan, choose it below instead."><Input maxLength={30} inputMode="tel" /></Form.Item>
+              <Form.Item name="number" required={!payer} label="Fax number" extra="For a health plan, choose it below instead."><Input maxLength={30} inputMode="tel" /></Form.Item>
               <Form.Item name="payer_id" label="Health plan"><LookupInput object="payer" placeholder="Search health plans" /></Form.Item>
             </>
           ) : (

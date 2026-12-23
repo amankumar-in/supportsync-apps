@@ -134,11 +134,11 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Member" required htmlFor="clc-ref-member"><LookupInput id="clc-ref-member" object="member" value={draft.member_id ?? undefined} onPick={(name) => setMemberName(name ?? '')} onChange={(v) => set({ member_id: v, episode_id: null })} /></Form.Item>
               )}
               {(episodes.data?.length ?? 0) > 1 && (
-                <Form.Item label="Episode" htmlFor="clc-ref-episode"><Select id="clc-ref-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>
+                <Form.Item required label="Episode" htmlFor="clc-ref-episode"><Select id="clc-ref-episode" className="ss-full" value={episodeId ?? undefined} onChange={(v) => set({ episode_id: v })} options={(episodes.data ?? []).map((e) => ({ value: e.id, label: String(e._name ?? e.number ?? 'Episode') }))} /></Form.Item>
               )}
               <div className="clc-form-grid">
                 <Form.Item label="Service" required htmlFor="clc-ref-service"><PicklistInput id="clc-ref-service" picklist="referral_out_service" value={draft.service ?? undefined} onChange={(v) => set({ service: v as string | null })} /></Form.Item>
-                <Form.Item label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
+                <Form.Item required label="Priority" htmlFor="clc-ref-priority"><PicklistInput id="clc-ref-priority" picklist="priority" value={draft.priority} onChange={(v) => set({ priority: (v as string) ?? 'normal' })} /></Form.Item>
               </div>
               <Form.Item label="Service details" htmlFor="clc-ref-detail"><Input id="clc-ref-detail" maxLength={250} value={draft.service_detail} onChange={(e) => set({ service_detail: e.target.value })} /></Form.Item>
               <WriteWithAi place="referral" memberId={draft.member_id} field="reason" name="Reason for referral" value={draft.reason} onChange={(v) => set({ reason: v })} canStartEmpty={Boolean(draft.service)} label={<label htmlFor="clc-ref-reason" className="ant-form-item-required">Reason for referral</label>} className="ss-gap-bottom" around={() => ({ Service: label('referral_out_service', draft.service), 'Service details': draft.service_detail })}><Input.TextArea id="clc-ref-reason" rows={3} maxLength={4000} value={draft.reason} onChange={(e) => set({ reason: e.target.value })} /></WriteWithAi>
@@ -188,12 +188,12 @@ export function NewReferralDrawer({ open, onClose, member, from, onCreated }: { 
                 <Form.Item label="Follow-up date" htmlFor="clc-ref-follow" extra={followDays ? `Default: ${followDays} ${followDays === 1 ? 'day' : 'days'} after the date sent` : undefined}><DateInput id="clc-ref-follow" value={draft.follow_up_date ?? undefined} onChange={(v) => set({ follow_up_date: v })} /></Form.Item>
                 <Form.Item label="Follow-up owner" htmlFor="clc-ref-owner"><UserInput id="clc-ref-owner" value={draft.follow_up_owner_id ?? undefined} onChange={(v) => set({ follow_up_owner_id: v as string | null })} /></Form.Item>
               </div>
-              <Form.Item label="Plan authorization required" htmlFor="clc-ref-tracked">
+              <Form.Item required label="Plan authorization required" htmlFor="clc-ref-tracked">
                 <Switch id="clc-ref-tracked" checked={draft.plan_tracked} onChange={(v) => set({ plan_tracked: v })} checkedChildren="Yes" unCheckedChildren="No" />
               </Form.Item>
               {draft.plan_tracked && (
                 <div className="clc-form-grid">
-                  <Form.Item label="Plan decision date" htmlFor="clc-ref-decision"><DateInput id="clc-ref-decision" value={draft.authorization_decision_on ?? undefined} onChange={(v) => set({ authorization_decision_on: v })} /></Form.Item>
+                  <Form.Item required={draft.plan_denied} label="Plan decision date" htmlFor="clc-ref-decision"><DateInput id="clc-ref-decision" value={draft.authorization_decision_on ?? undefined} onChange={(v) => set({ authorization_decision_on: v })} /></Form.Item>
                   <Form.Item label="Plan decision"><Checkbox checked={draft.plan_denied} onChange={(e) => set({ plan_denied: e.target.checked })}>Denied</Checkbox></Form.Item>
                 </div>
               )}
