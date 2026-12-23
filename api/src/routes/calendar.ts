@@ -161,7 +161,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     assertCan(ctx, 'setup.customize');
     const template = z.object({ sms: z.string().max(480).optional(), email_subject: z.string().max(200).optional(), email_body: z.string().max(5000).optional(), confirm_sms: z.string().max(480).optional() });
     const body = z.object({
-      late_cancel_hours: z.number().min(0).max(720), time_off_needs_approval: z.boolean(), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
+      late_cancel_hours: z.number().min(0).max(720), follow_up_task_on_no_show: z.boolean(), follow_up_task_on_late_cancel: z.boolean(), missing_note_days: z.number().int().min(0).max(365),
       notify_member: z.object({ created: z.boolean(), changed: z.boolean(), cancelled: z.boolean() }).partial(), member_reminders: z.array(reminder).max(10), reminder_templates: z.record(z.string().max(40), template),
       outside_detail: z.object({ allowed: z.boolean(), agreement: z.string().max(500).nullable().optional() }),
       locked_statuses: z.array(z.enum(['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'])).max(5), room_double_booking: z.enum(['block', 'warn']), credential_rule: z.enum(['off', 'warn', 'block']), note_without_appointment: z.boolean(), map_links: z.boolean(),

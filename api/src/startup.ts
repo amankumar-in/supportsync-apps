@@ -22,6 +22,7 @@ import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
 import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
+import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
@@ -46,6 +47,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'program_requirements', failed: 'Requirements of other programs could not be corrected', run: repairProgramRequirements },
   { key: 'appointment_types', failed: 'Starter appointment types could not be made', run: ensureStarterAppointmentTypes },
   { key: 'open_invitations', failed: 'Open invitations could not be given staff records', run: adoptOpenInvitations },
+  { key: 'time_off', failed: 'Out of office entries could not be made time off requests', run: adoptTimeOff },
   { key: 'first_operator', failed: 'The first Operator could not be set', run: ensureFirstOperator },
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },

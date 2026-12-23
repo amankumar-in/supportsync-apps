@@ -104,7 +104,8 @@ describe.skipIf(!url)('staff time', () => {
 
   it('offers a day with a visit and no hours on the card, and says nothing about days without visits', async () => {
     time('2026-12-16', '18:00'); const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Visited', date_of_birth: '1970-01-01', status: 'active' }, { system: true });
-    const visit = (from: string, to: string, status: string) => engine.createRecord(admin, 'calendar_event', { kind: 'appointment', title: 'ZZTEST visit', staff_id: worker.user.id, member_id: m.id, start_at: iso('2026-12-15', from), end_at: iso('2026-12-15', to), status }, { system: true });
+    const calendar = await (await import('../../src/modules/scheduling/access.js')).ensurePersonalCalendar(worker, worker.user.id);
+    const visit = (from: string, to: string, status: string) => engine.createRecord(admin, 'calendar_event', { calendar_id: calendar.id, kind: 'appointment', title: 'ZZTEST visit', staff_id: worker.user.id, member_id: m.id, start_at: iso('2026-12-15', from), end_at: iso('2026-12-15', to), status }, { system: true });
     await visit('09:00', '10:00', 'completed'); await visit('13:00', '14:30', 'confirmed'); await visit('16:00', '17:00', 'cancelled_by_member'); const { visits } = await cards.openCard(worker, worker.user.id, '2026-12-15');
     expect(visits).toEqual({ '2026-12-15': { count: 2, start: iso('2026-12-15', '09:00'), end: iso('2026-12-15', '14:30') } });
   });

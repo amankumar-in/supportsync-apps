@@ -18,6 +18,7 @@ import { readableDay,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
 import { INTERNAL } from './objects-people.js';
+import { followCalendar, placeRequest, requestOf } from './time-off.js';
 import { CONFIRMABLE, loadWorkforceSettings, saveWorkforceSettings, todayIn, type WorkforceSettings } from './settings.js';
 import { audit } from '../../platform/audit.js';
 
@@ -673,77 +674,34 @@ export async function timeOffOverview(ctx: Ctx) {
   };
 }
 
-async function placeOnCalendar(ctx: Ctx, request: Record<string, unknown>): Promise<string | null> {
-  if (!getObject('calendar_event')) return null;
-  try {
-    const { createEvent } = await import('../scheduling/actions.js');
-    const { systemCtxFor } = await import('../workflow/store.js');
-    const start = dayOf(request.start_date)!; const end = dayOf(request.end_date)!;
-    const partDay = request.hours != null && start === end;
-    const startAt = zoned(start, partDay ? '09:00' : '00:00', ctx.agency.timezone);
-    const endAt = partDay ? new Date(startAt.getTime() + Number(request.hours) * 3_600_000) : zoned(addDays(end, 1), '00:00', ctx.agency.timezone);
-    // Written as the system so the entry is "approved" on arrival: the decision was just made here, by the approver named on the request.
-    const result = await createEvent({ ...systemCtxFor(ctx.agency), user: ctx.user }, {
-      kind: 'out_of_office', staff_id: request.user_id, title: 'Time off', time_off_type: request.type, all_day: !partDay, start_date: start, end_date: end, start_at: startAt.toISOString(), end_at: endAt.toISOString(),
-      approval_status: 'approved', approved_by: ctx.user.id,
-    });
-    const id = result.event?.id ? String(result.event.id) : null;
-    if (id) await query(`update o_calendar_event set approval_status = 'approved', approved_by = $3 where id = $1 and agency_id = $2`, [id, ctx.agency.id, ctx.user.id]);
-    return id;
-  } catch (error) {
-    console.error('Time off could not be placed on the calendar', error);
-    return null;
-  }
-}
-
-/** The instant a wall-clock time happens in a time zone. */
-function zoned(day: string, time: string, timezone: string): Date {
-  const guess = new Date(`${day}T${time}:00Z`);
-  try {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: timezone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(guess).map((p) => [p.type, p.value]));
-    const shown = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
-    return new Date(guess.getTime() - (shown - guess.getTime()));
-  } catch { return guess; }
-}
-
+/** Asks for time off. It stands on the person's calendar from now on, waiting where the agency wants a decision; time-off.ts keeps the request in line with that entry. */
 export async function requestTimeOff(ctx: Ctx, input: { type: string; startDate: string; endDate: string; hours?: number | null; reason?: string | null; userId?: string | null }) {
-  const settings = await loadWorkforceSettings(ctx.agency.id);
   const userId = input.userId ?? ctx.user.id;
   if (userId !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden('You need the staff management permission to enter time off for another staff member.');
-  const clash = await query(`select 1 from o_time_off_request where agency_id = $1 and user_id = $2 and deleted_at is null and status in ('pending', 'approved') and start_date <= $4 and end_date >= $3`, [ctx.agency.id, userId, input.startDate, input.endDate]);
-  if (clash.length) throw badRequest('A time off request already covers some of these days.');
-  const saved = await createRecord(ctx, 'time_off_request', own({ user_id: userId, type: input.type, start_date: input.startDate, end_date: input.endDate, hours: input.hours ?? null, reason: input.reason ?? null, status: 'pending' }), SYS);
-  const selfApproved = !settings.timeOffNeedsApproval || userId !== ctx.user.id;
-  if (selfApproved) return finishTimeOff(ctx, saved, true, userId !== ctx.user.id ? 'Entered by a manager' : 'No approval needed');
-  const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId]);
-  await tell(ctx.agency.id, m?.supervisor_user_id, 'Time off request pending your decision', `${ctx.user.name}: ${input.startDate} to ${input.endDate}`, '/workforce/time-off');
-  return saved;
+  if (input.endDate < input.startDate) throw badRequest('End date must be on or after the start date.');
+  const eventId = await placeRequest(ctx, { user_id: userId, type: input.type, start_date: input.startDate, end_date: input.endDate, hours: input.hours });
+  const saved = (await requestOf(ctx.agency.id, eventId))!; const note = saved.status !== 'approved' ? null : userId !== ctx.user.id ? 'Entered by a manager' : 'No approval needed';
+  return updateRecord(ctx, 'time_off_request', saved.id, own({ reason: input.reason ?? null, ...(note ? { decision_note: note } : {}) }), SYS);
 }
-
-async function finishTimeOff(ctx: Ctx, request: Record<string, unknown>, approve: boolean, note: string | null) {
-  const eventId = approve ? await placeOnCalendar(ctx, request) : null;
-  return updateRecord(ctx, 'time_off_request', String(request.id), own({ status: approve ? 'approved' : 'declined', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: note, calendar_event_id: eventId }), SYS);
-}
+const timeOffRow = async (ctx: Ctx, id: string) => { const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]); if (!row) throw notFound('Time off request'); return row; };
 
 export async function decideTimeOffRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }) {
-  const [row] = await query<Record<string, unknown>>(`select r.*, m.supervisor_user_id from o_time_off_request r left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id where r.agency_id = $1 and r.id = $2 and r.deleted_at is null`, [ctx.agency.id, id]);
-  if (!row) throw notFound('Time off request');
+  const row = await timeOffRow(ctx, id);
   if (row.status !== 'pending') throw badRequest('This request is no longer pending.');
   if (row.user_id === ctx.user.id) throw badRequest('You can’t decide your own request. Another staff member must decide it.');
   if (!(ctx.can('workforce.manage') || ctx.can('scheduling.manage_others') || row.supervisor_user_id === ctx.user.id)) throw forbidden('Only the staff member’s supervisor or a staff manager can decide time off.');
-  if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
-  const saved = await finishTimeOff(ctx, row, input.approve, input.note ?? null);
-  await tell(ctx.agency.id, String(row.user_id), input.approve ? 'Your time off was approved' : 'Your time off was denied', [`${dayOf(row.start_date)} to ${dayOf(row.end_date)}`, input.note].filter(Boolean).join(' · '), '/workforce/time-off');
-  return saved;
+  if (!row.calendar_event_id) throw badRequest('This request has no calendar entry. Cancel it and ask again.');
+  const { decideTimeOff } = await import('../scheduling/actions.js'); const { affected } = await decideTimeOff(ctx, String(row.calendar_event_id), input) as { affected?: unknown[] };
+  return { ...(await timeOffRow(ctx, id)), affected: affected ?? [] };
 }
 
 export async function cancelTimeOff(ctx: Ctx, id: string) {
-  const [row] = await query<Record<string, unknown>>(`select * from o_time_off_request where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, id]);
-  if (!row) throw notFound('Time off request');
+  const row = await timeOffRow(ctx, id);
   if (row.user_id !== ctx.user.id && !ctx.can('workforce.manage')) throw forbidden();
   if (!['pending', 'approved'].includes(String(row.status))) throw badRequest('This request can no longer be canceled.');
-  if (row.calendar_event_id) await query(`update o_calendar_event set deleted_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
-  return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled', calendar_event_id: null }), SYS);
+  if (!row.calendar_event_id) return updateRecord(ctx, 'time_off_request', id, own({ status: 'cancelled' }), SYS);
+  await query(`update o_calendar_event set deleted_at = $3, updated_at = $3 where id = $1 and agency_id = $2 and kind = 'out_of_office'`, [row.calendar_event_id, ctx.agency.id, now()]);
+  await followCalendar(ctx, [String(row.calendar_event_id)]); return timeOffRow(ctx, id);
 }
 
 // ---------- Onboarding and offboarding ----------

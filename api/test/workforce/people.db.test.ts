@@ -175,7 +175,9 @@ describe.skipIf(!url)('workforce: people', () => {
     board = await people.timeOffOverview(admin);
     expect(board.toDecide.length).toBe(0);
     expect(JSON.stringify(board.upcoming)).toContain('Cara Manager');
-    await people.cancelTimeOff(cara, made.id);
+    const entry = async () => (await db.query<{ approval_status: string; gone: boolean }>(`select e.approval_status, e.deleted_at is not null as gone from o_calendar_event e join o_time_off_request r on r.calendar_event_id = e.id where r.id = $1`, [made.id]))[0];
+    expect(await entry()).toEqual({ approval_status: 'approved', gone: false }); await people.cancelTimeOff(cara, made.id); expect(await entry()).toEqual({ approval_status: 'approved', gone: true });
+    expect(await db.query(`select 1 from o_time_off_request where agency_id = $1 and user_id = $2`, [admin.agency.id, cara.user.id])).toHaveLength(1);
   });
 
   it('starts an onboarding checklist, lists it, warns before a departure, and reports productivity and the home figures', async () => {
