@@ -120,6 +120,12 @@ describe.skipIf(!url)('case engine', () => {
     expect(overview.consent.ascmi!.status).toBe('declined');
     expect(overview.authorizations.service).toMatchObject({ status: 'approved' });
     expect(overview.contacts.some((c) => c.kind === 'note')).toBe(true);
+    // Grievances stand on the timeline under their own readers: one about the person looking is not there for them (MEMB-213).
+    const file = (more: Record<string, unknown>) => engine.createRecord(admin, 'grievance', { member_id: member.id, kind: 'grievance', received_on: '2027-03-04', description: 'ZZTEST', ...more }, { system: true, incomplete: true });
+    const shown = await file({}); const about = await file({ subject_user_id: admin.user.id });
+    const { memberTimeline } = await import('../../src/modules/casework/timeline.js');
+    const grievances = (await memberTimeline(admin, member.id, { objects: ['grievance'] })).entries.map((e) => e.recordId);
+    expect(grievances).toContain(String(shown.id)); expect(grievances).not.toContain(String(about.id));
     expect(await confirm()).toHaveLength(1);
 
     // Closing: closing date, and the member becomes Inactive with no other open episode.

@@ -15,11 +15,12 @@ interface Entry { id: string; at: string; object: string; objectLabel: string; r
 
 const FILTERS: Array<{ value: string; label: string; objects: string[] }> = [
   { value: 'intake', label: 'Referrals and eligibility', objects: ['referral', 'eligibility_check', 'coverage'] },
-  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'diagnosis', 'medication', 'allergy', 'plan_form'] },
+  { value: 'care', label: 'Episodes and care', objects: ['episode', 'outreach_attempt', 'form_response', 'care_plan', 'transition_event', 'referral_out', 'diagnosis', 'medication', 'allergy', 'plan_form', 'clinical_order', 'med_order'] },
   { value: 'visits', label: 'Visits and notes', objects: ['calendar_event', 'note', 'review_item'] },
   { value: 'tasks', label: 'Tasks', objects: ['task'] },
   { value: 'documents', label: 'Documents and consents', objects: ['document', 'consent', 'disclosure', 'signature_request'] },
   { value: 'billing', label: 'Authorizations and billing', objects: ['authorization', 'service_line', 'claim', 'work_item'] },
+  { value: 'grievance', label: 'Grievances and appeals', objects: ['grievance'] },
   { value: 'member', label: 'Member details', objects: ['member', 'member_contact'] },
 ];
 const COLOR: Record<string, string> = { referral: 'blue', eligibility_check: 'cyan', coverage: 'cyan', episode: 'purple', outreach_attempt: 'gold', calendar_event: 'geekblue', note: 'green', task: 'default', authorization: 'orange', service_line: 'volcano', claim: 'volcano', message: 'magenta' };
