@@ -233,7 +233,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/members/portal-queue', async (request) => {
     const ctx = await requireMember(request);
     if (!ctx.can('member.view')) throw forbidden('Your role cannot see members.');
-    return staffQueue(ctx);
+    return staffQueue(ctx, z.object({ member: uuid.optional() }).parse(request.query).member ?? null);
   });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
     const body = z.object({ kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
@@ -243,6 +243,11 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; change: string } }>('/api/members/:id/portal/changes/:change/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional() }).parse(request.body);
     return decideChange(await staff(request, member(request), 'edit'), member(request), uuid.parse(request.params.change), body.action, body.reason ?? null);
+  });
+  // The file of an upload to-do that could not be filed in Documents, so nobody is ever asked to verify what they cannot see.
+  app.get<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/file', async (request, reply) => {
+    const file = await portal.staffTodoFile(await staff(request, member(request), 'view'), await ofMember(request, 'portal_todo', request.params.todo));
+    return reply.header('content-type', file.mime).header('content-disposition', 'inline').header('x-content-type-options', 'nosniff').header('cache-control', 'private, no-store').send(file.data);
   });
   app.post<{ Params: { id: string; todo: string } }>('/api/members/:id/portal/todos/:todo/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'return', 'cancel', 'reopen']), reason: z.string().max(500).nullable().optional() }).parse(request.body);

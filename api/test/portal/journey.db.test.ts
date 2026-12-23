@@ -428,7 +428,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', '/api/portal/profile', member)).json()).toMatchObject({ phone: '8055550199', checking: expect.arrayContaining(['phone']) });
     const queue = (await call('GET', '/api/members/portal-queue', staff)).json().items as Array<{ id: string; type: string; member_id: string; reported: string; on_file: string }>;
     const mine = queue.find((i) => i.type === 'details' && i.member_id === memberId)!;
-    expect(mine.reported).toContain('8055550199');
+    expect(mine.reported).toContain('(805) 555-0199');
     expect((await call('POST', `/api/members/${memberId}/portal/changes/${mine.id}/action`, staff, { action: 'verify' })).statusCode).toBe(200);
     expect((await db.query<{ phone: string }>(`select phone from o_member where id = $1`, [memberId]))[0]!.phone).toContain('555');
     expect((await call('GET', '/api/portal/profile', member)).json().checking).toEqual([]);
@@ -453,6 +453,14 @@ describe.skipIf(!url)('member app journey', () => {
     for (let at = again.received; at < file.length; at += first.piece) await put(at);
     expect((await call('POST', `/api/portal/uploads/${first.upload}/finish`, member, { category: 'id' })).statusCode).toBe(200);
     expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_upload where todo_id = $1`, [id]))[0]!.n).toBe(0);
+    expect((await db.query<{ doc: string | null }>(`select response->'file'->>'document_id' as doc from portal_todo where id = $1`, [id]))[0]!.doc).toBeTruthy();
+    // Staff can see what was sent before they accept it, and only staff.
+    const shown = await call('GET', `${todos}/${id}/file`, staff);
+    expect(shown.statusCode, shown.body.slice(0, 200)).toBe(200);
+    expect(shown.headers['content-type']).toBe('application/pdf');
+    expect(shown.rawPayload.equals(file)).toBe(true);
+    expect((await call('GET', `${todos}/${id}/file`, member)).statusCode).toBeGreaterThanOrEqual(401);
+    expect(((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ id: string }> }).items.map((i) => i.id)).toContain(id);
   });
 
   it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {
@@ -540,6 +548,17 @@ describe.skipIf(!url)('member app journey', () => {
     const overview = (await call('GET', `/api/members/${memberId}/portal`, staff)).json();
     expect(overview.todos.find((t: { id: string }) => t.id === refused.id).notice.sent).toBe(false);
     expect(overview.todo_notice).toMatchObject({ sent: false });
+  });
+
+  it('sends a standard to-do in Spanish, keeps an Episode to-do from helpers, and shows staff the file before they accept it', async () => {
+    const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
+    const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
+    expect(await es(await make({ kind: 'answer', title: 'Your pharmacy', question: 'Which pharmacy do you use?' }))).toMatchObject({ title: 'Su farmacia', question: '¿Qué farmacia usa?', not_translated: false });
+    expect(await es(await make({ kind: 'answer', title: 'Your pharmacy', question: 'Which one is nearest?' }))).toMatchObject({ title: 'Your pharmacy', not_translated: true });
+    const record = async (object: string, values: Record<string, unknown>) => { const r = await call('POST', `/api/o/${object}`, staff, values); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
+    const episode = await record('episode', { member_id: memberId, program_id: await record('program', { name: 'ZZTEST Care', type: 'ecm' }), stage: 'outreach' });
+    const hidden = await make({ kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', episode_id: episode });
+    expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(true);
   });
 
   it('tells a helper who may see to-dos, and nobody else about a private one', async () => {

@@ -16,11 +16,12 @@ import type { RecordRow } from '../../lib/types';
 import { dateFormats } from '../../lib/dates-input';
 import '../../styles/portal-staff.css';
 import { Link } from 'react-router';
+import { ReviewDialog, type ReviewItem } from './ReviewDialog';
 import { todoAnswer, type StaffTodo } from './todo-words';
 
 interface Overview {
   member: { id: string; name: string; email: string | null; has_date_of_birth: boolean; old_enough: boolean; min_age: number; safety_hold: boolean; is_minor_consent: boolean; reads_spanish: boolean };
-  todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean }>;
+  todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
   invites: Array<{ id: string; kind: 'link' | 'assisted'; contact_id: string | null; email: string | null; expires_at: string; state: 'used' | 'cancelled' | 'waiting' | 'expired'; created_by_name: string; created_at: string }>;
   helpers: Array<{ contact: { id: string; name: string; relationship: string | null; email: string | null; is_guardian: boolean | null }; ceiling: string[]; grant: null | { id: string; scopes: string[]; basis: string; expires_on: string | null; has_account: boolean; working_scopes: string[]; last_seen_at: string | null } }>;
@@ -47,6 +48,7 @@ const Reasons = ({ list }: { list: string[] }) => <ul className="ps-reasons">{li
 export function MemberAppTab({ member }: { member: RecordRow }) {
   const id = String(member.id);
   const { message } = App.useApp();
+  const [reviewing, setReviewing] = useState<ReviewItem | null>(null);
   const { can } = useMeta();
   const client = useQueryClient();
   const q = useQuery({ queryKey: ['member-app', id], queryFn: () => api<Overview>(`/api/members/${id}/portal`) });
@@ -83,9 +85,15 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const cannotInvite = !d.member.has_date_of_birth ? 'Date of birth is required to invite the member.' : !d.member.old_enough ? `Members under ${d.member.min_age} can’t have their own account. Invite a parent or guardian as a helper.` : null;
   const messages = (thread.data && !Array.isArray(thread.data) ? thread.data.messages : thread.data) ?? [];
   // Who said it: what a member or helper sends stays "not verified" until a named person verifies it (PORT-085, PORT-086).
-  const said = (t: Overview['todos'][number]) => [t.status === 'verified' ? `Verified by ${t.verified_by_name}${t.verified_at ? `, ${formatDate(t.verified_at)}` : ''}` : 'Member reported - not verified',
-    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Helper: ${t.responded_name}` : t.responded_name, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
-  const act = (todoId: string, action: 'verify' | 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
+  // That answers are the member's own word, and not verified, is said once above the list. A row names only what differs.
+  const said = (t: Overview['todos'][number]) => [t.status === 'verified' ? `Verified by ${t.verified_by_name}` : null,
+    t.responded_as === 'staff' ? `Entered by ${t.responded_name}` : t.responded_as === 'helper' ? `Helper: ${t.responded_name}` : null, t.responded_at ? formatDateTime(t.responded_at) : null].filter(Boolean).join(' · ');
+  // What the member sent is opened before it is accepted, the same way as in the review queue.
+  const review = async (itemId: string) => {
+    const found = (await api<{ items: ReviewItem[] }>(`/api/members/portal-queue?member=${id}`)).items.find((x) => x.id === itemId);
+    if (found) setReviewing(found); else { void message.info('This is no longer waiting.'); await q.refetch(); }
+  };
+  const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
   return (
     <div className="ps-tab">
@@ -147,27 +155,28 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           <div className="ps-change" role="group" aria-label="New contact details">
             <Typography.Text strong>New contact details from the member, not verified</Typography.Text>
             <ul className="ps-reasons">{d.change.fields.map((f) => <li key={f.field}>{f.label}: {f.sent ?? 'Removed'} <Typography.Text type="secondary">(on file: {f.now ?? 'Not recorded'})</Typography.Text></li>)}</ul>
-            {editable && <span className="ps-actions"><Button size="small" onClick={() => void run(() => api(`/api/members/${id}/portal/changes/${d.change!.id}/action`, { json: { action: 'verify' } }), 'Verified')}>Verify</Button><Button size="small" onClick={() => open({ kind: 'reason', title: 'Decline the change', ok: 'Decline', run: (reason) => api(`/api/members/${id}/portal/changes/${d.change!.id}/action`, { json: { action: 'decline', reason } }) })}>Decline</Button></span>}
+            {editable && <span className="ps-actions"><Button size="small" onClick={() => void review(d.change!.id)}>Review</Button></span>}
           </div>
         )}
         <header className="ps-head"><Typography.Title level={5}>To do</Typography.Title>{editable && <Button onClick={() => open({ kind: 'todo' })}>New to-do</Button>}</header>
-        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status) && t.notice && !t.notice.sent) && <details className="ps-why"><summary>Why the member gets no text or email</summary><Reasons list={d.todo_notice.reasons} /></details>}
+        {d.todos.some((t) => t.status === 'reported') && <Typography.Paragraph type="secondary">Answers marked pending review are what the member reported. They are not verified.</Typography.Paragraph>}
+        {!d.todo_notice.sent && d.todos.some((t) => ['open', 'returned'].includes(t.status)) && <details className="ps-why"><summary>No text or email reaches this member. Why</summary><Reasons list={d.todo_notice.reasons} /></details>}
         {d.todos.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No to-dos" /> : (
           <ul className="ps-list">{d.todos.filter((t) => canceled || t.status !== 'cancelled').slice(0, 30).map((t) => (
             <li key={t.id}>
               <span className="ps-main"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
                 <Typography.Text type="secondary" className="ps-block">{KINDS[t.kind] ?? t.kind}{t.question ? ` · ${t.question}` : ''}{t.due_on ? ` · Due ${formatDate(t.due_on)}` : ''} · {t.created_by_name} · {formatDate(t.created_at)}</Typography.Text>
                 {t.response && <Typography.Text className="ps-block ps-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> · <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</Typography.Text>}
-                {t.notice && ['open', 'returned'].includes(t.status) && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons.join(' ')}` : 'Not told by text or email.'}</Typography.Text>}
+                {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons.join(' ')}` : 'Not told by text or email.'}</Typography.Text>}
                 {['open', 'returned'].includes(t.status) && t.notice?.helpers?.map((h) => <Typography.Text key={h.name} type={h.sent ? 'secondary' : 'warning'} className="ps-block">{h.sent ? `${h.name} (helper) was told.` : `${h.name} (helper) was not told: ${h.reasons.join(' ')}`}</Typography.Text>)}
                 {t.status === 'call_requested' && t.call_requested_at && <Typography.Text type="warning" className="ps-block">Asked for a call {formatDateTime(t.call_requested_at)}</Typography.Text>}
               </span>
               {editable && (
                 <span className="ps-actions">
-                  {t.status === 'reported' && <Button size="small" onClick={() => act(t.id, 'verify', 'Verified')}>Verify</Button>}
+                  {t.status === 'reported' && <Button size="small" onClick={() => void review(t.id)}>Review</Button>}
                   {(t.status === 'call_requested' || (d.account?.status !== 'active' && ['open', 'returned'].includes(t.status))) && t.kind !== 'upload' && <Button size="small" onClick={() => open({ kind: 'answer', todo: t })}>Record answer</Button>}
                   {t.status === 'call_requested' && <Button size="small" onClick={() => act(t.id, 'reopen', 'Reopened')}>Reopen</Button>}
-                  {t.status === 'reported' && <Button size="small" onClick={() => open({ kind: 'reason', title: 'Return to member', ok: 'Return', run: (reason) => api(`/api/members/${id}/portal/todos/${t.id}/action`, { json: { action: 'return', reason } }) })}>Return</Button>}
+                  
                   {['open', 'returned', 'call_requested'].includes(t.status) && <Button size="small" onClick={() => open({ kind: 'reason', title: 'Cancel to-do', ok: 'Cancel to-do', run: (reason) => api(`/api/members/${id}/portal/todos/${t.id}/action`, { json: { action: 'cancel', reason } }) })}>Cancel</Button>}
                 </span>
               )}
@@ -188,6 +197,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </section>}
 
+      <ReviewDialog item={reviewing} onClose={() => setReviewing(null)} onDone={() => void refresh()} />
       <Modal open={dialog?.kind === 'invite'} title={dialog?.kind === 'invite' ? `Invite ${dialog.name}` : ''} okText="Create invitation" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void inviteForm.validateFields().then(async (values: { kind: 'link' | 'assisted'; email?: string; identity_method?: string; send?: boolean }) => {
           const result = await run(() => api<{ url: string; emailed: boolean; expires_at: string; kind: string }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.kind === 'assisted' ? values.identity_method : null, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
@@ -230,11 +240,11 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </Modal>
 
       <Modal open={dialog?.kind === 'todo'} title="New to-do" okText="Send" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void todoForm.validateFields().then((values: { kind: string; title: string; question?: string; detail?: string; due_on?: Dayjs | null; only_member?: boolean; template_id?: string; episode_id?: string; fact?: string }) => run(() => api(`/api/members/${id}/portal/todos`, { json: { kind: values.kind, title: values.title, question: values.question || null, detail: values.detail || null, due_on: values.due_on ? values.due_on.format('YYYY-MM-DD') : null, only_member: values.only_member === true, template_id: values.template_id ?? null, episode_id: values.episode_id ?? null, fact: values.kind === 'confirm' ? values.fact ?? null : null } }), 'Sent'))}>
+        onOk={() => void todoForm.validateFields().then((values: { kind: string; title: string; question?: string; detail?: string; due_on?: Dayjs | null; only_member?: boolean; show_helpers?: boolean; template_id?: string; episode_id?: string; fact?: string }) => run(() => api(`/api/members/${id}/portal/todos`, { json: { kind: values.kind, title: values.title, question: values.question || null, detail: values.detail || null, due_on: values.due_on ? values.due_on.format('YYYY-MM-DD') : null, only_member: values.episode_id ? values.show_helpers !== true : values.only_member === true, template_id: values.template_id && !values.template_id.startsWith('std:') ? values.template_id : null, episode_id: values.episode_id ?? null, fact: values.kind === 'confirm' ? values.fact ?? null : null } }), 'Sent'))}>
         {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
         <Form form={todoForm} layout="vertical" requiredMark={false} initialValues={{ kind: 'answer' }}>
-          {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
-          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && !v.detail : v.detail === x.body); return same ? null : <Alert className="ps-alert" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
+          {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: x.detail ?? undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
+          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Alert className="ps-alert" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
           <Form.Item name="kind" label="Type"><Select disabled={d.todo_templates_only} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item name="title" label="Title" extra="Do not include a diagnosis or service name. The title can show on a lock screen." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} readOnly={d.todo_templates_only} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
@@ -248,16 +258,21 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           {d.facts.length > 0 && <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>{({ getFieldValue }) => (getFieldValue('kind') === 'confirm' ? <Form.Item name="fact" label="Show what is on file" extra="Only a confirmed phone number or email can be shown to the member."><Select allowClear options={d.facts.map((f) => ({ value: f.fact, label: f.value }))} /></Form.Item> : null)}</Form.Item>}
           {d.episodes.length > 0 && <Form.Item name="episode_id" label="Episode"><Select allowClear options={d.episodes.map((e) => ({ value: e.id, label: e.label }))} /></Form.Item>}
           <Form.Item name="due_on" label="Due date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ps-wide" /></Form.Item>
-          <Form.Item name="only_member" valuePropName="checked"><Checkbox>Member only (hide from helpers)</Checkbox></Form.Item>
+          <Form.Item noStyle shouldUpdate={(a, b) => a.episode_id !== b.episode_id}>{({ getFieldValue }) => (getFieldValue('episode_id')
+            ? <Form.Item name="show_helpers" valuePropName="checked" extra="Hidden unless you choose, because the Episode may be private."><Checkbox>Show to helpers</Checkbox></Form.Item>
+            : <Form.Item name="only_member" valuePropName="checked"><Checkbox>Member only (hide from helpers)</Checkbox></Form.Item>)}</Form.Item>
           <Form.Item noStyle shouldUpdate>{() => {
-            const v = todoForm.getFieldsValue() as { title?: string; question?: string; detail?: string; only_member?: boolean };
+            const v = todoForm.getFieldsValue() as { title?: string; question?: string; detail?: string; only_member?: boolean; show_helpers?: boolean; episode_id?: string; template_id?: string };
+            const hidden = v.episode_id ? !v.show_helpers : Boolean(v.only_member);
+            const std = d.todo_templates.find((x) => x.id === v.template_id);
+            const es = d.member.reads_spanish && std?.es && v.title === std.title && (v.question ?? '') === (std.es.question ? std.body : '') ? std.es : null;
             return (
               <section className="ps-seen" aria-label="What the member will see">
                 <Typography.Text type="secondary">What the member will see</Typography.Text>
-                <strong>{v.title || 'No title yet'}</strong>
-                {v.detail && <span>{v.detail}</span>}
-                {v.question && <span>{v.question}</span>}
-                <Typography.Text type="secondary">{v.only_member ? 'Helpers do not see it.' : 'Helpers who may see to-dos see it too.'}</Typography.Text>
+                <strong>{es?.title ?? (v.title || 'No title yet')}</strong>
+                {(es ? es.detail : v.detail) && <span>{es ? es.detail : v.detail}</span>}
+                {(es ? es.question : v.question) && <span>{es ? es.question : v.question}</span>}
+                <Typography.Text type="secondary">{hidden ? 'Helpers do not see it.' : 'Helpers who may see to-dos see it too.'}</Typography.Text>
                 <Typography.Text type={d.todo_notice.sent ? 'secondary' : 'warning'}>{d.todo_notice.sent ? (d.todo_notice.channel === 'sms' ? `Text message: ${d.todo_notice.words.sms}` : `Email “${d.todo_notice.words.subject}”: ${d.todo_notice.words.email}`) : <>No text or email will be sent:<Reasons list={d.todo_notice.reasons} /></>}</Typography.Text>
               </section>
             );
