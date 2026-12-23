@@ -27,7 +27,7 @@ export interface SignRequest {
 }
 export interface RequestDetail {
   request: SignRequest; document: { id: string; name: string; sha256: string; pages: Array<{ width: number; height: number }> } | null; signers: Signer[]; fields: PlacedField[];
-  questions: Array<{ id: string; signer_id: string; question: string; asked_at: string; answer: string | null; answered_name: string | null; answered_at: string | null }>; authority: { why: string; short: string } | null; offers: Array<{ field_id: string; target: string; label: string; value: string; current: string }>;
+  questions: Array<{ id: string; signer_id: string; question: string; asked_at: string; answer: string | null; answered_name: string | null; answered_at: string | null }>; basis: Array<{ signer_id: string; name: string; words: string; signed: boolean }>; offers: Array<{ field_id: string; target: string; label: string; value: string; current: string }>;
   paper_only: string[]; /** Whether a recorded verbal consent can be used for this member, and if not, why. */ verbal?: { ok: boolean; why: string | null }; /** Who can no longer open their link, and why. */ stopped?: Array<{ signer_id: string; why: string }>;
   events: Array<{ at: string; kind: string; label: string; who: string; hash: string; detail: string | null }>;
   settings: { signing_expiry_days: number; reminder_days: number };
@@ -35,6 +35,7 @@ export interface RequestDetail {
 export interface LinkResult { signer_id: string; url: string | null; delivered: boolean; refused?: string; name?: string }
 export interface InboxRow {
   id: string; number: string; title: string; status: string; progress: string | null; member_id: string | null; sent_at: string | null; expires_at: string | null; completed_at: string | null; owner_id: string | null;
+  consent_basis?: string | null;
   /** The member it is about, or null. */ member_name?: string | null; signer_id?: string; my_turn?: boolean; waiting_on?: string[]; signers?: Array<{ name: string; status: string; kind: string; position: number; staff_explain_needed: boolean }> | null;
 }
 export interface Inbox { mine: InboxRow[]; waiting: InboxRow[]; drafts: InboxRow[]; completed: InboxRow[]; closed: InboxRow[] }

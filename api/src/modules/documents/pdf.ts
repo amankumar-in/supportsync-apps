@@ -501,6 +501,8 @@ export interface SealField {
 export interface CertificateSigner {
   name: string; role: string; method: string; signedAt: string | null; ip: string | null; identity: string; email?: string | null;
   status: string; note?: string | null; meaning?: string | null; attachments?: string[];
+  /** On what basis they consented, as kept when they signed. */
+  basis?: string | null;
 }
 export interface Certificate {
   agencyName: string; requestNumber: string; title: string; documentHash: string; createdBy: string; createdAt: string; completedAt: string; timezone: string;
@@ -581,6 +583,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   line('People who signed', { font: bold, size: 12, gap: 6 });
   for (const signer of certificate.signers) {
     line(`${signer.name} (${signer.role})`, { font: bold });
+    if (signer.basis) line(`Consent basis: ${signer.basis}`, { indent: 12 });
     line(`Result: ${signer.status}${signer.signedAt ? ` on ${signer.signedAt}` : ''}`, { indent: 12 });
     line(`How: ${signer.method}`, { indent: 12 });
     line(`How we checked who they are: ${signer.identity}`, { indent: 12 });

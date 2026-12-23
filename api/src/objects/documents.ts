@@ -22,6 +22,10 @@ const TEMPLATE_VERSIONED = ['body', 'font_size', 'summary', 'what_it_means', 'ch
 const REVIEWED = ['body', 'summary', 'what_it_means', 'check_question', 'check_options', 'check_answer', 'verbal_script'];
 
 // Agencies change this list to match how they file things.
+definePicklist('consent_basis', 'Consent basis', [
+  { value: 'own_adult', label: 'Own consent, adult' }, { value: 'own_minor', label: 'Own consent, service a minor may consent to' }, { value: 'own_emancipated', label: 'Own consent, emancipated minor' },
+  { value: 'parent_guardian', label: 'Parent or guardian' }, { value: 'conservator', label: 'Conservator' }, { value: 'court_order', label: 'Court order' }, { value: 'health_care_agent', label: 'Health care agent or representative' },
+], true);
 definePicklist('document_category', 'Document category', [
   c('consent', 'Consent', 'green'), c('release', 'Release of information', 'green'), c('id', 'Identification', 'blue'), c('insurance', 'Insurance card', 'blue'),
   c('referral', 'Referral', 'purple'), c('authorization', 'Authorization', 'purple'), c('plan_form', 'Plan form', 'purple'),
@@ -221,6 +225,7 @@ defineObject({
     text('title', 'Title', { required: true, searchable: true }), pick('status', 'Status', 'signature_status', { readOnly: true, default: 'draft' }),
     ref('document_id', 'Document', 'document', { readOnly: true }), ref('template_id', 'Template', 'document_template', { readOnly: true }), num('template_version', 'Template version', { readOnly: true }),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), text('related_object', 'Record type', { readOnly: true }), text('related_id', 'Record', { readOnly: true }),
+    pick('consent_basis', 'Consent basis', 'consent_basis', { readOnly: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message'), datetime('expires_at', 'Expiration date'), num('remind_every_days', 'Reminder interval (days)', { min: 0, max: 30 }),
     bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }),
@@ -232,7 +237,7 @@ defineObject({
     json('parts', 'Documents in the request', { readOnly: true }), num('first_reminder_days', 'First reminder (days)', { min: 0, max: 60 }), num('expiry_warning_days', 'Expiry warning (days before)', { min: 0, max: 60 }), bool('may_pass_on', 'Signer may pass it on'), datetime('expiry_warned_at', 'Expiry warning sent', { readOnly: true }),
   ],
   sections: [
-    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id'] },
+    { key: 'main', label: 'Request', columns: 2, fields: ['number', 'title', 'status', 'progress', 'document_id', 'template_id', 'member_id', 'episode_id', 'owner_id', 'consent_basis'] },
     { key: 'how', label: 'Settings', columns: 2, fields: ['order_mode', 'identity_check', 'verbal_allowed', 'expires_at', 'remind_every_days', 'message', 'category'] },
     { key: 'proof', label: 'Proof', columns: 2, fields: ['sent_at', 'completed_at', 'voided_at', 'void_reason', 'source_sha256', 'signed_sha256', 'signed_document_id'] },
   ],

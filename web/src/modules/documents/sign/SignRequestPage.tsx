@@ -1,7 +1,7 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, Tooltip, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Skeleton, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
@@ -152,7 +152,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],
             ['Signing order', request.order_mode === 'parallel' ? 'All at once' : 'In order'],
             checked.length > 0 && ['Identity check', checked.map((v) => option('signer_identity_check', v)?.label ?? 'Password').join(', ')],
-            detail.authority && ['Who may sign', <Tooltip key="who" title={detail.authority.why}><span tabIndex={0}>{detail.authority.short}</span></Tooltip>],
+            detail.basis.length > 0 && ['Consent basis', <>{detail.basis.map((x) => <div key={x.signer_id}>{detail.basis.length > 1 ? `${x.name}: ` : ''}{x.words}{x.signed ? '' : ' (not signed yet)'}</div>)}</>],
           ]} />
         </Side>
       )}>

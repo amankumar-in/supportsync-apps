@@ -1,6 +1,7 @@
 // Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
 // that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
 // they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { keptBasis } from '../documents/basis.js';
 import { relationWords } from '../documents/relation.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { agreementFromConsent } from '../messaging/agreements.js';
@@ -40,7 +41,7 @@ const OPEN = `('sent','viewed','partly_signed')`;
 export async function consentOptions(ctx: Ctx, memberId: string) {
   assertCan(ctx, 'consent.view');
   const member = await getRecord(ctx, 'member', memberId); const today = todayOf(ctx); const draftOk = draftAllowed(ctx.agency, member as Record<string, unknown>);
-  const [forms, { signers, safetyHold }, agreement, waiting, episodes] = await Promise.all([
+  const [forms, { signers, safetyHold, memberOnly }, agreement, waiting, episodes] = await Promise.all([
     allForms(ctx.agency.id), suggestSigners(ctx, memberId), agreementOf(ctx.agency, memberId),
     query<{ id: string; number: string; title: string; document_id: string; form_key: string; status: string; sent_at: Date | null; signer_id: string; signer_name: string; wants_paper: boolean; staff_explain_needed: boolean; recipient: string | null }>(
       `select r.id, r.number, r.title, r.document_id, r.payload->>'form_key' as form_key, r.status, r.sent_at, s.id as signer_id, s.name as signer_name, s.wants_paper_at is not null as wants_paper, s.staff_explain_needed, r.payload->'release'->>'recipient_name' as recipient
@@ -61,7 +62,7 @@ export async function consentOptions(ctx: Ctx, memberId: string) {
   const episode = episodes[0]; const criteria = episode && [episode.a, episode.b, episode.j].every((v) => typeof v === 'boolean') ? { managed_care: episode.a!, bh_services: episode.b!, ji_prerelease: episode.j! } : null;
   return {
     member: { id: member.id, name: member._name, phone: member.phone ?? null, email: member.email ?? null, language: member.written_language === 'spanish' ? 'spanish' as const : 'english' as const, other_language: ![null, undefined, '', 'english', 'spanish'].includes(member.written_language as never), interpreter_needed: member.interpreter_needed === true },
-    safety_hold: safetyHold, agreement, forms: out, waiting, criteria, episode_id: episode?.id ?? null, signers: signers.filter((s) => s.kind === 'member' || s.kind === 'helper'),
+    safety_hold: safetyHold, member_only: memberOnly, agreement, forms: out, waiting, criteria, episode_id: episode?.id ?? null, signers: signers.filter((s) => s.kind === 'member' || s.kind === 'helper'),
   };
 }
 
@@ -226,7 +227,8 @@ async function recordSigned(ctx: Ctx, request: RequestRow): Promise<void> {
     method, signature_request_id: request.id, document_id: scan ?? request.signed_document_id ?? null, witness: first.method === 'verbal' ? first.verbal?.witness ?? null : null, recording_ref: first.method === 'verbal' ? first.verbal?.recording_reference ?? null : null,
     language: p.language, template_id: p.template_id, template_version: p.template_version, title: p.title,
   };
-  const save = (row: Record<string, unknown>) => createRecord(ctx, 'consent', sys({ ...base, ...row }), { system: true });
+  const basis = (await keptBasis(ctx.agency.id, request.id))?.words ?? null;
+  const save = (row: Record<string, unknown>) => createRecord(ctx, 'consent', sys({ ...base, ...row, consent_basis: basis }), { system: true });
   if (isAscmi(p.consent_type)) {
     // The answers are stored in the form's own English words, whatever language it was signed in.
     const contact = ascmiContactChoices[answers.get(CONTACT_KEY)!];

@@ -42,3 +42,51 @@ export function helperProblem(helper: HelperFacts, today: string, authority: Aut
   if (!(authority.minor ? PARENT : REPRESENTATIVE).test(basis)) return authority.minor ? 'Their authority is not that of a parent, guardian, conservator or court order.' : 'Their authority does not let them sign for an adult.';
   return authority.minor ? null : powerProblem(basis, helper.authority_covers);
 }
+
+// ---------- On what basis consent is given (FORM-206, FORM-207, FORM-223, PORT-114) ----------
+// Nobody types this in: it is worked out from the member and the person signing. What it was at the moment of a signature is
+// kept with that signature (documents/basis.ts) and never worked out again for it.
+
+export const BASIS_KEYS = ['own_adult', 'own_minor', 'own_emancipated', 'parent_guardian', 'conservator', 'court_order', 'health_care_agent', 'none'] as const;
+export type BasisKey = (typeof BASIS_KEYS)[number];
+export interface Basis { key: BasisKey; /** Who and why, for staff. */ words: string; /** The same, where a Spanish-speaking member reads it. */ words_es: string }
+/** A court or the law has made this minor able to decide for themselves. The member record has no place for it yet. */
+export interface Emancipated { basis: string; on: string }
+export interface BasisHelper extends HelperFacts { name: string; /** The relationship as words, not the stored value. */ relationship?: string | null; relationship_es?: string | null }
+
+const onDay = (value: unknown, locale: 'en-US' | 'es-US') => new Intl.DateTimeFormat(locale, { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${day(value)}T12:00:00Z`));
+const say = (key: BasisKey, words: string, words_es: string): Basis => ({ key, words, words_es });
+
+export function basisOf(member: MemberFacts, helper: BasisHelper | null, today: string, emancipated: Emancipated | null = null): Basis {
+  const authority = authorityFor(member, today);
+  if (!helper) {
+    if (!authority.minor) return say('own_adult', 'Own consent, adult', 'Consentimiento propio, persona adulta');
+    if (member.is_minor_consent) return say('own_minor', 'Own consent: a service a minor may consent to alone', 'Consentimiento propio: un servicio que una persona menor puede aceptar sola');
+    if (emancipated) return say('own_emancipated', `Own consent: emancipated minor (${emancipated.basis}, ${onDay(emancipated.on, 'en-US')})`, `Consentimiento propio: menor emancipado (${emancipated.basis}, ${onDay(emancipated.on, 'es-US')})`);
+    return member.safety_hold
+      ? say('none', 'Nobody may sign yet: the member is under 18 and has a safety hold.', 'Todavía nadie puede firmar.')
+      : say('none', 'The member may not sign alone: under 18. A parent or guardian with checked authority signs.', 'Todavía no puede firmar a solas: es menor de 18 años.');
+  }
+  // Under a safety hold and for a minor's own consent, no parent or other person is named.
+  if (member.safety_hold) return say('none', 'Nobody else may sign: safety hold.', 'Solo el miembro puede firmar.');
+  if (member.is_minor_consent) return say('none', 'Nobody else may sign: the member consented to this care as a minor.', 'Solo el miembro puede firmar.');
+  const problem = helperProblem(helper, today, authority);
+  if (problem) return say('none', `${helper.name} may not sign yet. ${problem}`, `${helper.name} todavía no puede firmar.`);
+  const basis = helper.authority_basis!.trim();
+  const found: [BasisKey, string, string] = /conservator/i.test(basis) ? ['conservator', 'Conservator', 'Curador']
+    : /court|foster/i.test(basis) && !/guardian/i.test(basis) ? ['court_order', 'Named by a court', 'Designado por un tribunal']
+    : /guardian/i.test(basis) ? ['parent_guardian', 'Guardian', 'Tutor']
+    : /parent/i.test(basis) ? ['parent_guardian', 'Parent', 'Padre o madre']
+    : /attorney|\bpoa\b/i.test(basis) ? ['health_care_agent', 'Health care agent (power of attorney)', 'Apoderado de atención médica (poder notarial)']
+    : /surrogate/i.test(basis) ? ['health_care_agent', 'Health care surrogate', 'Sustituto para decisiones médicas']
+    : /health ?care agent/i.test(basis) ? ['health_care_agent', 'Health care agent', 'Apoderado de atención médica']
+    : ['health_care_agent', 'Representative', 'Representante'];
+  const [key, title, titleEs] = found;
+  const words = (es: boolean) => {
+    const label = es ? titleEs : title; const relation = (es ? helper.relationship_es : helper.relationship)?.trim();
+    const said = relation && !label.toLowerCase().includes(relation.toLowerCase()) ? `, ${relation.toLowerCase()}` : '';
+    const locale = es ? 'es-US' : 'en-US';
+    return `${label}: ${helper.name}${said}, ${es ? 'autoridad comprobada el' : 'authority checked'} ${onDay(helper.authority_verified_on, locale)}${helper.valid_until ? `, ${es ? 'válida hasta el' : 'valid until'} ${onDay(helper.valid_until, locale)}` : ''}`;
+  };
+  return say(key, words(false), words(true));
+}
