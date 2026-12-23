@@ -2,11 +2,14 @@
 .rs-bar { position: sticky; top: var(--ss-top); z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); min-height: 44px; margin-bottom: var(--ss-16); padding: var(--ss-4) 0; border-block: 1px solid var(--ss-line); background: var(--ss-surface); }
 .rs-bar > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 /* The sentence of a locked form wraps beside its icon. */
-.rs-bar > .ss-icon:first-child + span:last-child { flex: 1; min-width: 0; }
+.rs-bar > .ss-icon:first-child + span:not(.rs-count) { flex: 1; min-width: 0; }
 .rs-bar > b { color: var(--ss-warn); }
 .rs-bar.is-bad > .ss-icon, .rs-bar.is-bad > b { color: var(--ss-bad); }
 .rs-bar > b ~ .rs-count, .rs-count { color: var(--ant-color-text-secondary); }
 .rs-bar-end { display: flex; align-items: center; gap: var(--ss-12); margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.rs-jump { max-height: 60dvh; overflow-y: auto; }
+.rs-jump-row { display: flex; justify-content: space-between; gap: var(--ss-24); }
+.rs-jump-row em { flex: none; color: var(--ant-color-text-secondary); font-style: normal; }
 .rs-unsaved { color: var(--ss-warn); font-weight: 600; }
 .rs-protocol { display: block; white-space: pre-wrap; }
 
@@ -20,6 +23,7 @@
 /* The form on the paper: headings and questions read as a page, not as boxes. */
 .rs-paper .cl-form-page + .cl-form-page { margin-top: var(--ss-32); padding-top: 0; border-top: 0; }
 .rs-paper .cl-form-page, .rs-paper .cl-form-section { scroll-margin-top: calc(var(--ss-top) + 56px); }
+@media (max-width: 600px) { .rs-paper .cl-form-page, .rs-paper .cl-form-section { scroll-margin-top: calc(var(--ss-top) + 96px); } }
 .rs-paper h4.cl-form-page-title.ant-typography, .rs-part h2 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 1.35; }
 .rs-paper h5.cl-form-section-title.ant-typography { margin: var(--ss-8) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 .rs-paper .cl-form-section { margin-bottom: var(--ss-24); }

@@ -6,7 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { getRecord } from '../../platform/engine.js';
+import { getRecord, openSql } from '../../platform/engine.js';
 import { approveCarePlan, returnCarePlan } from './careplans.js';
 import { settingsOf, closeReview, notify, sysUpdate, todayOf } from './common.js';
 import { consentUpkeep } from './consents.js';
@@ -26,11 +26,12 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
   const params: unknown[] = [ctx.agency.id, options.status ?? 'pending'];
   const who = scope === 'mine' ? `and (r.reviewer_id = $${params.push(ctx.user.id)} or r.reviewer_id is null) and r.requested_by <> $${params.length}` : scope === 'sent' ? `and r.requested_by = $${params.push(ctx.user.id)}` : '';
   const type = options.type ? `and r.type = $${params.push(options.type)}` : '';
+  const open = ctx.role.record_access === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or r.requested_by = $${params.length} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
     `select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, vu.name as reviewer_name, r.due_date,
             r.decided_at, r.comment, r.member_id, m.first_name, m.last_name, r.episode_id, r.history
        from o_review_item r left join o_member m on m.id = r.member_id left join "user" ru on ru.id = r.requested_by left join "user" vu on vu.id = r.reviewer_id
-      where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type}
+      where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type} ${open}
       order by r.requested_at asc limit 500`, params);
   const at = now().getTime();
   const items = rows.map((r): Row & { days_waiting: number | null } => ({ ...r, days_waiting: r.status === 'pending' ? Math.floor((at - new Date(r.requested_at as string).getTime()) / 86_400_000) : null }));

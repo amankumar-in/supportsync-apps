@@ -114,12 +114,12 @@ defineObject({
   fields: [
     text('name', 'Name', { required: true, searchable: true }), pick('status', 'Status', 'broadcast_status', { default: 'draft', required: true }),
     pick('audience', 'Audience', 'broadcast_audience', { default: 'member', required: true }), pick('channel', 'Channel', 'message_channel', { default: 'sms', required: true }),
-    ref('template_id', 'Template', 'message_template', { required: true }), json('filters', 'Filters'), text('filter_match', 'Match'),
+    ref('template_id', 'Template', 'message_template', { required: true }), ref('campaign_id', 'Campaign', 'campaign'), json('filters', 'Filters'), text('filter_match', 'Match'),
     num('throttle_per_minute', 'Messages per minute', { min: 1, max: 600, default: 30 }), datetime('scheduled_at', 'Scheduled date'),
     datetime('started_at', 'Start date', { readOnly: true }), datetime('finished_at', 'Finish date', { readOnly: true }),
     num('total_count', 'Recipients', { readOnly: true }), num('sent_count', 'Sent', { readOnly: true }), num('skipped_count', 'Skipped', { readOnly: true }), num('failed_count', 'Failed', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Broadcast', columns: 2, fields: ['name', 'status', 'audience', 'channel', 'template_id', 'throttle_per_minute', 'scheduled_at', 'total_count', 'sent_count', 'skipped_count', 'failed_count'] }],
+  sections: [{ key: 'main', label: 'Broadcast', columns: 2, fields: ['name', 'status', 'audience', 'channel', 'template_id', 'campaign_id', 'throttle_per_minute', 'scheduled_at', 'total_count', 'sent_count', 'skipped_count', 'failed_count'] }],
   listColumns: ['name', 'status', 'audience', 'channel', 'total_count', 'sent_count', 'skipped_count', 'created_at'],
   defaultSort: { field: 'created_at', dir: 'desc' },
 });

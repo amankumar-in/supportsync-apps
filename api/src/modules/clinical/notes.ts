@@ -14,7 +14,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
@@ -395,12 +395,14 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   if (scope === 'mine') who = `and n.author_id = $${params.push(ctx.user.id)}`;
   else if (options.userId) who = `and n.author_id = $${params.push(options.userId)}`;
   else if (scope === 'team') who = `and n.author_id in (select user_id from staff_account where agency_id = $1 and (supervisor_user_id = $${params.push(ctx.user.id)}${ctx.membership.team_id ? ` or team_id = $${params.push(ctx.membership.team_id)}` : ''}))`;
+  // Notes of the team or the whole agency: those this person co-signs, those of the people they supervise, and those of members they may open.
+  const open = scope === 'mine' || ctx.role.record_access === 'all' ? '' : `and (n.cosigner_id = $${params.push(ctx.user.id)} or n.author_id in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length}) or ${openSql(ctx, 'note', 'n.id', (v) => `$${params.push(v)}`)})`;
   const sensitive = ctx.can('phi.sensitive') ? '' : `and (coalesce(n.sensitive, false) = false or n.created_by = $${params.push(ctx.user.id)})`;
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,
             n.cosigner_id, cu.name as cosigner_name, n.signed_at, n.returned_at, n.return_comment, n.autosaved_at, n.frozen_at, coalesce(n.sensitive, false) as sensitive, n.encounter_status
        from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id left join "user" cu on cu.id = n.cosigner_id
-      where n.agency_id = $1 and n.deleted_at is null and n.status in ('draft','pending_cosign') ${who} ${sensitive}
+      where n.agency_id = $1 and n.deleted_at is null and n.status in ('draft','pending_cosign') ${who} ${open} ${sensitive}
       order by n.sign_due_at asc nulls last, n.service_date asc limit 1000`,
     params,
   );

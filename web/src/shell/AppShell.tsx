@@ -24,6 +24,7 @@ import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
+import { useMarked, useTrail } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
 
@@ -118,7 +119,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta)), [meta, can, memberBilling]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
-  const where = locate(location.pathname, areas, adminGroups, admin);
+  useTrail(); const marked = useMarked();
+  const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
   const place = nameOf(location.pathname) ?? (kind ? (kindId ? kind.label : kind.plural) : where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? null);

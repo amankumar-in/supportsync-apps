@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, forbidden, notFound } from '../../lib/errors.js';
+import { cellWords, changeLines } from '../../platform/readable.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -82,7 +83,10 @@ export async function healthFiles(ctx: Ctx, members: string[], step: Step, only:
   const out: ExportFile[] = []; for (const [type, list] of lines) out.push(await keep(ctx, `${type}.ndjson`, type, list.length, Buffer.from(`${list.join('\n')}\n`, 'utf8'), 'application/fhir+ndjson')); return out;
 }
 async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
-  await step('Audit log'); const rows = await query<Record<string, unknown>>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]); return keep(ctx, 'audit-log.zip', 'Audit log', rows.length, buildZip([{ name: 'audit-log.csv', data: csv(['Date', 'User', 'Action', 'Record type', 'Record ID', 'Record', 'Summary', 'Reason', 'Changes', 'IP address'], rows.map((r) => Object.values(r))) }], now()), 'application/zip');
+  await step('Audit log'); const rows = await query<Record<string, unknown>>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]);
+  // The changes in words, and beside them exactly what was stored: an auditor needs the record's own ID and values.
+  const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
+  return keep(ctx, 'audit-log.zip', 'Audit log', rows.length, buildZip([{ name: 'audit-log.csv', data: csv(['Date', 'User', 'Action', 'Record type', 'Record ID', 'Record', 'Summary', 'Reason', 'Changes', 'Stored values', 'IP address'], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) }], now()), 'application/zip');
 }
 
 // ---------- The line ----------

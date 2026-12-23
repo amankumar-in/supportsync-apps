@@ -3,7 +3,7 @@
 // plan's own layout, or any other spreadsheet, is brought in or sent out without new code.
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, HttpError } from '../../lib/errors.js';
-import { agencyPicklists, createRecord, listRecords, resolveObject } from '../../platform/engine.js';
+import { agencyPicklists, createRecord, listRecords, objectFor } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
 import { readTable, writeCsv, writeXlsx, type Delimiter, type Table } from './table.js';
 
@@ -25,7 +25,7 @@ function checkField(field: FieldDef, value: string, picklists: Map<string, Set<s
 
 /** Converts every row and reports what would not save, without saving anything. */
 export async function dryRun(ctx: Ctx, mapping: Mapping, table: Table): Promise<DryRun> {
-  const object = await resolveObject(ctx.agency.id, mapping.object);
+  const object = await objectFor(ctx, mapping.object);
   const fields = new Map(object.fields.map((f) => [f.key, f]));
   const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p: { key: string; options: Array<{ value: string }> }) => [p.key, new Set(p.options.map((o) => o.value))]));
   const columns = mapping.columns.filter((c) => c.field);
@@ -77,7 +77,7 @@ export async function readForMapping(buffer: Buffer, fileName: string, options: 
 
 /** Writes the records a person may see in the mapped layout. */
 export async function runExport(ctx: Ctx, mapping: Mapping, limit = 10_000): Promise<{ buffer: Buffer; contentType: string; extension: string; rows: number }> {
-  const object = await resolveObject(ctx.agency.id, mapping.object);
+  const object = await objectFor(ctx, mapping.object);
   const fields = new Map(object.fields.map((f) => [f.key, f]));
   const columns = mapping.columns.filter((c) => c.header);
   for (const c of columns) if (c.field && !fields.has(c.field) && !['id', 'created_at', 'updated_at'].includes(c.field)) throw badRequest(`The column map reads a field that does not exist (${c.field}).`);

@@ -5,11 +5,15 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { visibleIds } from '../../platform/engine.js';
+import { platformInfo } from '../platform-console/tenant-info.js';
+
+/** The forecast belongs to SupportSync's own sales workspace. An agency's opportunities are partnerships, which nobody forecasts by quarter. */
+const salesOnly = (ctx: Ctx): void => { if (!platformInfo(ctx.agency).company) throw notFound('Forecast'); };
 
 registerDdl(
   // One line per decision, never changed: the newest of a kind counts. A null amount takes the figure back.
@@ -53,6 +57,7 @@ const sum = (rows: Deal[], fits: (d: Deal) => boolean) => rows.filter(fits).redu
 defineAction({
   name: 'get_forecast', title: 'Get forecast', effect: 'read', permission: ['opportunity.view'], description: 'Won, commit, best case and open pipeline per person for a month or quarter, with quotas and manager adjustments.', input: z.object({ period: PERIOD.optional().describe('A quarter such as 2027-Q1, or a month such as 2027-03. Empty is this quarter.') }),
   run: async (ctx, i) => {
+    salesOnly(ctx);
     const period = i.period ?? quarterOf(agencyToday(ctx)); const quarter = period.includes('Q'); const [deals, people, entries] = await Promise.all([dealsIn(ctx, period), staff(ctx), quarter ? entriesOf(ctx, period) : []]);
     const latest = (id: string, kind: Entry['kind']) => entries.find((e) => e.user_id === id && e.kind === kind);
     // Someone sees the figures of colleagues whose opportunities they may open, or whom they lead.
@@ -78,6 +83,7 @@ defineAction({
 defineAction({
   name: 'get_forecast_of', title: 'Get forecast of a person', effect: 'read', permission: ['opportunity.view'], description: 'The opportunities behind one person’s forecast, and every quota and adjustment set for the period.', input: z.object({ period: PERIOD, user_id: z.string().max(80).describe('The person') }),
   run: async (ctx, i) => {
+    salesOnly(ctx);
     const who = (await staff(ctx)).find((p) => p.id === i.user_id); const deals = await dealsIn(ctx, i.period, i.user_id);
     const may = i.user_id === ctx.user.id || ctx.role.record_access === 'all' || Boolean(who && manages(ctx, who)); if (!may && !deals.length) throw forbidden();
     return { opportunities: deals, entries: may ? await entriesOf(ctx, i.period, i.user_id) : [] };
@@ -91,6 +97,7 @@ defineAction({
     note: z.string().trim().max(500).nullable().optional().describe('Why. Required for an adjustment.'),
   }),
   run: async (ctx, i) => {
+    salesOnly(ctx);
     const who = (await staff(ctx)).find((p) => p.id === i.user_id); if (!who || !manages(ctx, who)) throw forbidden();
     if (i.kind === 'adjustment' && i.amount !== null && !i.note) throw fieldError('note', 'Reason is required.');
     const before = (await entriesOf(ctx, i.period, i.user_id)).find((e) => e.kind === i.kind); if ((before?.amount ?? null) === i.amount && (before?.note ?? null) === (i.note || null)) return { saved: false };

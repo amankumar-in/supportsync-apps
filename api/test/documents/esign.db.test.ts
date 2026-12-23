@@ -211,6 +211,9 @@ describe.skipIf(!url)('signature requests', () => {
     });
     it('turns two wrong answers into a task for the sender', async () => {
       const t = await template({ kind: 'signable', summary: 'S', what_it_means: 'M', check_question: 'Q?', check_options: ['Yes', 'No'], check_answer: 'Yes', font_size: 12 });
+      // Wording that no lawyer approved goes to nobody at a real agency, also not to a person outside who is no member.
+      await expect(esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] })).rejects.toThrow('no lawyer approval on record');
+      await engine.updateRecord(ana, 'document_template', t.id as string, { lawyer_approval: 'ZZTEST letter of 2027-01-04' } as never, { system: true });
       const r = await esign.createRequest(ana, { templateId: t.id as string, signers: [outsider('Wren Unsure') as any] }); await esign.sendRequest(ana, r.id);
       const token = await open(r.id, 'Wren Unsure'); await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 't');
       await esign.publicExplain(token, 'No', ''); expect(await esign.publicExplain(token, 'No', '')).toMatchObject({ staff_explain_needed: true });
