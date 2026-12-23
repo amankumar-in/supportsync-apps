@@ -12,10 +12,10 @@ import { addMessage, conversationOf, history, type Shown, type Step } from './st
 import { assertAssistant } from './settings.js';
 import { GENDERED, noDash } from './wording.js';
 import { cardWords } from './cards.js';
-import { call, cardDetails, doables, forModel, guideFor, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
+import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-23.10';
+export const CONFIG_VERSION = '2026-12-23.11';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 const INSTRUCTIONS = `You are the assistant inside SupportSync, a health record and billing system for California community care agencies. You work for one signed-in staff member and do in the app what they could do by clicking, with their permissions. You are a colleague who does the work, not a guide who explains it.
@@ -112,7 +112,7 @@ export async function decide(base: Base, stepId: string, yes: boolean, emit: Emi
 async function work(base: Base, conversationId: string, emit: Emit): Promise<void> {
   const { ctx } = base; const abort = new AbortController(); running.set(conversationId, abort); let status = 'done'; let error: string | null = null; const used = { input: 0, cached: 0, output: 0 }; let model = processor().model;
   const [run] = await query<{ id: string }>(`insert into assistant_run (agency_id, conversation_id, user_id, role_key, status, config, started_at) values ($1, $2, $3, $4, 'running', $5, $6) returning id`, [ctx.agency.id, conversationId, ctx.user.id, ctx.role.key, CONFIG_VERSION, now()]);
-  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let reworded = false; let searches = 0;
+  const c: Caller = { ...base, runId: run!.id }; const all = doables(ctx); let rules = false; let sentBack = false; let reworded = 0; let searches = 0;
   try {
     // The same first words every time, so that the provider can reuse what it has already read.
     const system: ChatMessage = { role: 'system', content: `${INSTRUCTIONS}\n\n${await guideFor(ctx)}\n\nThe person: ${ctx.user.name}, ${ctx.role.name} at ${ctx.agency.name}. The agency’s time zone is ${ctx.agency.timezone}.` };
@@ -132,8 +132,8 @@ async function work(base: Base, conversationId: string, emit: Emit): Promise<voi
         }
       }
       // The person is about to read this: a guessed gender goes back once, with every open call answered.
-      const asking = calls.filter((t) => t.function.name === 'ask_user'); if (c.unknownPronouns && !reworded && calls.length === asking.length && GENDERED.test(`${words} ${asking.map((t) => t.function.arguments).join(' ')}`)) {
-        reworded = true; emit({ type: 'clear' }); await addMessage(conversationId, reply.message, null); const why = 'The person has not seen this. The record does not hold the member’s pronouns: write the member’s name or “they” instead of she, her, he, his, Ms. or Mr., and send the whole answer again. Do not mention this check.';
+      const asking = calls.filter((t) => t.function.name === 'ask_user'); if (reworded < 2 && calls.length === asking.length && GENDERED.test(`${words} ${asking.map((t) => t.function.arguments).join(' ')}`) && (await pronounsUnknown(c))) {
+        reworded += 1; emit({ type: 'clear' }); await addMessage(conversationId, reply.message, null); const why = 'The person has not seen this. The record does not hold the member’s pronouns: write the member’s name or “they” instead of she, her, he, his, Ms. or Mr., and send the whole answer again. Do not mention this check.';
         for (const t of asking) await addMessage(conversationId, { role: 'tool', tool_call_id: t.id, content: JSON.stringify({ error: why }) }, null); if (!asking.length) await addMessage(conversationId, { role: 'user', content: `<check>${why}</check>` }, null); continue;
       }
       await addMessage(conversationId, reply.message, words ? [{ kind: 'text', text: words }] : null); if (words) emit({ type: 'shown', item: { kind: 'text', text: words } });

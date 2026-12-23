@@ -15,7 +15,7 @@ export interface FilingTerms {
   months?: number | null;
   tiers?: ReductionTier[] | null;
   /** Where the terms came from: the contract, the payer record, or nothing. */
-  source: 'contract' | 'payer' | 'none';
+  source: 'contract' | 'payer' | 'medicare' | 'none';
 }
 
 export interface FilingStatus {
@@ -27,6 +27,8 @@ export interface FilingStatus {
   /** 0 on time, 25 or 50 in a reduction tier, 100 when the claim would be denied as late. */
   reducePercent: number;
   state: 'no_rule' | 'on_time' | 'due_soon' | 'reduced' | 'past';
+  /** Every step of the payer's rule still to come or passed: full payment, each reduction, then no payment. */
+  steps: Array<{ until: string; daysLeft: number; reducePercent: number }>;
   message: string;
 }
 
@@ -53,21 +55,23 @@ export function filingTerms(contract: Record<string, unknown> | null, payer: Rec
   if (contract?.filing_rule === 'months_from_service' && Number(contract.filing_months) > 0) return { rule: 'months_from_service', months: Number(contract.filing_months), tiers, source: 'contract' };
   if (Number(contract?.timely_filing_days) > 0) return { rule: 'days_from_service', days: Number(contract!.timely_filing_days), tiers, source: 'contract' };
   if (Number(payer?.timely_filing_days) > 0) return { rule: 'days_from_service', days: Number(payer!.timely_filing_days), tiers: [], source: 'payer' };
+  // Medicare takes a claim within one calendar year of the service (42 CFR 424.44). A contract or payer entry above comes first.
+  if (String(payer?.type ?? '').startsWith('medicare')) return { rule: 'months_from_service', months: 12, tiers: [], source: 'medicare' };
   return { rule: null, source: 'none' };
 }
 
 export function filingStatus(serviceDate: string, terms: FilingTerms, today: string, warnDays = 30): FilingStatus {
-  if (!terms.rule) return { deadline: null, finalDeadline: null, daysLeft: null, reducePercent: 0, state: 'no_rule', message: 'No filing deadline is entered on the contract or the payer.' };
+  if (!terms.rule) return { deadline: null, finalDeadline: null, daysLeft: null, reducePercent: 0, state: 'no_rule', steps: [], message: 'No filing deadline is entered on the contract or the payer.' };
   const at = (n: number) => (terms.rule === 'months_after_service_month' ? endOfMonthAfter(serviceDate, n) : terms.rule === 'months_from_service' ? monthsAfter(serviceDate, n) : addDays(serviceDate, n));
   const deadline = at(terms.rule === 'days_from_service' ? terms.days! : terms.months!);
   const tiers = (terms.tiers ?? []).map((t) => ({ until: at(t.through), percent: t.reduce_percent })).filter((t) => t.until > deadline);
   const finalDeadline = tiers.length ? tiers[tiers.length - 1]!.until : deadline;
-  const daysLeft = daysBetween(today, deadline);
+  const daysLeft = daysBetween(today, deadline); const steps = [{ until: deadline, daysLeft, reducePercent: 0 }, ...tiers.map((t) => ({ until: t.until, daysLeft: daysBetween(today, t.until), reducePercent: t.percent }))];
   if (today <= deadline) {
     const soon = daysLeft <= warnDays;
-    return { deadline, finalDeadline, daysLeft, reducePercent: 0, state: soon ? 'due_soon' : 'on_time', message: soon ? `File by ${deadline}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.` : `File by ${deadline}.` };
+    return { steps, deadline, finalDeadline, daysLeft, reducePercent: 0, state: soon ? 'due_soon' : 'on_time', message: soon ? `File by ${deadline}: ${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left.` : `File by ${deadline}.` };
   }
   const tier = tiers.find((t) => today <= t.until);
-  if (tier) return { deadline, finalDeadline, daysLeft, reducePercent: tier.percent, state: 'reduced', message: `The filing date (${deadline}) has passed. Claims received by ${tier.until} are paid ${tier.percent}% less, unless the payer accepts a delay reason code on the claim.` };
-  return { deadline, finalDeadline, daysLeft, reducePercent: 100, state: 'past', message: `The filing deadline passed on ${finalDeadline}. The payer is expected to deny this claim as late.` };
+  if (tier) return { steps, deadline, finalDeadline, daysLeft, reducePercent: tier.percent, state: 'reduced', message: `The filing date (${deadline}) has passed. Claims received by ${tier.until} are paid ${tier.percent}% less, unless the payer accepts a delay reason code on the claim.` };
+  return { steps, deadline, finalDeadline, daysLeft, reducePercent: 100, state: 'past', message: `The filing deadline passed on ${finalDeadline}. The payer is expected to deny this claim as late.` };
 }

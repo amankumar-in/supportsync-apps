@@ -1,6 +1,7 @@
 // Charges: created from signed notes, coded from the contract's rates, counted into units, then
 // checked. A charge that cannot be billed yet is held with the reason; when the missing fact is
 // supplied (the note is signed, coverage is verified, an authorization arrives) it is checked again.
+import { codingFacts, type CodingUse } from './coding-edits.js';
 import { codeProblem } from '../clinical/icd10.js';
 import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
 import { answerCovers } from '../eligibility/order.js';
@@ -409,7 +410,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // On a facility contract a charge may have only its revenue code; on any other it still needs a procedure code.
   const facilityCode = !line.service_code && contract?.claim_form === '837i' ? keyCode : null;
   const badDiagnoses = (await Promise.all(diagnoses.map((d) => codeProblem(d, date)))).filter((x): x is string => Boolean(x));
-  const facts: LineFacts = {
+  const edits = await codingFacts({ id: line.id, agencyId: ctx.agency.id, memberId: String(line.member_id), staffId: (line.rendering_user_id as string) ?? null, date: String(line.service_date).slice(0, 10), code: (line.service_code as string) ?? null, modifiers: modifiersOf(line), units: n(line.units) }, ((await find(ctx, 'payer', line.payer_id))?.coding_edits as CodingUse) ?? 'not_confirmed');
+  const facts: LineFacts = { coding: edits,
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     notEnrolled: program?.type === 'ecm' && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),

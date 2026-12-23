@@ -507,3 +507,6 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 
 .bl-drug-row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .bl-fit { width: fit-content; }
+.bl-share { display: grid; grid-template-columns: minmax(0, 1fr) 120px 32px; gap: 8px; align-items: end; }
+.bl-share .ant-form-item { margin-bottom: 10px; }
+.bl-share > .ant-btn { margin-bottom: 10px; }

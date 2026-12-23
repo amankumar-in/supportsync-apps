@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { closeTask, createTask, notify } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
@@ -7,7 +8,7 @@ import { markRouteUsed, requireRoute } from './route-register.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
 import type { RecordRow } from '../../platform/types.js';
 import { scrubClaim, validNpi, type ScrubResult } from './claim-scrub.js';
 import { diffClaimDocs } from './claim-diff.js';
@@ -383,7 +384,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   return { ...result, claim: saved };
 }
 
-export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean; reason?: string | null; reasons?: Record<string, string> } = {}): Promise<RecordRow> {
+export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowledgeWarnings?: boolean; reason?: string | null; reasons?: Record<string, string>; /** What the payer corrected on its side, when an unchanged claim goes again after a rejection. */ payerFixed?: string | null } = {}): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'draft') throw badRequest('Only a draft claim can be approved.');
   const settings = billingSettings(ctx);
@@ -400,12 +401,18 @@ export async function approveClaim(ctx: Ctx, claimId: string, input: { acknowled
   const unexplained = result.warnings.filter((w) => why(w.code).length < 3);
   if (unexplained.length) throw badRequest(`Give a reason for accepting each warning: ${unexplained.map((w) => w.message).join(' ')}`);
   const doc = await buildClaimDoc(ctx, result.claim);
+  // A claim the payer rejected is not sent again as it was. When the payer fixed its own side, the person says so.
+  const same = Boolean(claim.rejected_content) && claim.rejected_content === contentOf(doc); const fixed = (input.payerFixed ?? '').trim();
+  if (same && fixed.length < 5) throw new HttpError(409, 'unchanged_after_rejection', 'Nothing on this claim changed since the payer rejected it. Correct it first. If the payer corrected its own setup, say what it changed.');
   const at = now().toISOString();
   return update(ctx, 'claim', claimId, {
     status: 'approved', approved_by: ctx.user.id, approved_at: at, snapshot: doc, total_charge: doc.totalCharge,
     warnings_acknowledged: result.warnings.length ? { by: ctx.user.id, by_name: ctx.user.name, at, warnings: result.warnings.map((w) => ({ ...w, reason: why(w.code) })), reason: input.reason?.trim() || null } : null,
-  }, 'Reviewed and approved for sending');
+  }, same ? `Approved unchanged after a rejection. The payer corrected its setup: ${fixed}` : 'Reviewed and approved for sending');
 }
+/** What a payer reads on a claim, as a fingerprint. */
+const ordered = (v: unknown): unknown => (Array.isArray(v) ? v.map(ordered) : v && typeof v === 'object' && !(v instanceof Date) ? Object.fromEntries(Object.entries(v).filter(([, x]) => x !== undefined && x !== null).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => [k, ordered(x)])) : v);
+export const contentOf = (doc: unknown): string => sha256(JSON.stringify(ordered(doc)));
 
 export async function returnToDraft(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> {
   const claim = await get(ctx, 'claim', claimId);
@@ -641,8 +648,16 @@ export async function transmitBatch(ctx: Ctx, batchId: string, input: { referenc
     status: failed ? (anySent ? (usage === 'T' ? 'test_sent' : 'transmitted') : 'failed') : usage === 'T' ? 'test_sent' : 'transmitted', error: failed ? failed.slice(0, 5000) : null, transport_reference: lastReference,
     ...(anySent ? { sent_at: now().toISOString(), sent_by: ctx.user.id } : {}),
   });
+  // Nobody has to look for a file that did not go: the biller and the billing owner hear of it, and it stays ready to send again.
+  if (failed) await reportFailure(ctx, saved, failed); else await closeTask(ctx, `billing_batch:${batchId}:failed`);
   await logBilling(ctx, `Batch ${batch.number}: ${results.filter((r) => r.ok).length} of ${count(results.length, 'file')} sent by ${transport.label}`, 'billing_batch', batchId);
   return { batch: saved, results };
+}
+
+export async function reportFailure(ctx: Ctx, batch: Row, why: string): Promise<void> {
+  const { billingOwner } = await import('./visit-link.js'); const owner = (await billingOwner(ctx)) ?? ctx.user.id;
+  await createTask(ctx, { subject: `Send batch ${batch.number} again: ${why}`.slice(0, 240), assignee_id: owner, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `billing_batch:${batch.id}:failed` });
+  for (const who of new Set([owner, String(batch.created_by ?? '')])) if (who) await notify(ctx, who, `Batch ${batch.number} was not sent`, 'Open it to see why and send it again.', `/billing/batches/${batch.id}`);
 }
 
 /** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */

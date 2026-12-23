@@ -17,7 +17,7 @@ export interface ParsedRemit {
 }
 
 export const KIND_WORDS: Record<string, string> = {
-  '999': 'File acknowledgment (999)',
+  ta1: 'Envelope acknowledgment (TA1)', '999': 'File acknowledgment (999)',
   '277ca': 'Claim acknowledgment (277CA)',
 };
 

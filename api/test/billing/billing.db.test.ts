@@ -112,7 +112,7 @@ describe.skipIf(!url)('billing with a database', () => {
     chwId = await person('Casey Caremanager', 'care_manager');
     await db.query(`update o_staff_profile set npi = '1245319599', staff_classification = 'clinical', taxonomy_code = '101YM0800X' where agency_id = $1 and user_id = $2`, [agency.id, clinicianId]);
     await db.query(`update o_staff_profile set staff_classification = 'non_clinical' where agency_id = $1 and user_id = $2`, [agency.id, chwId]);
-    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { eligibilityWindow: 'same_month', edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
+    await db.query(`update agency set settings = settings || $2::jsonb where id = $1`, [agency.id, JSON.stringify({ billing: { eligibilityWindow: 'same_month', autoPost: true, edi: { senderId: 'ZZTESTSENDER', usageIndicator: 'P' } } })]);
     const [row] = await db.query<Ctx['agency']>(`select * from agency where id = $1`, [agency.id]);
     const base = { agency: row!, membership: { id: '', role_id: agency.roles.agency_admin!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles.agency_admin!, key: 'agency_admin', name: 'Agency Admin', record_access: 'all' as const }, permissions: new Set<string>(), can: () => true, ip: 'test', userAgent: 'test' };
     ctx = { ...base, user: { id: adminId, name: 'Avery Admin', email: 'a@x.test' } };
@@ -457,6 +457,15 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(await read('claim', november.id)).toMatchObject({ status: 'accepted', payer_claim_number: 'PCN0001' });
   });
 
+  it('a refused envelope (TA1) frees the claims for a new batch, and tells the biller', async () => {
+    const s = await sentClaim(); const [submission] = await sql(`select * from o_claim_submission where claim_id = $1`, [s.claimId]); const icn = String(submission!.interchange_control).padStart(9, '0');
+    const isa = `ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261210*1200*^*00501*000000077*0*P*:~`; const ta1 = (code: string, note: string, n: string) => `${isa.replace('000000077', n)}TA1*${icn}*261210*1200*${code}*${note}~IEA*0*${n}~`;
+    expect((await inbound.importEdi(ctx, ta1('A', '000', '000000076'))).summary).toMatchObject({ accepted: 1, rejected: 0 }); expect((await read('claim', s.claimId)).status).toBe('submitted');
+    const r = await inbound.importEdi(ctx, ta1('R', '006', '000000077')); expect(r.kind).toBe('ta1'); expect(r.summary.results[0].message).toBe('Envelope rejected: The sender ID is not valid'); expect(await read('claim', s.claimId)).toMatchObject({ status: 'approved', batch_id: null });
+    expect(await read('billing_batch', s.batch.id)).toMatchObject({ status: 'failed', ack_ta1_result: 'Envelope rejected: The sender ID is not valid' }); expect((await sql(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [ctx.agency.id, `billing_batch:${s.batch.id}:failed`])).length).toBe(1);
+    expect((await claims.createBatch(approver, { claimIds: [s.claimId] })).id).not.toBe(s.batch.id);
+  });
+
   it('turns a 999 or 277CA rejection into a rejected claim with follow-up, and lets it be corrected and sent again', async () => {
     const s = await sentClaim();
     const [submission] = await sql(`select * from o_claim_submission where claim_id = $1`, [s.claimId]);
@@ -468,7 +477,9 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await sql(`select errors from o_claim_submission where id = $1`, [submission!.id]))[0]!.errors).toContain('NM1 segment (number 15 in the claim)');
     const draft = await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
     expect(draft).toMatchObject({ status: 'draft', snapshot: null });
-    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
+    // Nothing was corrected, so it does not go again as it was, unless the payer fixed its own side.
+    await expect(claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' })).rejects.toThrow('Nothing on this claim changed');
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note', payerFixed: 'ZZTEST: the plan loaded the member ID' });
     const again = await claims.createBatch(approver, { claimIds: [s.claimId] });
     expect(again.id).not.toBe(s.batch.id);
     expect(again.file_sha256).not.toBe(s.batch.file_sha256);
@@ -693,7 +704,7 @@ describe.skipIf(!url)('billing with a database', () => {
     const [rej] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'rejection'`, [s.claimId]);
     expect(rej!.status).toBe('open');
     await claims.returnToDraft(approver, s.claimId, 'Fix the member ID');
-    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' });
+    await claims.approveClaim(approver, s.claimId, { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note', payerFixed: 'ZZTEST: the plan loaded the member ID' });
     const batch = await claims.createBatch(approver, { claimIds: [s.claimId] });
     await claims.transmitBatch(approver, batch.id);
     await inbound.importEdi(ctx, ack(true, 'PCN-R1').replace(/000000201/g, '000000202').replace('*201*X*', '*202*X*').replace('GE*1*201', 'GE*1*202'));

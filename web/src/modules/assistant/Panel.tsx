@@ -28,8 +28,8 @@ function readLine(steps: StepItem[]): string | null {
 }
 /** Eight changed goals are one line: "Changed 8 goals". */
 function grouped(steps: StepItem[]): StepItem[] {
-  const count = new Map<string, number>(); const key = (s: StepItem) => (s.did ? `${s.did.verb} ${s.did.many}` : ''); for (const s of steps) if (s.did) count.set(key(s), (count.get(key(s)) ?? 0) + 1); const said_ = new Set<string>();
-  return steps.flatMap((s) => { const n = s.did ? count.get(key(s))! : 1; if (n === 1) return [s]; if (said_.has(key(s))) return []; said_.add(key(s)); return [{ kind: 'step' as const, title: `${s.did!.verb} ${n} ${s.did!.many}`, ok: true }]; });
+  const count = new Map<string, Set<string>>(); const key = (s: StepItem) => (s.did ? `${s.did.verb} ${s.did.many}` : ''); for (const s of steps) if (s.did) count.set(key(s), (count.get(key(s)) ?? new Set<string>()).add(s.did.id ?? s.title)); const said_ = new Set<string>();
+  return steps.flatMap((s) => { if (!s.did) return [s]; const n = count.get(key(s))!.size; if (said_.has(key(s))) return []; said_.add(key(s)); if (n === 1) return [s]; return [{ kind: 'step' as const, title: `${s.did!.verb} ${n} ${s.did!.many}`, ok: true }]; });
 }
 const LOOKS = /^(Read|Found|Looked|Counted|Searched|Asked|Checked the|Previewed|Compared)\b/;
 /** What came of the work: one line for what was read, then what was changed. Every single step is there on request. A card brings its own lines. */

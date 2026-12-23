@@ -151,6 +151,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
+  What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
+  agrees unless the agency turns on automatic posting. National coding edits are shared tables loaded by script; each payer says whether they apply.
+- **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
 

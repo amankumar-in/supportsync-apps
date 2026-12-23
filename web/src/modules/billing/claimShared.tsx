@@ -1,4 +1,5 @@
 // Claims: tags, the release statement, the four delivery levels and the actions shared by the claim list and the claim page.
+import { ApiError } from '../../lib/api';
 import { CheckCircleFilled, CheckOutlined, CloseCircleFilled, ClockCircleOutlined, MinusCircleOutlined } from '@ant-design/icons';
 import { useMeta } from '../../lib/meta';
 import { Alert, App, Checkbox, Input, Modal, Steps, Tag, Tooltip, Typography } from 'antd';
@@ -51,7 +52,7 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failures, setFailures] = useState<Array<{ number: string; message: string }>>([]);
-  const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({}); const [unchanged, setUnchanged] = useState(false); const [payerFixed, setPayerFixed] = useState('');
   const { meta } = useMeta();
   const settings = useSettings(Boolean(claims));
   // Separation of duties: say at once which claims this person prepared and cannot approve.
@@ -60,15 +61,15 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
   // Each kind of warning is accepted with its own reason (BILL-083); the reason applies to every claim that has it.
   const kinds = [...new Map((claims ?? []).flatMap((c) => (c.scrub_results?.warnings ?? []).map((w: ScrubIssue) => [w.code, w] as const))).values()];
   const missing = kinds.filter((k) => (reasons[k.code] ?? '').trim().length < 3).length;
-  const close = () => { setAgreed(false); setFailures([]); setReasons({}); onClose(); };
+  const close = () => { setAgreed(false); setFailures([]); setReasons({}); setUnchanged(false); setPayerFixed(''); onClose(); };
   const submit = async () => {
     if (!claims) return;
     setBusy(true); setFailures([]);
     const failed: Array<{ number: string; message: string }> = [];
     for (const c of claims) {
       if (ownClaims.some((o) => o.id === c.id)) { failed.push({ number: c.number, message: 'You prepared this claim, so someone else must approve it.' }); continue; }
-      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: kinds.length > 0, reasons: Object.fromEntries(Object.entries(reasons).map(([k, v]) => [k, v.trim()])) }); }
-      catch (e) { failed.push({ number: c.number, message: errorText(e) }); }
+      try { await billingPost(`/claims/${c.id}/approve`, { acknowledgeWarnings: kinds.length > 0, reasons: Object.fromEntries(Object.entries(reasons).map(([k, v]) => [k, v.trim()])), payerFixed: payerFixed.trim() || null }); }
+      catch (e) { if (e instanceof ApiError && e.code === 'unchanged_after_rejection') setUnchanged(true); failed.push({ number: c.number, message: errorText(e) }); }
     }
     setBusy(false); refresh();
     const ok = claims.length - failed.length;
@@ -82,6 +83,7 @@ export function ApproveModal({ claims, onClose, onDone }: { claims: Array<Pick<C
     >
       <div className="bl-stack">
         {ownClaims.length > 0 && <Alert type="warning" showIcon title={ownClaims.length === (claims?.length ?? 0) ? `You prepared ${ownClaims.length === 1 ? 'this claim' : 'these claims'}, so someone else must approve ${ownClaims.length === 1 ? 'it' : 'them'}` : `You prepared ${count(ownClaims.length, 'of these claims', 'of these claims')}; someone else must approve ${ownClaims.length === 1 ? 'it' : 'them'}`} description={ownClaims.length < (claims?.length ?? 0) ? `Approving here approves the other ${count((claims?.length ?? 0) - ownClaims.length, 'claim')} only.` : undefined} />}
+        {unchanged && <label className="bl-stack-tight"><span>What the payer corrected on its side</span><Input.TextArea value={payerFixed} onChange={(e) => setPayerFixed(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} /></label>}
         <Typography.Paragraph type="secondary">Approval is logged with your name and time. It is not an electronic signature.</Typography.Paragraph>
         {warnings.length > 0 && (
           <Alert type="warning" showIcon title={`${count(kinds.length, 'warning')} ${kinds.length === 1 ? 'needs' : 'need'} an override reason`} description={(

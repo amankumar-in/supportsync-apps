@@ -3,6 +3,7 @@
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
 import { count } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
+import type { CodingFacts as EditFacts } from './coding-edits.js';
 import type { FilingStatus } from './deadlines.js';
 
 export type Verdict = 'accepted' | 'warn' | 'review' | 'refused';
@@ -136,6 +137,7 @@ export interface LineFacts {
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
   authorization: { found: boolean; inDates: boolean; number: string | null; authorized: number | null; usedByOthers: number; window: string | null; /** A request is with the plan and not decided. */ pending?: boolean ; /** Approved later than the flag on this service: a person links it. */ toLink?: boolean };
   duplicates: string[];
+  coding?: EditFacts | null;
   overlaps: string[];
   otherUnitsSameDay: number;
   otherUnitsSameMonth: number;
@@ -286,6 +288,11 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.evidenceMissing) add('participation_evidence', 'hold', 'participation_evidence', f.evidenceMissing, 'Staff member who wrote the note');
   if (f.units.needsMinutes) add('minutes_missing', 'hold', 'other', 'This contract counts units from minutes, and the note has no minutes.', 'Staff member who wrote the note');
   if (f.duplicates.length) add('possible_duplicate', 'hold', 'possible_duplicate', `Same member, date, code and modifiers as ${f.duplicates.join(', ')}. If these were separate contacts, confirm and release.`, 'Billing specialist');
+  if (f.coding?.loaded) {
+    const level = f.coding.use === 'applies' ? 'hold' as const : 'warning' as const;
+    for (const p of f.coding.pairs) add('coding_pair', level, 'coding_edit', `${L.service_code} and ${p.with} (charge ${p.charge}) are not billed together on one day${p.modifier_ok ? ' unless a modifier such as 59 says they were separate services' : ''}. (National coding edits)`, 'Billing specialist');
+    if (f.coding.limit !== null && f.coding.dayUnits > f.coding.limit) add('coding_units', level, 'coding_edit', `${count(f.coding.dayUnits, 'unit')} of ${L.service_code} on ${L.service_date}; the national limit for a day is ${f.coding.limit}.`, 'Billing specialist');
+  }
   if (f.overlaps.length) add('possible_overlap', 'hold', 'possible_overlap_with_another_program', `The time overlaps a service in another program (${f.overlaps.join(', ')}).`, 'Supervisor');
   if (f.rate.max_units_per_day !== null && f.otherUnitsSameDay + L.units > f.rate.max_units_per_day) add('daily_maximum', 'hold', 'other', `This brings the day to ${count(f.otherUnitsSameDay + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_day} a day for this code.`, 'Billing specialist');
   if (f.rate.max_units_per_month !== null && f.otherUnitsSameMonth + L.units > f.rate.max_units_per_month) add('monthly_maximum', 'hold', 'other', `This brings the month to ${count(f.otherUnitsSameMonth + L.units, 'unit')}; the contract allows ${f.rate.max_units_per_month} a month for this code.`, 'Billing specialist');

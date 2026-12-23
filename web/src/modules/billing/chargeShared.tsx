@@ -12,6 +12,7 @@ import { listRecords, useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DateInput, LookupInput, PicklistInput, TimeInput, UserInput } from '../../platform/FieldInput';
+import { ChargeFunding } from './ChargeFunding';
 import { ChargeDrugButton, ChargeHoldButton } from './chargeExtras';
 import { billingPatch, billingPost, useBillingRefresh } from './data';
 import { RecordsCard } from './RecordsCard';
@@ -192,6 +193,7 @@ function AcceptedChecks({ charge }: { charge: Charge }) {
 }
 
 function ChargeFacts({ charge }: { charge: Charge }) {
+  const { can } = useMeta();
   const pickLabel = usePickLabel();
   const link = (object: string, field: keyof Charge, fallback = '—') => {
     const id = charge[field] as string | null;
@@ -218,6 +220,7 @@ function ChargeFacts({ charge }: { charge: Charge }) {
         <Descriptions.Item label="Note">{link('note', 'note_id', 'Manual entry')}</Descriptions.Item>
         <Descriptions.Item label="Program">{link('program', 'program_id')}</Descriptions.Item>
         <Descriptions.Item label="Payer">{link('payer', 'payer_id')}</Descriptions.Item>
+        <Descriptions.Item label="Paid for by"><ChargeFunding charge={charge} canEdit={can('service_line.edit')} /></Descriptions.Item>
         <Descriptions.Item label="Coverage">{link('coverage', 'coverage_id')}</Descriptions.Item>
         <Descriptions.Item label="Contract">{charge.contract_id ? <Link to={`${paths.setup}?tab=contracts&contract=${charge.contract_id}`}>{label(charge, 'contract_id', 'Open')}</Link> : <span className="ss-empty">—</span>}</Descriptions.Item>
         <Descriptions.Item label="Authorization">{link('authorization', 'authorization_id', 'None')}</Descriptions.Item>

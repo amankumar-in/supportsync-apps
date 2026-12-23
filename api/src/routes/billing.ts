@@ -1,6 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
+import '../modules/billing/service-funding.js';
 import { count } from '../lib/words.js';
 import * as pay from '../modules/billing/processor.js';
 import * as stm from '../modules/billing/statements.js';
@@ -413,7 +414,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/approve', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ acknowledgeWarnings: z.boolean().optional(), reason: z.string().trim().max(1000).nullable().optional(), reasons: z.record(z.string().max(80), z.string().trim().max(1000)).optional() }).parse(request.body ?? {});
+    const body = z.object({ acknowledgeWarnings: z.boolean().optional(), reason: z.string().trim().max(1000).nullable().optional(), reasons: z.record(z.string().max(80), z.string().trim().max(1000)).optional(), payerFixed: z.string().trim().max(500).nullable().optional() }).parse(request.body ?? {});
     return { claim: await claims.approveClaim(ctx, params(request), body) };
   });
 

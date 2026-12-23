@@ -63,7 +63,7 @@ defineObject({
     text('eligibility_endpoint', 'Eligibility endpoint', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),
     text('eligibility_credential_key', 'Eligibility credential name', { help: 'Enter a credential name, not a password. Sign-in details are kept on the server.' }),
     num('eligibility_recheck_days', 'Eligibility recheck interval (days)', { min: 1, max: 365 }),
-    pick('claim_route', 'Claim submission method', 'claim_route'), bool('edi_test_mode', 'Test files only', { default: false, help: 'Test files only. Never counts as a claim sent for payment.' }), pick('correction_method', 'Correction method', 'correction_method', { default: 'not_confirmed' }), num('timely_filing_days', 'Timely filing limit (days)', { }), text('change_source', 'Change source', { help: 'Required when you change a field that decides what is billed or paid. Name the document and page.' }),
+    pick('claim_route', 'Claim submission method', 'claim_route'), pick('coding_edits', 'National coding edits (NCCI)', 'coding_edits', { default: 'not_confirmed', help: 'CMS lets a managed care plan choose whether it uses them.' }), bool('edi_test_mode', 'Test files only', { default: false, help: 'Test files only. Never counts as a claim sent for payment.' }), pick('correction_method', 'Correction method', 'correction_method', { default: 'not_confirmed' }), num('timely_filing_days', 'Timely filing limit (days)', { }), text('change_source', 'Change source', { help: 'Required when you change a field that decides what is billed or paid. Name the document and page.' }),
     text('provider_portal_url', 'Provider portal'), phone('provider_services_phone', 'Provider services phone'), email('edi_support_email', 'EDI support email'),
     text('claims_address', 'Paper claims address'), multi('counties', 'Counties served', 'county_ca'),
     bool('requires_auth_ecm', 'Authorization required'), num('renewal_lead_days', 'Renewal due (days before the end)', { default: 10, min: 0, max: 120, help: 'CenCal Health’s public guide says at least 10. Not confirmed by contract.' }), num('ack_window_days', 'Acknowledgment window (days)'),
@@ -74,7 +74,7 @@ area('renewal_items', 'Additional renewal items', { help: 'One item per line.' }
   ],
   sections: [
     { key: 'main', label: 'Payer', columns: 2, fields: ['name', 'short_name', 'type', 'status', 'organization_id', 'counties'] },
-    { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
+    { key: 'edi', label: 'Electronic connection', columns: 2, fields: ['payer_id', 'eligibility_payer_id', 'edi_receiver_id', 'dhcs_plan_code', 'claim_route', 'coding_edits', 'edi_test_mode', 'correction_method', 'timely_filing_days', 'eligibility_transport', 'eligibility_endpoint', 'eligibility_credential_key', 'eligibility_recheck_days', 'change_source'] },
     { key: 'contact', label: 'Contacts', columns: 2, fields: ['provider_portal_url', 'provider_services_phone', 'edi_support_email', 'claims_address'] },
     { key: 'rules', label: 'Rules', columns: 2, fields: ['requires_auth_ecm', 'renewal_lead_days', 'ack_window_days', 'form_set', 'form_ack_days', 'assessment_source', 'renewal_items', 'renewal_items_confirmed_ref', 'notes'] },
   ],

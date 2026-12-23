@@ -106,6 +106,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
         <Descriptions.Item label="Prepared">{formatDateTime(batch.created_at)} · {label(batch, 'owner_id', label(batch, 'created_by', ''))}</Descriptions.Item>
         <Descriptions.Item label="Submitted">{batch.sent_at ? `${formatDateTime(batch.sent_at)} · ${label(batch, 'sent_by', '')}` : 'Not submitted'}</Descriptions.Item>
         <Descriptions.Item label="Transport reference">{batch.transport_reference ?? '—'}</Descriptions.Item>
+        {batch.ack_ta1_result && <Descriptions.Item label="Envelope (TA1)">{batch.ack_ta1_result}</Descriptions.Item>}
         <Descriptions.Item label="999 acknowledgment">{batch.ack_999_result ?? '—'}</Descriptions.Item>
       </Descriptions>
 

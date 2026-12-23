@@ -18,7 +18,7 @@ async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA', c
   const claim = await get(ctx, 'claim', submission.claim_id);
   // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
   if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return;
-  await update(ctx, 'claim', claim.id, { status: 'rejected' }, `${source} rejection`);
+  const { contentOf } = await import('./claims.js'); await update(ctx, 'claim', claim.id, { status: 'rejected', rejected_content: claim.snapshot ? contentOf(claim.snapshot) : null }, `${source} rejection`);
   const contract = await find(ctx, 'payer_contract', claim.contract_id);
   await openWorkItem(ctx, {
     type: 'rejection', claim, lineId: null, remittanceLineId: null, submissionId: submission.id, codes, text, rootCause: 'missing_information',
@@ -126,13 +126,38 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
   return { results, exceptions };
 }
 
-export type EdiKind = '999' | '277ca' | '835';
+export type EdiKind = 'ta1' | '999' | '277ca' | '835';
+export interface Ta1 { control: string; code: string; note: string }
+/** The payer's answer about the envelope of a file (TA1). It comes alone in an interchange, without a transaction set. */
+export function parseTa1(text: string): Ta1[] {
+  const clean = text.replace(/^\uFEFF/, '').trim(); if (!clean.startsWith('ISA') || clean.length < 106) return []; const el = clean[3]!; const end = clean[105]!;
+  const segs = clean.split(end).map((s) => s.replace(/[\r\n]+/g, '').trim()); return segs.some((s) => s.startsWith(`ST${el}`)) ? [] : segs.filter((s) => s.startsWith(`TA1${el}`)).map((s) => { const x = s.split(el); return { control: x[1] ?? '', code: x[4] ?? '', note: x[5] ?? '' }; });
+}
+/** Interchange note codes a claims file meets most (X12 TA105). Any other shows its number. */
+const TA1_NOTE: Record<string, string> = { '000': 'No error', '001': 'The control numbers in the header and trailer do not match', '002': 'The standard is not supported', '003': 'The version is not supported', '004': 'The segment terminator is not valid', '005': 'The sender qualifier is not valid', '006': 'The sender ID is not valid', '007': 'The receiver qualifier is not valid', '008': 'The receiver ID is not valid', '009': 'The receiver ID is unknown', '010': 'The authorization qualifier is not valid', '011': 'The authorization information is not valid', '012': 'The security qualifier is not valid', '013': 'The security information is not valid', '014': 'The date is not valid', '015': 'The time is not valid', '018': 'The control number is not valid', '020': 'The test indicator is not valid', '021': 'The number of groups is not valid', '022': 'The control characters are not valid', '023': 'The file ended too early', '025': 'The control number was used before', '026': 'The data element separator is not valid', '027': 'The component separator is not valid' };
+/** A refused envelope means the payer read none of its claims: they wait to go again in a new batch, unchanged. */
+async function applyTa1(ctx: Ctx, acks: Ta1[]) {
+  const results: Row[] = []; const exceptions: string[] = []; const { reportFailure } = await import('./claims.js');
+  for (const a of acks) {
+    const mine = await rows(ctx, 'claim_submission', `ltrim(t.interchange_control, '0') = ltrim($2, '0')`, [a.control]); if (!mine.length) { exceptions.push(`No file on record has interchange control number ${a.control}. Nothing was changed.`); continue; }
+    const accepted = a.code === 'A' || a.code === 'E'; const words = `Envelope ${a.code === 'A' ? 'accepted' : a.code === 'E' ? 'accepted with errors' : 'rejected'}${a.note && a.note !== '000' ? `: ${TA1_NOTE[a.note] ?? `note ${a.note}`}` : ''}`; const batches = new Set<string>();
+    for (const s of mine) {
+      if (s.batch_record_id) batches.add(String(s.batch_record_id)); if (accepted) { await update(ctx, 'claim_submission', s.id, { transport_response: words }); continue; }
+      if (!['transmitted', 'test'].includes(String(s.status))) continue; await update(ctx, 'claim_submission', s.id, { status: 'rejected', errors: words, transport_response: words });
+      const claim = await get(ctx, 'claim', s.claim_id); if (s.status === 'transmitted' && claim.status === 'submitted') await update(ctx, 'claim', claim.id, { status: 'approved', batch_id: null, submitted_at: null, submitted_by: null }, `${words}. The payer read none of the file, so the claim can go in a new batch`);
+    }
+    for (const id of batches) { const b = await update(ctx, 'billing_batch', id, accepted ? { ack_ta1_result: words } : { ack_ta1_result: words, status: 'failed', error: words }); if (!accepted) await reportFailure(ctx, b, words); }
+    results.push({ control: a.control, accepted, message: words });
+  }
+  return { results, exceptions };
+}
 export function detectKind(text: string): EdiKind {
+  if (parseTa1(text).length) return 'ta1';
   const set = parseX12(text).sets[0]!;
   if (set.id === '999') return '999';
   if (set.id === '835') return '835';
   if (set.id === '277') return '277ca';
-  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (999), claim acknowledgments (277CA) and remittances (835) can be imported here.`);
+  throw badRequest(`This file is a ${set.id} transaction. Acknowledgments (TA1 and 999), claim acknowledgments (277CA) and remittances (835) can be imported here.`);
 }
 
 /** Imports a payer file: keeps it, reads it and applies what it says. */
@@ -146,7 +171,10 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
   if (dup[0]) throw conflict(`This exact file was already imported as ${dup[0].number} on ${dayIn(ctx.agency.timezone, new Date(dup[0].received_at))}. It was not applied again.`);
   let summary: Row;
   let exceptions = 0;
-  if (kind === '999') {
+  if (kind === 'ta1') {
+    const applied = await applyTa1(ctx, parseTa1(text)); const bad = applied.results.filter((r) => !r.accepted).length;
+    exceptions = applied.exceptions.length + bad; summary = { ...applied, accepted: applied.results.length - bad, rejected: bad };
+  } else if (kind === '999') {
     const applied = await apply999(ctx, parse999(text));
     exceptions = applied.exceptions.length + applied.results.filter((r) => !r.accepted).length;
     summary = { ...applied, accepted: applied.results.filter((r) => r.accepted).length, rejected: applied.results.filter((r) => !r.accepted).length };
@@ -165,6 +193,6 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
     summary = { remittances: imported };
   }
   const file = await create(ctx, 'edi_file', { kind, file_name: options.fileName ?? null, file_sha256: hash, content: text, received_at: now().toISOString(), imported_by: ctx.user.id, summary, exception_count: exceptions, result: exceptions ? `${exceptions} ${exceptions === 1 ? 'item needs' : 'items need'} attention` : 'Applied with nothing to follow up' });
-  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === '999' ? 'a file acknowledgment (999)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
+  await logBilling(ctx, `Imported ${kind === '835' ? 'a remittance (835)' : kind === 'ta1' ? 'an envelope acknowledgment (TA1)' : kind === '999' ? 'a file acknowledgment (999)' : 'a claim acknowledgment (277CA)'}: ${file.result}`, 'edi_file', file.id);
   return { file, kind, summary };
 }

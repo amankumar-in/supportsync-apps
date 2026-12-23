@@ -1,4 +1,5 @@
 // Shapes of what the billing API returns (docs/api/billing.md). Records also carry the general record fields.
+import type { Share } from './ChargeFunding';
 import type { RecordRow } from '../../lib/types';
 import type { FacilityValues } from './facilityShared';
 
@@ -13,7 +14,7 @@ export interface Charge extends RecordRow {
   service_date: string; minutes: number | null; service_code: string | null; revenue_code?: string | null; non_covered?: number | null; modifier_1: string | null; modifier_2: string | null; modifier_3: string | null; modifier_4: string | null; units: number; unit_rule_used: string | null;
   place_of_service: string | null; diagnosis_1: string | null; diagnosis_2: string | null; diagnosis_3: string | null; diagnosis_4: string | null; rendering_user_id: string | null; staff_classification: string | null;
   charge: number | null; charge_source?: string | null; expected: number | null; paid: number | null; adjusted: number | null; balance: number | null; allowed: number | null; patient_responsibility: number | null; written_off: number | null;
-  status: string; hold_reason: string | null; hold_reasons: string[] | null; hold_detail: string | null; check_status: string | null; check_results: CheckResults | null; claim_id: string | null; filing_deadline: string | null;
+  status: string; hold_reason: string | null; hold_reasons: string[] | null; hold_detail: string | null; check_status: string | null; check_results: CheckResults | null; claim_id: string | null; funding?: Share[] | null; funding_request?: { shares: Share[]; reason: string; by: string; by_name: string } | null; filing_deadline: string | null;
   is_outreach: boolean | null; telehealth: boolean | null; encounter_only: boolean | null; result: string | null; non_billable_reason: string | null; voided_at: string | null; void_reason?: string | null; episode_id?: string | null; overrides?: Array<{ code: string; by?: string; by_name?: string; at?: string; reason?: string }> | null;
 }
 
@@ -69,7 +70,7 @@ export interface FacilityForm { values: FacilityValues; sources: Partial<Record<
 export interface ClaimDetail { claim: Claim; document: ClaimDoc; facility: FacilityForm | null; lines: Charge[]; difference: { against: { id: string; number: string }; changes: ClaimDifference[] } | null; submissions: Submission[]; ledger: LedgerEntry[]; workItems: WorkItem[]; remittanceLines: RemitLine[]; related: Array<{ id: string; number: string; status: string; frequency: string | null; relation: string }> }
 export interface Batch extends RecordRow {
   number: string; payer_id: string | null; route: string | null; transport: string | null; status: string; claim_count: number | null; total_charge: number | null; usage_indicator: string | null; file_name: string | null; file_sha256: string | null;
-  interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_999_result: string | null; error: string | null;
+  interchange_control: string | null; group_control: string | null; sent_at: string | null; sent_by: string | null; transport_reference: string | null; ack_ta1_result?: string | null; ack_999_result: string | null; error: string | null;
 }
 
 export interface Transport { key: string; label: string; ok: boolean; message: string }
@@ -98,7 +99,7 @@ export interface Dashboard {
 export interface ActivityRow { period?: string; services: number; charges: number; expected: number; payments: number; memberPayments: number; adjustments: number; writeOffs: number; interest: number; providerAdjustments: number }
 export interface PeriodClose { period: string; from: string; to: string; status: 'open' | 'closed' | string; closedAt: string | null; closedBy: string | null; acceptedExceptions: string | null; ready: boolean; items: Array<{ key: string; label: string; count: number; done: boolean }>; totals: ActivityRow }
 export interface FilingInfo { terms: { rule: string | null; days?: number | null; months?: number | null; tiers: Array<{ through: number; reduce_percent: number }>; source?: string; confirmed?: boolean }; status: { deadline: string | null; finalDeadline: string | null; daysLeft: number | null; reducePercent: number; state: string; message: string }; submittedAt: string | null }
-export interface EdiImportResult { file: RecordRow & { number: string; kind: string; result: string | null; exception_count: number | null }; kind: '999' | '277ca' | '835' | string; summary: EdiSummary }
+export interface EdiImportResult { file: RecordRow & { number: string; kind: string; result: string | null; exception_count: number | null }; kind: 'ta1' | '999' | '277ca' | '835' | string; summary: EdiSummary }
 export interface EdiSummary {
   results?: Array<{ claimId: string | null; claimNumber?: string; setControl?: string; accepted: boolean; payerClaimNumber?: string | null; codes?: string; message: string }>;
   exceptions?: Array<string | { message?: string; [key: string]: unknown }>; accepted?: number; rejected?: number;
