@@ -88,7 +88,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
       <span className="tk-priority-cell">{priority && <Tag color={priority.color} className="tk-priority">{priority.label}</Tag>}</span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
       <DatePicker
-        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffixIcon={null}
+        size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffix={null}
         value={task.due_date ? dayjs(task.due_date) : null}
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}

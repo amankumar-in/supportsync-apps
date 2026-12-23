@@ -63,15 +63,18 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     // What is late or due today is seen first, whatever section it sits in: late in its own group on top, today's under Today.
     if (show !== 'completed') {
       const todayId = board.data?.sections.find((s) => s.builtin === 'today')?.id;
-      for (const [key, list] of [...map]) {
-        const moved = list.filter((t) => t.status !== 'done' && t.due_date && t.due_date <= String(board.data?.today) && !(key === todayId && t.due_date === board.data?.today));
-        if (!moved.length) continue;
-        map.set(key, list.filter((t) => !moved.includes(t)));
-        for (const t of moved) {
-          const to = t.due_date! < String(board.data?.today) ? OVERDUE : todayId ?? key;
-          map.set(to, [...(map.get(to) ?? []), t]);
-        }
+      // Taken out of every section first and put in afterwards, so that no move undoes another.
+      const moving: Array<{ to: string; task: TaskRow & { _pos: number } }> = [];
+      for (const [key, list] of map) {
+        map.set(key, list.filter((t) => {
+          if (t.status === 'done' || !t.due_date || t.due_date > String(board.data?.today)) return true;
+          const to = t.due_date < String(board.data?.today) ? OVERDUE : todayId ?? key;
+          if (to === key) return true;
+          moving.push({ to, task: t });
+          return false;
+        }));
       }
+      for (const m of moving) map.set(m.to, [...(map.get(m.to) ?? []), m.task]);
     }
     for (const [key, list] of map) map.set(key, [...list].sort(key === OVERDUE ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : sorters[sort]));
     return map;
