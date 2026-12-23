@@ -8,7 +8,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord } from '../../platform/engine.js';
 import { ownWords } from './own-words.js';
 import { aiSettings } from './settings.js';
-import { generate, readerOf, type Material } from './generate.js';
+import { closedToAi, generate, readerOf, type Material } from './generate.js';
 
 type Row = Record<string, any>;
 export type Place = 'note' | 'form' | 'referral' | 'message' | 'compliance' | 'letter';
@@ -66,14 +66,14 @@ defineAction({
     field: z.string().max(120).describe('Key of the field.'), label: z.string().max(200).describe('Name of the field on the screen.'), words: z.string().max(LONG, 'This is too long to rewrite. Use at most 8,000 characters.').describe('What the person typed or said.'), goals: z.array(z.object({ goal_id: z.uuid(), progress_note: z.string().max(4000).nullish(), status: z.string().max(60).nullish(), progress_pct: z.number().nullish() })).max(30).nullish().describe('Care plan goals ticked on the note, as they stand on the screen.'), around: z.record(z.string().max(120), z.string().max(LONG)).nullish().describe('Other fields on the screen as they stand.'),
     how: z.enum(['write', 'shorter', 'again']).describe('Write it, write it shorter, or write it another way.'), before: z.string().max(LONG).nullish().describe('The text it wrote before.'),
   }),
-  run: async (ctx, i) => {
+  run: async (ctx, i) => closedToAi(async () => {
     if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned “Write with AI” off.'); if (ownWords(i.field, i.label)) throw forbidden('Only a person writes what the member said.'); if (i.place === 'note' && !i.record_id) throw badRequest('Save the note first.');
     const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25)); if (i.place === 'note' && !i.words.trim() && !Object.keys(around).length) throw fieldError('words', 'Write or say a few words first.');
     const { m, ask } = await material(reader, { ...i, words: i.words.trim(), around }); const data = i.how === 'write' || !i.before ? m.data : { ...m.data, text_written_before: i.before };
     const how = i.how === 'shorter' ? ' Make the text written before about half as long and keep the facts that matter most.' : i.how === 'again' ? ' Write it in another way than the text written before.' : '';
     const r = await generate(reader, { kind: `write_${i.place}`, task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
     if (!r.text.trim()) throw fieldError('words', 'There is not enough to write this from. Write or say a few words first.'); return { text: r.text.trim() };
-  },
+  }),
 });
 
 const Steps = z.object({ steps: z.array(z.object({ text: z.string().trim().min(3).max(240), source: z.string().max(200), quote: z.string().max(300).nullish() })).max(6) });
@@ -81,7 +81,7 @@ const plainText = (s: string) => s.toLowerCase().replace(/[“”"’'‘]/g, ''
 defineAction({
   name: 'suggest_next_steps', title: 'Suggest next steps', effect: 'read', permission: ['note.edit'], description: 'Proposes next steps for a note from what the note says and the member’s care plan, each with its source. Nothing is saved: the person keeps or removes each one.',
   input: z.object({ record_id: z.uuid().describe('The note.'), field: z.string().max(120).describe('Key of the field the steps go to.'), label: z.string().max(200).describe('Name of the field on the screen.'), words: z.string().max(LONG).nullish().describe('What the field holds now.'), goals: z.array(z.object({ goal_id: z.uuid(), progress_note: z.string().max(4000).nullish(), status: z.string().max(60).nullish(), progress_pct: z.number().nullish() })).max(30).nullish().describe('Care plan goals ticked on the note.'), around: z.record(z.string().max(120), z.string().max(LONG)).nullish().describe('Other sections of the note as they stand.') }),
-  run: async (ctx, i) => {
+  run: async (ctx, i) => closedToAi(async () => {
     if (!aiSettings(ctx.agency).buttons) throw forbidden('Your agency has turned AI in the screens off.'); const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25));
     const n = await getRecord(reader, 'note', i.record_id); if (n.status !== 'draft') throw badRequest('This note is signed. Correct it instead.'); const plan = await planOf(reader, n.member_id, i.goals ?? ((n.goal_links ?? []) as TickedGoal[])); const { member, pronouns } = await memberFor(reader, n.member_id);
     const sections = Object.entries(around).map(([name, text], k) => ({ source: `S${k + 1}`, section: name, text })); const goals = plan.map((g, k) => ({ source: `G${k + 1}`, ...g })); if (!sections.length && !goals.some((g) => (g as Row).ticked_on_this_note)) throw fieldError('words', 'Write what happened, or tick a care plan goal, first.');
@@ -93,5 +93,5 @@ defineAction({
       check: (v) => v.steps.flatMap((s, k) => { const at = `Step ${k + 1}`; const bad = newNumbers(s.text, data); const out = bad.length ? [`${at}: these numbers are not in the data: ${bad.join(', ')}.`] : []; const sec = sections.find((x) => x.source === s.source); if (sec ? !s.quote?.trim() || !plainText(sec.text).includes(plainText(s.quote).replace(/[.…]+$/, '')) : !goals.some((g) => g.source === s.source)) out.push(sec ? `${at}: copy the words from ${s.source} exactly.` : `${at}: there is no source ${s.source}.`); return out; }),
     });
     return { steps: r.steps.map((s) => { const sec = sections.find((x) => x.source === s.source); const g = goals.find((x) => x.source === s.source) as Row | undefined; return { text: s.text, from: sec ? 'note' as const : 'goal' as const, source: sec ? s.quote!.trim() : String(g!.goal) }; }) };
-  },
+  }),
 });

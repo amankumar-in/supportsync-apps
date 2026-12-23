@@ -4,6 +4,7 @@ import { query, queryAs } from '../db/client.js';
 import { dayIn } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { memberPath } from '../modules/portal/links.js';
+import { part2ModeSql } from '../modules/security/part2-mode.js';
 import { publicBaseUrl } from '../modules/scheduling/access.js';
 
 interface Person { id: string; name: string; email: string }
@@ -27,7 +28,7 @@ export async function sendResetEmail(user: Person, url: string, token: string): 
   link.searchParams.set('callbackURL', member ? `${back.origin}${memberPath(agency, '/new-password')}` : `${back.origin}/reset-password`);
   // Safe contact: nothing goes to an address the member was found not safe to reach at. The page answers the same, and the agency is the way in.
   const own = member ? (await query<{ member_id: string | null; discreet: boolean }>(
-    `select pa.member_id, coalesce((to_jsonb(m)->>'discreet_notices')::boolean, p.discreet, false) as discreet from portal_account pa left join o_member m on m.id = pa.member_id left join portal_prefs p on p.account_id = pa.id
+    `select pa.member_id, (coalesce((to_jsonb(m)->>'discreet_notices')::boolean, p.discreet, false) or ${part2ModeSql('pa.agency_id')}) as discreet from portal_account pa left join o_member m on m.id = pa.member_id left join portal_prefs p on p.account_id = pa.id
       where pa.user_id = $1 and pa.agency_id = $2`, [user.id, member.id]))[0] : undefined;
   if (own?.member_id && await (await import('../modules/programs/safe-contact.js')).safeContactProblem(agency.id, own.member_id, dayIn(member!.timezone!), user.email)) return;
   const es = member?.lang === 'es'; const call = agency.phone ? (es ? ` o llámenos al ${agency.phone}` : ` or call us at ${agency.phone}`) : '';

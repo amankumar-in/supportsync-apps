@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
-import { generate, readerOf } from '../ai/generate.js';
+import { closedToAi, generate, readerOf } from '../ai/generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
 import { askerOf, byHand, dictationStops, openBytes, openJson, sealBytes, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
@@ -100,14 +100,16 @@ async function keepSummary(ctx: Ctx, visit: VisitRow, language: 'en' | 'es', con
   const [d] = await query<DraftRow>(`insert into visit_scribe (agency_id, visit_id, owner_id, owner_role, member_id, kind, status, options, sealed, model, config, created_at, made_at, session_ended_at, expires_at) values ($1,$2,$3,$4,$5,'summary','ready',$6,$7,$8,$9,$10,$10,$11,$12) returning *`, [ctx.agency.id, visit.id, visit.host_id ?? ctx.user.id, ctx.role.key, visit.member_id, JSON.stringify({ language }), await sealJson(ctx.agency.id, content), processor().model, SCRIBE_VERSION, now(), visit.ended_at, new Date(now().getTime() + days * DAY)]); return d!;
 }
 /** What was talked about and what happens next, in plain English, for the member. Only staff see it until somebody approves and sends it. */
-export async function makeSummary(ctx: Ctx, visitId: string) {
+export const makeSummary = (ctx: Ctx, visitId: string) => closedToAi(() => makeSummaryClosed(ctx, visitId));
+async function makeSummaryClosed(ctx: Ctx, visitId: string) {
   const { visit } = await hostVisit(ctx, visitId); if (!visitSettings(ctx.agency).scribe.memberSummary) throw conflict('Your agency has not turned on summaries for members.'); const stop = (await openFor(ctx, visit))[0]; if (stop) throw conflict(stop.text); if ((await sessionOf(visit)).members.length !== 1) throw conflict('A summary is written for sessions with one member.');
   const reader = readerOf(ctx); const { passages, simulated, seconds } = await passagesOf(visit); const problem = thin(passages, seconds); if (problem) throw conflict(problem); const f = await factsFor(reader, visit.member_id, {});
   const a = await writeDraft(reader, { passages, sections: [{ key: 'summary', label: 'Summary for the member', own: false }], look: { length: 'brief', style: 'narrative', person: 'third' }, facts: f.facts, goals: [], pronouns: f.pronouns, wishes: null, fields: [], diagnoses: false, dictated: false, hide: [], group: null, forMember: true });
   if (!a.sections[0]!.text.trim()) throw conflict('There is nothing in this session to tell the member. Write it yourself if you want to send something.'); const d = await keepSummary(ctx, visit, 'en', { ...a, passages, people: [], risks: [], steps: [], fields: [], hints: [], simulated }); return shownDraft(ctx, d);
 }
 /** Spanish starts from the approved English and waits for a reviewer whom the agency named. */
-export async function summaryInSpanish(ctx: Ctx, id: string) {
+export const summaryInSpanish = (ctx: Ctx, id: string) => closedToAi(() => summaryInSpanishClosed(ctx, id));
+async function summaryInSpanishClosed(ctx: Ctx, id: string) {
   const d = await summaryRow(ctx, id); if (d.options.language !== 'en' || d.status !== 'approved') throw conflict('Approve the English summary first.'); const reviewers = visitSettings(ctx.agency).scribe.spanishReviewers; if (!reviewers.length) throw conflict('Your agency has not named anybody who may approve a summary in Spanish.');
   const { visit } = await hostVisit(ctx, d.visit_id!); const text = (await contentOf(d))!.sections[0]!.text; const reader = readerOf(ctx);
   const r = await generate(reader, { kind: 'scribe_summary_es', task: 'Translate this summary into Spanish for the member. Use everyday words and the polite form. Keep names, numbers, dates and times exactly. Add and leave out nothing.', form: '{"text": "the summary in Spanish"}', material: { data: { summary: text }, pronouns: true }, schema: z.object({ text: z.string().trim().min(5).max(6000) }), check: (v) => { const bad = newNumbers(v.text, { text }); return bad.length ? [`These numbers are not in the summary: ${bad.join(', ')}.`] : []; } });
@@ -130,7 +132,8 @@ export async function summaries(ctx: Ctx, visitId: string) { const rows = await 
 
 const Brief = z.object({ last_time: z.array(z.object({ text: z.string().trim().min(3).max(300), source: z.string().max(6) })).max(5), ask_today: z.array(z.object({ text: z.string().trim().min(3).max(240), source: z.string().max(6) })).max(5) });
 /** Written when it is opened, from what this person may read. It is shown once and kept nowhere. */
-export async function sessionBrief(ctx: Ctx, memberId: string) {
+export const sessionBrief = (ctx: Ctx, memberId: string) => closedToAi(() => sessionBriefClosed(ctx, memberId));
+async function sessionBriefClosed(ctx: Ctx, memberId: string) {
   const reader = readerOf(ctx); await getRecord(ctx, 'member', memberId); const { member, pronouns } = await memberFor(reader, memberId); const [m] = await query<{ id: string; safety_hold: boolean | null; is_minor_consent: boolean | null; date_of_birth: unknown }>(`select id, safety_hold, is_minor_consent, date_of_birth from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
   const closed = (await tagsOf(ctx.agency.id, [m!], null, null)).filter((t) => !visitSettings(ctx.agency).capture.tags[t]?.ai); if (closed.length) throw conflict('AI cannot be used for this member. Read the last note in the record.');
   const notes = await notesOf(reader, memberId, { limit: 3 }); const goals = await planOf(reader, memberId); const tasks = ctx.can('task.view') ? await query<{ id: string; subject: string; due: string | null }>(`select id::text, subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('open', 'in_progress', 'waiting') order by due_date nulls last limit 8`, [ctx.agency.id, memberId]) : [];

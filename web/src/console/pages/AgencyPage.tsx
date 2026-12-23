@@ -27,7 +27,7 @@ import { toneOf } from '../../ui/tone';
 
 interface Detail {
   agency: { id: string; name: string; slug: string; legal_name: string | null; npi: string | null; timezone: string; phone: string | null; status: string; created_at: string };
-  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
+  info: { kind: string; baaReference: string | null; baaRecordedBy: string | null; baaRecordedAt: string | null; agreements: Record<'baaSignedOn' | 'baaExhibits' | 'servicesReference' | 'servicesSignedOn' | 'part2Reference' | 'part2SignedOn', string | null>; orderReference: string | null; trialEndsOn: string | null; suspendedReason: string | null };
   entitlements: Entitlements | null;
   admins: Array<{ user_id: string; name: string; email: string; status: string; two_factor: boolean; invitation_expires: string | null }>;
   counts: { staff: number; members: number; claims: number };
@@ -67,7 +67,8 @@ export function AgencyPage() {
   );
 }
 
-type Dialog = 'edit' | 'status' | 'reset' | null;
+type Dialog = 'edit' | 'agreements' | 'status' | 'reset' | null;
+const signed = (reference: string | null, on: string | null) => (reference ? `${reference}${on ? `, signed ${formatDate(on)}` : ', date not recorded'}` : 'Not on file');
 function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const options = useOptions().data;
   const { save, busy, problem, clear } = useSave();
@@ -75,16 +76,19 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
   const [invite, setInvite] = useState<string | null>(null);
   const [form] = Form.useForm();
   // Another type, or taking the agreement's reference away, needs a reason (tenants/provision.ts).
-  const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const reasonNeeded = Boolean((kind && kind !== d.info.kind) || (d.info.baaReference && baa !== undefined && !baa.trim()));
+  const kind = Form.useWatch('kind', form) as string | undefined; const baa = Form.useWatch('baaReference', form) as string | undefined; const a = d.info.agreements; const now = Form.useWatch([], form) as Record<string, string | null | undefined> | undefined;
+  const taken = dialog === 'agreements' && (Object.keys(a) as Array<keyof typeof a>).some((k) => a[k] && now && k in now && !now[k]?.trim());
+  const reasonNeeded = Boolean((dialog === 'edit' && kind && kind !== d.info.kind) || (d.info.baaReference && baa !== undefined && !baa.trim()) || taken);
   const path = `/api/console/agencies/${d.agency.id}`;
   const kindName = options?.kinds.find((k) => k.value === d.info.kind)?.label ?? d.info.kind;
   const open = (next: Dialog) => { clear(); setDialog(next); };
   const submit = async (v: Record<string, unknown>) => {
     const blank = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === '' ? null : x]));
+    if (dialog === 'agreements') { const { baaReference, reason, ...agreements } = blank; if (await save(path, 'PATCH', { baaReference, reason, agreements }, 'Agreements saved')) setDialog(null); return; }
     const ok = dialog === 'reset' ? await save(`${path}/reset`, 'POST', v, 'Demo data reset') : await save(path, 'PATCH', blank, 'Agency saved');
     if (ok) setDialog(null);
   };
-  const title = { edit: 'Edit agency', status: 'Change status', reset: 'Reset demo data' };
+  const title = { edit: 'Edit agency', agreements: 'Agreements', status: 'Change status', reset: 'Reset demo data' };
   return (
     <>
       {manage && <Space wrap className="ss-gap-bottom"><Button icon={<Icon name="edit" />} onClick={() => open('edit')}>Edit</Button><Button onClick={() => open('status')}>Change status</Button>{d.info.kind === 'demo' && <Button onClick={() => open('reset')}>Reset demo data</Button>}</Space>}
@@ -93,12 +97,20 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
           <Section title="Details">
             <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
               { key: 'k', label: 'Type', children: kindName }, { key: 's', label: 'Web address name', children: d.agency.slug }, { key: 'l', label: 'Legal name', children: d.agency.legal_name || 'Not recorded' }, { key: 'n', label: 'NPI', children: d.agency.npi || 'Not recorded' },
-              { key: 'z', label: 'Time zone', children: d.agency.timezone.replace('_', ' ') }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' }, { key: 'b', label: 'Business associate agreement', children: d.info.baaReference ?? 'Not on file' },
+              { key: 'z', label: 'Time zone', children: d.agency.timezone.replace('_', ' ') }, { key: 'c', label: 'Created', children: formatDate(d.agency.created_at) }, { key: 'o', label: 'Order', children: d.info.orderReference ?? 'Not recorded' },
               ...(d.info.trialEndsOn ? [{ key: 'e', label: 'End date', children: formatDate(d.info.trialEndsOn) }] : []),
             ]} />
           </Section>
         </Col>
         <Col xs={24} lg={10}><Section title="Use"><Descriptions size="small" column={1} items={[{ key: 's', label: 'Active staff', children: d.counts.staff }, { key: 'm', label: 'Members', children: d.counts.members }, { key: 'c', label: 'Claims', children: d.counts.claims }]} /></Section></Col>
+        <Col span={24}>
+          <Section title="Agreements" extra={manage && <Button size="small" onClick={() => open('agreements')}>Edit agreements</Button>}>
+            <Descriptions size="small" column={{ xs: 1, md: 2 }} items={[
+              { key: 'b', label: 'Business associate agreement', children: signed(d.info.baaReference, a.baaSignedOn) }, { key: 'x', label: 'Its exhibits', children: a.baaExhibits ?? 'Not recorded' },
+              { key: 's', label: 'Services agreement', children: signed(a.servicesReference, a.servicesSignedOn) }, { key: 'p', label: 'Service organization clause (42 CFR Part 2)', children: signed(a.part2Reference, a.part2SignedOn) },
+            ]} />
+          </Section>
+        </Col>
         <Col span={24}>
           <Section title="Administrators" >
             <DataTable<Detail['admins'][number]> rowKey="user_id" size="small" pagination={false} opens={null} dataSource={d.admins} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No administrators' }} columns={[
@@ -114,14 +126,23 @@ function Overview({ d, manage }: { d: Detail; manage: boolean }) {
       {!dialog && <Problem error={problem} />}
       <Modal open={Boolean(dialog)} title={dialog ? title[dialog] : ''} okText={dialog === 'status' ? 'Change' : dialog === 'reset' ? 'Reset' : 'Save'} okButtonProps={{ danger: dialog === 'reset' }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setDialog(null)} destroyOnHidden>
         <Problem error={problem} />
-        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', baaReference: d.info.baaReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : dialog === 'status' ? { status: d.agency.status } : {}}>
+        <Form form={form} layout="vertical" preserve={false} onFinish={(v) => void submit(v)} initialValues={dialog === 'edit' ? { name: d.agency.name, kind: d.info.kind, orderReference: d.info.orderReference ?? '', endsOn: d.info.trialEndsOn ?? '' } : dialog === 'agreements' ? { baaReference: d.info.baaReference ?? '', ...a } : dialog === 'status' ? { status: d.agency.status } : {}}>
           {dialog === 'edit' && <>
             <Form.Item name="name" label="Name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={120} /></Form.Item>
             <Form.Item name="kind" label="Type" required><Select options={options?.kinds} /></Form.Item>
             <Form.Item name="orderReference" label="Signed order reference"><Input maxLength={200} /></Form.Item>
-            <Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item>
             <Form.Item name="endsOn" label="End date"><DayInput /></Form.Item>
-            <Form.Item name="reason" label="Reason for the change" dependencies={['kind', 'baaReference']} rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
+            <Form.Item name="reason" label="Reason for the change" dependencies={['kind']} rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
+          </>}
+          {dialog === 'agreements' && <>
+            <Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item>
+            <Form.Item name="baaSignedOn" label="Business associate agreement date signed"><DayInput /></Form.Item>
+            <Form.Item name="baaExhibits" label="Exhibits of the business associate agreement" extra="For example: A and B signed, C open."><Input maxLength={300} /></Form.Item>
+            <Form.Item name="servicesReference" label="Services agreement reference"><Input maxLength={200} /></Form.Item>
+            <Form.Item name="servicesSignedOn" label="Services agreement date signed"><DayInput /></Form.Item>
+            <Form.Item name="part2Reference" label="Service organization clause reference (42 CFR Part 2)" extra="Needed before the agency can use Part 2 mode with real records."><Input maxLength={200} /></Form.Item>
+            <Form.Item name="part2SignedOn" label="Service organization clause date signed"><DayInput /></Form.Item>
+            <Form.Item name="reason" label="Reason for the change" rules={reasonNeeded ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
           </>}
           {dialog === 'status' && <Form.Item name="status" label="Status" required extra="Suspended: members’ records, consent, records requests and export keep working. Read-only: everything can be read. Closed: nobody can open the agency."><Select options={Object.entries(STATUS).map(([value, [label]]) => ({ value, label }))} /></Form.Item>}
           {dialog === 'status' && <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>}

@@ -15,6 +15,8 @@ describe.skipIf(!url)('together in a visit', () => {
     h.setNow('2027-05-03T16:00:00Z'); const { composeMemberMessage } = await import('../../src/modules/scheduling/notify.js'); const { loadEventRow } = await import('../../src/modules/scheduling/events.js');
     for (const [language, words] of [['english', 'To join the video visit: '], ['spanish', 'Para entrar a la visita por video: ']] as const) {
       const m = await h.member({ ok_text: true, ok_email: true, email: 'zz@example.test', written_language: language, spoken_language: language });
+      // Without a written agreement a text stays under 160 characters and leaves the link out.
+      await (await import('../../src/modules/messaging/agreements.js')).addAgreement(h.ana.agency.id, { object: 'member', id: m, memberId: m }, { channel: 'sms', address: '+18055550142', basis: 'written', topics: ['appointments'], how: 'website', agreedOn: '2027-05-01', by: null });
       const row = (await loadEventRow(h.ana.agency.id, await h.book(m, `2027-05-0${language === 'english' ? 5 : 7}T17:00:00Z`)))!; const made = await composeMemberMessage(h.ana.agency, row, m, 'reminder');
       expect(made.ok, JSON.stringify(made)).toBe(true); const body = (made as { body: string }).body; const link = `https://app.example.test/visit/${String(row.telehealth_room)}`;
       expect(body).toContain(`${words}${link}`); expect(body.split(link)).toHaveLength(2); expect(body).toContain('/appointment/');
@@ -26,7 +28,7 @@ describe.skipIf(!url)('together in a visit', () => {
     h.setNow('2027-05-11T14:00:00Z'); expect(await h.visits.myRoom(h.ana)).toEqual({ on: false, url: null }); await settings({ personalRooms: true });
     const first = (await h.visits.myRoom(h.ana)).url!; expect((await h.visits.myRoom(h.ana)).url).toBe(first); const token = first.split('/visit/')[1]!;
     expect(await h.visits.publicInfo(token)).toMatchObject({ state: 'personal', withName: 'Ana Ortiz', open: [] });
-    const m = await h.member(); await h.book(m, '2027-05-11T14:05:00Z'); const other = await h.member(); await h.book(other, '2027-05-11T14:45:00Z', 'telehealth', h.ben);
+    const m = await h.member(); await h.book(m, '2027-05-11T14:05:00Z'); const other = await h.member({ care_manager_id: h.ben.user.id }); await h.book(other, '2027-05-11T14:45:00Z', 'telehealth', h.ben);
     const one = await h.visits.publicInfo(token); expect(one.state === 'personal' && one.open).toHaveLength(1); expect(JSON.stringify(one)).not.toMatch(/Zed|Vega|Check-in/);
     expect(await h.visits.publicInfo((one as { open: Array<{ room: string }> }).open[0]!.room)).toMatchObject({ state: 'open' });
     const next = (await h.visits.myRoom(h.ana, true)).url!; expect(next).not.toBe(first); await expect(h.visits.publicInfo(token)).rejects.toThrow();

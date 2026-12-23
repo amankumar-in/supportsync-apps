@@ -61,6 +61,9 @@ if (rates.length) done.push(`${rates.length} fictional amounts on the demo plan 
 // 4. Who may open records with a sensitive tag in the demo. An example only: a real agency starts with no approval, and its privacy officer decides.
 const APPROVED: Record<string, string[]> = { clinician: ['part2', 'mental_health', 'hiv', 'minor_consent', 'sensitive_service'], care_manager: ['mental_health'] };
 let approvals = 0;
+// The demo shows Part 2 mode as well. Its people are fictional, so the mode needs no clause (modules/security/part2-mode.ts).
+const mode = await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{compliance}', coalesce(settings->'compliance', '{}'::jsonb) || '{"part2_mode": true}'::jsonb) where id = $1 and settings->'compliance'->>'part2_mode' is null returning id`, [agency.id]);
+if (mode.length) done.push('Part 2 mode');
 for (const [role, tags] of Object.entries(APPROVED)) for (const tag of tags) approvals += (await query(
   `insert into tag_approval (agency_id, tag, role_id, approved, note, decided_by, decided_by_name, decided_at) select $1, $2, id, true, 'Example for the demo agency only', 'demo', 'Demo data', $4 from role where agency_id = $1 and key = $3
    and not exists (select 1 from tag_approval t where t.agency_id = $1 and t.tag = $2 and t.role_id = role.id) returning id`, [agency.id, tag, role, now()])).length;

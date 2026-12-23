@@ -7,14 +7,15 @@ import '../ai/generate.js';
 import { complete, processor, providerReady } from '../assistant/provider.js';
 import { processorProblem } from '../platform-console/processors.js';
 import { switchedOff } from '../platform-console/switches.js';
-import { aiChoice } from './capture.js';
+import { aiChoice, sessionTagged } from './capture.js';
 
 export type CaptionLanguage = 'spoken' | 'en' | 'es';
 const NAMES = { en: 'English', es: 'Spanish' } as const;
 /** Why captions cannot be translated in this visit, or null. */
-export async function canTranslate(agency: AgencyRow, memberId: string | null): Promise<string | null> {
+export async function canTranslate(agency: AgencyRow, memberId: string | null, visit?: Parameters<typeof sessionTagged>[0]): Promise<string | null> {
   if (!providerReady() || await switchedOff('ai', agency.id)) return 'Translated captions need the AI service. It is not connected. Captions in the language spoken still work.';
   const problem = await processorProblem(agency, 'ai', processor().name.toLowerCase()); if (problem) return problem;
+  if (visit && await sessionTagged(visit)) return 'Captions cannot be translated in this session. They stay in the language spoken.';
   return memberId && (await aiChoice(agency, memberId)).state !== 'agreed' ? 'The member has not agreed to AI, so captions stay in the language spoken.' : null;
 }
 /** Listed in the AI activity like every other request, without the words. */

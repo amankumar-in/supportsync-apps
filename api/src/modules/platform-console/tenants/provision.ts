@@ -8,7 +8,7 @@ import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
-import { badRequest } from '../../../lib/errors.js';
+import { badRequest, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { invalidateAgencySetup } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
@@ -20,8 +20,9 @@ import { consoleAudit, type Operator } from '../access.js';
 import { projectView, startProject } from '../onboarding/projects.js';
 import { operatorCtx } from '../packs/sections.js';
 import { openCell } from '../readiness/cells.js';
+import { clauseMissing } from '../../security/part2-mode.js';
 import { createLink } from '../readiness/questionnaire.js';
-import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type TenantKind } from '../tenant-info.js';
+import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
@@ -166,7 +167,8 @@ export async function resetDemo(agencyId: string, confirmName: string, operator:
   await consoleAudit(operator, { action: 'tenant.reset', area: 'tenants', agencyId, summary: `The fictional records of "${agency.name}" were reset${left?.stuck ? ` (${left.stuck} tables kept rows)` : ''}.`, agencySummary: 'SupportSync reset the fictional records.' });
 }
 
-export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string }, operator: Operator): Promise<void> {
+const AGREEMENT_WORDS: Record<keyof Agreements, string> = { baaSignedOn: 'date of the business associate agreement', baaExhibits: 'exhibits of the business associate agreement', servicesReference: 'services agreement', servicesSignedOn: 'date of the services agreement', part2Reference: 'Part 2 clause', part2SignedOn: 'date of the Part 2 clause' };
+export async function changeTenant(agencyId: string, patch: { kind?: TenantKind; baaReference?: string | null; orderReference?: string | null; endsOn?: string | null; status?: Status; reason?: string | null; name?: string; agreements?: Partial<Agreements> }, operator: Operator): Promise<void> {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
   const reason = patch.reason?.trim() || null;
@@ -192,8 +194,17 @@ export async function changeTenant(agencyId: string, patch: { kind?: TenantKind;
     said.push(patch.status === 'active' ? 'access restored' : `status set to ${STATUSES[patch.status].toLowerCase()}`);
   }
   if (patch.name && patch.name.trim() !== agency.name) said.push(`renamed to ${patch.name.trim()}`);
+  const clean = (v: string | null | undefined) => v?.trim() || null; const agreed = { ...info.agreements, ...Object.fromEntries(Object.entries(patch.agreements ?? {}).map(([k, v]) => [k, clean(v)])) } as Agreements;
+  const changed = (Object.keys(AGREEMENT_WORDS) as Array<keyof Agreements>).filter((k) => agreed[k] !== info.agreements[k]);
+  for (const [ref, on] of [['servicesReference', 'servicesSignedOn'], ['part2Reference', 'part2SignedOn']] as const) if (changed.some((k) => k === ref || k === on) && Boolean(agreed[ref]) !== Boolean(agreed[on])) throw fieldError(agreed[ref] ? on : ref, agreed[ref] ? 'Date signed is required.' : 'Reference is required.');
+  for (const k of ['baaSignedOn', 'servicesSignedOn', 'part2SignedOn'] as const) if (changed.includes(k) && agreed[k] && agreed[k]! > dayIn(agency.timezone, now())) throw fieldError(k, 'Date signed cannot be in the future.');
+  if (changed.some((k) => info.agreements[k] && !agreed[k]) && !reason) throw badRequest('Reason is required to remove an agreement.');
+  for (const k of changed) said.push(`${AGREEMENT_WORDS[k]} ${agreed[k] ? `set to ${k.endsWith('On') ? usDay(agreed[k]!) : agreed[k]}` : 'removed'}`);
   if (!said.length) return;
+  const next = { ...agency.settings, platform: { ...info, agreements: agreed, ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.baaReference !== undefined ? { baaReference: clean(patch.baaReference) } : {}) } };
+  if (clauseMissing(next) && !clauseMissing(agency.settings)) throw badRequest('This agency uses Part 2 mode. Record the reference and date of the service organization clause (42 CFR Part 2) first.');
   await patchPlatformInfo(agencyId, {
+    ...(changed.length ? { agreements: agreed } : {}),
     ...(patch.kind ? { kind: patch.kind } : {}), ...(patch.orderReference !== undefined ? { orderReference: patch.orderReference?.trim() || null } : {}), ...(patch.endsOn !== undefined ? { trialEndsOn: patch.endsOn } : {}),
     ...(patch.baaReference !== undefined ? { baaReference: patch.baaReference?.trim() || null, baaRecordedBy: patch.baaReference?.trim() ? operator.user.name : null, baaRecordedAt: patch.baaReference?.trim() ? now().toISOString() : null } : {}),
     ...(patch.status ? { suspendedReason: patch.status === 'active' ? null : reason } : {}),
