@@ -8,7 +8,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, ifMissing, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { fieldError } from '../../platform/actions.js';
+import { fieldError, runAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerNotificationEvent } from '../messaging/notify.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -226,7 +226,8 @@ export async function approveDraft(ctx: Ctx, id: string, i: { goals?: string[] }
   const all = [...c.sections, ...c.people.flatMap((p) => p.sections)]; if (!all.some((s) => s.text.trim())) throw badRequest('The draft is empty. Write the note by hand.');
   const before = all.map((s) => s.original).join('\n'); const after = all.map((s) => s.text).join('\n'); const edit = editClass(before, after); const origin = { draft_id: d.id, model: d.model, config: d.config, made_at: d.made_at, approved_at: now().toISOString(), approved_by: ctx.user.name, edits: edit.kind, simulated: c.simulated };
   let noteId: string | null = null; let groupId: string | null = null;
-  if (c.people.length) groupId = await intoGroup(ctx, d, c, visit!);
+  if (c.people.length && (await isGroup(ctx, visit!))) groupId = await intoGroup(ctx, d, c, visit!);
+  else if (c.people.length) noteId = await intoNotes(ctx, d, c, visit!, origin);
   else {
     if (!d.member_id) throw badRequest('Choose the member first.');
     noteId = visit ? (await startVisitNote(ctx, visit.id)).id : (await createNote(ctx, { member_id: d.member_id, type: d.note_type ?? 'care_coordination', service_date: dayIn(ctx.agency.timezone, d.created_at) })).note.id;
@@ -241,11 +242,25 @@ export async function approveDraft(ctx: Ctx, id: string, i: { goals?: string[] }
   if (wishesOf(ctx).learn) await keepWishes(ctx, { habits: learn(wishesOf(ctx).habits, all.filter((s) => !s.own).map((s) => s.text).join('\n')) }); const [n] = noteId ? await query<{ number: string }>(`select number from o_note where id = $1`, [noteId]) : [];
   return { note_id: noteId, note_number: n?.number ?? null, group_session_id: groupId, edits: edit.kind };
 }
-/** A group goes to the group session: the shared part once, each person's part on their own line. Their notes are made there. */
+const isGroup = async (ctx: Ctx, visit: VisitRow): Promise<boolean> => (await query<{ is_group: boolean | null }>(`select is_group from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]))[0]?.is_group === true;
+/** An appointment with several members that is not a group: a note for each of them, with the shared part and only their own part. The first is the appointment's own note. */
+async function intoNotes(ctx: Ctx, d: DraftRow, c: Content, visit: VisitRow, origin: Record<string, unknown>): Promise<string> {
+  const first = (await startVisitNote(ctx, visit.id)).id; const main = await getRecord(ctx, 'note', first); if (main.status !== 'draft') throw conflict('The note is already signed. Add an amendment in the note instead.'); if (main.author_id !== ctx.user.id) throw forbidden('Only the person who writes the note can put a draft in it.');
+  for (const p of c.people) {
+    const [had] = p.member_id === main.member_id ? [{ id: first }] : await query<{ id: string }>(`select id::text from o_note where agency_id = $1 and visit_id = $2 and member_id = $3 and author_id = $4 and status = 'draft' and deleted_at is null limit 1`, [ctx.agency.id, visit.id, p.member_id, ctx.user.id]);
+    const id = had?.id ?? (await createNote(ctx, { member_id: p.member_id, type: main.type, service_date: main.service_date, contact_method: main.contact_method, place_of_service: main.place_of_service })).note.id; const note = await getRecord(ctx, 'note', id); if (!had) await updateRecord(ctx, 'note', id, { visit_id: visit.id }, { system: true, reason: 'Started from the session' });
+    const texts = new Map<string, string>(); for (const s of [...c.sections, ...p.sections]) if (s.text.trim()) texts.set(s.key, joined(texts.get(s.key), s.text.trim())); const answers = (note.content ?? {}) as Record<string, unknown>;
+    await saveDraft(ctx, id, d.template_form_id ? { template_form_id: d.template_form_id, content: { ...answers, ...Object.fromEntries([...texts].map(([k, t]) => [k, joined(answers[k], t)])) } } : Object.fromEntries([...texts].map(([k, t]) => [k, joined(note[k], t)])), { keepVersion: true }); await updateRecord(ctx, 'note', id, { ai_origin: origin }, { system: true, reason: 'Draft approved' });
+  }
+  return first;
+}
+/** A group goes to its group notes (clinical/group-notes.ts): the shared part once, each person's part on their own line. What somebody wrote there already stays above it. */
 async function intoGroup(ctx: Ctx, d: DraftRow, c: Content, visit: VisitRow): Promise<string> {
-  const f = await visitFacts(ctx, visit); const fill = (s: Section[]) => (d.template_form_id ? Object.fromEntries(s.filter((x) => x.text.trim()).map((x) => [x.key, x.text.trim()])) : null); const text = (s: Section[]) => s.filter((x) => x.text.trim()).map((x) => x.text.trim()).join('\n\n') || null; const [e] = await query<{ title: string; program_id: string | null }>(`select title, program_id from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]);
-  const row = await createRecord(ctx, 'group_session', { title: e?.title || 'Group session', program_id: e?.program_id ?? null, session_date: f.service_date, start_time: f.start_time, end_time: f.end_time, duration_minutes: f.minutes || null, contact_method: visit.place === 'in_person' ? 'in_person' : visit.place === 'phone' ? 'phone' : 'video', template_form_id: d.template_form_id, shared_narrative: text(c.sections), shared_content: fill(c.sections),
-    attendees: c.people.map((p) => ({ member_id: p.member_id, attendance: 'attended', minutes: f.minutes || null, individual_narrative: text(p.sections), individual_content: fill(p.sections) })) }); await (await import('./group.js')).linkGroupSession(visit, row.id); return row.id;
+  const { startGroupNote } = await import('./group.js'); const { id } = await startGroupNote(ctx, visit.id); const there = (await runAction(ctx, 'get_group_notes', { id })) as { shared: { narrative: string | null; content: Record<string, unknown> }; template_form_id: string | null; people: Array<{ member_id: string; narrative: string | null; content: Record<string, unknown> | null }> };
+  const form = d.template_form_id; if (form && there.template_form_id && there.template_form_id !== form && Object.values(there.shared.content).some((v) => v !== null && v !== '')) throw conflict('The group note was started with another template. Write the draft again with that one.');
+  const texts = (s: Section[]) => s.filter((x) => x.text.trim()); const fill = (s: Section[], was: Record<string, unknown>) => ({ ...was, ...Object.fromEntries(texts(s).map((x) => [x.key, joined(was[x.key], x.text.trim())])) }); const text = (s: Section[], was: string | null) => { const t = texts(s).map((x) => x.text.trim()).join('\n\n'); return t ? joined(was, t) : was; };
+  await runAction(ctx, 'save_group_notes', { id, ...(form ? { template_form_id: form, content: fill(c.sections, there.shared.content) } : { narrative: text(c.sections, there.shared.narrative) }), people: c.people.map((p) => { const was = there.people.find((x) => x.member_id === p.member_id); return { member_id: p.member_id, ...(form ? { content: fill(p.sections, was?.content ?? {}) } : { narrative: text(p.sections, was?.narrative ?? null) }) }; }) });
+  return id;
 }
 export async function rejectDraft(ctx: Ctx, id: string) { const d = await draftOf(ctx, id); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2, decided_by = $3, decided_by_name = $4 where id = $1 and status = 'ready'`, [d.id, now(), ctx.user.id, ctx.user.name]); await trail(ctx, d, 'draft_rejected', 'Set an AI note draft aside'); return { ok: true }; }
 export async function rateDraft(ctx: Ctx, id: string, i: { good: boolean; reasons?: string[]; text?: string | null }) {

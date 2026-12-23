@@ -31,7 +31,7 @@
 .pg-columns.is-document { column-gap: var(--ss-32); }
 .pg-main { min-width: 0; }
 .pg-side { display: grid; gap: var(--ss-24); min-width: 0; }
-.pg-block > header, .pg-section > header { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; margin-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+.pg-block > header, .pg-section > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 36px; margin-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 .pg-block h2, .pg-section > header h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; color: var(--ss-ink); }
 .pg-block h2 { font-size: var(--ss-text-body); }
 .pg-section { margin-top: var(--ss-32); }
@@ -99,10 +99,16 @@
 @media (max-width: 600px) {
   .pg-side { grid-template-columns: minmax(0, 1fr); }
   .pg-head-main { flex: 1 1 100%; }
+  .pg-head h1:has(> .pg-status) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
+  .pg-head h1 > .pg-status { margin-inline-start: 0; }
   .pg-actions .pg-grow { flex: 1; }
   .pg-actions .pg-grow > .ant-btn { width: 100%; }
   .pg-actions { width: 100%; }
   .pg-actions > .ant-btn-primary { flex: 1; }
+  /* The menu alone stands beside the title and takes no line of its own. */
+  .pg-head:not(:has(.pg-actions :is(.ant-btn:not([aria-label='More actions']), .ant-segmented, .ant-select, .pg-grow))) { flex-wrap: nowrap; }
+  .pg-head:not(:has(.pg-actions :is(.ant-btn:not([aria-label='More actions']), .ant-segmented, .ant-select, .pg-grow))) > .pg-head-main { flex: 1 1 0; }
+  .pg-head:not(:has(.pg-actions :is(.ant-btn:not([aria-label='More actions']), .ant-segmented, .ant-select, .pg-grow))) > .pg-actions { flex: none; width: auto; align-self: flex-start; }
   .pg-lead { flex-wrap: wrap; }
   .pg-lead-words { flex: 1 1 0; }
   .pg-lead-do { width: 100%; }
@@ -183,3 +189,7 @@
 .bd-quiet { display: flex; align-items: center; gap: var(--ss-4); margin: 0; color: var(--ss-warn); font-size: var(--ss-text-small); font-weight: 600; }
 .bd-phone { display: grid; gap: var(--ss-12); }
 @media (max-width: 600px) { .bd-sum { flex: 1 0 100%; margin: 0; } }
+
+/* The chosen answer is read, not only seen: in the dark look the blue of a filled control is too weak for words. */
+.ant-radio-button-wrapper-checked.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled, .ant-radio-button-wrapper-solid) { color: var(--ant-color-link); }
+.ant-radio-group-solid .ant-radio-button-wrapper-checked.ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled) { color: var(--ant-color-text-light-solid); }

@@ -188,13 +188,13 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
       </Typography.Paragraph>
       <Form layout="vertical" requiredMark="optional">
         <div className="calf-form-row">
-          <Form.Item label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" ariaLabel="New date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
-          <Form.Item label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
+          <Form.Item required label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" ariaLabel="New date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
+          <Form.Item required label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
         </div>
         <Typography.Paragraph type="secondary" className="calf-hint">
           {same ? 'No change' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
         </Typography.Paragraph>
-        {boot?.me.can_manage_others !== false && <Form.Item label="Staff" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
+        {boot?.me.can_manage_others !== false && <Form.Item required label="Staff" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
         <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
         {event.member_id && <Typography.Paragraph type="secondary" className="calf-hint">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}

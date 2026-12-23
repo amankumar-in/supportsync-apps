@@ -1,15 +1,13 @@
 // The members of a group visit. Each one is confirmed for themselves: which person in the room they are, how staff know, where they are and whether they consented. The roster and the
-// attendance stay on the appointment (roll call), the notes in the group session; this file only connects them to the visit.
+// attendance stay on the appointment (scheduling/group-roll.ts), what is written stays in the group notes (clinical/group-notes.ts); this file keeps neither.
 // Precedents: group telehealth in SimplePractice (each client on the list, with their own status), group notes in the leading behavioral health records. Requirements: TELE-036, 052, 055, 056, 131.
 import { query } from '../../db/client.js';
-import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict } from '../../lib/errors.js';
-import { fieldError } from '../../platform/actions.js';
-import { createRecord, visibleIds } from '../../platform/engine.js';
+import { badRequest } from '../../lib/errors.js';
+import { fieldError, runAction } from '../../platform/actions.js';
+import { visibleIds } from '../../platform/engine.js';
 import type { RosterEntry } from '../scheduling/event-rules.js';
-import { ABSENT } from '../scheduling/visit-rules.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { visitSettings } from './settings.js';
 import { hostVisit, identifiersOn, needsIdentifiers, staffVisit, timesOf, visitView, writeLog, type SeatRow, type Slot, type VisitRow } from './service.js';
@@ -25,10 +23,13 @@ export async function groupPresent(visit: VisitRow): Promise<Set<string>> {
   return new Set([...(await checksOf(visit.id)).map((c) => c.member_id), ...signedIn.map((s) => s.member_id)]);
 }
 
+/** How the calendar names this session: one date of a series carries its date. */
+export const eventRef = (visit: Pick<VisitRow, 'event_id' | 'occurrence'>): string => (visit.occurrence ? `${visit.event_id}_${visit.occurrence}` : visit.event_id);
+
 export async function groupView(ctx: Ctx, visit: VisitRow, slot: Slot, seats: SeatRow[], log: Array<Record<string, unknown>>, missing: Array<{ id: string; waiting: boolean }>) {
   if (!slot.row.is_group) return null;
   const ids = membersOn(slot.row as never); const roster = (slot.row.roster ?? []) as RosterEntry[]; const checks = new Map((await checksOf(visit.id)).map((c) => [c.member_id, c]));
-  const allowed = await visibleIds(ctx, 'member', ids); const times = timesOf(log, visit.ended_at); const extra = visit as VisitRow & { group_session_id?: string | null };
+  const allowed = await visibleIds(ctx, 'member', ids); const times = timesOf(log, visit.ended_at);
   const rows = ids.length ? await query<Record<string, unknown>>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name, ${CALL_FIELDS}, confidential_address, city, state from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by last_name, first_name`, [ctx.agency.id, ids]) : [];
   const members = [];
   for (const m of rows) {
@@ -43,10 +44,10 @@ export async function groupView(ctx: Ctx, visit: VisitRow, slot: Slot, seats: Se
   }
   // People in the visit whom nobody has matched with a member yet.
   const known = new Set(members.map((m) => m.as)); const unknown = seats.filter((s) => s.role === 'member' && s.admitted_at && !known.has(s.name));
-  const [session] = extra.group_session_id ? await query<{ id: string; number: string; status: string }>(`select id, number, status from o_group_session where id = $1 and agency_id = $2 and deleted_at is null`, [extra.group_session_id, ctx.agency.id]) : [];
+  const [session] = await query<{ id: string; number: string; status: string }>(`select id::text, number, status from o_group_session where agency_id = $1 and event_id = $2 and deleted_at is null`, [ctx.agency.id, slot.row.id]);
   return {
     members, hidden: rows.length - members.length, unknown: [...new Map(unknown.map((s) => [s.name, { id: s.id, name: s.name, inside: s.state === 'admitted' }])).values()],
-    eventRef: visit.occurrence ? `${visit.event_id}_${visit.occurrence}` : visit.event_id, topic: String(slot.row.class_topic ?? ''), rollCallAt: (slot.row as unknown as { roll_call_at?: string | null }).roll_call_at ?? null, session: session ?? null,
+    eventRef: eventRef(visit), topic: String(slot.row.class_topic ?? ''), rollCallAt: (slot.row as unknown as { roll_call_at?: string | null }).roll_call_at ?? null, session: session ?? null,
   };
 }
 
@@ -68,18 +69,13 @@ export async function confirmGroupMember(ctx: Ctx, id: string, i: { member_id: s
   return visitView(ctx, id);
 }
 
-/** The group session for the notes, filled in from the visit: everybody on the roster with their attendance and minutes. One per visit. */
+/** Opens the group session's notes (clinical/group-notes.ts) and hands them what staff wrote during the visit. How long it took is written by staff there (CLIN-020), unless they already did for a phone visit entered by hand. */
 export async function startGroupNote(ctx: Ctx, id: string): Promise<{ id: string }> {
   const { visit, slot } = await staffVisit(ctx, id); if (!slot.row.is_group) throw badRequest('This is not a group session.');
-  const seats = await query<SeatRow>(`select * from visit_seat where visit_id = $1 order by joined_at`, [visit.id]); const log = await query<Record<string, unknown>>(`select id, seat_id, at, kind, label, role, how, device from visit_log where visit_id = $1 order by at, id`, [visit.id]); const group = (await groupView(ctx, visit, slot, seats, log, []))!;
-  if (group.session) return { id: group.session.id };
-  if (!(slot.row as unknown as { roll_call_at?: unknown }).roll_call_at) throw conflict('Take attendance first.');
-  const { visitFacts } = await import('./care.js'); const f = await visitFacts(ctx, visit);
-  const row = await createRecord(ctx, 'group_session', {
-    title: slot.row.title || 'Group session', program_id: slot.row.program_id ?? null, session_date: f.service_date ?? agencyToday(ctx), start_time: f.start_time, end_time: f.end_time, duration_minutes: f.minutes || null, contact_method: visit.place === 'video' ? 'video' : visit.place === 'phone' ? 'phone' : 'in_person',
-    shared_narrative: (visit as VisitRow & { staff_notes?: string | null }).staff_notes || null, attendees: group.members.map((m) => ({ member_id: m.id, attendance: m.attendance, minutes: ABSENT.includes(String(m.attendance)) ? null : m.minutes || f.minutes || null, individual_narrative: null, individual_content: null })),
-  });
-  await linkGroupSession(visit, String(row.id)); await writeLog(visit, { kind: 'note_started', label: ctx.user.name, userId: ctx.user.id, detail: { note: String((row as { number?: string }).number ?? '') } });
-  return { id: String(row.id) };
+  const open = (await runAction(ctx, 'open_group_notes', { event_id: eventRef(visit) })) as { id: string; started: boolean }; if (!open.started) return { id: open.id };
+  const { visitFacts } = await import('./care.js'); const f = await visitFacts(ctx, visit); const notes = (visit as VisitRow & { staff_notes?: string | null }).staff_notes?.trim();
+  const timed = visit.by_hand && f.start_time && f.end_time && f.start_time < f.end_time;
+  if (notes || timed) await runAction(ctx, 'save_group_notes', { id: open.id, ...(notes ? { narrative: notes } : {}), ...(timed ? { start: f.start_time!.slice(0, 5), end: f.end_time!.slice(0, 5) } : {}) });
+  await writeLog(visit, { kind: 'note_started', label: ctx.user.name, userId: ctx.user.id });
+  return { id: open.id };
 }
-export const linkGroupSession = (visit: Pick<VisitRow, 'id' | 'agency_id'>, sessionId: string) => query(`update video_visit set group_session_id = $3 where id = $1 and agency_id = $2`, [visit.id, visit.agency_id, sessionId]);

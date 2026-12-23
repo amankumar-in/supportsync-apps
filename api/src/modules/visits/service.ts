@@ -21,7 +21,7 @@ import { processorProblem } from '../platform-console/processors.js';
 import { logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
 import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
-import { expandRows, loadEventRow, parseInstanceId, type EventRow } from '../scheduling/events.js';
+import { expandRows, loadEventRow, overrideKey, parseInstanceId, tzOf, type EventRow } from '../scheduling/events.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { mediaProvider } from './media.js';
 import { visitSettings, type VisitSettings, identifiersFor, waitingFor } from './settings.js';
@@ -93,16 +93,29 @@ const placeOf = (row: Pick<EventRow, 'location_type'>): Place => (isVideo(row) ?
 
 export interface Slot { row: EventRow; occurrence: string; start: Date; end: Date }
 /** The appointment occurrence a visit belongs to: a one-off, or one date of a repeating appointment. */
+const CALLED_OFF: string[] = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
+/** One date of a repeating appointment that got a row of its own (moved, started, roll call taken): that row holds its staff, time, status and roster from then on. */
+async function ownRows(agency: AgencyRow, series: EventRow): Promise<Map<string, EventRow>> {
+  const rows = await query<{ id: string; original_start: Date }>(`select id::text, original_start from o_calendar_event where agency_id = $1 and series_id = $2 and original_start is not null and deleted_at is null`, [agency.id, series.id]);
+  return new Map(rows.map((x) => [overrideKey(x, tzOf(series, agency.timezone))!, x as unknown as EventRow]));
+}
 async function slotFor(agency: AgencyRow, row: EventRow, occurrence: string | null, at: Date, settings: VisitSettings): Promise<Slot | null> {
   if (!row.rrule) return { row, occurrence: '', start: new Date(row.start_at), end: new Date(row.end_at) };
+  const own = await ownRows(agency, row); const ownSlot = async (key: string): Promise<Slot | null> => { const r = await loadEventRow(agency.id, own.get(key)!.id); return r ? { row: r, occurrence: '', start: new Date(r.start_at), end: new Date(r.end_at) } : null; };
+  if (occurrence && own.has(occurrence)) return ownSlot(occurrence);
   const from = new Date(at.getTime() - (settings.closesHoursAfter + 24) * 3600_000); const to = new Date(at.getTime() + 36 * 3600_000);
   const { instances } = await expandRows(agency.id, [row], occurrence ? new Date(at.getTime() - 400 * 86400_000) : from, occurrence ? new Date(at.getTime() + 400 * 86400_000) : to, agency.timezone);
-  const mine = instances.filter((i) => i.row.id === row.id && i.key);
-  if (occurrence) { const hit = mine.find((i) => i.key === occurrence); return hit ? { row, occurrence, start: hit.start, end: hit.end } : null; }
-  // From a link: the occurrence whose window is open now, else the next one.
-  const open = mine.find((i) => windowOf(i.start, i.end, settings, at).state === 'open');
-  const next = open ?? mine.filter((i) => i.end.getTime() > at.getTime()).sort((a, b) => a.start.getTime() - b.start.getTime())[0] ?? mine[mine.length - 1];
-  return next ? { row, occurrence: next.key!, start: next.start, end: next.end } : null;
+  const mine: Slot[] = instances.filter((i) => i.row.id === row.id && i.key && !own.has(i.key)).map((i) => ({ row, occurrence: i.key!, start: i.start, end: i.end }));
+  if (occurrence) return mine.find((i) => i.occurrence === occurrence) ?? null;
+  // From a link: the date whose window is open now, else the next one. The link stays the same for all dates.
+  for (const key of own.keys()) { const x = await ownSlot(key); if (x && x.end > from && x.start < to && !CALLED_OFF.includes(x.row.status)) mine.push(x); }
+  mine.sort((a, b) => a.start.getTime() - b.start.getTime());
+  return mine.find((i) => windowOf(i.start, i.end, settings, at).state === 'open') ?? mine.find((i) => i.end.getTime() > at.getTime()) ?? mine[mine.length - 1] ?? null;
+}
+/** The visit moves with its date: when the date gets a row of its own, the visit belongs to that row, so that nobody opens a second one. Safe to run twice. */
+export async function followDate(agency: Pick<AgencyRow, 'id' | 'timezone'>, row: Pick<EventRow, 'id'> & { series_id?: string | null; original_start?: Date | string | null }): Promise<void> {
+  if (!row.series_id || !row.original_start) return; const series = await loadEventRow(agency.id, row.series_id, true); if (!series) return;
+  await query(`update video_visit v set event_id = $3, occurrence = '' where v.agency_id = $1 and v.event_id = $2 and v.occurrence = $4 and not exists (select 1 from video_visit o where o.agency_id = $1 and o.event_id = $3)`, [agency.id, series.id, row.id, overrideKey({ original_start: new Date(row.original_start) } as never, tzOf(series, agency.timezone))]);
 }
 export function windowOf(start: Date, end: Date, settings: VisitSettings, at: Date): { state: 'early' | 'open' | 'expired'; opensAt: Date; closesAt: Date } {
   const opensAt = new Date(start.getTime() - settings.opensMinutesBefore * 60_000); const closesAt = new Date(end.getTime() + settings.closesHoursAfter * 3600_000);
@@ -110,6 +123,7 @@ export function windowOf(start: Date, end: Date, settings: VisitSettings, at: Da
 }
 
 async function ensureVisit(agency: AgencyRow, slot: Slot): Promise<VisitRow> {
+  await followDate(agency, slot.row as never);
   let room = (slot.row.telehealth_room as string | null) ?? null; const place = placeOf(slot.row);
   if (!room) {
     room = token(12);
@@ -132,10 +146,11 @@ export async function openForEvent(ctx: Ctx, eventRef: string): Promise<{ id: st
   const { id, occurrence } = parseInstanceId(eventRef);
   const row = await loadEventRow(ctx.agency.id, id);
   if (!row || row.kind !== 'appointment' || !(await mayOpen(ctx, row))) throw notFound('Appointment');
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This appointment was canceled or moved, so its session cannot be opened.');
+  if (CALLED_OFF.includes(row.status)) throw conflict('This appointment was canceled or moved, so its session cannot be opened.');
   const settings = visitSettings(ctx.agency);
   const slot = await slotFor(ctx.agency, row, occurrence, now(), settings);
-  if (!slot) throw notFound('Appointment');
+  if (!slot || (slot.row.id !== row.id && !(await mayOpen(ctx, slot.row)))) throw notFound('Appointment');
+  if (CALLED_OFF.includes(slot.row.status)) throw conflict('This appointment was canceled or moved, so its session cannot be opened.');
   return { id: (await ensureVisit(ctx.agency, slot)).id };
 }
 
@@ -143,6 +158,7 @@ async function slotOfVisit(agency: AgencyRow, visit: VisitRow): Promise<Slot> {
   const row = await loadEventRow(agency.id, visit.event_id, true);
   if (!row) throw notFound('Appointment');
   const slot = await slotFor(agency, row, visit.occurrence || null, now(), visitSettings(agency));
+  if (slot && slot.row.id !== visit.event_id) { await followDate(agency, slot.row as never); visit.event_id = slot.row.id; visit.occurrence = ''; }
   return slot ?? { row, occurrence: visit.occurrence, start: new Date(row.start_at), end: new Date(row.end_at) };
 }
 
@@ -334,7 +350,7 @@ export async function publicInfo(room: string, guest?: string | null) {
   const memberId = slot.row.member_id; const today = at.toLocaleDateString('en-CA', { timeZone: agency.timezone });
   const consent = !guest && memberId ? await consentInForce(agency.id, memberId, visit?.modality === 'audio_only' ? 'telehealth_audio' : 'telehealth_video', today) : null;
   return {
-    state: slot.row.deleted_at || ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(slot.row.status) ? 'expired' as const : visit?.status === 'ended' ? 'ended' as const : window.state,
+    state: slot.row.deleted_at || CALLED_OFF.includes(slot.row.status) ? 'expired' as const : visit?.status === 'ended' ? 'ended' as const : window.state,
     agency: agency.name, phone: agency.phone, logoUrl: agency.branding?.logoUrl ?? null, withName: staff?.name ?? null, opensAt: window.opensAt, start: slot.start, timeZone: slot.row.time_zone || agency.timezone,
     needsPasscode: Boolean(visit?.passcode_hash), locked: visit?.locked === true, guestRole,
     // The member is asked to accept consent here only when the agency's lawyer-approved wording is on record and no consent is on file.
@@ -369,7 +385,7 @@ export async function myRoom(ctx: Ctx, fresh = false) {
 
 async function byRoom(room: string): Promise<{ agency: AgencyRow; slot: Slot; settings: VisitSettings } | null> {
   if (!/^[A-Za-z0-9_-]{8,64}$/.test(room)) return null;
-  const [hit] = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_calendar_event where telehealth_room = $1 and deleted_at is null limit 1`, [room]);
+  const [hit] = await query<{ id: string; agency_id: string }>(`select id, agency_id from o_calendar_event where telehealth_room = $1 and deleted_at is null order by (rrule is null), start_at desc limit 1`, [room]);
   if (!hit) return null;
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [hit.agency_id]);
   const row = await loadEventRow(hit.agency_id, hit.id);
@@ -388,7 +404,7 @@ export async function publicJoin(room: string, input: JoinInput, userAgent?: str
   const at = now();
   const window = windowOf(slot.start, slot.end, settings, at);
   if (window.state === 'early') throw conflict('This visit is not open yet.');
-  if (window.state === 'expired' || ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(slot.row.status)) throw new HttpError(410, 'expired', 'This link has expired. Contact your care team.');
+  if (window.state === 'expired' || CALLED_OFF.includes(slot.row.status)) throw new HttpError(410, 'expired', 'This link has expired. Contact your care team.');
   await mediaAllowed(agency);
   const visit = await ensureVisit(agency, slot);
   if (visit.status === 'ended') throw new HttpError(410, 'ended', 'This visit has ended.');
@@ -718,7 +734,7 @@ export async function queue(ctx: Ctx) {
   const at = now(); const settings = visitSettings(ctx.agency);
   const from = new Date(at.getTime() - 12 * 3600_000); const to = new Date(at.getTime() + 18 * 3600_000);
   const { loadRows } = await import('../scheduling/events.js');
-  const rows = (await loadRows(ctx.agency.id, from, to, {})).filter((r) => r.kind === 'appointment' && placeOf(r) !== 'in_person' && !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(r.status));
+  const rows = (await loadRows(ctx.agency.id, from, to, {})).filter((r) => r.kind === 'appointment' && placeOf(r) !== 'in_person' && !CALLED_OFF.includes(r.status));
   const { instances } = await expandRows(ctx.agency.id, rows, from, to, ctx.agency.timezone);
   const out: Array<Record<string, unknown>> = []; const today = dayIn(ctx.agency.timezone, at);
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(instances.map((i) => i.row.staff_id).filter(Boolean))]])).map((u) => [u.id, u.name]));

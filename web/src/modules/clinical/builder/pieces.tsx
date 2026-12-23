@@ -68,7 +68,7 @@ function GroupEditor({ group, onChange, targets, depth, disabled, avoid }: { gro
         const negated = 'not' in raw;
         const item = negated ? raw.not : raw;
         const put = (next: Condition) => setItem(index, negated ? { not: next } : next);
-        const remove = <Tooltip title="Remove condition"><Button type="text" size="small" danger disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove condition" onClick={() => setItem(index, null)} /></Tooltip>;
+        const remove = <Tooltip title="Remove condition"><Button type="text" size="small" disabled={disabled} icon={<Icon name="trash" />} aria-label="Remove condition" onClick={() => setItem(index, null)} /></Tooltip>;
         const not = <Checkbox disabled={disabled} checked={negated} onChange={(e) => setItem(index, e.target.checked ? { not: item } : item)}>Not</Checkbox>;
         if (isGroup(item)) {
           return (

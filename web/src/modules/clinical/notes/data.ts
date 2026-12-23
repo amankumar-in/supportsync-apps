@@ -4,11 +4,18 @@ import dayjs from 'dayjs';
 import { api } from '../../../lib/api';
 import type { RecordRow } from '../../../lib/types';
 import { useClinical, type FormRow } from '../api';
+import type { JSONContent } from '@tiptap/core';
 import type { Answers, FormDefinition } from '../forms-eval';
 
 export interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_pct?: number | null; status?: string | null; progress_note?: string | null }
+/** A step that becomes work when the note is signed: a task for staff, a to-do on the member website for the member. */
+export interface NextStep { id: string; text: string; kind: 'staff' | 'member'; assignee_id?: string | null; backup_id?: string | null; due_date?: string | null }
+export interface Attached { object: 'document' | 'form_response'; id: string; label: string }
+export interface AiOrigin { approved_by?: string | null; approved_at?: string | null; edits?: unknown; simulated?: boolean }
+/** What the page holds beyond the plain words: their form by part, and the talk about them. */
+export interface NoteWords { parts: Record<string, JSONContent[]>; suggestions: Array<{ id: string; by: string; mine: boolean; why: string | null; at: string }>; comments: Array<{ id: string; by: string; at: string; words: string; quote: string | null; mayResolve: boolean; replies: Array<{ id: string; by: string; at: string; words: string }> }> }
 export interface Amendment { id: string; kind: 'amendment' | 'addendum'; at: string; by: string; by_name: string; credentials: string | null; reason: string; text: string; hash?: string }
-export interface CopiedFields { from_number?: string; from_service_date?: string; fields?: string[]; at?: string; reviewed?: boolean }
+export interface CopiedFields { sections?: Array<{ key: string; label: string; confirmed: boolean }>; from_number?: string; from_service_date?: string; fields?: string[]; at?: string; reviewed?: boolean }
 export type NoteStatus = 'draft' | 'pending_cosign' | 'signed' | 'amended' | 'superseded' | 'entered_in_error' | 'closed_unsigned';
 /** Notes that no longer stand. Lists leave them out until someone filters for them. */
 export const NOT_IN_CHART = ['superseded', 'entered_in_error', 'closed_unsigned'];
@@ -19,18 +26,27 @@ export interface NoteRow extends RecordRow {
   start_time: string | null; end_time: string | null; duration_minutes: number | null; contact_method: string | null; place_of_service: string | null; participants: string | null; member_present?: boolean | null;
   core_services: string[] | null; narrative: string | null; member_response: string | null; plan: string | null; billable: boolean | null; service_code: string | null;
   modifiers: string | null; units: number | null; diagnosis_code: string | null; authorization_id: string | null; sensitive: boolean | null; restriction_reason: string | null;
-  ai_origin?: { approved_by?: string } | null;
   author_id: string; signed_at: string | null; signer_name: string | null; signature_credentials: string | null; cosigner_id: string | null; cosigned_at: string | null;
   cosigner_name: string | null; cosigner_credentials: string | null; cosign_comment: string | null; cosign_requested: boolean | null; cosign_required: boolean | null; cosign_reason: string | null;
   returned_at: string | null; return_comment: string | null; amendments: Amendment[] | null; encounter_status: string | null; template_form_id: string | null; template_version: number | null;
   content: Answers | null; shared_section: string | null; group_session_id: string | null; copied_from_note_id: string | null; copied_fields: CopiedFields | null; goal_links: GoalLink[] | null;
   entered_at: string | null; late_entry: boolean | null; late_entry_reason: string | null; sign_due_at: string | null; autosaved_at: string | null; draft_version: number | null;
-  author_role: string | null; content_hash: string | null;
+  interventions?: string[] | null; responses?: string[] | null; funding_source_id?: string | null; frozen_at?: string | null; portal_withheld_reason?: string | null;
+  author_role: string | null; content_hash: string | null; next_steps?: NextStep[] | null; attached?: Attached[] | null; ai_origin?: AiOrigin | null; corrects_id?: string | null; correction_reason?: string | null; superseded_by_id?: string | null; error_reason?: string | null; error_at?: string | null;
 }
 export interface OverlapWarning { noteId: string; number: string; with: 'same_staff' | 'same_member'; start_time: string | null; end_time: string | null; message: string }
 export interface NoteAging { bucket: 'not_due' | 'due_soon' | 'overdue' | 'overdue_7_days' | 'overdue_30_days'; hoursLeft: number; daysOverdue: number }
+export interface BillingOutlook { code: string | null; modifiers: string[]; units: number | null; missing: string | null }
+export interface NoteRules {
+  required: Array<{ key: string; label: string; missing: boolean }>; logTimes: boolean; frozen: { since: string; message: string; canReopen: boolean } | null; codes: { confirmed: boolean; options: Array<{ code: string; modifiers: string[]; name: string }>; note: string | null };
+  units: { units: number | null; label: string; confirmed: boolean }; copied: { from: string; sections: Array<{ key: string; label: string; confirmed: boolean; text: string }> } | null; sharing: { typeShares: boolean; withheld: string | null; canChange: boolean }; safetyPlan: { id: string; number: string; on: string } | null; fundingSources: Array<{ id: string; name: string }> | null; delete: { allowed: boolean };
+}
 export interface NoteView {
+  rules: NoteRules;
   /** The member's cases in an ECM program. */ ecmEpisodes: string[];
+  /** When the visit was booked; offered, never filled in. */ booked: { start: string; end: string } | null;
+  /** What the charge would be, or what would hold it. */ billing: BillingOutlook | null;
+  words: NoteWords; head: { agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
   warnings: OverlapWarning[]; aging: NoteAging | null; noPlan?: boolean; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean; correct: boolean; close?: boolean };
@@ -45,11 +61,6 @@ export interface UnsignedView { scope: string; signDueHours: number; counts: Rec
 export interface SignatureCheck { signed: boolean; intact: boolean | null; signedAt?: string; signerName?: string; amendments?: number }
 
 export interface Attendee { member_id: string; member_name?: string; episode_id?: string | null; attendance: string; individual_narrative?: string | null; individual_content?: Answers | null; minutes?: number | null; note_id?: string | null }
-export interface GroupSessionRow extends RecordRow {
-  number: string; title: string; program_id: string | null; session_date: string; start_time: string | null; end_time: string | null; duration_minutes: number | null; facilitator_id: string | null;
-  co_facilitators: string | null; contact_method: string | null; place_of_service: string | null; template_form_id: string | null; shared_narrative: string | null; shared_content: Answers | null;
-  attendees: Attendee[] | null; service_code: string | null; modifiers: string | null; billable: boolean | null; status: 'draft' | 'notes_created'; notes_created_at: string | null;
-}
 
 export const useNote = (id: string | undefined) => useClinical<NoteView>(['note', id], id ? `/notes/${id}` : null);
 export const useNoteTemplates = (noteType?: string | null) => useClinical<{ forms: FormRow[] }>(['note-templates', noteType ?? ''], `/note-templates${noteType ? `?noteType=${encodeURIComponent(noteType)}` : ''}`);

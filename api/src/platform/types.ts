@@ -47,6 +47,8 @@ export interface FieldDef {
   format?: 'ssn' | 'npi' | 'cin' | 'zip' | 'state' | 'icd10' | 'hcpcs' | 'mbi' | 'ein';
   /** Show this field only when another field has one of these values. */
   visibleWhen?: { field: string; in: unknown[] };
+  /** When the server refuses it empty: any one of these. `set`: the other field has a value. The form marks it as needed; the object's own rule still checks. */
+  requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
 }
@@ -147,6 +149,8 @@ export interface ObjectDef {
   noClone?: boolean;
   /** Evidence: records are added, never edited or deleted. The screens leave those actions out, and the record's own hooks refuse them. */
   addOnly?: boolean;
+  /** Only the product's own steps add records: with `addOnly`, the general screens then offer nothing but reading. The save hook refuses the rest. */
+  kept?: boolean;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

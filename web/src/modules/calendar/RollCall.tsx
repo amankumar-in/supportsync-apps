@@ -54,8 +54,8 @@ export function RollCall({ event, roster, onSaved, onRemove }: { event: CalEvent
     <>
       {may && (
         <Form layout="vertical" requiredMark={false} className="calf-form-row">
-          <Form.Item label="Session topic" htmlFor="roll-topic" className="calf-grow" validateStatus={tried && !topic.trim() ? 'error' : undefined} help={tried && !topic.trim() ? 'Session topic is required.' : undefined}><Input id="roll-topic" value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} /></Form.Item>
-          <Form.Item label="Actual start" htmlFor="roll-start"><TimeSelect id="roll-start" label="Actual start" step={5} format={format} value={start} onChange={setStart} /></Form.Item>
+          <Form.Item required label="Session topic" htmlFor="roll-topic" className="calf-grow" validateStatus={tried && !topic.trim() ? 'error' : undefined} help={tried && !topic.trim() ? 'Session topic is required.' : undefined}><Input id="roll-topic" value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} /></Form.Item>
+          <Form.Item required label="Actual start" htmlFor="roll-start"><TimeSelect id="roll-start" label="Actual start" step={5} format={format} value={start} onChange={setStart} /></Form.Item>
         </Form>
       )}
       {may && unmarked.length > 1 && <Button size="small" className="ss-gap-bottom" onClick={() => setMarks((m) => ({ ...m, ...Object.fromEntries(unmarked.map((r) => [r.member_id, { ...m[r.member_id], attendance: 'attended' }])) }))}>Mark the rest attended</Button>}

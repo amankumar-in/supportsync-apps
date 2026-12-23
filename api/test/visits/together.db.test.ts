@@ -132,9 +132,23 @@ describe.skipIf(!url)('together in a visit', () => {
     expect((await view()).group).toMatchObject({ unknown: [] });
     // Somebody who came without consent holds the end, somebody who never came does not.
     h.setNow('2027-06-29T17:40:00Z'); await expect(h.visits.setOutcome(h.ana, id, { outcome: 'completed' })).rejects.toThrow(/Nova/); await h.consent(nova, 'telehealth_video'); await h.visits.setOutcome(h.ana, id, { outcome: 'completed' });
-    await expect(h.run(h.ana, 'start_group_note', { visit_id: id } as never)).rejects.toThrow(/attendance/); v = await view(); await h.run(h.ana, 'confirm_group_roll_call', { event_id: v.group!.eventRef, topic: 'Soup', started_at: new Date(v.startedAt!).toISOString(), marks: [{ member_id: zed, attendance: 'attended', evidence: 'remote_identity' }, { member_id: nova, attendance: 'left_early' }, { member_id: late, attendance: 'absent' }] } as never);
-    const note = await h.run(h.ana, 'start_group_note', { visit_id: id } as never) as { id: string }; expect(await h.run(h.ana, 'start_group_note', { visit_id: id } as never)).toEqual(note); const row = await h.engine.getRecord(h.admin, 'group_session', note.id) as unknown as { attendees: Array<{ member_id: string; attendance: string; minutes: number | null }> };
-    expect(row.attendees.find((x) => x.member_id === late)).toMatchObject({ attendance: 'absent', minutes: null }); expect(row.attendees.find((x) => x.member_id === zed)!.minutes).toBeGreaterThanOrEqual(39); expect((await view()).group!.session).toMatchObject({ id: note.id }); for (const c of [host, people[1]!, back]) c.close();
+    await import('../../src/modules/clinical/group-notes.js'); v = await view(); expect(v.group!.members.find((m) => m.id === zed)!.minutes).toBeGreaterThanOrEqual(39);
+    await h.run(h.ana, 'confirm_group_roll_call', { event_id: v.group!.eventRef, topic: 'Soup', started_at: new Date(v.startedAt!).toISOString(), marks: [{ member_id: zed, attendance: 'attended', evidence: 'remote_identity' }, { member_id: nova, attendance: 'left_early' }, { member_id: late, attendance: 'absent' }] } as never);
+    const note = await h.run(h.ana, 'start_group_note', { visit_id: id } as never) as { id: string }; expect(await h.run(h.ana, 'start_group_note', { visit_id: id } as never)).toEqual(note);
+    const g = await h.run(h.ana, 'get_group_notes', { id: note.id } as never) as { time: { start: string | null }; people: Array<{ member_id: string; came: boolean; attendance: string }> };
+    expect(g.time.start).toBeNull(); expect(g.people.find((x) => x.member_id === late)).toMatchObject({ came: false, attendance: 'absent' }); expect((await view()).group!.session).toMatchObject({ id: note.id }); for (const c of [host, people[1]!, back]) c.close();
+  });
+
+  it('keeps one visit for a date of a repeating group, also after the date got a calendar row of its own', async () => {
+    h.setNow('2027-07-05T16:00:00Z'); const one = await h.member({ last_name: 'Weekly' }); const at = new Date('2027-07-05T17:00:00Z');
+    const event = String((await h.actions.createEvent(h.ana, { title: 'Weekly walk', kind: 'appointment', is_group: true, capacity: 5, class_topic: 'Walking', roster: [{ member_id: one, status: 'enrolled' }], staff_id: h.ana.user.id, start_at: at.toISOString(), end_at: new Date(at.getTime() + 45 * 60_000).toISOString(), rrule: 'FREQ=WEEKLY;COUNT=4', location_type: 'telehealth' } as never, { override_reason: 'Test' } as never)).event!.id).split('_')[0]!;
+    const { expandRows, loadEventRow } = await import('../../src/modules/scheduling/events.js'); const row = (await loadEventRow(h.ana.agency.id, event))!; const { instances } = await expandRows(h.ana.agency.id, [row], new Date(at.getTime() - 1000), new Date(at.getTime() + 60_000), h.ana.agency.timezone); const ref = `${event}_${instances[0]!.key}`;
+    h.setNow('2027-07-05T17:00:00Z'); const { id } = await h.visits.openForEvent(h.ana, ref); const view = await h.visits.visitView(h.ana, id); expect(view.group!.eventRef).toBe(ref);
+    await h.run(h.ana, 'confirm_group_roll_call', { event_id: ref, topic: 'Walking', marks: [{ member_id: one, attendance: 'attended' }] } as never); const [own] = await h.db.query<{ id: string }>(`select id from o_calendar_event where series_id = $1`, [event]);
+    expect(await h.visits.openForEvent(h.ana, ref)).toEqual({ id }); expect(await h.visits.openForEvent(h.ana, own!.id)).toEqual({ id }); const after = await h.visits.visitView(h.ana, id); expect(after.group!.members[0]).toMatchObject({ attendance: 'attended' }); expect(after.group!.eventRef).toBe(own!.id);
+    const joined = await h.visits.publicJoin(String(row.telehealth_room), { name: 'Wes' }); expect((await h.db.query<{ visit_id: string }>(`select visit_id from visit_seat where id = $1`, [joined.seatId]))[0]!.visit_id).toBe(id);
+    // Next week is a visit of its own, under the same link.
+    h.setNow('2027-07-12T17:00:00Z'); const next = await h.visits.publicJoin(String(row.telehealth_room), { name: 'Wes' }); expect((await h.db.query<{ visit_id: string }>(`select visit_id from visit_seat where id = $1`, [next.seatId]))[0]!.visit_id).not.toBe(id);
   });
 
   it('asks a member who joins later about an observer who is already there, and tells only staff about a no', async () => {

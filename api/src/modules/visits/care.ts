@@ -88,7 +88,8 @@ export async function startVisitNote(ctx: Ctx, id: string) {
   const pos = here ? (event?.location_type === 'member_home' ? '12' : null) : !facts.checks.location ? null : facts.checks.location.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
   const { note } = await createNote(ctx, {
     member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: audio ? 'phone_contact' : 'care_coordination',
-    service_date: facts.service_date, start_time: facts.start_time, end_time: facts.end_time, duration_minutes: facts.minutes || null, contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
+    // The connection times stay in the visit details; start, end and duration are typed by staff (CLIN-020). For a phone visit entered by hand they already were.
+    service_date: facts.service_date, ...(visit.by_hand ? { start_time: facts.start_time, end_time: facts.end_time, duration_minutes: facts.minutes || null } : {}), contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
     member_present: facts.attendees.some((a) => a.role === 'Member'), participants: facts.attendees.map((a) => `${a.name} (${a.role}${a.how === 'Audio only' ? ', audio only' : ''})`).join('; ').slice(0, 250) || null,
     narrative: (visit as CareVisit).staff_notes ?? null, encounter_status: visit.outcome ? ENCOUNTER[visit.outcome] : 'completed',
   });

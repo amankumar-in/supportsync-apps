@@ -356,6 +356,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: false })).json()).toEqual({ on: false });
     const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> };
     expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'send' })).json().message).toMatch(/took back their agreement/);
+    // On the member website too: a paper request can be seen there, and nothing on it can be signed on the screen.
+    expect((await act('send_consents', { member_id: memberId, forms: [forms.find((f) => f.name === 'ZZTEST services')!.key], delivery: 'paper' })).statusCode).toBe(200);
+    const onPaper = await openMine(/ZZTEST services/);
+    expect((await call('GET', `/api/public/sign/${onPaper}`, {})).json()).toMatchObject({ step: 'problem', problem: 'paper' });
+    expect((await call('POST', `/api/public/sign/${onPaper}/sign`, {}, { method: 'tap' })).json().message).toMatch(/asked for paper/);
     expect((await call('POST', '/api/portal/electronic-documents', member, { on: true, language: 'es' })).json()).toEqual({ on: true });
     expect((await mine()).electronic.on).toBe(true);
   });
@@ -372,6 +377,28 @@ describe.skipIf(!url)('member app journey', () => {
     const [consent] = (await consentRows('text_messaging')).slice(-1); expect((await call('POST', `/api/portal/consents/${consent!.id}/stop`, member, {})).statusCode).toBe(200); await expect.poll(async () => (await open()).length).toBe(0); expect((await prefs()).texts).toBe(false);
     expect((await call('PUT', '/api/portal/prefs', member, { safe_number: '123' })).statusCode).toBe(400); await call('PUT', '/api/portal/prefs', member, { safe_number: '(805) 555-0177', unsafe_to_text: true }); expect((await db.query<Record<string, unknown>>(`select safe_phone, unsafe_to_text from o_member where id = $1`, [memberId]))[0]).toEqual({ safe_phone: '+18055550177', unsafe_to_text: true });
     await call('PUT', '/api/portal/prefs', member, { safe_number: null, unsafe_to_text: false });
+  });
+
+  it('puts the member on the list for a sooner time, and books the one they take', async () => {
+    const [who] = await db.query<{ agency_id: string; user_id: string }>(`select o.agency_id, m.user_id from o_member o join membership m on m.agency_id = o.agency_id where o.id = $1 limit 1`, [memberId]);
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js'); const ctx = await systemCtx(who!.agency_id);
+    const type = (await engine.createRecord(ctx, 'appointment_type', { name: 'ZZTEST check-up', duration_minutes: 30 }, { system: true })).id;
+    const day = 86_400_000; const at = (days: number, minutes = 0) => new Date(Date.now() + days * day + minutes * 60_000).toISOString();
+    const made = await call('POST', '/api/calendar/events', staff, { event: { kind: 'appointment', title: 'Visit', member_id: memberId, staff_id: who!.user_id, appointment_type_id: type, start_at: at(20), end_at: at(20, 30), location_type: 'site' }, override_reason: 'Test' });
+    const id = made.json().event.id as string;
+    const mine = async () => (await call('GET', '/api/portal/appointments', member)).json() as { upcoming: Array<{ id: string; earlier: string | null }>; offers: Array<{ id: string }> };
+    expect((await mine()).upcoming.find((a) => a.id === id)!.earlier).toBe('can');
+    for (const on of [true, true]) expect((await call('POST', `/api/portal/appointments/${id}/earlier`, member, { on })).statusCode).toBe(200);
+    const waiting = await db.query<{ id: string; status: string }>(`select id, status from o_waitlist_entry where member_id = $1 and appointment_type_id = $2 and deleted_at is null`, [memberId, type]);
+    expect(waiting).toMatchObject([{ status: 'waiting' }]);
+    expect((await mine()).upcoming.find((a) => a.id === id)!.earlier).toBe('waiting');
+    // Staff offer a time (the text itself is the scheduling module's own test); the member takes it from the website.
+    const [offer] = await db.query<{ id: string }>(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'{}',$8,now()) returning id`,
+      [who!.agency_id, `zz-${Date.now()}`, waiting[0]!.id, memberId, `zz-${Date.now()}`, at(3), at(3, 30), who!.user_id, type]);
+    expect((await mine()).offers.map((o) => o.id)).toEqual([offer!.id]);
+    expect((await call('POST', `/api/portal/appointments/offers/${offer!.id}/accept`, member, {})).json()).toEqual({ taken: true });
+    expect((await mine()).offers).toEqual([]);
+    expect((await db.query<{ status: string }>(`select status from o_waitlist_entry where id = $1`, [waiting[0]!.id]))[0]!.status).toBe('booked');
   });
 
   it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {
@@ -641,6 +668,11 @@ describe.skipIf(!url)('member app journey', () => {
     expect(sent.statusCode, sent.body).toBe(200);
     expect(await item()).toMatchObject({ on_file: 'Release form sent, not signed' });
     expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'form_sent' }] });
+    // Asked for paper, then changed their mind: the choice is taken back from the website.
+    const [line] = ((await call('GET', '/api/portal/sign', member)).json() as Array<{ id: string; title: string }>).filter((w) => /ZZTEST release/.test(w.title));
+    await db.query(`update sig_signer set wants_paper_at = now() where id = $1`, [line!.id]);
+    expect((await call('POST', `/api/portal/sign/${line!.id}/online`, member, {})).statusCode).toBe(200);
+    expect((await db.query<{ wants_paper_at: Date | null }>(`select wants_paper_at from sig_signer where id = $1`, [line!.id]))[0]!.wants_paper_at).toBeNull();
     const token = await openMine(/ZZTEST release/);
     expect((await (await signWith(token, ['Yes'])).sign()).statusCode).toBeLessThan(300);
     await expect.poll(async () => (await db.query<{ consent_id: string | null }>(`select consent_id from o_records_request where id = $1`, [request!.id]))[0]!.consent_id).not.toBeNull();
@@ -762,7 +794,7 @@ describe.skipIf(!url)('member app journey', () => {
   it('hides the parts the agency turned off at once, and never the member’s own rights', async () => {
     const save = (v: Record<string, unknown>) => call('POST', '/api/actions/save_portal_settings', staff, { hidden: ['health', 'messages'], refills: false, response_time_text: 'Two business days.', response_time_text_es: 'Dos días hábiles.', quick_exit_url: 'https://www.weather.gov/', invite_hours: 48, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1', ...v });
     expect((await save({ hidden: ['appointments'] })).statusCode).toBe(400); expect((await save({ min_member_age: 10 })).statusCode).toBe(400); expect((await save({})).statusCode).toBe(200);
-    const me = (await call('GET', '/api/portal/me', member)).json(); expect(me.acting.scopes).toEqual(['appointments', 'todos', 'documents', 'care_plan', 'billing', 'coverage']); expect(me.refills).toBe(false); for (const u of ['/api/portal/health', '/api/portal/messages']) expect((await call('GET', u, member)).statusCode).toBe(403); for (const u of ['/api/portal/appointments', '/api/portal/records-requests', '/api/portal/grievances', '/api/portal/home']) expect((await call('GET', u, member)).statusCode).toBe(200);
+    const me = (await call('GET', '/api/portal/me', member)).json(); expect(me.acting.scopes).toEqual(['appointments', 'todos', 'documents', 'care_plan', 'billing', 'coverage', 'notes']); expect(me.refills).toBe(false); for (const u of ['/api/portal/health', '/api/portal/messages']) expect((await call('GET', u, member)).statusCode).toBe(403); for (const u of ['/api/portal/appointments', '/api/portal/records-requests', '/api/portal/grievances', '/api/portal/home']) expect((await call('GET', u, member)).statusCode).toBe(200);
     expect((await save({ hidden: [] })).statusCode).toBe(200); expect((await call('GET', '/api/portal/messages', member)).json().response_time_text).toBe('Two business days.'); expect((await call('GET', '/api/portal/messages', { ...member, 'x-language': 'es' })).json().response_time_text).toBe('Dos días hábiles.');
     const [med] = (await call('GET', '/api/portal/health', member)).json().medications as Array<{ id: string }>; expect((await call('POST', `/api/portal/health/medications/${med!.id}/refill`, member, {})).statusCode).toBe(400); expect((await call('POST', '/api/actions/save_portal_settings', member, {})).statusCode).toBe(403);
   });

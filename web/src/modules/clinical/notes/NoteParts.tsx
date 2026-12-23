@@ -1,16 +1,24 @@
 // Pieces shared by the notes screens: status tags and the read-only rendering of a note
 // (used for the locked view, the "what you are signing" dialog, the side panel and printing).
-import { Link } from 'react-router';
-import { ClockCircleOutlined, LockOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
-import { Tag, Typography } from 'antd';
+import { ClockCircleOutlined, LockOutlined } from '@ant-design/icons';
+import type { JSONContent } from '@tiptap/core';
+import { Tag } from 'antd';
 import { formatDate, formatDateTime, formatTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { Words } from '../../../ui/document/Words';
+import { Facts, type Tone } from '../../../ui/Page';
 import { FormRenderer } from '../FormRenderer';
-import type { FormDefinition } from '../forms-eval';
-import { Facts, PickTag, usePickLabel } from '../shared';
-import { formatMinutes, type Amendment, type NoteRow, type NoteView } from './data';
+import { tr, type FormDefinition } from '../forms-eval';
+import { PickTag, usePickLabel } from '../shared';
+import { formatMinutes, type NoteRow, type NoteView } from './data';
+import { fromPlain, partKey, trimmed } from './note-doc';
+import { NoteAmendments, NoteSignatures, timeWords } from './NotePaper';
 import '../../../styles/clinical.css';
+import '../../../styles/careplan.css';
+import '../../../styles/note.css';
 
+const TONE: Record<string, Tone> = { signed: 'good', amended: 'none', pending_cosign: 'info', superseded: 'none', entered_in_error: 'bad', closed_unsigned: 'warn', draft: 'none' };
+export const noteTone = (note: { status: string; returned_at?: string | null }): Tone => (note.status === 'draft' && note.returned_at ? 'warn' : TONE[note.status] ?? 'none');
 export interface TaggedNote { status: string; returned_at?: string | null; late_entry?: boolean | null; sensitive?: boolean | null; encounter_status?: string | null }
 export function NoteTags({ note, compact }: { note: TaggedNote; compact?: boolean }) {
   return (
@@ -31,154 +39,29 @@ export function timeRange(note: Partial<NoteRow>): string {
   return [parts.join(' to '), minutes ? (parts.length ? `(${minutes})` : minutes) : ''].filter(Boolean).join(' ');
 }
 
-export function AmendmentList({ amendments }: { amendments: Amendment[] | null | undefined }) {
-  if (!amendments?.length) return null;
+/** The whole note as it reads: facts, goals, words, next steps, signatures. For a preview, a printed page and an earlier version; the note's own page draws the same order. */
+export function NoteDocument({ note, template, goals, words, billing = true, signatures = true, idPrefix = 'nd' }: { note: NoteRow; template: FormDefinition | null | undefined; goals?: NoteView['goals']; /** The form of the words, by field. */ words?: Record<string, JSONContent[]>; billing?: boolean; signatures?: boolean; idPrefix?: string }) {
+  const label = usePickLabel(); const { personName } = useMeta(); const links = note.goal_links ?? []; const steps = (note.next_steps ?? []).filter((s) => s.text); const files = note.attached ?? []; const status = note.encounter_status ?? 'completed';
+  const say = (field: string, text: string | null | undefined) => <Words blocks={trimmed(words?.[field] ?? words?.[partKey(note.id, field)] ?? fromPlain(text))} />; const visit = note.visit_facts; const place = visit?.checks?.location;
   return (
-    <section className="cln-amendments" aria-label="Amendments">
-      <Typography.Title level={5} className="cln-doc-heading">Amendments and addenda</Typography.Title>
-      {amendments.map((a) => (
-        <div key={a.id} className="cln-amendment">
-          <div className="cln-amendment-head">
-            <Tag color={a.kind === 'addendum' ? 'blue' : 'cyan'} variant="outlined">{a.kind === 'addendum' ? 'Addendum' : 'Amendment'}</Tag>
-            <span>{a.by_name}{a.credentials ? `, ${a.credentials}` : ''}</span>
-            <span className="cl-muted">{formatDateTime(a.at)}</span>
-          </div>
-          <div className="cl-pre">{a.text}</div>
-          <div className="cl-muted cl-small">Reason: {a.reason}</div>
-        </div>
-      ))}
-    </section>
-  );
-}
-
-export function SignatureBlock({ note }: { note: NoteRow }) {
-  if (!note.signed_at) return null;
-  return (
-    <section className="cln-signatures" aria-label="Signatures">
-      <div className="cln-signature">
-        <SafetyCertificateOutlined aria-hidden />
-        <div>
-          <div><strong>Signed by {note.signer_name}{note.signature_credentials ? `, ${note.signature_credentials}` : ''}</strong></div>
-          <div className="cl-muted cl-small">{formatDateTime(note.signed_at)}</div>
-          {note.ai_origin?.approved_by && <div className="cl-muted cl-small">Drafted with AI, reviewed by {note.ai_origin.approved_by}</div>}
-        </div>
-      </div>
-      {note.status === 'pending_cosign' && (
-        <div className="cln-signature cln-signature-waiting">
-          <ClockCircleOutlined aria-hidden />
-          <div><div><strong>Pending co-signature{note.cosigner_name || note._labels?.cosigner_id ? `: ${note.cosigner_name ?? note._labels?.cosigner_id}` : ''}</strong></div>{note.cosign_reason && <div className="cl-muted cl-small">{note.cosign_reason}</div>}</div>
-        </div>
-      )}
-      {note.cosigned_at && (
-        <div className="cln-signature">
-          <SafetyCertificateOutlined aria-hidden />
-          <div>
-            <div><strong>Co-signed by {note.cosigner_name}{note.cosigner_credentials ? `, ${note.cosigner_credentials}` : ''}</strong></div>
-            <div className="cl-muted cl-small">{formatDateTime(note.cosigned_at)}</div>
-            {note.cosign_comment && <div className="cl-pre">Comment: {note.cosign_comment}</div>}
-          </div>
-        </div>
-      )}
-    </section>
-  );
-}
-
-/** The whole note as it reads: facts, body, goals, signatures, amendments. Nothing here can be edited. */
-export function NoteDocument({ note, template, goals, billing = true, signatures = true, idPrefix = 'nd' }: { note: NoteRow; template: FormDefinition | null | undefined; goals?: NoteView['goals']; billing?: boolean; signatures?: boolean; idPrefix?: string }) {
-  const label = usePickLabel();
-  const { personName } = useMeta();
-  const links = note.goal_links ?? [];
-  const goalText = (id: string) => goals?.find((g) => g.id === id)?.goal ?? 'Care plan goal';
-  const hasBilling = note.billable !== null || note.service_code || note.diagnosis_code;
-  return (
-    <div className="cln-doc">
-      <Facts
-        columns={3}
-        items={[
-          { label: 'Member', value: note._labels?.member_id },
-          { label: 'Date of service', value: formatDate(note.service_date) },
-          { label: 'Time', value: timeRange(note) },
-          { label: 'Note type', value: label('note_type', note.type) },
-          { label: 'Contact method', value: label('outreach_method', note.contact_method) },
-          { label: 'Place of service', value: label('place_of_service', note.place_of_service) },
-          { label: 'Encounter status', value: label('encounter_status', note.encounter_status ?? 'completed') },
-          { label: 'Participants', value: note.participants },
-          { label: 'Episode', value: note._labels?.episode_id },
-          { label: 'ECM core services', value: (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join('; ') },
-          { label: 'Author', value: note._labels?.author_id ?? personName(note.author_id) },
-          { label: 'Entered', value: formatDateTime(note.entered_at) },
-        ]}
-      />
-      {note.late_entry && (
-        <div className="cln-late">
-          <strong>Late entry</strong> · Date of service {formatDate(note.service_date)} · Entered {formatDateTime(note.entered_at)}{note.late_entry_reason ? ` · Reason: ${note.late_entry_reason}` : ''}
-        </div>
-      )}
-      {note.shared_section && (
-        <section>
-          <Typography.Title level={5} className="cln-doc-heading">Shared group section</Typography.Title>
-          <div className="cl-pre">{note.shared_section}</div>
-        </section>
-      )}
-      {template
-        ? <section><Typography.Title level={5} className="cln-doc-heading">{typeof template.title === 'string' ? template.title : template.title.en}</Typography.Title><FormRenderer def={template} answers={note.content ?? {}} readOnly idPrefix={idPrefix} /></section>
-        : (
-          <>
-            {note.narrative && <section><Typography.Title level={5} className="cln-doc-heading">Narrative</Typography.Title><div className="cl-pre">{note.narrative}</div></section>}
-          </>
-        )}
-      {note.member_response && <section><Typography.Title level={5} className="cln-doc-heading">Member response</Typography.Title><div className="cl-pre">{note.member_response}</div></section>}
-      {note.plan && <section><Typography.Title level={5} className="cln-doc-heading">Plan</Typography.Title><div className="cl-pre">{note.plan}</div></section>}
-      {links.length > 0 && (
-        <section>
-          <Typography.Title level={5} className="cln-doc-heading">Care plan goals</Typography.Title>
-          <ul className="cln-doc-goals">
-            {links.map((link) => (
-              <li key={link.goal_id}>
-                <div>{goalText(link.goal_id)}</div>
-                <div className="cl-muted cl-small">
-                  {[link.progress_pct !== null && link.progress_pct !== undefined ? `Progress ${link.progress_pct}%` : '', link.status ? label('goal_status', link.status) : '', link.intervention_ids?.length ? `${link.intervention_ids.length} intervention${link.intervention_ids.length === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ')}
-                </div>
-                {link.progress_note && <div className="cl-pre">{link.progress_note}</div>}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
-      {note.visit_id && (
-        <section>
-          <Typography.Title level={5} className="cln-doc-heading">Telehealth visit</Typography.Title>
-          <Facts
-            columns={4}
-            items={[
-              { label: 'Visit', value: <Link to={`/visits/${note.visit_id}`}>Open visit</Link> },
-              { label: 'Modality', value: note.visit_facts?.modality === 'audio_only' ? 'Audio only' : 'Video' },
-              { label: 'Attendees', value: (note.visit_facts?.attendees ?? []).map((a) => `${a.name} (${a.role})`).join(', ') },
-              { label: 'Member location', value: note.visit_facts?.checks?.location ? `${note.visit_facts.checks.location.description ?? ''}, ${note.visit_facts.checks.location.state ?? ''}${note.visit_facts.checks.location.at_home ? ' · At home' : ''}` : null },
-              { label: 'Identity verified', value: note.visit_facts?.checks?.identity ? note.visit_facts.checks.identity.join(', ') : null },
-              { label: 'Telehealth consent', value: note.visit_facts?.checks?.consent ?? null },
-            ]}
-          />
-        </section>
-      )}
-      {billing && hasBilling && (
-        <section>
-          <Typography.Title level={5} className="cln-doc-heading">Billing</Typography.Title>
-          <Facts
-            columns={4}
-            items={[
-              { label: 'Billable', value: note.billable ? 'Yes' : 'No' },
-              { label: 'Procedure code', value: [note.service_code, note.modifiers].filter(Boolean).join(' ') },
-              { label: 'Units', value: note.units },
-              { label: 'Diagnosis code', value: note.diagnosis_code },
-              note.authorization_id ? { label: 'Authorization', value: note._labels?.authorization_id } : null,
-            ]}
-          />
-        </section>
-      )}
-      {note.copied_fields?.from_number && <div className="cl-muted cl-small">Copied from note {note.copied_fields.from_number}{note.copied_fields.from_service_date ? ` (${formatDate(note.copied_fields.from_service_date)})` : ''}</div>}
-      {signatures && <SignatureBlock note={note} />}
-      {signatures && <AmendmentList amendments={note.amendments} />}
+    <div className="nt-read">
+      <Facts items={[
+        note.member_id && note._labels?.member_id ? ['Member', note._labels.member_id] : null, ['Date of service', formatDate(note.service_date)], ['Time', timeWords(note) || 'Not recorded'], ['Contact', label('outreach_method', note.contact_method) || 'Not recorded'], note.place_of_service ? ['Place of service', label('place_of_service', note.place_of_service)] : null, status !== 'completed' ? ['Outcome', label('encounter_status', status)] : null,
+        ['Participants', [note.member_present === false ? 'Without the member' : 'Member', note.participants].filter(Boolean).join(', ')], note._labels?.episode_id ? ['Case', note._labels.episode_id] : null, note.interventions?.length ? ['Interventions', note.interventions.map((v) => label('clinical_intervention', v)).join(', ')] : null, note.responses?.length ? ['Member’s response', note.responses.map((v) => label('member_response_type', v)).join(', ')] : null, (note.core_services ?? []).length ? ['ECM core services', (note.core_services ?? []).map((v) => label('ecm_core_service', v)).join(', ')] : null, ['Author', note._labels?.author_id ?? personName(note.author_id)],
+        note.late_entry ? ['Late entry', `Entered ${formatDateTime(note.entered_at)}${note.late_entry_reason ? `. ${note.late_entry_reason}` : ''}`] : null,
+      ]} />
+      {links.length > 0 && <section><h2>Care plan goals addressed</h2><ul className="nt-list">{links.map((l) => <li key={l.goal_id}><b>{goals?.find((g) => g.id === l.goal_id)?.goal ?? 'Care plan goal'}</b><span>{[l.progress_pct != null && `${l.progress_pct}%`, l.status && label('goal_status', l.status)].filter(Boolean).join(', ')}</span>{l.progress_note && <p className="cl-pre">{l.progress_note}</p>}</li>)}</ul></section>}
+      {note.shared_section && <section><h2>Shared group section</h2><p className="cl-pre">{note.shared_section}</p></section>}
+      {template ? <section><h2>{tr(template.title)}</h2><FormRenderer def={template} answers={note.content ?? {}} readOnly idPrefix={idPrefix} wordsOf={words && ((key) => { const w = words[`content.${key}`] ?? words[partKey(note.id, `content.${key}`)]; return w && <Words blocks={trimmed(w)} />; })} /></section> : note.narrative && <section><h2>Narrative</h2>{say('narrative', note.narrative)}</section>}
+      {!template && note.member_response && <section><h2>Member response</h2>{say('member_response', note.member_response)}</section>}
+      {note.plan && <section><h2>Plan</h2>{say('plan', note.plan)}</section>}
+      {steps.length > 0 && <section><h2>Next steps</h2><ul className="nt-list">{steps.map((s) => <li key={s.id}><b>{s.text}</b><span>{[s.kind === 'member' ? 'The member' : personName(s.assignee_id ?? note.author_id), s.due_date && formatDate(s.due_date)].filter(Boolean).join(', ')}</span></li>)}</ul></section>}
+      {files.length > 0 && <section><h2>Attached</h2><ul className="nt-list">{files.map((f) => <li key={f.id}>{f.label}</li>)}</ul></section>}
+      {note.visit_id && <section><h2>Telehealth visit</h2><Facts items={[['By', visit?.modality === 'audio_only' ? 'Audio only' : 'Video'], visit?.attendees?.length ? ['Attendees', visit.attendees.map((a) => `${a.name} (${a.role})`).join(', ')] : null, place ? ['Member location', `${[place.description, place.state].filter(Boolean).join(', ')}${place.at_home ? ', at home' : ''}`] : null, visit?.checks?.identity ? ['Identity checked by', visit.checks.identity.join(', ')] : null, visit?.checks?.consent ? ['Telehealth consent', visit.checks.consent] : null]} /></section>}
+      {billing && (note.billable !== null || note.service_code || note.diagnosis_code) && <section><h2>Billing</h2><p>{note.billable ? ['Billable', [note.service_code, note.modifiers].filter(Boolean).join(' '), note.units && `${note.units} ${note.units === 1 ? 'unit' : 'units'}`, note.diagnosis_code && `diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') : 'Not billable'}</p></section>}
+      {note.copied_fields?.from_number && <p className="nt-hint">Copied from note {note.copied_fields.from_number}{note.copied_fields.from_service_date ? `, ${formatDate(note.copied_fields.from_service_date)}` : ''}</p>}
+      {note.ai_origin && <p className="nt-hint">Drafted with AI{note.ai_origin.approved_by ? `, reviewed by ${note.ai_origin.approved_by}` : ''}</p>}
+      {signatures && note.signed_at && <NoteSignatures note={note} cosigner={null} />}{signatures && <NoteAmendments list={note.amendments} />}
     </div>
   );
 }

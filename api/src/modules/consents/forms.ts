@@ -128,13 +128,20 @@ export async function addStarterForms(ctx: Ctx): Promise<{ added: string[] }> {
   for (const s of STARTER_FORMS) {
     if (have.has(s.name)) continue;
     const saved = await createRecord(ctx, 'document_template', {
-      name: s.name, kind: 'signable', status: 'active', category: 'consent', language: 'English', font_size: 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means, check_question: s.check_question ?? null, check_options: s.check_options ?? null, check_answer: s.check_answer ?? null,
+      name: s.name, kind: 'signable', status: 'active', category: s.consent_type === 'release_of_information' ? 'release' : 'consent', language: 'English', font_size: s.consent_type === 'release_of_information' ? 14 : 12, body: s.body, summary: s.summary, what_it_means: s.what_it_means, check_question: s.check_question ?? null, check_options: s.check_options ?? null, check_answer: s.check_answer ?? null,
       verbal_allowed: Boolean(s.verbal_script), verbal_script: s.verbal_script ?? null, consent_type: s.consent_type, valid_months: s.valid_months ?? null, questions: s.questions ?? null, wording_source: s.source,
     }, { system: true });
     if (s.spanish) await writeText(ctx, saved.id, 'spanish', s.spanish, { source: 'starter', publication: OURS });
     added.push(s.name);
   }
   return { added };
+}
+
+/** An agency without a consent form of its own starts with the drafts, so that no request waits for a form nobody has. They go to real members only once approved. */
+export async function ensureStarterConsentForms(agencyId?: string): Promise<number> {
+  const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and not exists (select 1 from o_document_template t where t.agency_id = a.id and t.consent_type is not null)`, [agencyId ?? null]);
+  const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterForms(await systemCtx(a.id));
+  return agencies.length;
 }
 
 async function writeText(ctx: Ctx, key: string, language: FormLanguage, texts: Texts, facts: { source: string; translator_name?: string | null; translator_qualification?: string | null; publication?: string | null }) {

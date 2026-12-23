@@ -61,6 +61,8 @@ export interface Summary {
   entries: Entry[];
   /** What could not be read, in words for the person reviewing. */
   warnings: string[];
+  /** The notice that must go with these records (42 CFR 2.32), with the scope of the consent. */
+  notice?: string;
 }
 
 // ----- Small shared readers -----

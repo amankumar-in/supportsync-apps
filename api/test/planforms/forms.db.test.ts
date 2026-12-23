@@ -19,6 +19,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
   let forms: typeof import('../../src/modules/planforms/forms.js');
   let pdf: typeof import('../../src/modules/planforms/pdf.js');
   let maps: typeof import('../../src/modules/planforms/maps.js');
+  let facts: typeof import('../../src/modules/planforms/facts.js');
   let blankStore: typeof import('../../src/modules/planforms/blanks.js');
   let files: typeof import('../../src/modules/documents/files.js');
   let intake: Ctx; let outsider: Ctx; let readOnly: Ctx; let supervisor: Ctx; let people: (name: string, role: string) => Promise<Ctx>;
@@ -35,6 +36,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     forms = await import('../../src/modules/planforms/forms.js');
     pdf = await import('../../src/modules/planforms/pdf.js');
     maps = await import('../../src/modules/planforms/maps.js');
+    facts = await import('../../src/modules/planforms/facts.js');
     blankStore = await import('../../src/modules/planforms/blanks.js');
     files = await import('../../src/modules/documents/files.js');
     const { runMigrations } = await import('../../src/db/migrate.js');
@@ -193,6 +195,70 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect((await forms.finalize(intake, id, { statement: true })).status).toBe('finalized');
   });
 
+  describe('who a form names beside the member (MEMB-065)', () => {
+    const YOUTH = 'REF-CHILD'; const LEGAL = 'FORM-H-EN';
+    const box = (v: View, formId: string, source: string) => { const def = maps.formDef('cencal_ecm', formId)!.controls.find((x) => x.source === source)!; return v.controls.find((x) => x.name === def.name)!; };
+    const texts = (v: View, formId = YOUTH) => ['name', 'phone', 'email'].map((k) => box(v, formId, `representative.${k}`).text ?? '');
+    const child = async () => { const c = await adultCase({ member: { date_of_birth: '2016-05-05' }, referral: { person_dob: '2016-05-05' } }); return { ...c, member: String(c.member.id) }; };
+    const kin = (member: string, more: Record<string, unknown> = {}) => engine.createRecord(intake, 'member_contact', { member_id: member, first_name: 'Zzpat', last_name: 'Parent', relationship: 'parent', is_guardian: true, may_sign: true, phone: '8055550177', email: 'zzpat@example.test', authority_verified_on: '2026-01-02', ...more }, { system: true });
+    const tasks = (member: string) => db.query<{ subject: string; status: string }>(`select subject, status from o_task where member_id = $1 and source_key = $2 order by created_at`, [member, `plan_form_helper:${member}`]);
+    const start = async (c: { referral: any }) => (await forms.start(intake, { formId: YOUTH, referralId: String(c.referral.id) })).id;
+
+    it('names a parent with checked authority who has no website access, and says so before the form goes out', async () => {
+      const c = await child(); await kin(c.member); expect(await db.query(`select 1 from portal_grant where member_id = $1`, [c.member])).toHaveLength(0);
+      const v = await forms.view(intake, await start(c)); const [name, phone, email] = texts(v);
+      expect(name).toBe('Zzpat Parent'); expect(phone!.replace(/\D/g, '')).toBe('8055550177'); expect(email).toBe('zzpat@example.test');
+      expect(v.named).toMatchObject({ name: expect.stringContaining('Zzpat Parent'), why: null }); expect(await tasks(c.member)).toHaveLength(0);
+    });
+    it('leaves the boxes blank while the authority is unchecked, and the one task closes once it is checked', async () => {
+      const c = await child(); const parent = await kin(c.member, { authority_verified_on: null }); const id = await start(c);
+      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has not been checked/) });
+      expect(await tasks(c.member)).toMatchObject([{ subject: 'Check the authority of Zzpat Parent to act for the member' }]);
+      await db.query(`update o_member_contact set authority_verified_on = '2026-01-02' where id = $1`, [parent.id]); await forms.save(intake, id, { text: {} });
+      expect(texts(await forms.view(intake, id))[0]).toBe('Zzpat Parent'); expect((await tasks(c.member)).every((t) => ['done', 'completed', 'cancelled'].includes(t.status))).toBe(true);
+    });
+    it('never names a parent for care a minor agreed to alone, on any form that has such a box', async () => {
+      const c = await child(); await kin(c.member); await kin(c.member, { first_name: 'Zzcara', is_guardian: false, may_sign: false, is_primary_contact: true, may_discuss: true }); const id = await start(c);
+      await db.query(`update o_member set is_minor_consent = true where id = $1`, [c.member]);
+      const v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/agreed to this care alone/) });
+      const subject = await facts.loadSubject(intake, { referralId: String(c.referral.id) });
+      for (const [path, fact] of Object.entries(subject.facts)) if (/^(representative|caregiver)\./.test(path)) expect(fact.ok, path).toBe(false);
+      const asks = maps.formSet('cencal_ecm')!.forms.filter((f) => f.controls.some((x) => x.source?.startsWith('representative.'))); expect(asks.length).toBeGreaterThan(3);
+      for (const f of asks) expect(forms.compute(f, subject, { text: {}, checks: {}, attested: {} } as never).controls.filter((x) => /Zzpat|Zzcara/.test(x.text ?? '')), f.id).toEqual([]);
+    });
+    it('names nobody under a safety hold or once the authority ended, and says why', async () => {
+      const c = await child(); const parent = await kin(c.member); const id = await start(c);
+      await db.query(`update o_member set safety_hold = true where id = $1`, [c.member]);
+      let v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/safety hold/i) });
+      await db.query(`update o_member set safety_hold = false where id = $1`, [c.member]);
+      for (const ended of [`valid_until = '2026-02-01'`, `valid_until = null, revoked_on = '2026-02-01'`]) {
+        await db.query(`update o_member_contact set ${ended} where id = $1`, [parent.id]);
+        v = await forms.view(intake, id); expect(texts(v)).toEqual(['', '', '']); expect(v.named).toEqual({ name: null, why: expect.stringMatching(/has ended/) });
+      }
+    });
+    it('stops a finalized form that names someone who may not be named any more', async () => {
+      const c = await child(); const parent = await kin(c.member); const id = await start(c);
+      await db.query(`update o_plan_form set status = 'finalized', finalized_at = now(), record_values = $2 where id = $1`, [id, JSON.stringify({ values: { text: {}, checks: {} }, controls: (await forms.view(intake, id)).controls })]);
+      await db.query(`update o_member set safety_hold = true where id = $1`, [c.member]);
+      await expect(forms.send(intake, id, { via: 'portal', reference: 'Upload 1' })).rejects.toThrow(/names Zzpat Parent.*safety hold.*Make a correction/i);
+      await db.query(`update o_member set safety_hold = false where id = $1`, [c.member]); await db.query(`update o_member_contact set revoked_on = '2026-02-01' where id = $1`, [parent.id]);
+      await expect(forms.send(intake, id, { via: 'portal', reference: 'Upload 1' })).rejects.toThrow(/authority has ended/);
+      await db.query(`update o_member_contact set revoked_on = null where id = $1`, [parent.id]);
+      await expect(forms.send(intake, id, { via: 'portal', reference: 'Upload 1' }).catch((e: Error) => { throw new Error(`other: ${e.message}`); }).then(() => 'sent', (e: Error) => e.message)).resolves.not.toMatch(/may not be named|has ended|safety hold/);
+    });
+    it('names a caregiver without legal authority only where the form asks for a caregiver', async () => {
+      const c = await child(); await kin(c.member, { first_name: 'Zzcara', relationship: 'other_relative', is_guardian: false, may_sign: false, authority_verified_on: null, is_primary_contact: true, may_discuss: true });
+      expect(texts(await forms.view(intake, await start(c)))[0]).toBe('Zzcara Parent');
+      const subject = await facts.loadSubject(intake, { referralId: String(c.referral.id) }); const legal = forms.compute(maps.formDef('cencal_ecm', LEGAL)!, subject, { text: {}, checks: {}, attested: {} } as never);
+      expect(legal.controls.filter((x) => /Zzcara/.test(x.text ?? ''))).toEqual([]);
+      await db.query(`update o_member_contact set may_discuss = false where member_id = $1`, [c.member]); expect(texts(await forms.view(intake, await start(c)))[0]).toBe('');
+    });
+    it('keeps a confidential phone off the form, whoever’s record it stands on', async () => {
+      const c = await child(); await kin(c.member); const id = await start(c);
+      await db.query(`update o_member set phone = '8055550177', confidential_phone = true where id = $1`, [c.member]);
+      const v = await forms.view(intake, id); expect(texts(v)[0]).toBe('Zzpat Parent'); expect(texts(v)[1]).toBe(''); expect(box(v, YOUTH, 'representative.phone').why).toMatch(/confidential/i);
+    });
+  });
   it('takes from the screen only what a person may enter, and credits each attested tick to its person', async () => {
     const { referral } = await adultCase();
     const id = (await forms.start(intake, { formId: 'REF-ADULT', referralId: referral.id })).id;
@@ -322,6 +388,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(new RegExp(`${asked - 10} questions are unanswered`));
     await expect(forms.requestReview(intake, id, intake.user.id, 'The member asked to stop')).rejects.toThrow(/cannot review your own work/);
     expect((await forms.requestReview(intake, id, supervisor.user.id, 'The member asked to stop')).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: 'The member asked to stop' });
+    // Blank required answers are the author's tasks, one for each page that has them.
+    const blanks = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and source_key like $2 and status not in ('done', 'cancelled')`, [intake.agency.id, `plan_form:${id}:blank:%`]);
+    const missing = (await forms.view(intake, id)).controls.filter((c) => c.required && c.mode !== 'never' && c.type === 'text' && !c.text);
+    expect(blanks.length > 0).toBe(missing.length > 0);
+    for (const task of blanks) expect(task.assignee_id).toBe(intake.user.id);
     // Only the person who sent it can take it back.
     await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
     expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });
