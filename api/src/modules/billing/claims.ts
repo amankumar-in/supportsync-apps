@@ -1,5 +1,6 @@
 // Claims: built from ready charges, checked, approved by a person, batched into a file and sent.
 // What was approved is frozen; a correction is always a new linked claim, never an edit of a sent one.
+import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
@@ -308,6 +309,7 @@ export async function buildClaims(ctx: Ctx, options: BuildOptions = {}): Promise
   const groups = new Map<string, { lines: Row[]; contract: Row | null; providerId: string | null; period: string }>();
   for (const line of lines) {
     if (!line.payer_id) { skipped.push({ line: line.number, reason: 'The charge has no payer.' }); continue; }
+    const prior = await billedInPriorSystem(ctx.agency.id, line.payer_id, String(isoDate(line.service_date))); if (prior) { skipped.push({ line: line.number, reason: prior }); continue; }
     if (!contracts.has(line.contract_id ?? '')) contracts.set(line.contract_id ?? '', await raw(ctx, 'payer_contract', line.contract_id));
     const contract = contracts.get(line.contract_id ?? '') ?? null;
     const grouping = contract?.claim_grouping ?? 'member_month';
