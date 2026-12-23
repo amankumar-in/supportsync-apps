@@ -490,10 +490,11 @@ export function slaState(input: { waitingSince: Date | null; dueAt: Date | null;
 
 export interface AssignRule {
   id: string; name: string; active: boolean; position: number;
-  when: { /** 'new' (a new conversation, the default), 'every' (each message that arrives) or 'unanswered' (no reply for `minutes`). */ trigger?: 'new' | 'every' | 'unanswered'; minutes?: number | null; fromContains?: string[]; subjectContains?: string[]; office?: 'open' | 'closed' | null; channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
-  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[]; /** An approved template sent back to the person, under every sending rule. */ replyTemplateId?: string | null };
+  when: { /** 'new' (a new conversation, the default), 'every' (each message that arrives), 'unanswered' (no reply for `minutes`), 'sent' (staff send one), 'assigned' or 'tagged' (staff do that). */ trigger?: RuleTrigger; minutes?: number | null; /** One of the labels just added. */ tags?: string[]; kinds?: string[]; /** Time of day in the agency's time, "HH:MM". */ fromTime?: string | null; toTime?: string | null; fromContains?: string[]; subjectContains?: string[]; office?: 'open' | 'closed' | null; channels?: string[]; categories?: string[]; languages?: string[]; keywords?: string[]; hasMember?: boolean | null; unmatched?: boolean | null };
+  then: { assign?: 'care_manager' | 'user' | 'queue' | null; userId?: string | null; queueId?: string | null; priority?: string | null; tags?: string[]; /** An approved template sent back to the person, under every sending rule. */ replyTemplateId?: string | null; /** Reply target for this conversation, in minutes the office is open. */ replyMinutes?: number | null };
 }
-export interface AssignFacts { trigger?: 'new' | 'every' | 'unanswered'; from?: string | null; subject?: string | null; officeOpen?: boolean; /** Minutes the person has waited. */ waited?: number; channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
+export type RuleTrigger = 'new' | 'every' | 'unanswered' | 'sent' | 'assigned' | 'tagged';
+export interface AssignFacts { trigger?: RuleTrigger; tags?: string[]; kind?: string | null; /** "HH:MM" now, in the agency's time. */ time?: string; from?: string | null; subject?: string | null; officeOpen?: boolean; /** Minutes the person has waited. */ waited?: number; channel: string; category?: string | null; language?: string | null; body: string; hasMember: boolean; careManagerId?: string | null }
 
 /** The first active rule, in order, whose every condition matches. */
 export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): AssignRule | null {
@@ -505,6 +506,10 @@ export function matchAssignRule(rules: AssignRule[], facts: AssignFacts): Assign
     if ((w.trigger ?? 'new') !== (facts.trigger ?? 'new')) continue;
     if (w.trigger === 'unanswered' && (facts.waited ?? 0) < (w.minutes ?? 60)) continue;
     if (!has(w.fromContains, facts.from) || !has(w.subjectContains, facts.subject)) continue;
+    if (w.tags?.length && !w.tags.some((x) => (facts.tags ?? []).some((y) => y.toLowerCase() === x.trim().toLowerCase()))) continue;
+    if (w.kinds?.length && !(facts.kind && w.kinds.includes(facts.kind))) continue;
+    // A window that ends before it starts runs over midnight.
+    if (w.fromTime && w.toTime && facts.time && !(w.fromTime <= w.toTime ? facts.time >= w.fromTime && facts.time < w.toTime : facts.time >= w.fromTime || facts.time < w.toTime)) continue;
     if (w.office && (w.office === 'open') !== (facts.officeOpen ?? true)) continue;
     if (w.channels?.length && !w.channels.includes(facts.channel)) continue;
     if (w.categories?.length && !(facts.category && w.categories.includes(facts.category))) continue;

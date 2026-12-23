@@ -260,4 +260,29 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const r of rows) expect({ body: r.body.includes('/secure/'), outside: (r.outside_body ?? '').includes('/secure/'), staff: (r.staff ?? '').includes('/secure/') }).toEqual({ body: false, outside: false, staff: false });
   });
+
+  it('runs a rule when staff add a label, and sets the reply target it names', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const admin = await ctxOf('agency_admin');
+    await db.query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_at) values ($1,'ZZTEST tagged',1,true,'{"trigger":"tagged","tags":["ride"]}','{"tags":["seen by rule"],"replyMinutes":30}', now())`, [agencyId]);
+    await svc.updateThread(admin, threadId, { addTags: ['ride'] });
+    const [t] = await db.query<{ tags: string[]; target: string }>(`select tags, custom->>'target_minutes' as target from o_conversation where id = $1`, [threadId]);
+    expect(t!.tags).toContain('seen by rule'); expect(t!.target).toBe('30');
+  });
+
+  it('matches a time of day that runs over midnight, and the kind of contact', async () => {
+    const { matchAssignRule } = await import('../../src/modules/messaging/rules.js');
+    const rule = { id: 'r', name: 'n', active: true, position: 1, when: { fromTime: '17:00', toTime: '08:00', kinds: ['member'] }, then: {} };
+    const facts = { channel: 'sms', body: '', hasMember: true, kind: 'member' };
+    expect(matchAssignRule([rule], { ...facts, time: '23:30' })).toBeTruthy();
+    expect(matchAssignRule([rule], { ...facts, time: '12:00' })).toBeNull();
+    expect(matchAssignRule([rule], { ...facts, time: '23:30', kind: 'lead' })).toBeNull();
+  });
+
+  it('puts several people in the To line and an organization on the email', async () => {
+    const engine = await import('../../src/platform/engine.js'); const admin = await ctxOf('agency_admin');
+    const org = await engine.createRecord(admin, 'organization', { name: 'ZZTEST Clinic', email: 'front@zztest-clinic.example.test' }, {});
+    const { findCopies } = await import('../../src/modules/messaging/email.js');
+    const r = await findCopies(admin, [{ object: 'organization', id: org.id, to: true }, { userId: people.intake_coordinator! }]);
+    expect(r.problems).toEqual([]); expect(r.copies.map((c) => Boolean(c.to))).toEqual([true, false]);
+  });
 });

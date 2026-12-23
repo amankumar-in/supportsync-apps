@@ -445,7 +445,9 @@ export async function assignRules(agencyId: string): Promise<AssignRule[]> {
 
 /** Runs the agency's rules on a conversation that has no owner yet. */
 export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { channel: string; body: string; language?: string | null; careManagerId?: string | null; from?: string | null; person?: Person | null }): Promise<void> {
-  const rule = matchAssignRule(await assignRules(agencyId), { channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, from: facts.from, subject: thread.subject, officeOpen: await (await import('./rules-run.js')).officeOpenAt(agencyId, thread.queue_id), hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
+  const run = await import('./rules-run.js');
+  const zone = (await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]))[0]!.timezone;
+  const rule = matchAssignRule(await assignRules(agencyId), { tags: thread.tags ?? [], kind: facts.person?.kind, time: run.timeAt(zone), channel: facts.channel, category: thread.category, language: facts.language, body: facts.body, from: facts.from, subject: thread.subject, officeOpen: await (await import('./rules-run.js')).officeOpenAt(agencyId, thread.queue_id), hasMember: Boolean(thread.member_id), careManagerId: facts.careManagerId });
   let assigneeId: string | null = null; let queueId: string | null = thread.queue_id;
   if (rule) {
     const then = rule.then;
@@ -463,12 +465,13 @@ export async function autoAssign(agencyId: string, thread: ThreadRow, facts: { c
   }
   await assignThread(agencyId, thread, { ...(assigneeId ? { assigneeId } : {}), queueId }, null, rule ? `rule: ${rule.name}` : undefined);
   await refreshDue(agencyId, thread.id);
+  if (rule?.then.replyMinutes) await run.setReplyTarget(agencyId, thread.id, rule.then.replyMinutes);
 }
 
 /** Sets when the reply is due from the team inbox's target (or the agency's default target). */
 export async function refreshDue(agencyId: string, threadId: string): Promise<void> {
   const [row] = await query<{ waiting_since: Date | null; target: number | null; hours: unknown; id: string; timezone: string; settings: Record<string, unknown>; name: string; phone: string | null }>(
-    `select t.waiting_since, case when t.first_responded_at is null then q.first_response_minutes else coalesce(q.next_response_minutes, q.first_response_minutes) end as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
+    `select t.waiting_since, coalesce((t.custom->>'target_minutes')::int, case when t.first_responded_at is null then q.first_response_minutes else coalesce(q.next_response_minutes, q.first_response_minutes) end) as target, q.office_hours as hours, a.id, a.timezone, a.settings, a.name, a.phone from ${T} t join agency a on a.id = t.agency_id left join o_message_queue q on q.id = t.queue_id where t.id = $1 and t.agency_id = $2`, [threadId, agencyId]);
   if (!row) return;
   const target = row.target ? Number(row.target) : messagingSettings(row).responseTargetMinutes;
   // The target counts only while the office is open. Somebody who no longer waits is no longer escalated.
@@ -883,6 +886,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   }
   const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', to leave later' : ''}` });
+  if (!blocked) await eventRulesOf(ctx.agency.id, threadId, 'sent').catch(logFailure('A rule after sending'));
   return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, undoUntil, simulated, missing, usedFallbackLanguage, prompt, noNotice };
 }
 
@@ -952,6 +956,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.assigneeId !== undefined && patch.assigneeId !== thread.assignee_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'conversation', recordId: id, summary: patch.assigneeId ? 'Changed who the conversation is assigned to' : 'Unassigned the conversation' });
   if (patch.spam !== undefined || patch.trash !== undefined || patch.blockSender) await moveFolder(ctx, thread, patch);
   const sets: string[] = []; const params: unknown[] = [id];
+  let addedTags: string[] = []; const after: Array<() => Promise<void>> = [];
   const set = (column: string, value: unknown) => { params.push(value); sets.push(`${column} = $${params.length}`); };
   if (patch.status && patch.status !== thread.status) {
     set('status', patch.status); set('closed_at', patch.status === 'closed' ? at : null);
@@ -968,7 +973,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     const clean = (list: string[] | undefined) => (list ?? []).map((t) => t.trim()).filter(Boolean).map((t) => t.slice(0, 40));
     let tags = patch.tags ? clean(patch.tags) : [...(thread.tags ?? [])];
     tags = [...new Set([...tags, ...clean(patch.addTags)])].filter((t) => !clean(patch.removeTags).includes(t));
-    set('tags', tags);
+    set('tags', tags); addedTags = tags.filter((x) => !(thread.tags ?? []).includes(x));
   }
   if (patch.snoozedUntil !== undefined) {
     const until = patch.snoozedUntil ? new Date(patch.snoozedUntil) : null;
@@ -976,6 +981,8 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     set('snoozed_until', until);
     await addEvent(ctx.agency.id, id, until ? `${ctx.user.name} snoozed this until ${new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' }).format(until)}.` : `${ctx.user.name} ended the snooze.`, actor);
   }
+  if (addedTags.length) after.push(() => eventRulesOf(ctx.agency.id, id, 'tagged', addedTags));
+  if (patch.assigneeId || patch.queueId) after.push(() => eventRulesOf(ctx.agency.id, id, 'assigned'));
   if (patch.custom) { params.push(JSON.stringify(patch.custom)); sets.push(`custom = coalesce(custom, '{}'::jsonb) || $${params.length}::jsonb`); }
   if (sets.length) { set('updated_at', at); set('updated_by', ctx.user.id); await query(`update ${T} set ${sets.join(', ')} where id = $1`, params); }
   if (patch.assigneeId !== undefined || patch.queueId !== undefined) {
@@ -985,7 +992,10 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     await assignThread(ctx.agency.id, thread, { ...(patch.assigneeId !== undefined ? { assigneeId: patch.assigneeId } : {}), ...(patch.queueId !== undefined ? { queueId: patch.queueId } : {}) }, actor);
     await refreshDue(ctx.agency.id, id);
   }
+  for (const run of after) await run().catch(logFailure('A rule after a change'));
 }
+
+const eventRulesOf = async (agencyId: string, id: string, trigger: 'sent' | 'assigned' | 'tagged', added: string[] = []) => (await import('./rules-run.js')).eventRules(agencyId, id, trigger, added);
 
 export async function bulkUpdate(ctx: Ctx, ids: string[], patch: ThreadPatch & { read?: boolean }): Promise<{ changed: number; failed: Array<{ id: string; message: string }> }> {
   let changed = 0; const failed: Array<{ id: string; message: string }> = [];
