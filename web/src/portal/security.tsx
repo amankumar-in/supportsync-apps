@@ -24,6 +24,7 @@ export function SecurityCard() {
         {q.data.sessions.map((s, i) => <li key={i}><span className="pt-list-main"><strong>{s.device}</strong><span className="pt-meta">{s.current ? t.thisDevice : `${longDate(s.last_active, lang)}, ${clockTime(s.last_active, lang)}`}</span></span></li>)}
       </ul>
       <Button size="large" onClick={out}>{t.signOutAll}</Button>
+      <p className="pt-quiet">{t.quickExitNote}</p>
     </Card>
   );
 }
