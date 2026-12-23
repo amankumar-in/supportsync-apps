@@ -207,18 +207,18 @@ defineObject({
     text('name', 'Campaign name', { required: true, searchable: true }),
     pick('type', 'Type', 'campaign_type'), pick('status', 'Status', 'campaign_status', { default: 'planned', required: true }),
     date('start_date', 'Start date'), date('end_date', 'End date'),
-    text('location', 'Location'), text('audience', 'Audience'),
-    money('budget', 'Budget'), money('actual_cost', 'Actual cost'),
-    num('expected_responses', 'Expected responses'),
+    text('location', 'Location'),
+    // Nothing works with these: the campaign's people say who it is for and how they responded. Kept for what was entered.
+    text('audience', 'Audience', { offByDefault: true }), money('budget', 'Budget', { offByDefault: true }), money('actual_cost', 'Actual cost', { offByDefault: true }), num('expected_responses', 'Expected responses', { offByDefault: true }),
     ref('program_id', 'Program', 'program'), ref('partner_org_id', 'Partner organization', 'organization'),
     area('description', 'Description'), area('outcome', 'Outcome'),
   ],
   sections: [
     { key: 'main', label: 'Campaign', columns: 2, fields: ['name', 'type', 'status', 'start_date', 'end_date', 'location', 'audience', 'owner_id'] },
-    { key: 'plan', label: 'Plan and results', columns: 2, fields: ['budget', 'actual_cost', 'expected_responses', 'program_id', 'partner_org_id'] },
+    { key: 'plan', label: 'Partnership', columns: 2, fields: ['budget', 'actual_cost', 'expected_responses', 'program_id', 'partner_org_id'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'outcome'] },
   ],
-  listColumns: ['name', 'type', 'status', 'start_date', 'end_date', 'budget', 'owner_id'],
+  listColumns: ['name', 'type', 'status', 'start_date', 'end_date', 'owner_id'],
   related: [{ object: 'lead', field: 'campaign_id' }, { object: 'opportunity', field: 'campaign_id' }],
 });
 void user;
