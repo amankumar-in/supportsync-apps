@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { PicklistInput, UserInput } from '../../platform/FieldInput';
 import { recordPath } from '../../platform/FieldValue';
@@ -29,7 +29,7 @@ function AboutMember({ memberId, threadId }: { memberId: string; threadId: strin
   return (
     <>
       {rules && <Section title="Reaching the member"><Facts items={[
-        ['Safe phone', rules.safe_phone ?? 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave one'],
+        ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave one'],
         ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
       ]} /></Section>}
       <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{open.length === 0 && <li className="msg-quiet">No open tasks</li>}</ul></Section>
