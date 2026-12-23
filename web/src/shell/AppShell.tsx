@@ -122,6 +122,13 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const place = where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? (location.pathname === '/admin' ? 'Admin' : 'Home');
   useLayoutEffect(() => { setPageTitle(place); }, [place, location.pathname]);
+  // A link to one part of a page (…#authorization) brings that part into view, also when it is drawn after its data arrives.
+  useEffect(() => {
+    const id = decodeURIComponent(location.hash.slice(1)); if (!id) return undefined; let last = -1; let still = 0; const until = Date.now() + 5000; const stop = () => { window.clearInterval(timer); };
+    const timer = window.setInterval(() => { const el = document.getElementById(id); if (Date.now() > until) { stop(); return; } if (!el) return; el.scrollIntoView({ block: 'start' }); const top = Math.round(el.getBoundingClientRect().top + window.scrollY); still = top === last ? still + 1 : 0; last = top; if (still > 4) stop(); }, 150);
+    window.addEventListener('wheel', stop, { once: true, passive: true }); window.addEventListener('pointerdown', stop, { once: true }); window.addEventListener('keydown', stop, { once: true });
+    return () => { stop(); window.removeEventListener('wheel', stop); window.removeEventListener('pointerdown', stop); window.removeEventListener('keydown', stop); };
+  }, [location.pathname, location.hash, location.key]);
   const [quickFind, setQuickFind] = useState('');
 
   // The menu shows the daily areas, or Admin's own menu, or the personal Settings sections, depending on where the person is.

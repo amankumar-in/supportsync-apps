@@ -4,7 +4,7 @@ import { lazy } from 'react';
 import { registerModule, registerRecordExtras } from '../registry';
 import { PayerMethodsTab } from './PayerMethodsTab';
 
-registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'methods', label: 'Methods and forms', children: <PayerMethodsTab payer={record} /> }] }));
+registerRecordExtras('payer', (record) => ({ tabs: [{ key: 'methods', label: 'Methods and forms', ownWork: true, children: <PayerMethodsTab payer={record} /> }] }));
 
 registerModule({
   routes: [

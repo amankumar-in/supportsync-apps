@@ -208,6 +208,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
+- **Work by hand with a plan** (`modules/planforms/hand.ts`, `methods.ts`): a plan's own blank is a row in `plan_form_blank` with its edition; a new edition is a new row and a form keeps the one it was made on. Staff send
+  it themselves: the screen never says that SupportSync sent it, and whatever staff send (form, claim, authorization request, referral status) needs proof, asked for with `ProofFields`. Each kind of work goes its own way,
+  set on the payer. An entry goes to the plan once, by hand or in a file, and changing the way is for the next ones: what is open finishes the way it went.
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).

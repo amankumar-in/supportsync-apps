@@ -7,7 +7,7 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
@@ -21,17 +21,20 @@ registerDdl(
      status text not null, on_date date not null, closure_reason text, note text, source text not null default 'agency', denial_code text, authorization_id uuid,
      by_id text, by_name text not null, recorded_at timestamptz not null, corrects_id uuid references referral_status_entry(id), correction_reason text,
      reported_file_id uuid, reported_at timestamptz)`,
+  // A plan that takes no return file is told by staff: how, when, by whom, and the proof.
+  `alter table referral_status_entry add column if not exists reported_via text, add column if not exists reported_ref text, add column if not exists reported_doc uuid, add column if not exists reported_by text`,
   `create index if not exists referral_status_entry_idx on referral_status_entry (agency_id, referral_id, on_date)`,
   `create unique index if not exists referral_status_entry_corrects on referral_status_entry (corrects_id) where corrects_id is not null`,
 );
 
 export interface StatusEntry {
   id: string; referral_id: string; status: LoopStatus; on_date: string; closure_reason: string | null; note: string | null; source: 'agency' | 'plan'; denial_code: string | null;
-  by_name: string; recorded_at: string; corrects_id: string | null; correction_reason: string | null; reported_file_id: string | null; reported_on: string | null; reported_file: string | null; replaced: boolean;
+  by_name: string; recorded_at: string; corrects_id: string | null; correction_reason: string | null; reported_file_id: string | null; reported_on: string | null; reported_file: string | null; reported_via: string | null; reported_ref: string | null; reported_doc: string | null; reported_by: string | null; replaced: boolean;
 }
 const ENTRY = `select e.id, e.referral_id, e.status, e.on_date::text, e.closure_reason, e.note, e.source, e.denial_code, e.by_name, e.recorded_at, e.corrects_id, e.correction_reason, e.reported_file_id,
-    e.reported_at::text as reported_on, f.number as reported_file, exists (select 1 from referral_status_entry x where x.corrects_id = e.id) as replaced
+    e.reported_via, e.reported_ref, e.reported_doc, e.reported_by, e.reported_at::text as reported_on, f.number as reported_file, exists (select 1 from referral_status_entry x where x.corrects_id = e.id) as replaced
   from referral_status_entry e left join o_exchange_file f on f.id = e.reported_file_id`;
+const UNTOLD = `e.source = 'agency' and e.reported_file_id is null and e.reported_via is null and not exists (select 1 from referral_status_entry x where x.corrects_id = e.id)`;
 const ORDER = `order by e.on_date, e.recorded_at, e.id`;
 const live = (l: StatusEntry[]) => l.filter((e) => !e.replaced);
 const day = (v: unknown): string | null => (v instanceof Date ? v.toISOString().slice(0, 10) : typeof v === 'string' && v ? v.slice(0, 10) : null);
@@ -141,16 +144,34 @@ export async function firstService(agencyId: string, episodeIds: string[]): Prom
   return new Map(rows.map((x) => [x.episode_id, x.on]));
 }
 
+const byHand = (route: string | null | undefined): boolean => Boolean(route) && route !== 'return_file';
+/** Staff told the plan themselves. An entry goes to the plan once: told by hand it stays out of the return file, and one in a file is not told again. */
+export async function recordTold(ctx: Ctx, i: { entry_ids: string[]; via: string; on?: string | null; reference?: string | null; document_id?: string | null }): Promise<{ recorded: number }> {
+  if (!i.reference?.trim() && !i.document_id) throw fieldError('reference', 'Proof is required: a confirmation number, or a file such as the fax report.'); const on = i.on ?? todayOf(ctx); if (on > todayOf(ctx)) throw fieldError('on', 'The date cannot be in the future.');
+  const ids = [...new Set(i.entry_ids)]; const found = await query<{ id: string; referral_id: string; source: string; on_date: string; told: boolean; replaced: boolean; route: string | null }>(`select e.id, e.referral_id, e.source, e.on_date::text, (e.reported_file_id is not null or e.reported_via is not null) as told, exists (select 1 from referral_status_entry x where x.corrects_id = e.id) as replaced, p.status_route as route from referral_status_entry e join o_referral r on r.id = e.referral_id and r.deleted_at is null left join o_payer p on p.id = r.payer_id where e.agency_id = $1 and e.id = any($2::uuid[])`, [ctx.agency.id, ids]);
+  if (found.length !== ids.length) throw notFound('Status entry');
+  for (const e of found) {
+    await load(ctx, e.referral_id); if (e.source === 'plan') throw conflict('The plan set this status itself.'); if (e.replaced) throw conflict('This entry was corrected. Tell the plan the corrected status.'); if (e.told) throw conflict('The plan was already told this status.');
+    if (e.route === 'return_file') throw conflict('This plan is told in the monthly return file.'); if (on < e.on_date) throw fieldError('on', 'The plan cannot be told before the date of the status.');
+  }
+  if (i.document_id) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, i.document_id, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'referral' and record_id = any($2::uuid[])`, [i.document_id, found.map((e) => e.referral_id)]); if (!linked) throw badRequest('Upload the file on this referral.'); }
+  const done = await query<{ id: string }>(`update referral_status_entry set reported_via = $3, reported_ref = $4, reported_doc = $5, reported_by = $6, reported_at = $7 where agency_id = $1 and id = any($2::uuid[]) and reported_via is null and reported_file_id is null returning id`, [ctx.agency.id, ids, i.via, i.reference?.trim() || null, i.document_id ?? null, ctx.user.name, on === todayOf(ctx) ? now() : `${on}T20:00:00Z`]);
+  if (done.length !== ids.length) throw conflict('The plan was already told this status.');
+  for (const e of found) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'referral_status_told', object: 'referral', recordId: e.referral_id, summary: `Recorded that the plan was told a referral status by ${i.via} on ${on}`, ip: ctx.ip, userAgent: ctx.userAgent });
+  return { recorded: done.length };
+}
+
 export async function loopView(ctx: Ctx, id: string) {
   const r = await getRecord(ctx, 'referral', id); if (!(await tracked(ctx, r))) return { tracked: false as const };
   const entries = await entriesOf(ctx.agency.id, id); const before = live(entries); const decision = await decisionOn(ctx, r);
-  return { tracked: true as const, entries, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
+  const [payer] = await query<{ status_route: string | null }>(`select status_route from o_payer where id = $1 and agency_id = $2`, [r.payer_id, ctx.agency.id]);
+  return { tracked: true as const, entries, tell: { by_hand: byHand(payer?.status_route), route: payer?.status_route ?? null }, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
 }
 
 /** Entries the plan has not been told of yet, up to the end of a period, for the return file (guidance p. 32, Table 13). */
 export async function entriesToReport(agencyId: string, referralIds: string[], periodEnd: string, file: { kind: string; payerId: string; periodStart: string }): Promise<Map<string, StatusEntry[]>> {
   const rows = referralIds.length ? await query<StatusEntry>(
-    `${ENTRY} where e.agency_id = $1 and e.referral_id = any($2::uuid[]) and e.on_date <= $3::date and e.source = 'agency' and coalesce(e.closure_reason, '') <> '7' and not exists (select 1 from referral_status_entry x where x.corrects_id = e.id)
+    `${ENTRY} where e.agency_id = $1 and e.referral_id = any($2::uuid[]) and e.on_date <= $3::date and e.source = 'agency' and e.reported_via is null and coalesce(e.closure_reason, '') <> '7' and not exists (select 1 from referral_status_entry x where x.corrects_id = e.id)
        and (e.reported_file_id is null or (f.kind = $4 and f.payer_id = $5 and f.period_start = $6::date and f.period_end = $3::date)) ${ORDER}`, [agencyId, referralIds, periodEnd, file.kind, file.payerId, file.periodStart]) : [];
   const out = new Map<string, StatusEntry[]>(); for (const e of rows) out.set(e.referral_id, [...(out.get(e.referral_id) ?? []), e]); return out;
 }
@@ -160,12 +181,12 @@ export const markReported = (agencyId: string, entryIds: string[], fileId: strin
 export async function loopWork(ctx: Ctx) {
   const month = `${todayOf(ctx).slice(0, 7)}-01`;
   const rows = await query<{ id: string }>(
-    `select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and p.type in ('ecm','cs') and coalesce(r.status, '') <> 'duplicate' and coalesce(r.loop_status, '') <> 'loop_closed' order by r.received_at limit 1000`, [ctx.agency.id]);
-  const seen = await visibleIds(ctx, 'referral', rows.map((x) => x.id)); const out = [];
+    `select r.id from o_referral r join o_program p on p.id = r.program_id where r.agency_id = $1 and r.deleted_at is null and coalesce(r.direction, 'in') = 'in' and r.payer_id is not null and p.type in ('ecm','cs') and coalesce(r.status, '') <> 'duplicate' and (coalesce(r.loop_status, '') <> 'loop_closed' or exists (select 1 from referral_status_entry e join o_payer y on y.id = r.payer_id where e.referral_id = r.id and y.status_route <> 'return_file' and ${UNTOLD})) order by r.received_at limit 1000`, [ctx.agency.id]);
+  const seen = await visibleIds(ctx, 'referral', rows.map((x) => x.id)); const out = []; const routes = new Map((await query<{ id: string; status_route: string | null }>(`select id, status_route from o_payer where agency_id = $1`, [ctx.agency.id])).map((p) => [p.id, p.status_route]));
   for (const { id } of rows) {
     if (!seen.has(id)) continue; const r = await getRecord(ctx, 'referral', id); const before = live(await entriesOf(ctx.agency.id, id)); const decision = await decisionOn(ctx, r); const last = before.at(-1);
-    const s = await suggestion(ctx, r, before, decision); const waiting = decision.needed && !decision.on;
-    out.push({ id, number: String(r.number), person: [r.person_last_name, r.person_first_name].filter(Boolean).join(', '), member_id: r.member_id, program_id: r.program_id, payer_id: r.payer_id, owner_id: r.owner_id, status: last?.status ?? null, on: last?.on_date ?? null, waiting, suggestion: s, this_month: Boolean(last && last.on_date >= month) });
+    const tell = byHand(routes.get(String(r.payer_id))) ? before.filter((e) => e.source === 'agency' && !e.reported_file_id && !e.reported_via).length : 0; const s = await suggestion(ctx, r, before, decision); const waiting = decision.needed && !decision.on;
+    out.push({ id, number: String(r.number), person: [r.person_last_name, r.person_first_name].filter(Boolean).join(', '), member_id: r.member_id, program_id: r.program_id, payer_id: r.payer_id, owner_id: r.owner_id, status: last?.status ?? null, on: last?.on_date ?? null, waiting, tell, suggestion: s, this_month: Boolean(last && last.on_date >= month) });
   }
   return { rows: out, may_edit: ctx.can('referral.edit') };
 }
@@ -176,6 +197,11 @@ const on = z.iso.date('Enter a date.').nullish().describe('Date of the status. T
 defineAction({ name: 'get_referral_loop', title: 'Open the referral status history', effect: 'read', permission: ['referral.view'], description: 'The statuses recorded for a health plan’s referral to the agency, what was reported in which file, and the suggested next status.', input: z.object({ referral_id: uuid }), run: (ctx, i) => loopView(ctx, i.referral_id) });
 defineAction({ name: 'list_referral_loop_work', title: 'List referral statuses to record', effect: 'read', permission: ['referral.view'], description: 'Open referrals that health plans track, with the last status and the suggested next one.', input: z.object({}), run: (ctx) => loopWork(ctx) });
 defineAction({ name: 'record_referral_status', title: 'Record a referral status', effect: 'change', permission: ['referral.edit'], description: 'Adds a dated status to a health plan’s referral to the agency. The plan hears of it in the next return file.', input: z.object({ referral_id: uuid, status, on, closure_reason: reason, note: z.string().max(1000).nullish().describe('A note for staff. Not sent to the plan.') }), run: (ctx, i) => addStatus(ctx, i.referral_id, i) });
+defineAction({
+  name: 'record_referral_status_told', title: 'Record that the plan was told a referral status', effect: 'change', permission: ['referral.edit'], description: 'For a health plan that takes no return file: records how and when staff told it a status, with proof. SupportSync sends nothing.',
+  input: z.object({ entry_ids: z.array(z.uuid()).min(1, 'Choose a status.').max(50).describe('The status entries the plan was told.'), via: z.enum(['portal', 'secure_email', 'fax', 'phone', 'mail', 'in_person'], { error: 'Sent by is required.' }).describe('How the plan was told.'), on: z.iso.date('Enter a date.').nullish().describe('The day the plan was told. Today when left out.'), reference: z.string().max(200).nullish().describe('Confirmation number, or who took the call.'), document_id: z.uuid().nullish().describe('A file uploaded on the referral, such as the fax report.') }),
+  run: (ctx, i) => recordTold(ctx, i),
+});
 defineAction({
   name: 'accept_suggested_referral_statuses', title: 'Record suggested referral statuses', effect: 'change', permission: ['referral.edit'], description: 'Records the suggested next status on each chosen referral, in the name of the person. A referral whose reason a person must choose is skipped.',
   input: z.object({ referral_ids: z.array(uuid).min(1, 'Choose at least one referral.').max(500).describe('The referrals.') }),
@@ -195,6 +221,7 @@ defineAction({
     const [e] = await query<{ id: string; referral_id: string; source: string; reported_file_id: string | null }>(`select id, referral_id, source, reported_file_id from referral_status_entry where id = $1 and agency_id = $2`, [i.entry_id, ctx.agency.id]); if (!e) throw notFound('Status entry');
     const r = await load(ctx, e.referral_id); const all = live(await entriesOf(ctx.agency.id, e.referral_id)); if (!all.some((x) => x.id === e.id)) throw conflict('This entry was already corrected.');
     if (e.source === 'plan') throw conflict('The plan set this status. Correct the authorization instead.');
+    if (all.find((x) => x.id === e.id)!.reported_via) throw conflict('The plan was already told this status. Record a new status instead.');
     if (e.reported_file_id) throw conflict('A return file already reported this status to the plan. Record a new status instead.');
     if (all.at(-1)!.id !== e.id) throw conflict('Correct the latest entry first.');
     const { problems, warnings } = check(ctx, r, all.slice(0, -1), i, await decisionOn(ctx, r)); if (problems.length) throw badRequest(problems.join(' '));

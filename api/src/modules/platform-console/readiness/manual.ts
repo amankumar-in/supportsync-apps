@@ -6,7 +6,7 @@ import { Refused } from './golive-rules.js';
 
 export const MANUAL_STEPS = ['attached', 'filled', 'signed', 'sent', 'receipt', 'accepted', 'rejected'] as const;
 export type ManualStep = (typeof MANUAL_STEPS)[number];
-export const MANUAL_STEP_LABEL: Record<ManualStep, string> = { attached: 'Blank form attached', filled: 'Filled by staff', signed: 'Signed by a person', sent: 'Sent by staff', receipt: 'Receipt recorded', accepted: 'Accepted', rejected: 'Rejected' };
+export const MANUAL_STEP_LABEL: Record<ManualStep, string> = { attached: 'Blank form attached', filled: 'Filled in', signed: 'Signed', sent: 'Sent', receipt: 'Receipt recorded', accepted: 'Accepted', rejected: 'Rejected' };
 const NEXT: Record<ManualStep | 'none', ManualStep[]> = { none: ['attached'], attached: ['filled'], filled: ['signed'], signed: ['sent'], sent: ['receipt'], receipt: ['accepted', 'rejected'], accepted: [], rejected: [] };
 export const MANUAL_LABEL = 'Manual (level 0): not prefilled or checked by SupportSync';
 

@@ -17,7 +17,7 @@ definePicklist('assessment_source', 'Comprehensive assessment', [c('plan_form', 
 definePicklist('plan_form_route', 'Submission method', [
   c('portal', 'Plan’s provider portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('phone', 'Phone'), c('mail', 'Mail'), c('in_person', 'Handed over in person'),
 ], true);
-definePicklist('plan_form_answer', 'Plan answer', [c('accepted', 'Accepted', 'green'), c('rejected', 'Rejected', 'red')], true);
+definePicklist('plan_form_answer', 'Plan answer', [c('accepted', 'Accepted', 'green'), c('rejected', 'Rejected', 'red'), c('no_answer', 'No answer', 'default')], true);
 definePicklist('plan_form_set', 'Plan form set', [c('cencal_ecm', 'CenCal Health: Enhanced Care Management forms'), c('none', 'None')], true);
 
 defineObject({
