@@ -100,7 +100,11 @@ export function App() {
   const dark = appearance === 'dark' || (appearance === 'system' && systemDark);
   const setAppearance = (value: Appearance) => { localStorage.setItem(APPEARANCE_KEY, value); setAppearanceState(value); };
   const setCompact = (value: boolean) => { localStorage.setItem(DENSITY_KEY, value ? '1' : '0'); setCompactState(value); };
-  useEffect(() => { document.documentElement.dataset.theme = dark ? 'dark' : 'light'; }, [dark]);
+  useEffect(() => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    // A phone draws its own bar around the page in the color of the page.
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--ss-surface').trim());
+  }, [dark]);
 
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT}>

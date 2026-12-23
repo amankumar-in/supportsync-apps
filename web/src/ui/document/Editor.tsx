@@ -170,6 +170,12 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
     } catch { setDraft({ ...draft, busy: false }); }
   };
   const draw = (c: Card) => (c.kind === 'suggestion' ? <SuggestionCard info={c.info} does={whatItDoes(editor, c.id)} editable={editable} mine={c.info?.by === me && !c.info.ai} onSettle={(t) => settleOne(c.id, t)} onReason={onReason && (async (why) => { await onReason(c.id, why); setOwn((was) => was.map((o) => (o.id === c.id ? { ...o, why } : o))); })} /> : <CommentCard info={c.info} onReply={onReply && ((w) => onReply(c.info.id, w))} onResolve={onResolve && (() => onResolve(c.info.id))} />);
+  // On a phone the card stands over the on-screen keyboard, not behind it.
+  useEffect(() => {
+    const seen = window.visualViewport; if (margin || !seen) return undefined;
+    const lift = () => root.current?.style.setProperty('--dc-lift', `${Math.max(0, Math.round(window.innerHeight - seen.height - seen.offsetTop))}px`);
+    lift(); seen.addEventListener('resize', lift); seen.addEventListener('scroll', lift); return () => { seen.removeEventListener('resize', lift); seen.removeEventListener('scroll', lift); };
+  }, [margin]);
   const near = cards.find((c) => c.key === at);
   const aloud = !near ? '' : near.kind === 'comment' ? `Comment by ${near.info.by}. Press Alt and Enter to go to it.` : `Suggestion${near.info ? ` by ${near.info.ai ? 'AI' : near.info.by}` : ', author not recorded'}. ${whatItDoes(editor, near.id)}. Press Alt and Enter to go to it.`;
   const toCard = (key: string) => { setActive(key); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`)?.focus()); };
@@ -184,7 +190,7 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
       {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} />}
       {notice && <p className="dc-notice" role="alert"><Icon name="warning" />{notice}</p>}
       {draft && (
-        <div className="dc-draft"><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
+        <div className={margin ? 'dc-draft' : 'dc-draft dc-sheet'}><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
           <div className="dc-do"><Button type="primary" size="small" loading={draft.busy} disabled={!draft.words.trim()} onClick={() => void saveComment()}>Comment</Button><Button type="text" size="small" onClick={() => setDraft(null)}>Cancel</Button></div></div>
       )}
       {ids.length > 0 && (
@@ -199,7 +205,7 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
           </div>
         )}
       </div>
-      {!margin && open && <div className="dc-sheet" role="dialog" tabIndex={-1} data-card={open.key} aria-label={open.kind === 'comment' ? 'Comment' : 'Suggestion'}><button type="button" className="dc-shut" aria-label="Close" onClick={() => setActive(null)}><Icon name="close" /></button>{draw(open)}</div>}
+      {!margin && open && !draft && <div className="dc-sheet" role="dialog" tabIndex={-1} data-card={open.key} aria-label={open.kind === 'comment' ? 'Comment' : 'Suggestion'}><button type="button" className="dc-shut" aria-label="Close" onClick={() => setActive(null)}><Icon name="close" /></button>{draw(open)}</div>}
     </div>
   );
 }

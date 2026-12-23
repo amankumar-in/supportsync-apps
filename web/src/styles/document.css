@@ -11,6 +11,8 @@
 .dc-margin header.is-comment .ss-icon, .dc-sheet header.is-comment .ss-icon { color: var(--ss-warn); }
 .dc-notice { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .dc-draft { display: grid; background: var(--ss-surface-sunken); }
+/* A new comment stays in view beside the words it is about: under the toolbar, or over the keyboard on a small screen. */
+.dc-draft:not(.dc-sheet) { position: sticky; top: calc(var(--ss-top) + 52px); z-index: 19; }
 .dc-do { display: flex; gap: var(--ss-4); }
 .dc-count .dc-do { margin-inline-start: auto; }
 .dc-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-32); }
@@ -49,7 +51,8 @@
 .dc-why.ant-btn { padding: 0; }
 .dc-reply { margin-top: var(--ss-8); padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .dc-reply span { color: var(--ant-color-text-secondary); }
-.dc-sheet { position: fixed; inset: auto var(--ss-12) calc(var(--ss-bottom) + var(--ss-12)); z-index: 95; max-height: 45dvh; overflow-y: auto; padding: var(--ss-16); border: 1px solid var(--ss-coral); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+.dc-sheet { position: fixed; inset: auto var(--ss-12) calc(max(var(--ss-bottom), var(--dc-lift, 0px)) + var(--ss-12)); z-index: 95; max-height: 45dvh; overflow-y: auto; padding: var(--ss-16); border: 1px solid var(--ss-coral); border-radius: var(--ss-radius); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+.dc-draft.dc-sheet { gap: var(--ss-8); margin: 0; background: var(--ss-surface); }
 .dc-shut { float: inline-end; padding: var(--ss-4); border: 0; background: none; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dc-margin > article { transition: none; } }
 @media (max-width: 1220px) { .dc-paper { padding: 40px; } }

@@ -1,4 +1,5 @@
 import { installCrashHandlers } from './lib/crash';
+import { watchTyping } from './lib/typing';
 import '@fontsource-variable/hanken-grotesk';
 import 'antd/dist/reset.css';
 import './styles/tokens.css';
@@ -26,6 +27,7 @@ refreshOnChange(queryClient);
 // The release, readable in the browser for support (document.documentElement.dataset.release).
 document.documentElement.dataset.release = __RELEASE__;
 installCrashHandlers();
+watchTyping();
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
