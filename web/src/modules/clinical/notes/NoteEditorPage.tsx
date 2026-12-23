@@ -74,8 +74,8 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   }, [note, template, evaluation, content, draft, id, core]);
   const needed = useMemo(() => new Set(edit ? [...(!note.service_date ? ['service_date'] : []), ...(!note.contact_method ? ['contact_method'] : []), ...(note.billable && !note.duration_minutes && !(note.start_time && note.end_time) ? ['time'] : [])] : []), [edit, note]);
 
-  const wanted = useSearchParams()[0].get('field') ?? ''; const led = useRef(false);
-  useEffect(() => { if (!wanted || !edit || !core || led.current) return undefined; led.current = true; const t = window.setTimeout(() => { if (FACT[wanted]) press(FACT[wanted]); else if (BILLED.includes(wanted)) setOpen('billing'); else toPart(core, partKey(id, wanted)); }, 400); return () => window.clearTimeout(t); }, [wanted, edit, core, id]);
+  const [params, setParams] = useSearchParams(); const wanted = params.get('field') ?? '';
+  useEffect(() => { if (!wanted || !edit || !core) return undefined; const t = window.setTimeout(() => { params.delete('field'); setParams(params, { replace: true }); if (FACT[wanted]) press(FACT[wanted]); else if (BILLED.includes(wanted)) setOpen('billing'); else toPart(core, partKey(id, wanted)); }, 400); return () => window.clearTimeout(t); }, [wanted, edit, core, id]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each link
 
   // The page is drawn again when its sections change, not with every letter.
   const comments = view.words.comments; const looks = { edit, template, evaluation, plan, comments: new Set(comments.map((c) => c.id)) };
@@ -96,7 +96,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const done = () => { work.forget(); refresh(); reload(); };
   const changeTemplate = (templateId: string | null) => {
     const go = async () => { if (await save(false, { template_form_id: templateId, ...(templateId ? {} : { content: null }) })) reload(); else message.error('The template could not be changed.'); };
-    if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'Sections that the new template does not have are hidden.', okText: 'Change template', onOk: go }); else void go();
+    if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'Sections that the new template does not have are hidden.', okText: 'Change template', onOk: go }); else if (templateId && !template && work.textOf('narrative')) modal.confirm({ title: 'Change template?', content: 'Your narrative moves to the first section of the template.', okText: 'Change template', onOk: go }); else void go();
   };
   const discard = () => modal.confirm({ title: 'Delete draft?', content: 'The draft leaves your list. It stays in the audit trail.', okText: 'Delete draft', okButtonProps: { danger: true }, onOk: async () => { try { work.forget(); await api(`/api/o/note/${id}`, { method: 'DELETE' }); message.success('Draft deleted'); refresh(); void navigate('/notes'); } catch (e) { message.error(errorText(e)); } } });
   const files = async (list: FileList | null) => {

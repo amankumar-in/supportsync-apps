@@ -11,7 +11,13 @@
 .dc-slot .nt-ai .ai-write-head { align-items: end; }
 .dc-slot .nt-ai h2 { margin-bottom: 0; }
 .dc-slot .nt-ai { margin-bottom: var(--ss-8); }
-.dc-slot.is-fields { margin-top: var(--ss-8); }
+.dc.is-parts .dc-words > .dc-slot.is-fields { margin-top: var(--ss-16); }
+/* The questions of a template read like its sections, and their answers stand beside each other. */
+.dc-slot.is-fields .cl-ff-label { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
+.nt-ai .ai-write-line { gap: 0 var(--ss-8); }
+.nt-ai .ai-write-line > span:not(.ai-spark) { flex: 1 1 0; min-width: 60%; }
+.dc-slot.is-fields .cl-choices { flex-direction: row; flex-wrap: wrap; }
+.dc-slot.is-fields .cl-choice { flex: none; width: auto; min-width: 0; }
 .dc.is-parts .dc-words > .dc-slot.is-question + .dc-part, .dc.is-parts .dc-words > .dc-slot:is(.is-text, .is-words) + .dc-part { margin-top: 0; }
 
 /* Goals and next steps read as tables. */

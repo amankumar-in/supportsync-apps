@@ -28,6 +28,10 @@ describe.skipIf(!url)('a note written as a page', () => {
     await notes.restoreVersion(ana, n.id, version.id); v = await view(n.id); expect(v.note.narrative).toBe('Met at home.\nRent is due.'); expect(v.words.parts[`note:${n.id}:narrative`][1].content[0].marks).toEqual([{ type: 'bold' }]);
     await expect(notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [{ type: 'image' }] }] })).rejects.toMatchObject({ statusCode: 400 }); await expect(run(ana, 'save_document_words', { object: 'note', record_id: n.id, tab: 'window-ana-1', parts: [{ object: 'note', id: n.id, field: 'narrative', was: '', doc: [p('x')] }] })).rejects.toMatchObject({ statusCode: 400 });
   });
+  it('moves the words into the first section of a template that is chosen later', async () => {
+    await notes.noteTemplatesFor(ana); const [form] = await db.query<{ id: string }>(`select id from o_form_definition where agency_id = $1 and key = 'note_soap'`, [ana.agency.id]); const n = await start(); await notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [p('She is tired.', [{ type: 'bold' }])] }] });
+    await notes.saveDraft(ana, n.id, { template_form_id: form!.id }); const v = await view(n.id); const [key] = Object.keys(v.note.content); expect(v.note.content[key!]).toBe('She is tired.'); expect(v.words.parts[`note:${n.id}:content.${key}`][0].content[0].marks).toEqual([{ type: 'bold' }]);
+  });
   it('signs the form too: a comment does not disturb it, a change to the kept form does', async () => {
     const n = await start(); await notes.saveDraft(ana, n.id, {}, { parts: [{ field: 'narrative', doc: [p('She walks daily.', [{ type: 'italic' }])] }] }); await notes.signNote(ana, n.id); expect(await notes.verifyNote(ana, n.id)).toMatchObject({ signed: true, intact: true });
     await run(sue, 'comment_on_document', { object: 'note', record_id: n.id, words: 'How far?', quote: 'walks', part: { object: 'note', id: n.id, field: 'narrative', doc: [{ type: 'paragraph', content: [{ type: 'text', text: 'She walks daily.', marks: [{ type: 'italic' }, { type: 'comment', attrs: { id: crypto.randomUUID() } }] }] }] } });

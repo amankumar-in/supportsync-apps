@@ -117,7 +117,7 @@ const NAMES: Record<string, string> = { narrative: 'Narrative', member_response:
 function TextHead({ editor, field, title, help, needed, small }: { editor: Core; field: string; title: string; help?: ReactNode; needed?: string; small?: boolean }) {
   const { note, writer, edit, marks } = useTools(); const key = partKey(note.id, field); const words = useEditorState({ editor, selector: ({ editor: e }) => { let out = ''; e.state.doc.forEach((n) => { if (n.type.name === 'part' && n.attrs.key === key) out = plainOf((n.toJSON() as { content?: never[] }).content ?? []); }); return out; } });
   const name = field.startsWith('content.') ? field.slice(8) : field; const mark = marks[name] ?? (field.startsWith('content.') ? marks.content : undefined); const head = small ? <h3 className="nt-question">{title}</h3> : <h2>{title}</h2>;
-  return <>{edit && writer ? <WriteWithAi {...writer} field={name} name={title} value={words} onChange={(v) => writePart(editor, key, v)} label={head} className="nt-ai">{null}</WriteWithAi> : head}{help}{edit && mark && <p className="nt-mark">{mark}</p>}{edit && needed && !words && <p className="nt-need"><Icon name="warning" />{needed}</p>}</>;
+  return <>{edit && writer ? <WriteWithAi {...writer} textOnly field={name} name={title} value={words} onChange={(v) => writePart(editor, key, v)} label={head} className="nt-ai">{null}</WriteWithAi> : head}{help}{edit && mark && <p className="nt-mark">{mark}</p>}{edit && needed && !words && <p className="nt-need"><Icon name="warning" />{needed}</p>}</>;
 }
 
 function Fields({ keys }: { keys: string[] }) {

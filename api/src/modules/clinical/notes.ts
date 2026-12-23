@@ -141,6 +141,13 @@ export async function createNote(ctx: Ctx, input: Record<string, unknown>) {
   return { note, warnings: await overlapWarnings(ctx, note) };
 }
 
+/** Words written before a template was chosen go into its first section for running text, so that none of them disappear from the page. */
+async function intoTemplate(ctx: Ctx, existing: RecordRow, patch: Record<string, unknown>): Promise<{ field: string; content: Answers; doc: NotePart['doc'] | null } | null> {
+  const words = String(patch.narrative ?? existing.narrative ?? '').trim(); if (!patch.template_form_id || existing.template_form_id || !words || Object.keys((patch.content ?? existing.content ?? {}) as object).length) return null;
+  const first = allFields((await publishedForm(ctx, String(patch.template_form_id))).definition).find((f) => f.type === 'long_text' && !f.readOnly); if (!first) return null;
+  return { field: `content.${first.key}`, content: { [first.key]: words }, doc: (await noteWords(ctx, existing)).parts[`note:${existing.id}:narrative`] ?? null };
+}
+
 /** Saves a draft. Called by autosave every few seconds; a copy goes into the version history every few minutes. */
 export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unknown>, options: { version?: string; keepVersion?: boolean; parts?: NotePart[] } = {}) {
   assertCan(ctx, 'note.edit');
@@ -149,12 +156,13 @@ export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unkn
   const patch = wordsToFields(existing, given, options.parts ?? []); const restricted = (patch.sensitive ?? existing.sensitive) === true;
   if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted);
   if (patch.attached !== undefined || (patch.sensitive === true && existing.attached)) patch.attached = await checkAttached(ctx, existing.member_id, patch.attached ?? existing.attached, restricted);
+  const moved = await intoTemplate(ctx, existing, patch); if (moved) patch.content = moved.content;
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);
   const full = await withTemplate(ctx, { ...patch, ...(links ? { goal_links: links } : {}) }, existing);
   const { template_version, ...rest } = full;
   let note = await updateRecord(ctx, 'note', id, rest, { version: options.version });
   if (template_version && Number(template_version) !== Number(existing.template_version ?? 0)) note = await sysUpdate(ctx, 'note', id, { template_version });
-  await keepWords(ctx, id, options.parts ?? []);
+  await keepWords(ctx, id, options.parts ?? []); if (moved?.doc) await keepWords(ctx, id, [{ field: moved.field, doc: moved.doc }]);
   // The autosave time is not an edit: it is stamped without touching "last changed" or the audit trail.
   const savedAt = now();
   await query(`update o_note set autosaved_at = $3 where id = $1 and agency_id = $2`, [id, ctx.agency.id, savedAt]);
