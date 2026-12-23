@@ -33,13 +33,38 @@ describe.skipIf(!url)('claim outputs', () => {
     await t.useRoute(t.payer.id, 'direct_edi'); const m = await t.member(); const a = await t.signedNote(m.member.id); const b = await t.signedNote(m.member.id, { service_date: '2026-11-04' });
     const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [a.line!.id, b.line!.id] })).claims[0]!; await t.useRoute(t.payer.id, 'invoice'); await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' });
     await expect(t.claims.recordManualSubmission(t.approver, claim.id, { route: 'invoice', confirmation: 'ZZTEST' })).rejects.toThrow('one day');
-    const format = { name: 'ZZTEST county', reference: 'ZZTEST contract 12, exhibit B', columns: [{ value: 'service_date', label: 'Date' }, { value: 'member_name', label: 'Client' }, { value: 'attendance', label: 'Attendance' }, { value: 'minutes', label: 'Minutes' }, { value: 'amount', label: 'Amount' }], no_show: 'listed_unpaid' };
-    await expect(t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format })).rejects.toThrow('wording'); await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: { ...format, no_show_terms: 'Missed visits are reported and not paid.' } });
+    const format = { name: 'ZZTEST county', reference: 'ZZTEST contract 12, exhibit B', columns: [{ value: 'service_date', label: 'Date' }, { value: 'member_name', label: 'Client' }, { value: 'attendance', label: 'Attendance' }, { value: 'minutes', label: 'Minutes' }, { value: 'amount', label: 'Amount' }] };
+    await expect(t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: { ...format, columns: format.columns.slice(0, 4) } })).rejects.toThrow('amount column'); await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format });
     const { first } = await book(claim.id); expect(first.headers).toEqual(['Date', 'Client', 'Attendance', 'Minutes', 'Amount']); expect(first.rows).toHaveLength(3); expect(first.rows[0]).toEqual(['11/03/2026', expect.stringContaining('Zztest'), 'Attended', '38', expect.stringMatching(/\.\d\d$/)]); expect(first.rows[2]![4]).toBe(Number(claim.total_charge).toFixed(2));
     expect((await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'invoice', confirmation: 'ZZTEST' })).claim.status).toBe('submitted');
     // Under a county format a new claim is an invoice, whatever the payer's usual way is.
     await t.useRoute(t.payer.id, 'direct_edi'); const next = await t.approvedClaim(); expect(next.claim.form).toBe('invoice'); await expect(t.claims.createBatch(t.approver, { claimIds: [next.claim.id] })).rejects.toThrow();
     await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]);
+  });
+
+  it('reads units and the invoice decision of each class from the county referral', async () => {
+    const m = await t.member(); const files = await import('../../src/modules/documents/files.js'); const paper = await files.createDocumentFromBuffer(t.ctx, Buffer.from('ZZTEST county letter'), { name: 'ZZTEST county letter.txt', mime: 'text/plain' } as never);
+    const classes = await t.make('program', { name: 'ZZTEST county classes', type: 'capts', status: 'active' }); const referral = await t.make('county_authorization', { member_id: m.member.id, program_id: classes.id, payer_id: t.payer.id, service: 'parenting_class', source: 'ZZTEST', received_at: '2026-10-30T18:00:00Z', people: 'ZZTEST', units: 6, start_date: '2026-11-01', end_date: '2026-12-31', document_id: paper.id, referral_number: 'ZZ-1' });
+    await t.act(t.ctx, 'accept_county_referral', { id: referral.id, confirmed: ['service', 'people', 'dates', 'units'] });
+    const calendar = await t.make('calendar', { name: 'ZZTEST classes', type: 'team' });
+    const klass = async (on: string, attendance: string) => (await t.make('calendar_event', { title: `ZZTEST class ${on}`, kind: 'appointment', calendar_id: calendar.id, is_group: true, program_id: classes.id, start_at: `${on}T19:00:00Z`, end_at: `${on}T20:00:00Z`, status: 'completed', roster: [{ member_id: m.member.id, status: 'enrolled', attendance, added_at: '2026-11-01T00:00:00Z' }] })).id;
+    const came = await klass('2026-11-03', 'attended'); const missed = await klass('2026-11-10', 'absent'); const unlisted = await klass('2026-11-12', 'excused');
+    const set = (event_id: string, more: object) => t.act(t.ctx, 'set_county_session', { id: referral.id, event_id, ...more });
+    const { line } = await t.signedNote(m.member.id); await t.engine.updateRecord(t.ctx, 'service_line', line!.id, { calendar_event_id: came }, { system: true });
+    const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [line!.id] })).claims[0]!; const check = async () => (await t.claims.scrub(t.ctx, claim.id)).errors.map((e) => e.code).filter((c) => c.startsWith('county_'));
+    // Nothing is decided yet, and the contract has no format of the county.
+    expect(await check()).toEqual(['county_undecided', 'county_format']); await expect(t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' })).rejects.toThrow('no decision on units');
+    const format = { name: 'ZZTEST county', reference: 'ZZTEST contract 12', columns: [{ value: 'service_date', label: 'Date' }, { value: 'attendance', label: 'Attendance' }, { value: 'units', label: 'Units' }, { value: 'amount', label: 'Amount' }] };
+    await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format }); await t.useRoute(t.payer.id, 'invoice');
+    await set(came, { units: Number(line!.units) + 1, invoice: false }); expect(await check()).toEqual(['county_not_invoiced']); await set(came, { invoice: true }); expect(await check()).toEqual(['county_units']); await set(came, { units: Number(line!.units) }); expect(await check()).toEqual([]);
+    // A missed class: on the invoice with a unit it needs a charge, without a unit it is listed with no amount, and one that is not on the invoice is not listed.
+    await set(missed, { units: 1, invoice: true }); await set(unlisted, { units: 0, invoice: false }); expect(await check()).toEqual(['county_no_charge']);
+    expect((await t.act(t.ctx, 'get_missing_charges', { from: '2026-11-01', to: '2026-11-30' })).classes).toMatchObject([{ event_id: missed, units: 1, attendance: 'Absent' }]); await set(missed, { units: 0 }); expect(await check()).toEqual([]);
+    const { first } = await book(claim.id); expect(first.rows.map((r) => [r[0], r[1], r[3]])).toEqual([['11/03/2026', 'Attended', Number(line!.charge).toFixed(2)], ['11/10/2026', 'Absent', '0.00'], ['Total', '', Number(line!.charge).toFixed(2)]]);
+    const { countyInvoiceNumbers } = await import('../../src/modules/billing/claim-county.js'); expect((await countyInvoiceNumbers(t.ctx.agency.id, [m.member.id])).size).toBe(0);
+    await t.sql("update o_claim set form = 'invoice' where id = $1", [claim.id]); await t.claims.approveClaim(t.approver, claim.id, { acknowledgeWarnings: true, reason: 'ZZTEST checked' }); await t.claims.recordManualSubmission(t.approver, claim.id, { route: 'invoice', confirmation: 'ZZTEST' });
+    const numbers = await countyInvoiceNumbers(t.ctx.agency.id, [m.member.id]); expect(numbers.get(`${m.member.id}:${missed}`)).toMatch(/^\d{10}$/); expect(numbers.has(`${m.member.id}:${unlisted}`)).toBe(false);
+    await t.act(t.ctx, 'set_county_invoice_format', { contract_id: t.contract.id, format: null }); await t.sql("update o_payer_contract set claim_form = '837p' where id = $1", [t.contract.id]); await t.useRoute(t.payer.id, 'direct_edi');
   });
 
   it('names an attachment in the claim and records that a person sent it', async () => {

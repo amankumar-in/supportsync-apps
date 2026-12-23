@@ -1,6 +1,6 @@
 // Invoices to a health plan or a county. A plan's invoice holds the DHCS minimum data elements, labelled and ordered as DHCS prints them; the plan's own
-// template may rename, reorder and add columns but never drop one. A county's invoice follows the format of its signed contract, with attendance and
-// no-show terms from that contract only. Every cell of the workbook is text, so that a number starting with zero stays whole.
+// template may rename, reorder and add columns but never drop one. A county's invoice follows the format of its signed contract; the units
+// of its classes, and which go on it, are read from the county referral (claim-county.ts). Every cell of the workbook is text, so that a number starting with zero stays whole.
 import { z } from 'zod';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import type { Ctx } from '../../lib/context.js';
@@ -9,6 +9,7 @@ import { usDay } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { writeXlsx } from '../exchange/table.js';
 import type { ClaimDoc } from './edi837.js';
+import { attendanceWord, countyWork } from './claim-county.js';
 import { invoicePayload } from './forms.js';
 import { find, get, rows, update, type Row } from './store.js';
 import { approvedRoute } from './route-register.js';
@@ -59,12 +60,10 @@ export const COUNTY_VALUES = {
 } as const;
 export const countyFormatInput = z.object({
   name: z.string().trim().min(2).max(120), reference: z.string().trim().min(3, 'Name the signed contract and exhibit.').max(300), columns: z.array(z.object({ value: z.enum(Object.keys(COUNTY_VALUES) as [keyof typeof COUNTY_VALUES, ...Array<keyof typeof COUNTY_VALUES>]), label: z.string().trim().min(1).max(120), text: z.string().max(200).optional() }).strict()).min(1).max(60),
-  /** What the signed contract says about missed appointments. */
-  no_show: z.enum(['not_stated', 'listed_unpaid', 'paid']), no_show_terms: z.string().trim().max(500).optional(),
 }).strict();
 export type CountyFormat = z.infer<typeof countyFormatInput>;
 export function checkCountyFormat(input: unknown): CountyFormat {
-  const f = countyFormatInput.parse(input); if (f.no_show !== 'not_stated' && (f.no_show_terms ?? '').length < 5) throw fieldError('no_show_terms', 'Write the contract’s wording on missed appointments.');
+  const f = countyFormatInput.parse(input);
   if (!f.columns.some((c) => c.value === 'amount')) throw badRequest('An invoice needs an amount column.'); return f;
 }
 export async function countyFormat(ctx: Ctx, claim: Row): Promise<CountyFormat | null> { return ((await find(ctx, 'payer_contract', claim.contract_id))?.invoice_format as CountyFormat | null) ?? null; }
@@ -72,14 +71,15 @@ export async function countyFormat(ctx: Ctx, claim: Row): Promise<CountyFormat |
 export async function countySheets(ctx: Ctx, claim: Row, doc: ClaimDoc, lines: Row[], invoice: { number: string; date: string }, format: CountyFormat): Promise<Array<{ name: string; rows: string[][] }>> {
   const people = new Map((await query<{ id: string; name: string }>(`select id::text as id, name from "user" where id::text = any($1::text[])`, [lines.map((l) => String(l.rendering_user_id ?? '')).filter(Boolean)])).map((u) => [u.id, u.name]));
   const us = (d: string) => (d ? `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(0, 4)}` : ''); const clock = (t: unknown) => String(t ?? '').slice(0, 5);
-  const missed = format.no_show === 'listed_unpaid' ? await query<Row>(`select e.start_at, e.title, u.name as staff, to_char(e.start_at at time zone $5, 'YYYY-MM-DD') as day, to_char(e.start_at at time zone $5, 'HH24:MI') as at_time from o_calendar_event e left join "user" u on u.id = e.staff_id where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.status = 'no_show' and e.member_id = $2 and (e.start_at at time zone $5)::date between $3::date and $4::date order by e.start_at`, [ctx.agency.id, claim.member_id, doc.serviceFrom, doc.serviceTo, ctx.agency.timezone]) : [];
+  // What each class used, and the classes that go on the invoice without a charge, are decided on the county referral.
+  const county = await countyWork(ctx, claim, lines, doc.serviceFrom, doc.serviceTo);
   const common = { invoice_number: invoice.number, invoice_date: us(invoice.date), contract: format.reference, provider_name: doc.billingProvider.name, provider_npi: doc.billingProvider.npi, provider_tax_id: doc.billingProvider.taxId ?? '', member_name: `${doc.subscriber.lastName}, ${doc.subscriber.firstName}`, member_id: doc.subscriber.memberId, member_dob: us(doc.subscriber.dob ?? '') };
   const body: Array<Record<string, string>> = [
-    ...doc.lines.map((l, i) => { const s = lines.find((x) => x.id === l.serviceLineId) ?? lines[i] ?? {}; return { ...common, service_date: us(l.serviceDate), start_time: clock(s.start_time), end_time: clock(s.end_time), minutes: l.minutes == null ? '' : String(l.minutes), code: l.code, modifiers: l.modifiers.join(', '), service: String(s.charge_label ?? l.code), staff: people.get(String(s.rendering_user_id ?? '')) ?? '', place: l.placeOfService ?? doc.placeOfService, units: String(l.units), unit_price: (l.units ? l.charge / l.units : l.charge).toFixed(2), amount: l.charge.toFixed(2), attendance: 'Attended', authorization: l.authorizationNumber ?? doc.authorizationNumber ?? '' }; }),
-    ...missed.map((e) => ({ ...common, service_date: us(e.day), start_time: e.at_time, end_time: '', minutes: '0', code: '', modifiers: '', service: 'Missed appointment', staff: e.staff ?? '', place: '', units: '0', unit_price: '0.00', amount: '0.00', attendance: 'No-show', authorization: '' })),
+    ...doc.lines.map((l, i) => { const s = lines.find((x) => x.id === l.serviceLineId) ?? lines[i] ?? {}; return { ...common, service_date: us(l.serviceDate), start_time: clock(s.start_time), end_time: clock(s.end_time), minutes: l.minutes == null ? '' : String(l.minutes), code: l.code, modifiers: l.modifiers.join(', '), service: county.byLine.get(String(s.id))?.title ?? String(s.charge_label ?? l.code), staff: people.get(String(s.rendering_user_id ?? '')) ?? '', place: l.placeOfService ?? doc.placeOfService, units: String(l.units), unit_price: (l.units ? l.charge / l.units : l.charge).toFixed(2), amount: l.charge.toFixed(2), attendance: attendanceWord(county.byLine.get(String(s.id))), authorization: l.authorizationNumber ?? doc.authorizationNumber ?? '' }; }),
+    ...county.listed.map((c) => ({ ...common, service_date: us(c.on), start_time: c.at, end_time: '', minutes: '', code: '', modifiers: '', service: c.title, staff: c.staff ?? '', place: '', units: '0', unit_price: '0.00', amount: '0.00', attendance: attendanceWord(c), authorization: '' })),
   ];
   const total = format.columns.map((c, i) => (c.value === 'amount' ? doc.totalCharge.toFixed(2) : i === 0 ? 'Total' : ''));
-  return [{ name: 'Invoice', rows: [format.columns.map((c) => c.label), ...body.map((r) => format.columns.map((c) => (c.value === 'fixed' ? c.text ?? '' : r[c.value] ?? ''))), total] }, { name: 'Contract', rows: [['Format', format.name], ['Contract', format.reference], ['Missed appointments', format.no_show === 'not_stated' ? 'The contract does not say' : format.no_show_terms ?? '']] }];
+  return [{ name: 'Invoice', rows: [format.columns.map((c) => c.label), ...body.map((r) => format.columns.map((c) => (c.value === 'fixed' ? c.text ?? '' : r[c.value] ?? ''))), total] }, { name: 'Contract', rows: [['Format', format.name], ['Contract', format.reference]] }];
 }
 
 /** The invoice as an Excel file. Before it is recorded as sent it carries no number. */
@@ -95,7 +95,7 @@ export async function invoiceWorkbook(ctx: Ctx, claimId: string, build: (claim: 
 
 defineAction({
   name: 'set_county_invoice_format', title: 'Set a county contract’s invoice format', effect: 'change', permission: ['payer_contract.edit'],
-  description: 'Sets the columns of the invoice that a signed county contract asks for and what it says about missed appointments. Claims under the contract then go as invoices in this format and never in an electronic file. Leave format empty to remove it.',
+  description: 'Sets the columns of the invoice that a signed county contract asks for. Claims under the contract then go as invoices in this format and never in an electronic file. Leave format empty to remove it.',
   input: z.object({ contract_id: z.uuid().describe('The contract.'), format: countyFormatInput.nullable().describe('The format; empty removes it.') }),
   run: async (ctx, i) => {
     const format = i.format ? checkCountyFormat(i.format) : null; const contract = await get(ctx, 'payer_contract', i.contract_id);

@@ -31,7 +31,7 @@ export function ScrubTag({ claim }: { claim: Pick<Claim, 'scrub_passed' | 'scrub
 }
 
 // ----- Findings and their places -----
-const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', claim: 'Claim' };
+const PLACE: Record<string, string> = { member: 'Member', coverage: 'Coverage', payer: 'Health plan', payer_contract: 'Contract', billing_provider: 'Billing provider', authorization: 'Authorization', county_authorization: 'County referral', staff_profile: 'Staff member', note: 'Note', contact: 'Referring provider', rate: 'Rate', service_line: 'Charge', claim: 'Claim' };
 export const placeName = (object: string) => PLACE[object] ?? 'Record';
 /** The page of a record that a claim takes values from. */
 export const placeOf = (object: string, id: string, field?: string | null) => (object === 'payer_contract' ? `${paths.setup}?tab=contracts&contract=${id}` : object === 'note' ? `/notes/${id}` : object === 'service_line' ? `${paths.charges}?tab=all&charge=${id}` : `${paths.record(object, id)}${field ? `?edit=1&field=${field}` : ''}`);

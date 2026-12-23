@@ -5,7 +5,7 @@ import type { ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
 import { isStay, needsAdmissionDate, typeOfBill, type FacilityDoc } from './facility.js';
 
-export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string }
+export interface ScrubIssue { code: string; message: string; field?: string; line?: number; /** The staff member a warning is about, so the screen can open their credentials. */ staff_user_id?: string; /** The county referral a finding is about. */ county_id?: string }
 export interface ScrubResult { passed: boolean; errors: ScrubIssue[]; warnings: ScrubIssue[]; checked_at?: string; /** The edition of the checks that gave this answer. */ version?: string }
 
 export interface ScrubFacts {

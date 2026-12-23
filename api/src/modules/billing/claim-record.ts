@@ -88,6 +88,7 @@ const CLAIM_FIELDS = ['diagnosis_codes', 'place_of_service', 'authorization_numb
 export function fixPlace(issue: ScrubIssue, claim: Row, doc: ClaimDoc, staff: Map<string, string>): FixPlace | null {
   const field = FIELD_OF[issue.code] ?? null; const line = issue.line ? doc.lines[issue.line - 1] : undefined; const place = (object: string, id: unknown, f: string | null = field): FixPlace | null => (id ? { object, id: String(id), field: f, ...(issue.line ? { line: issue.line } : {}) } : null);
   if (issue.staff_user_id && staff.get(issue.staff_user_id)) return place('staff_profile', staff.get(issue.staff_user_id), null);
+  if (issue.county_id) return place('county_authorization', issue.county_id, null);
   if (/^line_rendering/.test(issue.code) && line) return place('service_line', line.serviceLineId, 'rendering_user_id');
   if (line) return place('service_line', line.serviceLineId);
   if (issue.field === 'billing_provider') return place('billing_provider', claim.billing_provider_id);

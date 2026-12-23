@@ -22,6 +22,7 @@ import { filingStatus, filingTerms } from './deadlines.js';
 import { build837P, validate837P, type Adjustment, type ClaimDoc, type ClaimExtra, type ClaimLineDoc, type InterchangeOptions, type OtherPayerDoc, type RenderingProvider } from './edi837.js';
 import { build837I, validate837I, VERSION_837I } from './edi837i.js';
 import { billTypeDigits, DEFAULT_KEYS, needsAdmissionDate, resolveFacility, type FacilityDoc, type FacilityInput, type ProviderInput } from './facility.js';
+import { countyWork } from './claim-county.js';
 import { countyFormat, countySheets, invoiceSheets, oneDayOneProvider, templateFor } from './claim-invoice.js';
 import { attachmentsOf } from './claim-attachments.js';
 import { approvedRoute } from './route-register.js';
@@ -395,6 +396,11 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   if (result.errors.some((e) => e.code === 'duplicate_claim') && lines.every((l) => ((l.overrides ?? []) as Row[]).some((o) => o.code === 'possible_duplicate'))) {
     result.errors = result.errors.filter((e) => e.code !== 'duplicate_claim'); result.passed = result.errors.length === 0;
   }
+  if (!isVoid && !claim.primary_claim_id) {
+    const county = await countyWork(ctx, claim, lines, doc.serviceFrom, doc.serviceTo);
+    if (county.byLine.size && !(await countyFormat(ctx, claim))) county.problems.push({ code: 'county_format', field: 'contract', message: 'The county contract has no invoice format. Classes go to the county only as an invoice in its own format.' });
+    if (county.problems.length) { result.errors.push(...county.problems); result.passed = false; }
+  }
   for (const f of [...result.errors, ...result.warnings]) f.message = usDays(f.message);
   if (attachments.some((a) => a.way !== 'AA' && !a.name)) result.warnings.push({ code: 'attachment_missing', message: 'An attachment of this claim was deleted. Take it off the list or upload it again.' });
   result.checked_at = now().toISOString(); result.version = CHECKER_VERSION;
@@ -716,7 +722,8 @@ export async function invoiceMember(ctx: Ctx, claim: Row): Promise<{ homelessInd
 /** The invoice as sent, with the workbook's own rows, so that it can be given out again unchanged. */
 async function invoiceSent(ctx: Ctx, claim: Row, doc: ClaimDoc, invoice: { number: string; date: string }) {
   const payload = invoicePayload(doc, { ...invoice, ...(await invoiceMember(ctx, claim)) }); const county = await countyFormat(ctx, claim);
-  return { ...payload, sheets: county ? await countySheets(ctx, claim, doc, await loadClaimLines(ctx, claim), invoice, county) : invoiceSheets([payload], await templateFor(ctx, String(claim.payer_id))) };
+  const lines = await loadClaimLines(ctx, claim); const work = county ? await countyWork(ctx, claim, lines, doc.serviceFrom, doc.serviceTo) : null;
+  return { ...payload, ...(work ? { classes: [...work.byLine.values(), ...work.listed].map((c) => c.event_id) } : {}), sheets: county ? await countySheets(ctx, claim, doc, lines, invoice, county) : invoiceSheets([payload], await templateFor(ctx, String(claim.payer_id))) };
 }
 /** The agency's approved wording for the signature boxes of a printed claim; null leaves them empty. */
 export async function printedSignature(ctx: Ctx, claim: Row): Promise<string | null> { const route = await approvedRoute(ctx, String(claim.payer_id), 'claims_out'); return route?.route_type === 'paper' && route.printed_form === 'accepted' ? (route.signature_wording as string) || null : null; }
