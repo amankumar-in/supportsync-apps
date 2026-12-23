@@ -15,7 +15,7 @@ import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
-import { usePrivacy } from '../lib/privacy';
+import { hideName, usePrivacy } from '../lib/privacy';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
@@ -129,7 +129,7 @@ export function MyWork() {
             {g.items.map((i) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
-                  <span className="dy-what"><span>{i.title}</span>{i.who && <small>{[i.who, i.section === 'noContact' ? reach(i.row) : ''].filter(Boolean).join(' · ')}</small>}</span>
+                  <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span>{i.who && <small>{[i.who, i.section === 'noContact' ? reach(i.row) : ''].filter(Boolean).join(' · ')}</small>}</span>
                   {i.tag && !['Overdue', 'Today'].includes(i.tag) ? <Status tone={i.tag === 'Not confirmed' ? 'warn' : 'none'}>{i.tag}</Status> : <span />}
                   {i.when ? (i.tone === 'bad' ? <Status tone="bad">Due {dayjs(i.when).format('MMM D')}</Status> : <span className="dy-date">{i.when === today ? 'Today' : dayjs(i.when).format('MMM D')}</span>) : <span />}
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
