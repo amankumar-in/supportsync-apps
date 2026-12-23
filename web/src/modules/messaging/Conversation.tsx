@@ -3,7 +3,7 @@
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { withRestricted } from '../../lib/restricted';
 import {
-  CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined, WarningOutlined,
+  CheckOutlined, ClockCircleOutlined, EllipsisOutlined, ExclamationCircleOutlined, InfoCircleOutlined, LinkOutlined, ReloadOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { Alert, App, Avatar, Button, Checkbox, Dropdown, Empty, Input, Modal, Popover, Result, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
@@ -258,8 +258,9 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
         </Space>
       </header>
-      {detail.person?.safetyHold && <Alert type="error" banner showIcon icon={<WarningOutlined />} title="Safety hold. Do not contact helpers. Texts and email may only say “Please call us”." />}
       <Notice of={[
+        detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },
+        detail.care_warning && { tone: 'warn' as const, title: 'Do not write care details', why: detail.care_warning },
         t.trashed_at ? { tone: 'info', title: 'In the trash', action: canEdit && <Button size="small" onClick={() => void patch({ trash: false }, 'Moved to the inbox')}>Take out</Button> }
           : t.spam_at ? { tone: 'warn', title: 'In spam', why: 'Do not open links or files you did not expect.', action: canEdit && <Button size="small" onClick={() => void patch({ spam: false }, 'Moved to the inbox')}>Not spam</Button> }
           : unknown && !detail.person && { tone: 'warn', title: (t.tags ?? []).includes('shared phone') ? 'Shared phone, sender not identified' : 'Not linked to a record', why: 'You can reply by text or email after you link the person.', action: canEdit && (
@@ -282,7 +283,6 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
           </ol>
         )}
       </div>
-      {detail.care_warning ? <Alert type="warning" showIcon banner title="Do not write care details" description={detail.care_warning} /> : null}
       <Composer key={id} ref={composer} detail={detail} boot={boot} onSent={() => void changed()} onTyping={setTyping} canSend={canEdit} />
 
       <SnoozeDialog open={dialog === 'time'} title="Send at" ok="Save" onClose={() => setDialog(null)} onPick={(iso) => (moving ? move(moving, iso) : undefined)} />
