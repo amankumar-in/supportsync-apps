@@ -45,7 +45,7 @@ function ChangePackage({ id, held, onClose }: { id: string; held: Entitlements |
       </Form>
       {preview.data && <Typography.Paragraph>New package starts <strong>{formatDate(preview.data.from)}</strong>{preview.data.lost.length > 0 && <>. Last day of the modules below: <strong>{formatDate(preview.data.last_day)}</strong></>}</Typography.Paragraph>}
       {preview.data && preview.data.gained.length > 0 && <Typography.Paragraph>Added: {preview.data.gained.join(', ')}</Typography.Paragraph>}
-      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <strong>{l.name}</strong> }, { title: 'Open work', render: (_, l) => (l.open.length ? l.open.map((o) => <div key={o.label}>{formatNumber(o.n)} {o.label}{o.duty && <> <Tag>Must be finished</Tag></>}</div>) : 'None') }, { title: 'What happens', render: (_, l) => <>{l.stays} {l.stops}</> }]} />}
+      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <><strong>{l.name}</strong><div><Typography.Text type="secondary">{l.stays} {l.stops}</Typography.Text></div></> }, { title: 'Open work', render: (_, l) => (l.open.length ? l.open.map((o) => <div key={o.label}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}{o.duty && <> <Tag>Must be finished</Tag></>}</div>) : 'None') }]} />}
     </Modal>
   );
 }
