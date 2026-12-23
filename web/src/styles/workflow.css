@@ -165,7 +165,6 @@ button.wf-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 .wfb-allgood { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
 .wfb-version-pick { min-width: 190px; }
 .wfb-tabs > .ant-tabs-nav { margin-bottom: 12px; }
-.wfb-table .ant-table-wrapper, .wfb-table.ant-table-wrapper { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
 .wfb-name-cell { display: flex; flex-direction: column; gap: 2px; max-width: 280px; }
 .wfb-name-cell .ant-tag { align-self: flex-start; }
 .wfb-name-desc.ant-typography { font-size: 12px; max-width: 280px; }
@@ -387,7 +386,6 @@ button.wf-tile:hover { border-color: var(--ant-color-primary-border-hover); }
 /* Lists */
 .au-filter { width: 170px; }
 .au-filter-wide { width: 320px; max-width: 100%; }
-.au-page .ant-table-wrapper { background: var(--ant-color-bg-container); border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border-secondary); overflow: hidden; }
 .au-page .ant-table-pagination.ant-pagination { margin: 12px 16px; }
 .au-rule-cell { display: flex; flex-direction: column; gap: 2px; min-width: 0; max-width: 560px; }
 .au-rule-when.ant-typography { font-size: 13px; }

@@ -73,7 +73,7 @@ export function useRowOpens<T>() {
 /** Dates, times, money, phone and record numbers, and short words stay on one line; a longer text gives way first. */
 const KEEP = /^(?:-?\$?[\d,.]+%?|[A-Z][a-z]{2} \d{1,2}(?:, \d{4})?(?:,? \d{1,2}:\d{2} [AP]M)?(?: (?:-|–|to) [A-Z][a-z]{2} \d{1,2}(?:, \d{4})?)?|.{1,12})$/;
 /** The words of a cell that holds nothing but words, however they are wrapped. */
-const wordsOf = (value: ReactNode, deep = 0): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : deep < 4 && isValidElement<{ children?: ReactNode }>(value) ? wordsOf(value.props.children, deep + 1) : null);
+const wordsOf = (value: ReactNode, deep = 0): string | null => (typeof value === 'string' || typeof value === 'number' ? String(value) : Array.isArray(value) && value.every((v) => typeof v === 'string' || typeof v === 'number') ? value.join('') : deep < 4 && isValidElement<{ children?: ReactNode }>(value) ? wordsOf(value.props.children, deep + 1) : null);
 const kept = (value: ReactNode): ReactNode => { const words = wordsOf(value); return words !== null && KEEP.test(words) ? <span className="ss-keep">{value}</span> : value; };
 type Columns<T> = NonNullable<TableProps<T>['columns']>;
 /** Columns drawn so that a table fits its page: only what may break does. */
@@ -90,9 +90,15 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
   });
 }
 
-/** Columns that are never put away: the row's name, its status, money, and the actions at the end. */
-const STAYS = /status|stage|approv|name|member|date of birth|amount|balance|due|total/i;
-const mayFold = <T,>(column: Columns<T>[number], index: number) => index > 0 && !column.fixed && column.align !== 'right' && typeof column.title === 'string' && column.title !== '' && column.title !== 'Actions' && !STAYS.test(column.title);
+/** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
+const STAYS = /status|stage|name|member$|amount|balance|charge$|paid|payment|total/i;
+/** Put away last: what is due, by when, and figures. */
+const LATE = /approv|date of birth|due|deadline/i;
+/** 0 stays, 1 goes last, 2 goes first. */
+const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
+  if (index === 0 || column.fixed || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
+  return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
+};
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
 export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTableProps<T>) {
@@ -102,7 +108,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
   const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
   const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
   const drawn = fits && props.columns ? fitted(props.columns) : props.columns;
-  const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => (mayFold(c, i) ? i : -1)).filter((i) => i >= 0) : [];
+  const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
   const titles = (drawn ?? []).map((c) => (typeof c.title === 'string' ? c.title : '')).join('|');
@@ -112,11 +118,11 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
     if (changed) { width.current = box.clientWidth; drawnAs.current = titles; if (away.length) { setAway([]); return; } }
     const over = box.scrollWidth - box.clientWidth; const left = foldable.filter((i) => !put.has(i));
     if (over <= 2 || !left.length) return;
-    // From the right until it fits, then back in whatever still fits: one long text goes before three short columns do.
+    // The least needed first, from the right, until it fits, then back in whatever still fits: one long text goes before three short columns do.
     const heads = [...box.querySelectorAll<HTMLElement>('thead th')]; const lead = heads.length - (columns?.length ?? 0);
     const wide = new Map(left.map((i) => [i, heads[lead + i - [...put].filter((p) => p < i).length]?.offsetWidth ?? 0]));
     let saved = 0; const go: number[] = [];
-    for (const i of [...left].reverse()) { if (saved >= over) break; go.push(i); saved += wide.get(i)!; }
+    for (const i of left) { if (saved >= over) break; go.push(i); saved += wide.get(i)!; }
     for (const i of [...go]) { const w = wide.get(i)!; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } }
     setAway([...away, ...go]);
   });

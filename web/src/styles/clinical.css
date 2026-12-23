@@ -22,7 +22,6 @@
 .cl-card-flush .ant-card-body { padding: 0; }
 .cl-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
 .cl-toolbar-search { width: 260px; max-width: 100%; }
-.cl-table .ant-table-wrapper { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
 .cl-table-plain .ant-table-wrapper { border: 0; border-radius: 0; }
 .cl-ask { display: grid; gap: 8px; }
 .cl-ask-label { font-weight: 550; }

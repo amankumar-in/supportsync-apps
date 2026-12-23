@@ -27,8 +27,6 @@
 .bl-deadline { display: inline-flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .bl-adjustment { display: flex; gap: 4px 8px; flex-wrap: wrap; align-items: baseline; }
 .bl-adjustment-meaning { color: var(--ant-color-text-tertiary); font-size: 12px; flex-basis: 100%; }
-.bl-table .ant-table-wrapper, .bl-table.ant-table-wrapper { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; }
-.bl-table .ant-table-pagination.ant-pagination { margin: 12px 16px; }
 .bl-toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .bl-toolbar .ant-select, .bl-toolbar .ant-picker { min-width: 150px; }
 .bl-filter { width: 180px; max-width: 100%; }
@@ -55,6 +53,7 @@
 /* ----- Reports (bl-rep-) and record-page extras (bl-ext-) ----- */
 .bl-rep-period { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .bl-rep-preset { width: 150px; }
+.bl-rep-card-head > :first-child { flex: 1 0 auto; max-width: 100%; }
 .bl-rep-card-head { display: flex; gap: 8px 16px; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
 .bl-rep-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0; }
 .bl-rep-stat { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); min-width: 0; }

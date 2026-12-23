@@ -1,6 +1,8 @@
 // One claim: what it bills, whether it passes its checks, where it is on its way to the payer, what the payer decided, and every action on it.
-import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, MoreOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Dropdown, Form, Input, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { MoreActions } from '../../ui/Page';
+import { useSize } from '../../ui/size';
+import { CheckOutlined, DollarOutlined, DownloadOutlined, EditOutlined, ExclamationCircleOutlined, FileSearchOutlined, PrinterOutlined, ReloadOutlined, RollbackOutlined, SafetyCertificateOutlined, SendOutlined, StopOutlined, SwapOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Card, Checkbox, Descriptions, Form, Input, Modal, Result, Select, Space, Tabs, Tag, Typography } from 'antd';
 import type { MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -46,7 +48,6 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const { can } = useMeta();
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
-  const phone = usePhone();
   const refresh = useBillingRefresh();
   const [params, setParams] = useSearchParams();
   const tab: Tab = TABS.includes(params.get('tab') as Tab) && (facility || params.get('tab') !== 'facility') ? (params.get('tab') as Tab) : 'lines';
@@ -123,8 +124,10 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const primary: React.ReactNode[] = [];
   const more: NonNullable<MenuProps['items']> = [];
   if (draft) {
-    primary.push(<Button key="scrub" icon={<SafetyCertificateOutlined />} loading={busy === 'scrub'} onClick={() => void scrub()}>Scrub</Button>);
-    if (canSubmit) primary.push(<Button key="approve" type="primary" icon={<CheckOutlined />} onClick={() => setApproving(true)}>Approve</Button>);
+    // The solid button is the real next step: a claim with errors is checked again before it can be approved.
+    const blocked = Boolean(claim.scrub_results && !claim.scrub_results.passed);
+    primary.push(<Button key="scrub" type={blocked ? 'primary' : 'default'} icon={<SafetyCertificateOutlined />} loading={busy === 'scrub'} onClick={() => void scrub()}>Scrub</Button>);
+    if (canSubmit) primary[blocked ? 'unshift' : 'push'](<Button key="approve" type={blocked ? 'default' : 'primary'} icon={<CheckOutlined />} onClick={() => setApproving(true)}>Approve</Button>);
     if (can('claim.edit') && !isVoid) more.push({ key: 'edit', icon: <EditOutlined />, label: 'Edit claim details', onClick: () => setEditing(true) });
     if (canSubmit) more.push({ key: 'void', icon: <StopOutlined />, danger: true, label: claim.frequency === '7' ? 'Discard replacement' : isVoid ? 'Void claim can’t be discarded' : 'Discard claim', disabled: isVoid && Boolean(claim.original_claim_id), onClick: voidIt });
   }
@@ -165,7 +168,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       wide
       title={<span className="bl-row">Claim {claim.number} <ClaimTags claim={claim} /></span>}
       about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link> · {label(claim, 'payer_id', 'Payer')} · {formatDate(claim.service_from)}{claim.service_to && claim.service_to !== claim.service_from ? ` – ${formatDate(claim.service_to)}` : ''}{claim.payer_claim_number ? <> · Payer claim <span className="bl-code">{claim.payer_claim_number}</span></> : null}</span>}
-      actions={<Space wrap>{primary}{more.length > 0 && <Dropdown menu={{ items: more }} trigger={['click']}><Button icon={<MoreOutlined />} aria-label="More actions">{phone ? '' : 'More'}</Button></Dropdown>}</Space>}
+      actions={<><MoreActions items={more}>{primary.length > 1 && primary.slice(0, -1)}</MoreActions>{primary.at(-1)}</>}
     >
       <Back to={`${paths.claims}?show=${['submitted', 'accepted'].includes(claim.status) ? 'submitted' : ['closed', 'voided', 'superseded'].includes(claim.status) ? 'closed' : claim.status}`} label="Claims" />
 
@@ -281,7 +284,7 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
   const opens: RowOpens<Charge> = { to: (l) => `${paths.charges}?charge=${l.id}` };
   const rowOpens = useRowOpens<Charge>();
   const card = (r: Charge, base: string) => { const o = rowOpens(r, opens); return { ...o, className: [base, o.className].filter(Boolean).join(' ') }; };
-  const phone = usePhone();
+  const phone = usePhone(); const size = useSize();
   const [chosen, setChosen] = useState<string[]>([]);
   // The claim's own lines come without display names; the record list adds the names of staff, authorizations and notes.
   const named = useRecords('service_line', { filters: [{ field: 'claim_id', op: 'eq', value: claim.id }], pageSize: 100 }, !claim.primary_claim_id);
@@ -298,6 +301,9 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
       {!phone && chosen.length > 1 ? <Button size="small" onClick={() => { onCombine(chosen); setChosen([]); }}>Combine selected lines</Button> : <Button size="small" onClick={() => onCombine()}>Combine same-day lines</Button>}
     </div>
   ) : null;
+  const narrow = size === 'upright';
+  const acts = (l: Charge) => <Space size={4}>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</Space>;
+  const standing = (l: Charge) => <span className="bl-row"><PickTag list="line_status" value={l.status} />{l.result ? <Tag variant="filled">{l.result}</Tag> : null}</span>;
   if (phone) {
     return (
       <>{tools}<div className="bl-card-list">
@@ -318,11 +324,12 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
     <DataTable opens={opens}
       className="bl-table" size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
       rowSelection={tools ? { selectedRowKeys: chosen, onChange: (keys) => setChosen(keys as string[]) } : undefined}
-      expandable={{ rowExpandable: (l) => remitFor(l).length > 0, expandedRowRender: (l) => <div className="bl-stack-tight">{remitFor(l).flatMap((r) => (r.adjustments ?? []).map((a, i) => <AdjustmentLine key={`${r.id}-${i}`} adjustment={a} />))}</div> }}
+      expandable={lines.some((l) => remitFor(l).length) ? { rowExpandable: (l) => remitFor(l).length > 0, expandedRowRender: (l) => <div className="bl-stack-tight">{remitFor(l).flatMap((r) => (r.adjustments ?? []).map((a, i) => <AdjustmentLine key={`${r.id}-${i}`} adjustment={a} />))}</div> } : undefined}
       columns={[
-        { title: '#', key: 'n', render: (_, __, i) => i + 1, width: 40 },
-        { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}</span> },
-        { title: 'Date of service', key: 'date', render: (_, l) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> },
+        ...(narrow ? [] : [{ title: '#', key: 'n', render: (_: unknown, __: Charge, i: number) => i + 1, width: 40 }]),
+        { title: 'Charge', key: 'charge', render: (_, l) => <span className="bl-stack-tight"><Link to={`${paths.charges}?charge=${l.id}`} className="ss-row-link">{l.number}</Link>{l.note_id ? <Link to={paths.record('note', l.note_id)} className="bl-hint">Signed note</Link> : <span className="bl-hint">Manual entry</span>}{narrow && <><span className="bl-hint">{formatDate(l.service_date)}</span>{standing(l)}{acts(l)}</>}</span> },
+        // On an upright tablet the date stands under the charge, with how the line stands, so that every amount is on the page.
+        ...(narrow ? [] : [{ title: 'Date of service', key: 'date', render: (_: unknown, l: Charge) => <span className="bl-nowrap">{formatDate(l.service_date)}</span> }]),
         ...(revenue ? [{ title: 'Revenue code', key: 'rev', render: (_: unknown, l: Charge) => (revenue.get(l.id) ? <span className="bl-code">{revenue.get(l.id)}</span> : <Typography.Text type="warning">None</Typography.Text>) }] : []),
         { title: revenue ? 'Procedure code' : 'Code and modifiers', key: 'code', render: (_, l) => (
           <span className="bl-stack-tight">
@@ -335,17 +342,17 @@ function LinesTab({ claim, revenue, lines: raw, remits, canEdit, onCorrect, onRe
         { title: 'Expected', key: 'exp', align: 'right', render: (_, l) => <Money value={l.expected} /> },
         { title: 'Paid', key: 'paid', align: 'right', render: (_, l) => <Money value={l.paid} /> },
         { title: 'Balance', key: 'bal', align: 'right', render: (_, l) => <Money value={l.balance} strong /> },
-        { title: 'Status', key: 'result', render: (_, l) => <span className="bl-row"><PickTag list="line_status" value={l.status} />{l.result ? <Tag variant="filled">{l.result}</Tag> : null}</span> },
-        ...(canEdit || onRemove ? [{ title: '', key: 'act', render: (_: unknown, l: Charge) => <Space size={4}>{canEdit && <Button size="small" onClick={() => onCorrect(l)}>Correct</Button>}{onRemove && <Button size="small" onClick={() => onRemove(l)}>Remove</Button>}</Space> }] : []),
+        ...(narrow ? [] : [{ title: 'Status', key: 'result', render: (_: unknown, l: Charge) => standing(l) }]),
+        ...((canEdit || onRemove) && !narrow ? [{ title: '', key: 'act', render: (_: unknown, l: Charge) => acts(l) }] : []),
       ]}
       summary={() => (
         <DataTable.Summary.Row>
-          <DataTable.Summary.Cell index={0} colSpan={(revenue ? 7 : 6) + (tools ? 1 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
+          <DataTable.Summary.Cell index={0} colSpan={(revenue ? 6 : 5) + (tools ? 1 : 0) + (lines.some((l) => remitFor(l).length) ? 1 : 0) - (narrow ? 2 : 0)}><strong>Total</strong></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={1} align="right"><Money value={claim.total_charge} strong /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={2} align="right"><Money value={claim.total_expected} /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={3} align="right"><Money value={Math.round(lines.reduce((sum, l) => sum + Number(l.paid ?? 0), 0) * 100) / 100} /></DataTable.Summary.Cell>
           <DataTable.Summary.Cell index={4} align="right"><Money value={claim.balance} strong /></DataTable.Summary.Cell>
-          <DataTable.Summary.Cell index={5} colSpan={3} />
+          {!narrow && <DataTable.Summary.Cell index={5} colSpan={2} />}
         </DataTable.Summary.Row>
       )}
     />

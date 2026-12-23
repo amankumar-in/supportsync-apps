@@ -1,4 +1,5 @@
 // Money owed by payers, by how long it has been owed. Every number opens the claims or charges behind it.
+import { useSize } from '../../ui/size';
 import { Button, Drawer, Segmented, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
@@ -86,6 +87,7 @@ function DrillDrawer({ drill, report, onClose }: { drill: Drill | null; report: 
 }
 
 export function AgingReportTab() {
+  const narrow = useSize() === 'upright';
   const { set, get } = useReportParams();
   const by = get('by') === 'program' ? 'program' : 'payer';
   const basis = get('basis') === 'service' ? 'service' : 'submission';
@@ -115,24 +117,23 @@ export function AgingReportTab() {
               <DataTable<AgingRow> opens={{ run: (row) => setDrill({ row, bucket: null }) }}
                 className="bl-rep-table" size="small" rowKey={(row) => row.id ?? 'none'} dataSource={r.rows} pagination={false} scroll={{ x: 'max-content' }}
                 columns={[
-                  { title: r.by === 'program' ? 'Program' : 'Payer', fixed: 'left', render: (_, row) => <Button type="link" className="bl-rep-linkbutton" onClick={() => setDrill({ row, bucket: null })}>{row.name}</Button> },
-                  { title: 'Distribution', width: 180, render: (_, row) => <StackBar name={`${row.name} by age`} total={row.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: row[b.key], tone: TONES[b.key] }))} /> },
+                  { title: r.by === 'program' ? 'Program' : 'Payer', fixed: 'left', render: (_, row) => <span className="bl-stack-tight"><Button type="link" className="bl-rep-linkbutton" onClick={() => setDrill({ row, bucket: null })}>{row.name}</Button>{narrow && <small className="bl-hint">{count(row.claims, 'claim')}, {count(row.charges, 'charge')}</small>}</span> },
+                  ...(narrow ? [] : [{ title: 'Distribution', width: 180, render: (_: unknown, row: AgingRow) => <StackBar name={`${row.name} by age`} total={row.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: row[b.key], tone: TONES[b.key] }))} /> }]),
                   ...r.buckets.map((b) => ({
-                    title: b.label, align: 'right' as const,
+                    title: narrow ? b.label.replace(' days', '') : b.label, align: 'right' as const,
                     render: (_: unknown, row: AgingRow) => (row[b.key] ? <Button type="link" className="bl-rep-linkbutton ss-num" aria-label={`${row.name}, ${b.label}: ${money(row[b.key])}. View details.`} onClick={() => setDrill({ row, bucket: b.key })}>{money(row[b.key])}</Button> : <span className="ss-empty">—</span>),
                   })),
                   { title: 'Total', align: 'right', render: (_, row) => <Money value={row.total} strong /> },
-                  { title: 'Claims', align: 'right', dataIndex: 'claims' },
-                  { title: 'Charges', align: 'right', dataIndex: 'charges' },
+                  ...(narrow ? [] : [{ title: 'Claims', align: 'right' as const, dataIndex: 'claims' }, { title: 'Charges', align: 'right' as const, dataIndex: 'charges' }]),
                 ]}
                 summary={() => (
                   <DataTable.Summary.Row>
                     <DataTable.Summary.Cell index={0}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell>
-                    <DataTable.Summary.Cell index={1}><StackBar name="All by age" total={r.totals.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: r.totals[b.key], tone: TONES[b.key] }))} /></DataTable.Summary.Cell>
+                    {!narrow && <DataTable.Summary.Cell index={1}><StackBar name="All by age" total={r.totals.total} parts={r.buckets.map((b) => ({ key: b.key, label: b.label, value: r.totals[b.key], tone: TONES[b.key] }))} /></DataTable.Summary.Cell>}
                     {r.buckets.map((b, i) => <DataTable.Summary.Cell key={b.key} index={i + 2} align="right"><Money value={r.totals[b.key]} strong /></DataTable.Summary.Cell>)}
                     <DataTable.Summary.Cell index={r.buckets.length + 2} align="right"><Money value={r.totals.total} strong /></DataTable.Summary.Cell>
-                    <DataTable.Summary.Cell index={r.buckets.length + 3} align="right">{r.rows.reduce((s, row) => s + row.claims, 0)}</DataTable.Summary.Cell>
-                    <DataTable.Summary.Cell index={r.buckets.length + 4} align="right">{r.rows.reduce((s, row) => s + row.charges, 0)}</DataTable.Summary.Cell>
+                    {!narrow && <><DataTable.Summary.Cell index={r.buckets.length + 3} align="right">{r.rows.reduce((s, row) => s + row.claims, 0)}</DataTable.Summary.Cell>
+                    <DataTable.Summary.Cell index={r.buckets.length + 4} align="right">{r.rows.reduce((s, row) => s + row.charges, 0)}</DataTable.Summary.Cell></>}
                   </DataTable.Summary.Row>
                 )}
               />

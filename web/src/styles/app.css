@@ -287,6 +287,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):first-child { padding-inline-start: 0; }
 .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { padding-inline-end: 0; }
 
+@media (min-width: 601px) and (max-width: 900px) { .ant-table-wrapper .ant-table .ant-table-container :is(thead, tbody, tfoot) > tr > :is(th, td) { padding-inline: 6px; } }
+
 /* What stays on one line in a table (platform/DataTable.tsx). */
 .ss-keep, .ant-table-wrapper .ant-table-cell :is(.ant-tag, .ss-num, .ant-btn, time, a[href^='tel:']) { white-space: nowrap; }
 

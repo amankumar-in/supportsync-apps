@@ -46,7 +46,7 @@
 .fr-top-mark img { height: 100%; }
 .fr-slot { display: contents; }
 .fr-back, .fr-where { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.fr-back { flex: none; }
+.fr-back { flex: 0 0 auto; max-width: 24%; }
 .fr-back:hover, button.fr-where:hover { color: var(--ss-ink); }
 .fr-back span, .fr-where span { overflow: hidden; text-overflow: ellipsis; }
 .fr-where { display: none; }
@@ -55,6 +55,8 @@
 .fr-search { flex: 0 1 360px; min-width: 120px; }
 .fr-search .ant-select { width: 100%; }
 .fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: transparent; background: var(--ss-surface-sunken); }
+/* A page that is still loading keeps the page's margins. */
+.ss-content > .ant-skeleton { box-sizing: border-box; padding: var(--ss-pad-top) var(--ss-pad); }
 .fr-gap { flex: 1; }
 .fr-look { display: none; }
 .fr-tools { display: flex; align-items: center; gap: 2px; }
@@ -71,7 +73,7 @@
 .is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 @media (min-width: 601px) and (max-width: 900px) {
   .fr-fold { display: none; }
-  .fr-where { display: inline-flex; flex: none; max-width: 30%; }
+  .fr-where { display: inline-flex; flex: 0 0 auto; max-width: 24%; }
   .fr-search { min-width: 80px; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-area > span, .fr-area > em, .fr-caret) { display: none; }
   .fr-menu .fr-mark { display: flex; }
@@ -81,6 +83,8 @@
   .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
 }
 
+@media (max-width: 900px) { .fr-tool-word { display: none; } }
+
 /* Phone */
 .fr-bottom { display: none; }
 .ss-hide-phone { display: contents; }
@@ -89,7 +93,7 @@
   .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); }
   .fr-top-mark { display: flex; flex: none; }
   .fr-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-back) .fr-top-mark { display: none; }
-  .fr-back { flex: 0 1 auto; max-width: 48vw; }
+  .fr-back { flex-shrink: 1; max-width: 48vw; }
   .fr-where, .is-rail .fr-where { display: inline-flex; color: var(--ss-ink); font-weight: 600; max-width: 44vw; }
   .fr-look { display: inline-flex; }
   .fr-tools { gap: 0; }
