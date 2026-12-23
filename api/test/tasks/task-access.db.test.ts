@@ -190,4 +190,10 @@ describe.skipIf(!url)('task access and links', () => {
     expect(await offOn(admin.agency.id, LA, '2027-03-10', [lee, ana.user.id])).toEqual([lee]);
     expect(await offOn(admin.agency.id, LA, '2027-03-09', [lee])).toEqual([]);
   });
+  it('says only the number in notices about a task that is about somebody', async () => {
+    const m = await member({ care_manager_id: ana.user.id, backup_care_manager_id: ben.user.id });
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest lab result of this person', member_id: m.id, assignee_id: ana.user.id });
+    await service.addComment(admin, task.id, `Zztest comment words @[Ben Cho](${ben.user.id})`);
+    for (const who of [ana, ben]) { const said = (await inbox(who)).join('\n'); expect(said).not.toContain('lab result of this person'); expect(said).not.toContain('comment words'); expect(said).toContain('Task T-'); }
+  });
 });

@@ -31,3 +31,8 @@ export async function refuseOutsider(agencyId: string, userId: string, task: Rec
   const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [userId]);
   throw fieldError(field, `${person?.name ?? 'This person'} cannot open this ${closed.noun}, so the task cannot be given to them.`);
 }
+
+/** The words a notice may carry. A subject is typed by a person, so for a task about anyone only its number is said:
+ *  notices show on lock screens. */
+export const noticeWords = (task: Record<string, unknown>): string => (LINKS.some(([field]) => task[field]) ? `Task ${String(task.number ?? '').replace(/^T-0*/, 'T-')}`.trim() : String(task.subject ?? 'A task'));
+export const aboutSomeone = (task: Record<string, unknown>): boolean => LINKS.some(([field]) => task[field]);

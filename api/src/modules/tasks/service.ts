@@ -11,7 +11,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, deleteRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
-import { closedLink, mayHear } from './access.js';
+import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
 import { isSystem, systemCtx } from '../workflow/store.js';
 import { nextDue, parseRule } from './recurrence.js';
 
@@ -59,15 +59,15 @@ export function installTaskEvents(): void {
     if (event.object !== 'task' || event.type === 'deleted') return;
     const t = event.record;
     const actor = event.ctx.user;
-    const subject = String(t.subject ?? 'A task');
+    const subject = noticeWords(t);
     // Given to someone else: tell them. The workflow engine's own assignments say which step it is. Someone who cannot
     // open what the task is about is given no words from it.
     const assignee = event.type === 'created' ? t.assignee_id : event.changes.assignee_id?.to;
     // Workflow steps tell their owner themselves (with the step's name), so their tasks are not announced twice.
     if (typeof assignee === 'string' && assignee !== actor.id && t.source !== 'workflow') {
       const open = await mayHear(event.ctx.agency.id, assignee, t);
-      const title = !open ? 'A task is assigned to you' : isSystem(event.ctx) ? `New task: ${subject}` : `${actor.name} assigned you a task`;
-      await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && !isSystem(event.ctx) ? subject : null, link: link(String(t.id)) });
+      const title = !open ? 'A task is assigned to you' : !isSystem(event.ctx) ? `${actor.name} assigned you a task` : aboutSomeone(t) ? 'You have a new task' : `New task: ${subject}`;
+      await notify(event.ctx.agency.id, assignee, { event: 'task.assigned', kind: 'task', title, body: open && (!isSystem(event.ctx) || aboutSomeone(t)) ? subject : null, link: link(String(t.id)) });
     }
     if (event.type === 'updated' && event.changes.status?.to === 'done') {
       // Completed: tell whoever assigned it and the followers.
@@ -87,7 +87,7 @@ async function unblock(ctx: Ctx, t: RecordRow): Promise<void> {
   const waiting = await query<Record<string, unknown>>(`select * from o_task where agency_id = $1 and blocked_by_id = $2 and deleted_at is null and status in ('open','in_progress','waiting') and assignee_id is not null`, [ctx.agency.id, t.id]);
   for (const w of waiting) {
     const to = String(w.assignee_id);
-    if (to !== ctx.user.id && (await mayHear(ctx.agency.id, to, w))) await notify(ctx.agency.id, to, { event: 'task.unblocked', kind: 'task', title: 'A task you were waiting on is completed', body: String(w.subject), link: link(String(w.id)) });
+    if (to !== ctx.user.id && (await mayHear(ctx.agency.id, to, w))) await notify(ctx.agency.id, to, { event: 'task.unblocked', kind: 'task', title: 'A task you were waiting on is completed', body: noticeWords(w), link: link(String(w.id)) });
   }
 }
 
@@ -139,7 +139,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
   const due = await dueReminders(at, agencyId);
   for (const r of due) {
     const to = r.assignee_id ?? r.backup_assignee_id;
-    if (to) await notify(r.agency_id, to, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: (await mayHear(r.agency_id, to, r)) ? r.subject : null, link: link(r.id) });
+    if (to) await notify(r.agency_id, to, { event: 'task.reminder', kind: 'task', title: 'Task reminder', body: (await mayHear(r.agency_id, to, r)) ? noticeWords(r) : null, link: link(r.id) });
   }
 
   let digests = 0;
@@ -164,7 +164,7 @@ export async function runTaskJobs(agencyId?: string): Promise<{ reminders: numbe
 async function dueReminders(at: Date, agencyId?: string) {
   return query<{ id: string; agency_id: string; subject: string; assignee_id: string | null; backup_assignee_id: string | null; [link: string]: string | null }>(
     `update o_task set reminded_at = $1 where deleted_at is null and status in ('open','in_progress','waiting') and remind_at is not null and remind_at <= $1 and reminded_at is null ${agencyId ? 'and agency_id = $2' : ''}
-      returning id, agency_id, subject, assignee_id, backup_assignee_id, member_id, episode_id, referral_id, lead_id, contact_id, opportunity_id`, agencyId ? [at, agencyId] : [at]);
+      returning id, agency_id, number, subject, assignee_id, backup_assignee_id, member_id, episode_id, referral_id, lead_id, contact_id, opportunity_id`, agencyId ? [at, agencyId] : [at]);
 }
 
 /** Open, overdue, due today and undated tasks per person: the supervisor's workload view and the morning summary. */
@@ -256,9 +256,9 @@ export async function addComment(ctx: Ctx, taskId: string, body: string): Promis
   // Someone mentioned who cannot open what the task is about is told nothing, and the writer hears who.
   const shut: string[] = [];
   for (const id of mentions) if (id !== ctx.user.id && (await closedLink(ctx.agency.id, id, task))) shut.push(id);
-  for (const id of mentions) if (id !== ctx.user.id && !shut.includes(id)) await notify(ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${ctx.user.name} mentioned you on a task`, body: `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
+  for (const id of mentions) if (id !== ctx.user.id && !shut.includes(id)) await notify(ctx.agency.id, id, { event: 'task.mention', kind: 'mention', title: `${ctx.user.name} mentioned you on a task`, body: aboutSomeone(task) ? noticeWords(task) : `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
   const followers = new Set<string>([...(typeof task.assignee_id === 'string' ? [task.assignee_id] : []), ...people(task.watcher_ids)]);
-  for (const id of followers) if (id !== ctx.user.id && !mentions.includes(id) && (await mayHear(ctx.agency.id, id, task))) await notify(ctx.agency.id, id, { event: 'task.comment', kind: 'task', title: `${ctx.user.name} commented on a task`, body: `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
+  for (const id of followers) if (id !== ctx.user.id && !mentions.includes(id) && (await mayHear(ctx.agency.id, id, task))) await notify(ctx.agency.id, id, { event: 'task.comment', kind: 'task', title: `${ctx.user.name} commented on a task`, body: aboutSomeone(task) ? noticeWords(task) : `${String(task.subject ?? '')}: ${plain.slice(0, 140)}`, link: link(task.id as string) });
   const names = shut.length ? await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by name`, [shut]) : [];
   return { id: row!.id, not_told: names.map((n) => n.name) };
 }
