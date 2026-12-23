@@ -12,11 +12,11 @@ import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { sha256Of, virusScanner } from '../documents/storage.js';
 import { readTable, type Table } from '../exchange/table.js';
 import { officerFor } from '../compliance/settings.js';
-import { guessFields, profile } from '../imports/detect.js';
+import { guessFields, isCredential, profile } from '../imports/detect.js';
 import { agencyKey, seal, unseal } from './agency-key.js';
 import { fhirTables } from './fhir-tables.js';
 import { CATEGORIES, log, openProject, reach, type Category, type FileRow, type Project } from './tables.js';
-import { TARGETS, targetFields } from './targets.js';
+import { LEFT_OUT, TARGETS, targetFields } from './targets.js';
 import { looksLikeZip, readZip } from './unzip.js';
 
 const DOCS: Record<string, string> = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', tif: 'image/tiff', tiff: 'image/tiff', gif: 'image/gif', heic: 'image/heic', txt: 'text/plain', rtf: 'application/rtf', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', doc: 'application/msword', xml: 'application/xml', html: 'text/html', htm: 'text/html' };
@@ -66,7 +66,7 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
     if (!r) why = 'The file could not be checked for viruses. Upload it again.'; else if (!r.clean) { why = 'The file did not pass the virus check.'; await warnPrivacy(ctx, p, `A file did not pass the virus check: ${name}`); } else scan = 'clean';
   }
   if (!why && data) try {
-    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch(() => null) : t; if (x?.rows.length) sheets.push(describe(x)); } if (!sheets.length) why = 'The file has no rows.'; }
+    if (['csv', 'xlsx', 'xlsm', 'tsv'].includes(type)) { const t = await readTable(data, name); for (const s of t.sheetNames ?? [undefined]) { const x = s && s !== t.sheet ? await readTable(data, name, { sheet: s }).catch(() => null) : t; if (x?.rows.length) sheets.push(describe(x, name)); } if (!sheets.length) why = 'The file has no rows.'; }
     else if (type === 'xls') why = 'Old Excel files (.xls) cannot be read. Save the file as .xlsx and upload it again.';
     else if (type === 'ndjson' || (type === 'json' && /"resourceType"/.test(data.subarray(0, 4000).toString('utf8')))) { for (const t of fhirTables(name, data)) sheets.push({ ...describe(t), mime: 'application/fhir+ndjson' }); if (!sheets.length) why = 'The file has no health records of a type that can be imported.'; }
     else if (DOCS[type]) sheets.push(await describeDocument(data, type)); else why = `Files of the type .${type || '?'} cannot be imported.`;
@@ -79,9 +79,10 @@ async function one(ctx: Ctx, p: Project, waveId: string | null, full: string, da
     if (older) await query(`update mig_file set replaced_by = $2 where id = $1`, [older.id, f!.id]); if (data && !why) await keep(ctx.agency.id, f!.id, data); if (out.files.length < 200) out.files.push({ id: f!.id, name: s.sheet && sheets.length > 1 ? `${name}, ${s.sheet}` : name, problem: s.problem ?? null, rows: s.rows ?? null });
   }
 }
-function describe(t: Table): Partial<FileRow> {
-  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; const object = best && best.n >= 2 ? best.k : null;
-  return { kind: 'table', mime: 'text/csv', sheet: t.sheet ?? null, rows: t.rows.length, headers, profile: Object.fromEntries(headers.map((h, i) => [h, profile(t.rows.map((r) => r[i] ?? ''))])), object, category: object ? TARGETS[object]!.category : null };
+function describe(t: Table, name = ''): Partial<FileRow> {
+  const headers = distinct(t.headers); const best = Object.keys(TARGETS).map((k) => { const g = guessFields(headers, targetFields(k)); return { k, n: g.filter((x) => x.sure).length + (TARGETS[k]!.hints ?? []).filter((h) => h.test(headers.join('|'))).length * 2 }; }).sort((a, b) => b.n - a.n)[0]; // Our own full export names each file by its record type.
+  const own = headers.includes('Record ID') && headers.includes('Created by ID') ? name.replace(/\.csv$/i, '') : headers.join() === 'File,What it holds,Rows' || headers[0] === 'Entry ID' ? LEFT_OUT : null; const object = own ? (TARGETS[own] ? own : LEFT_OUT) : best && best.n >= 2 ? best.k : null;
+  return { kind: 'table', mime: 'text/csv', sheet: t.sheet ?? null, rows: t.rows.length, headers, profile: Object.fromEntries(headers.map((h, i) => [h, profile(t.rows.map((r) => (isCredential(h) ? '' : r[i] ?? '')))])), object, category: TARGETS[object ?? '']?.category ?? null };
 }
 async function describeDocument(data: Buffer, type: string): Promise<Partial<FileRow>> {
   let pages: number | null = null; if (type === 'pdf') { if (!data.subarray(0, 1024).includes('%PDF-')) throw badRequest('The file is damaged.'); let pdf; try { pdf = await getDocumentProxy(new Uint8Array(data)); } catch (e) { throw badRequest(/password/i.test((e as Error).message) ? 'The file is password protected.' : 'The file is damaged.'); } pages = pdf.numPages; await pdf.loadingTask.destroy(); }
@@ -98,12 +99,12 @@ export async function fileOf(projectId: string, id: string): Promise<FileRow> { 
 /** A category is present when a file belongs to it. What nobody has decided is missing, and a missing one is an exception with an owner. */
 export async function refreshCategories(projectId: string): Promise<void> {
   const have = new Set((await query<{ category: string }>(`select distinct category from mig_file where project_id = $1 and category is not null and kind <> 'unreadable'`, [projectId])).map((r) => r.category));
-  // Identifiers and timestamps come inside other files: a published mapping shows whether they are there.
-  const [m] = await query<{ content: { sheets: Array<{ special: Record<string, string> }> } }>(`select content from mig_mapping where project_id = $1 order by version desc limit 1`, [projectId]); if (m?.content.sheets.some((s) => s.special.external_id)) have.add('identifiers'); if (m?.content.sheets.some((s) => s.special.created || s.special.modified)) have.add('timestamps');
+  // Identifiers, timestamps and staff assignments come inside other files: a published mapping shows whether they are there.
+  const [m] = await query<{ content: { sheets: Array<{ special: Record<string, string>; columns: Array<{ field: string | null }> }> } }>(`select content from mig_mapping where project_id = $1 order by version desc limit 1`, [projectId]); if (m?.content.sheets.some((s) => s.special.external_id)) have.add('identifiers'); if (m?.content.sheets.some((s) => s.special.created || s.special.modified)) have.add('timestamps'); if (m?.content.sheets.some((s) => s.columns.some((c) => ['care_manager_id', 'staff_id', 'owner_id'].includes(c.field ?? '')))) have.add('staff');
   for (const c of Object.keys(CATEGORIES) as Category[]) {
     const [row] = await query<{ state: string }>(`select state from mig_category where project_id = $1 and category = $2`, [projectId, c]); if (row?.state === 'na' && !have.has(c)) continue; const state = have.has(c) ? 'present' : 'missing';
     if (row?.state !== state) await query(`insert into mig_category (project_id, category, state) values ($1,$2,$3) on conflict (project_id, category) do update set state = excluded.state, reason = null, decided_by_name = null, decided_at = null`, [projectId, c, state]);
-    if (state === 'missing') await raise(projectId, `category:${c}`, `${CATEGORIES[c]} is missing from the export`, true); else await settle(projectId, `category:${c}`, 'Received');
+    if (state === 'missing') await raise(projectId, `category:${c}`, `${CATEGORIES[c]}: missing from the export`, true); else await settle(projectId, `category:${c}`, 'Received');
   }
 }
 export const raise = (projectId: string, key: string, title: string, critical = false) => query(`insert into mig_exception (project_id, key, title, critical, created_at) values ($1,$2,$3,$4,$5) on conflict (project_id, key) do update set state = case when mig_exception.decided_by_name is null then 'open' else mig_exception.state end`, [projectId, key, title, critical, now()]);
@@ -115,6 +116,6 @@ export async function setCategory(ctx: Ctx, projectId: string, category: Categor
   await log(ctx, p.id, 'category', `${CATEGORIES[category]}: ${input.state === 'na' ? 'not applicable' : 'needed'}`);
 }
 export async function setFile(ctx: Ctx, projectId: string, id: string, patch: { category?: Category | null; object?: string | null; wave_id?: string | null }): Promise<void> {
-  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object]) throw badRequest('Record type: choose one from the list.');
-  await query(`update mig_file set category = $2, object = $3, wave_id = $4 where id = $1`, [f.id, patch.category === undefined ? (patch.object && patch.object !== f.object ? TARGETS[patch.object]?.category ?? f.category : f.category) : patch.category, patch.object === undefined ? f.object : patch.object, patch.wave_id === undefined ? f.wave_id : patch.wave_id]); await refreshCategories(p.id);
+  const p = await openProject(ctx, projectId, { lead: true }); const f = await fileOf(p.id, id); if (patch.object && f.kind === 'table' && !TARGETS[patch.object] && patch.object !== LEFT_OUT) throw badRequest('Record type: choose one from the list.');
+  await query(`update mig_file set category = $2, object = $3, wave_id = $4 where id = $1`, [f.id, patch.category === undefined ? (patch.object && patch.object !== f.object ? TARGETS[patch.object]?.category ?? (patch.object === LEFT_OUT ? null : f.category) : f.category) : patch.category, patch.object === undefined ? f.object : patch.object, patch.wave_id === undefined ? f.wave_id : patch.wave_id]); await refreshCategories(p.id);
 }

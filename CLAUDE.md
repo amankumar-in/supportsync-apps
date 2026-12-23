@@ -110,6 +110,16 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Apps read records at `/fhir/<agency>`. A member's app gets what the member app shows, a staff app what that person's role shows,
   a partner's system what consents allow. New clinical record types are added to `fhir.ts` and `collect.ts` together.
 
+## Importing
+- A spreadsheet goes through `modules/imports` (match, check, import, undo) and a whole prior system through `modules/migration` (staging, field mapping,
+  trial run, review queue, reconciliation, four approvals, cutover, rollback). A new record type for the migration is one line in `migration/targets.ts`.
+  Do not add another upload path for records.
+- A trial run does the real work inside `rehearse` (`db/client.ts`) and takes it back; `outside(…)` keeps a line such as a log entry. Code that runs in it must
+  not reach anything the database cannot take back (mail, files): check `rehearsing()`.
+- A write by an import passes `quiet` (no automations, tasks or messages) and `incomplete` (what is missing is listed, never guessed).
+- Records from a prior system (`legacy_record`, `legacy_claim`, `legacy_open_item`) are kept as they were: no edit, no signature, shown with "Signed in prior system".
+  IDs of the prior system are in `import_external_id`; `byPriorId` finds a record by one. Staged data is never shown to the assistant, and a password column is never shown to anybody.
+
 ## One record leads to the next
 - **Tasks**: `createTask(ctx, { subject, assignee_id, due_date, member_id, episode_id, source, source_key })` in
   `modules/clinical/common.ts`. The subject starts with a verb. `source_key` is `<kind>:<record id>:<step>`, so the same

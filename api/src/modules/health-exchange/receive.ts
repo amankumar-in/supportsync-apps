@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { zonedTime } from '../clinical/rules.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { assertCan } from '../../lib/context.js';
+import { assertCan, personId } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
@@ -164,6 +164,6 @@ export async function discardRecord(ctx: Ctx, id: string, reason: string): Promi
   const used = await query(`select 1 from outside_item where agency_id = $1 and record_id = $2 and state in ('added','updated') limit 1`, [ctx.agency.id, id]);
   if (used.length) throw conflict('Entries from this record are already in the chart. Finish the review instead.');
   await closeTask(ctx, `${RECORD}:${id}:match`); await closeTask(ctx, `${RECORD}:${id}:review`);
-  return sysUpdate(ctx, RECORD, String(r.id), { status: 'discarded', discard_reason: reason, reviewed_by: ctx.user.id, reviewed_at: now().toISOString() }, reason);
+  return sysUpdate(ctx, RECORD, String(r.id), { status: 'discarded', discard_reason: reason, reviewed_by: personId(ctx), reviewed_at: now().toISOString() }, reason);
 }
 export const notFoundRecord = () => new HttpError(404, 'not_found', 'Outside record not found.');

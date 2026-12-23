@@ -16,7 +16,7 @@ import { cellOf, findLinked, RowReader, type ColumnMap } from '../imports/rows.j
 import { systemCtx } from '../workflow/store.js';
 import { currentFiles, raise, stagedBytes, stagedTable, warnPrivacy } from './files.js';
 import { fieldsOf, latestMapping, sheetKey, staffNames, systemOf } from './mapping.js';
-import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap } from './tables.js';
+import { log, openProject, reach, loadProject, type FileRow, type Mapping, type Project, type Reason, type SheetMap, usDay } from './tables.js';
 import { TARGETS } from './targets.js';
 
 export type Mode = 'dry' | 'real' | 'delta'; export type ResultState = 'created' | 'updated' | 'unchanged' | 'quarantined' | 'held' | 'skipped' | 'failed';
@@ -111,7 +111,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
     if ((field.type === 'picklist' || field.type === 'multipicklist' || field.type === 'lookup') && p.settings.unmatched === 'quarantine') { const d = decided(w, object, ext, 'value'); if (d?.do === 'create') continue; return hold('value', x.message); }
     throw badRequest(x.message);
   }
-  if (target.parents.includes('member_id') && !data.member_id) return hold(object === 'legacy_record' ? 'orphan' : 'inaccessible', 'The row names no member.');
+  if (target.parents.includes('member_id') && !data.member_id && object !== 'task') return hold(object === 'legacy_record' ? 'orphan' : 'inaccessible', 'The row names no member.');
   const extra = await prepareData(w, u, n, ext, data, read, hold);
   const [made] = await query<Made>(`select action, record_id, saved, row_hash from mig_record where agency_id = $1 and object = $2 and external_id = $3 and project_id = $4`, [p.agency_id, object, ext, p.id]); const rowHash = hashOf([data, extra.hash]); const dates = { created: read.special('created') || undefined, modified: read.special('modified') || undefined };
   if (made) {
@@ -135,7 +135,7 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const blank = Object.fromEntries(u.all.filter((f) => !f.required && !f.readOnly && f.default !== undefined && data[f.key] === undefined).map((f) => [f.key, null]));
   const id = String((await createRecord(ctx, object, { ...blank, ...data, ...extra.data, ...MARK }, { system: true, quiet: true, incomplete: true, reason })).id);
   if (object === 'episode' && data.stage === 'closed' && !data.closed_on) { await query(`update o_episode set closed_on = null where id = $1`, [id]); missing.push('closed_on'); }
-  await remember(w, u, n, ext, id, 'created', data, rowHash, dates, missing); await extra.after?.(id); return out('created', { record_id: id });
+  await remember(w, u, n, ext, id, 'created', data, rowHash, dates, missing); await extra.after?.(id); if (extra.original) await summaryOf(w, extra.original, String(data.member_id ?? '')); return out('created', { record_id: id });
 }
 const MARK = { [Symbol.for('supportsync.system_write')]: true };
 const empty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
@@ -186,6 +186,17 @@ async function prepareData(w: W, u: Unit, n: number, ext: string, data: Record<s
   if (found.length > 1) await stop(hold('orphan', `${found.length} files in the export are named “${name}”.`, { critical: true }));
   const f = found[0]!; const author = read.special('author'); return { hash: [f.sha256, author, label, sensitivity], original: f, data: { ...(await originalOf(w, f)).data, type, title: data.title ?? f.name, author_name: author || null, author_user_id: await person(author), sensitivity: sensitivity ?? 'none', restricted: Boolean(sensitivity && sensitivity !== 'none'), source_label: label || null, needs_review: type === 'consent', source_system: p.source_system, external_id: ext, source_created: read.special('created') || null, source_modified: read.special('modified') || null, position: data.amends_id ? (await query(`select 1 from o_legacy_record where amends_id = $1 and deleted_at is null`, [data.amends_id])).length + 1 : null, signed: data.signed ?? Boolean(data.signed_on) } };
 }
+const isSummary = (f: Pick<FileRow, 'mime'>, data: Buffer) => f.mime === 'application/xml' && /<(\w+:)?(ClinicalDocument|ContinuityOfCareRecord)[\s>]/.test(data.subarray(0, 4000).toString('utf8'));
+/** A C-CDA or CCR is kept as it is and also goes to the outside records queue, where a clinician accepts or rejects each entry. Nothing reaches the chart by itself. */
+async function summaryOf(w: W, f: FileRow, memberId: string): Promise<void> {
+  if (w.dry || f.mime !== 'application/xml' || !memberId) return; const data = await stagedBytes(w.p.agency_id, f); if (!isSummary(f, data)) return; const { receiveRecord } = await import('../health-exchange/receive.js');
+  await receiveRecord(w.ctx, { data, fileName: f.name, memberId, connection: { id: w.p.id, name: w.p.source_system } }).catch(() => log(w.ctx, w.p.id, 'summary_failed', 'The health summary could not be read', f.name));
+}
+/** The member a health summary names for certain: same ID number, birth date and last name. */
+async function namedBy(w: W, f: FileRow): Promise<string | null> {
+  if (f.mime !== 'application/xml') return null; const data = await stagedBytes(w.p.agency_id, f); if (!isSummary(f, data)) return null; const { certainMember, readAny } = await import('../health-exchange/receive.js');
+  try { return (await certainMember(w.ctx, readAny(data, w.ctx.agency.timezone).summaries[0]?.person ?? null))?.id ?? null; } catch { return null; }
+}
 /** Copies an original out of staging into the agency's own store, where it stays. A trial run only reads it. */
 async function originalOf(w: W, f: FileRow): Promise<{ data: Record<string, unknown> }> {
   const data = await stagedBytes(w.p.agency_id, f); let text: string | null = null;
@@ -217,11 +228,11 @@ async function looseFiles(w: W): Promise<Result[]> {
     if (f.kind === 'table' || w.used.has(f.id)) continue; const ext = `file:${f.folder ? `${f.folder}/` : ''}${f.name}`; const base = { file_id: f.id, n: 0, object: 'legacy_record', external_id: ext }; const said = [decided(w, 'legacy_record', ext, 'orphan'), decided(w, 'legacy_record', ext, 'unreadable')].find(Boolean);
     if (said?.do === 'skip') { done.push({ ...base, member_key: null, ...out('skipped', { reason: 'decided', detail: said.reason ?? 'Left out by a person.' }) }); continue; }
     if (f.kind === 'unreadable') { done.push({ ...base, member_key: null, ...(await item(w, { file: f }, 0, 'legacy_record', ext, 'unreadable', f.problem ?? 'The file could not be read.', { critical: true })) }); continue; }
-    const hit = rule?.exec(`${f.folder ? `${f.folder}/` : ''}${f.name}`)?.groups; let member = said?.do === 'link' ? said.id ?? null : null; if (!member && hit?.member) member = (await findLinked(w.ctx, 'member', hit.member.trim(), systemOf(w.p))).id;
+    const hit = rule?.exec(`${f.folder ? `${f.folder}/` : ''}${f.name}`)?.groups; let member = said?.do === 'link' ? said.id ?? null : null; if (!member && hit?.member) member = (await findLinked(w.ctx, 'member', hit.member.trim(), systemOf(w.p))).id; if (!member) member = await namedBy(w, f);
     if (!member) { done.push({ ...base, member_key: hit?.member ?? null, ...(await item(w, { file: f }, 0, 'legacy_record', ext, 'orphan', hit?.member ? `Member ${hit.member} is not in the export.` : 'No row of the export names this file.')) }); continue; }
     const hash = hashOf([f.sha256, member]); const [made] = await query<Made>(`select * from mig_record where agency_id = $1 and project_id = $2 and object = 'legacy_record' and external_id = $3`, [w.p.agency_id, w.p.id, ext]); if (made?.row_hash === hash) { done.push({ ...base, member_key: hit?.member ?? null, ...out('unchanged', { record_id: made.record_id }) }); continue; }
     const data = { member_id: member, type: 'document', title: hit?.title?.trim() || f.name, ...(hit?.date ? { service_date: toIsoDay(hit.date, 'mdy', now().getUTCFullYear()) } : {}) }; const id = String((await createRecord(w.ctx, 'legacy_record', { ...data, ...(await originalOf(w, f)).data, version: made ? 2 : 1, source_system: w.p.source_system, external_id: ext, ...MARK }, { system: true, quiet: true, incomplete: true, reason: why(w, f, 0) })).id);
-    if (made) await updateRecord(w.ctx, 'legacy_record', made.record_id, { replaced_by_id: id, ...MARK }, { system: true, quiet: true, incomplete: true }); await remember(w, { file: f, sheet: { object: 'legacy_record' } }, 0, ext, id, 'created', data, hash, {}, []); done.push({ ...base, member_key: hit?.member ?? null, ...out('created', { record_id: id }) });
+    if (made) await updateRecord(w.ctx, 'legacy_record', made.record_id, { replaced_by_id: id, ...MARK }, { system: true, quiet: true, incomplete: true }); await remember(w, { file: f, sheet: { object: 'legacy_record' } }, 0, ext, id, 'created', data, hash, {}, []); await summaryOf(w, f, member); done.push({ ...base, member_key: hit?.member ?? null, ...out('created', { record_id: id }) });
   }
   return done;
 }
@@ -236,7 +247,7 @@ async function missingNotes(w: W): Promise<void> {
     if (u.sheet.object !== 'calendar_event' || !u.sheet.special.documented) continue; const col = u.headers.indexOf(u.sheet.special.documented); const idCol = u.headers.indexOf(u.sheet.special.external_id!);
     for (const [i, r] of u.rows.entries()) {
       if (!/^(y|yes|true|1|x|documented|billed|signed|complete)/i.test((r[col] ?? '').trim())) continue; const ext = (r[idCol] ?? '').trim(); if (!['created', 'updated', 'unchanged'].includes(w.seen.get(`calendar_event|${ext}`) ?? '') || decided(w, 'calendar_event', ext, 'missing_original')) continue;
-      const on = day(text(u, r, field(u, 'start_at')), field(u, 'start_at')); if (!have.has(`${text(u, r, field(u, 'member_id'))}|${on}`)) await item(w, u, i + 1, 'calendar_event', ext, 'missing_original', `The visit of ${on} is marked as documented, and no note of that day is in the export.`, { critical: true });
+      const on = day(text(u, r, field(u, 'start_at')), field(u, 'start_at')); if (!have.has(`${text(u, r, field(u, 'member_id'))}|${on}`)) await item(w, u, i + 1, 'calendar_event', ext, 'missing_original', `The visit of ${on ? usDay(on) : 'an unknown day'} is marked as documented, and no note of that day is in the export.`, { critical: true });
     }
   }
 }
@@ -268,6 +279,7 @@ async function close(w: W): Promise<void> {
   const [s] = await query<Run>(`update mig_run set status = 'done', counts = $2, missing = $3, finished_at = $4, lease_until = null where id = $1 and status = 'running' returning *`, [w.run.id, JSON.stringify(counts), JSON.stringify(missing), now()]); if (!s) return;
   // An item that this run no longer met has solved itself, for example with a better export.
   await query(`update mig_item set state = 'released', decided_at = $3 where project_id = $1 and state = 'open' and last_run is distinct from $2 and ($4::uuid is null)`, [w.p.id, w.run.id, now(), w.run.wave_id]);
+  if (w.run.mode !== 'dry' && counts.legacy_record?.created) { await query(`update agency set settings = jsonb_set(settings, '{prior_system}', '{"on": true}'), updated_at = $2 where id = $1`, [w.p.agency_id, now()]); }
   if (w.run.mode !== 'dry') { await reach(w.p.id, 'reconciling'); await raise(w.p.id, 'open_exceptions', 'Rows were left out of the import', false).then(() => query(`update mig_exception set state = case when $2 then 'open' else 'closed' end, owner_id = coalesce(owner_id, $3) where project_id = $1 and key = 'open_exceptions' and decided_by_name is null`, [w.p.id, Object.values(counts).some((c) => (c.failed ?? 0) + (c.held ?? 0) > 0), w.p.lead_id])); }
   const { notifyMany } = await import('../messaging/notify.js'); const n = (st: ResultState) => Object.values(counts).reduce((a, c) => a + (c[st] ?? 0), 0); await notifyMany(w.p.agency_id, [w.run.started_by], { event: 'import.finished', title: `${w.dry ? 'Trial run' : 'Run'} ${w.run.number} is finished`, body: `${n('created')} added, ${n('updated')} updated, ${n('quarantined')} to review, ${n('failed') + n('held')} not imported`, link: `/migrations/${w.p.id}?tab=runs` });
 }
@@ -289,6 +301,11 @@ export async function rollBack(ctx: Ctx, projectId: string, runId: string, reaso
   if (p.cut_over_at && p.closed_at) throw conflict('The prior system is retired, so its import can no longer be rolled back.'); const [later] = await query<{ number: number }>(`select number from mig_run where project_id = $1 and mode <> 'dry' and number > $2 and status not in ('rolled_back') and coalesce(wave_id::text, '') = coalesce($3, '') order by number desc limit 1`, [p.id, r.number, r.wave_id]); if (later) throw conflict(`Roll back run ${later.number} first.`);
   const [s] = await query<Run>(`update mig_run set status = 'undoing', rolled_back_by_name = $2, rollback_reason = $3, rolled_back_at = $4, lease_until = null where id = $1 returning *`, [r.id, ctx.user.name, reason.trim(), now()]); await log(ctx, p.id, 'roll_back', `Run ${r.number}: ${reason.trim()}`); await query(`update mig_signoff set withdrawn_at = $2 where project_id = $1 and withdrawn_at is null`, [p.id, now()]); await reach(p.id, 'reconciling', true); kick(); return s!;
 }
+/** The health summary that came with an original leaves the queue too, unless someone already used entries from it. */
+async function takeBackSummary(ctx: Ctx, recordId: string, reason: string): Promise<void> {
+  const [x] = await query<{ id: string }>(`select o.id from o_outside_record o join o_legacy_record l on l.sha256 = o.sha256 and l.source_system = o.connection where l.id = $1 and o.agency_id = $2 and o.deleted_at is null and o.status <> 'discarded' limit 1`, [recordId, ctx.agency.id]); if (!x) return;
+  const { discardRecord } = await import('../health-exchange/receive.js'); await discardRecord(ctx, x.id, reason).catch(() => undefined);
+}
 async function undo(run: Run): Promise<void> {
   const ctx = await systemCtx(run.agency_id); const kept: NonNullable<Run['rollback_result']>['kept'] = []; let removed = 0; let restored = 0; const reason = `Rolled back run ${run.number}: ${run.rollback_reason}`; const { keptBecause } = await import('./kept.js');
   const rows = await query<{ object: string; record_id: string; state: ResultState; external_id: string; before: Record<string, unknown> | null }>(`select r.object, r.record_id, r.state, r.external_id, r.before from mig_result r where r.run_id = $1 and r.state in ('created', 'updated') and r.record_id is not null`, [run.id]); rows.sort((a, b) => TARGETS[b.object]!.order - TARGETS[a.object]!.order);
@@ -297,6 +314,7 @@ async function undo(run: Run): Promise<void> {
     try {
       if (r.state === 'created') {
         for (const x of await query<{ id: string }>(`select id from o_legacy_open_item where agency_id = $1 and legacy_claim_id = $2 and deleted_at is null`, [run.agency_id, r.object === 'legacy_claim' ? r.record_id : null])) await deleteRecord(ctx, 'legacy_open_item', x.id, { system: true, skipHooks: true, reason });
+        if (r.object === 'legacy_record') await takeBackSummary(ctx, r.record_id, reason);
         if (r.object === 'legacy_record') await query(`update o_legacy_record set replaced_by_id = null where agency_id = $1 and replaced_by_id = $2`, [run.agency_id, r.record_id]);
         await deleteRecord(ctx, r.object, r.record_id, { system: true, skipHooks: true, reason }); removed++; await query(`delete from mig_record where project_id = $1 and record_id = $2`, [run.project_id, r.record_id]); await query(`delete from import_external_id where agency_id = $1 and object = $2 and record_key = $3`, [run.agency_id, r.object, r.record_id]);
         // The version it replaced is the current one again.

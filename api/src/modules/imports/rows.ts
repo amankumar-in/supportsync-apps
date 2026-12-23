@@ -112,8 +112,9 @@ const lastYear = (field: FieldDef) => now().getUTCFullYear() + (/birth|dob/.test
 export async function findLinked(ctx: Ctx, objectKey: string, text: string, system: string | null): Promise<{ id: string | null; problem: string | null }> {
   const def = getObject(objectKey); if (!def) return { id: null, problem: 'This record type is not known.' };
   const table = tableOf(def); const base = `select t.id from ${table} t where t.agency_id = $1 and t.deleted_at is null and`; const label = def.label.toLowerCase();
-  if (isUuid(text)) { const [r] = await query<{ id: string }>(`${base} t.id = $2`, [ctx.agency.id, text]); return r ? { id: r.id, problem: null } : { id: null, problem: `No ${label} has the ID “${text}”.` }; }
+  // Many systems number their records with UUIDs, so an ID of the prior system is looked up before one of ours.
   if (system) { const [r] = await query<{ id: string }>(`${base} t.id::text = (select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and lower(external_id) = lower($4))`, [ctx.agency.id, objectKey, system, text]); if (r) return { id: r.id, problem: null }; }
+  if (isUuid(text)) { const [r] = await query<{ id: string }>(`${base} t.id = $2`, [ctx.agency.id, text]); return r ? { id: r.id, problem: null } : { id: null, problem: `No ${label} has the ID “${text}”.` }; }
   const exact = [...(def.numberPrefix ? ['number'] : []), ...def.fields.filter((x) => x.unique && !x.sensitive).map((x) => x.key), ...(objectKey === 'payer' ? ['short_name', 'payer_id'] : [])];
   if (exact.length) { const rows = await query<{ id: string }>(`${base} (${exact.map((k) => `lower(t."${k}"::text) = lower($2)`).join(' or ')}) limit 2`, [ctx.agency.id, text]); if (rows.length === 1) return { id: rows[0]!.id, problem: null }; }
   // Two people can share a name, so a name alone never says which member a row is about.

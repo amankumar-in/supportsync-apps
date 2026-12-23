@@ -15,7 +15,7 @@ import type { FieldDef } from '../../platform/types.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
 import { sha256Of } from '../documents/storage.js';
 import { parseCsv, readTable, type Table } from '../exchange/table.js';
-import { guessFields, guessValue, norm, profile, sureMatch, type Profile } from './detect.js';
+import { guessFields, guessValue, isCredential, norm, profile, sureMatch, type Profile } from './detect.js';
 import { cellOf, HIDDEN, RowReader, type ColumnMap, type RowIssue } from './rows.js';
 import { changedBy } from './touched.js';
 import { importType, mayImport, recordOf, type ImportOptions, type ImportType } from './types.js';
@@ -114,7 +114,7 @@ export async function viewBatch(ctx: Ctx, b: Batch): Promise<BatchView> {
   if (['matching', 'checking', 'ready'].includes(b.status)) {
     const rows = (await query<{ raw: string[] }>(`select raw from import_row where batch_id = $1 order by n`, [b.id])).map((r) => r.raw);
     for (const [i, column] of b.headers.entries()) {
-      const values = rows.map((r) => r[i] ?? ''); const map = b.mapping.filter((m) => m.column === column); const p = profile(values); const main = map[0]; const field = type.fields.find((x) => x.key === main?.field); let words: ColumnView['words'] = [];
+      const values = rows.map((r) => (isCredential(column) ? '' : r[i] ?? '')); const map = b.mapping.filter((m) => m.column === column); const p = profile(values); const main = map[0]; const field = type.fields.find((x) => x.key === main?.field); let words: ColumnView['words'] = [];
       if (field?.picklist && (field.type === 'picklist' || field.type === 'multipicklist')) {
         const list = await reader.options(field.picklist); options[field.key] = list.filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const seen = new Map<string, number>();
         for (const r of rows) { const text = cellOf(main!, (c) => r[b.headers.indexOf(c)] ?? ''); for (const w of field.type === 'multipicklist' ? text.split(/[;|]/).map((x) => x.trim()) : [text]) if (w && !HIDDEN.test(w)) seen.set(w, (seen.get(w) ?? 0) + 1); }

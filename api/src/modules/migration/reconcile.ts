@@ -12,7 +12,7 @@ import { currentFiles, fileOf, stagedTable } from './files.js';
 import { latestMapping, sheetKey } from './mapping.js';
 import { RESULT_STATES, type ResultState, type Run } from './run.js';
 import { log, openProject, SLOTS, slotsOf, type Billing, type Project, type Slot } from './tables.js';
-import { TARGETS } from './targets.js';
+import { shownRow, TARGETS } from './targets.js';
 
 export interface TypeLine { object: string; label: string; source: number; states: Record<ResultState, number>; here: number; gap: number }
 export interface MemberLine { member: string; name: string | null; counts: Record<string, { source: number; here: number }> }
@@ -82,7 +82,7 @@ export async function listSamples(ctx: Ctx, projectId: string) { const p = await
 export async function openSample(ctx: Ctx, projectId: string, id: string) {
   const p = await openProject(ctx, projectId); const [s] = await query<{ id: string; slot: Slot; object: string; external_id: string; result: string | null; comments: string | null }>(`select * from mig_sample where id = $1 and project_id = $2`, [id, p.id]); if (!s) throw notFound('Sample'); const [r] = await query<{ record_id: string; file_id: string; n: number; missing: string[]; source_dates: Record<string, string> }>(`select * from mig_record where project_id = $1 and object = $2 and external_id = $3`, [p.id, s.object, s.external_id]);
   const f = r ? await fileOf(p.id, r.file_id) : null; const table = f && f.kind === 'table' && f.state === 'staged' ? await stagedTable(p.agency_id, f) : null; const cells = r && r.n > 0 ? table?.rows[r.n - 1] : null; const m = await latestMapping(p.id, true); const sheet = f ? m?.content.sheets.find((x) => x.file_name === sheetKey(f)) : null; const may = r ? (await visibleIds(ctx, s.object, [r.record_id])).has(r.record_id) : false; await log(ctx, p.id, 'view_row', `Sample ${TARGETS[s.object]!.label}`, f?.name);
-  return { sample: { ...s, label: TARGETS[s.object]!.label }, record_id: may ? r!.record_id : null, hidden: Boolean(r) && !may, row: cells ? f!.headers.map((h, i) => ({ column: h, value: cells[i] ?? '', field: sheet?.columns.find((c) => c.column === h)?.field ?? null })) : [], source_dates: r?.source_dates ?? {} };
+  return { sample: { ...s, label: TARGETS[s.object]!.label }, record_id: may ? r!.record_id : null, hidden: Boolean(r) && !may, row: cells ? shownRow(f!.headers, cells, (h) => sheet?.columns.find((c) => c.column === h)?.field ?? null) : [], source_dates: r?.source_dates ?? {} };
 }
 export async function answerSample(ctx: Ctx, projectId: string, id: string, input: { result: 'pass' | 'fail'; comments?: string | null }): Promise<void> {
   const p = await openProject(ctx, projectId); const [s] = await query<{ slot: Slot; object: string; external_id: string }>(`select * from mig_sample where id = $1 and project_id = $2`, [id, p.id]); if (!s) throw notFound('Sample'); if (!slotsOf(p, ctx.user.id).includes(s.slot)) throw badRequest(`Only the ${SLOTS[s.slot].toLowerCase()} approver checks this sample.`); if (input.result === 'fail' && !input.comments?.trim()) throw badRequest('Comments are required.');

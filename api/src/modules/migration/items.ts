@@ -10,8 +10,8 @@ import { getPicklist } from '../../platform/registry.js';
 import { fileOf, stagedBytes, stagedTable } from './files.js';
 import { latestMapping, sheetKey } from './mapping.js';
 import type { Candidate, Decision } from './run.js';
-import { log, openProject, REASONS, slotsOf, type Project, type Reason } from './tables.js';
-import { TARGETS } from './targets.js';
+import { log, openProject, REASONS, slotsOf, type Project, type Reason, type FileRow } from './tables.js';
+import { shownRow, TARGETS } from './targets.js';
 
 export interface Item { id: string; project_id: string; number: number; object: string; external_id: string; reason: Reason; detail: string | null; critical: boolean; restricted: boolean; file_id: string; n: number; candidates: Candidate[]; owner_id: string | null; state: 'open' | 'decided' | 'released'; decision: Decision | null; decided_by_name: string | null; decided_at: Date | null; first_seen: Date }
 export interface ItemFilter { reason?: Reason | null; owner_id?: string | null; state?: 'open' | 'decided' | null; object?: string | null; older_than_days?: number | null; ids?: string[] | null }
@@ -31,8 +31,8 @@ export async function listItems(ctx: Ctx, projectId: string, f: ItemFilter, page
 export async function openItem(ctx: Ctx, projectId: string, id: string) {
   const p = await openProject(ctx, projectId); const [i] = await query<Item>(`select * from mig_item where id = $1 and project_id = $2`, [id, p.id]); if (!i || (i.restricted && !seesRestricted(ctx, p))) throw notFound('Item'); const f = await fileOf(p.id, i.file_id);
   const cells = i.n > 0 && f.state === 'staged' && f.kind === 'table' ? (await stagedTable(p.agency_id, f)).rows[i.n - 1] ?? null : null; const m = await latestMapping(p.id, true); const sheet = m?.content.sheets.find((s) => s.file_name === sheetKey(f)); await log(ctx, p.id, 'view_row', `Item ${i.number}`, f.name);
-  const object = i.reason === 'orphan' ? 'member' : i.object; const open = await visibleIds(ctx, object, i.candidates.map((c) => c.id).filter(Boolean));
-  return { item: { ...i, candidates: i.candidates.map((c) => ({ ...c, open: open.has(c.id) })), answers: ANSWERS[i.reason], object_label: TARGETS[i.object]?.label ?? i.object, reason_label: REASONS[i.reason] }, file: { id: f.id, name: f.name, kind: f.kind, mime: f.mime }, row: cells ? f.headers.map((h, k) => ({ column: h, value: cells[k] ?? '', field: sheet?.columns.find((c) => c.column === h)?.field ?? null })) : [], sensitivities: i.reason === 'restriction' ? getPicklist('legacy_sensitivity')!.options.map((o) => ({ value: o.value, label: o.label })) : [] };
+  const original = await originalFor(p, i, f, cells, sheet?.special.file); const object = i.reason === 'orphan' ? 'member' : i.object; const open = await visibleIds(ctx, object, i.candidates.map((c) => c.id).filter(Boolean));
+  return { item: { ...i, candidates: i.candidates.map((c) => ({ ...c, open: open.has(c.id) })), answers: ANSWERS[i.reason], object_label: TARGETS[i.object]?.label ?? i.object, reason_label: REASONS[i.reason] }, file: { id: f.id, name: f.name, kind: f.kind, mime: f.mime }, original, row: cells ? shownRow(f.headers, cells, (h) => sheet?.columns.find((c) => c.column === h)?.field ?? null) : [], sensitivities: i.reason === 'restriction' ? getPicklist('legacy_sensitivity')!.options.map((o) => ({ value: o.value, label: o.label })) : [] };
 }
 
 export async function decideItems(ctx: Ctx, projectId: string, f: ItemFilter, d: Decision): Promise<{ changed: number }> {
@@ -48,7 +48,12 @@ export async function assignItems(ctx: Ctx, projectId: string, f: ItemFilter, us
   const p = await openProject(ctx, projectId); const slots = slotsOf(p, userId); if (!slots.length && !(await query(`select 1 from mig_person where project_id = $1 and user_id = $2 and state = 'approved'`, [p.id, userId])).length) throw badRequest('Owner: choose a person who is on this migration.');
   const [w, v] = where(ctx, p, { ...f, state: 'open' }); const ids = (await query<{ id: string; restricted: boolean }>(`select i.id, i.restricted from mig_item i where ${w}`, v)).filter((i) => !i.restricted || slots.includes('privacy')).map((i) => i.id); await query(`update mig_item set owner_id = $2 where id = any($1::uuid[])`, [ids, userId]); return { changed: ids.length };
 }
-/** The original that waits for a decision, for people who may see it. Looking at it is on the log. */
-export async function itemFile(ctx: Ctx, projectId: string, fileId: string): Promise<{ data: Buffer; mime: string; name: string }> {
-  const p = await openProject(ctx, projectId); const f = await fileOf(p.id, fileId); if (f.kind !== 'document') throw notFound('File'); const [r] = await query<{ restricted: boolean }>(`select bool_or(restricted) as restricted from mig_item where project_id = $1 and (file_id = $2 or detail ilike '%' || $3 || '%')`, [p.id, f.id, f.name]); if (r?.restricted && !seesRestricted(ctx, p)) throw notFound('File'); await log(ctx, p.id, 'preview', null, f.name); return { data: await stagedBytes(p.agency_id, f), mime: f.mime ?? 'application/octet-stream', name: f.name };
+/** The stored document an item is about: the file itself, or the one its row names. */
+async function originalFor(p: Project, i: Item, f: FileRow, cells: string[] | null, column: string | undefined): Promise<{ id: string; name: string; mime: string | null } | null> {
+  if (f.kind === 'document') return { id: f.id, name: f.name, mime: f.mime }; const name = column && cells ? (cells[f.headers.indexOf(column)] ?? '').trim().split(/[\\/]/).at(-1) : ''; if (!name || i.reason === 'missing_original') return null;
+  const found = await query<{ id: string; name: string; mime: string | null }>(`select id, name, mime from mig_file where project_id = $1 and kind = 'document' and state = 'staged' and replaced_by is null and lower(name) = lower($2) limit 2`, [p.id, name]); return found.length === 1 ? found[0]! : null;
+}
+/** The original of an item a person may see. Looking at it is on the log. */
+export async function itemFile(ctx: Ctx, projectId: string, itemId: string): Promise<{ data: Buffer; mime: string; name: string }> {
+  const p = await openProject(ctx, projectId); const { original } = await openItem(ctx, p.id, itemId); if (!original) throw notFound('File'); const f = await fileOf(p.id, original.id); await log(ctx, p.id, 'preview', null, f.name); return { data: await stagedBytes(p.agency_id, f), mime: f.mime ?? 'application/octet-stream', name: f.name };
 }

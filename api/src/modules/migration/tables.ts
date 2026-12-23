@@ -74,3 +74,5 @@ export async function openProject(ctx: Ctx, id: string, need: { slot?: Slot; lea
 const ORDER = Object.keys(STAGES) as Stage[];
 /** Stages only move forward by themselves; a rollback or a reopened sign-off moves them back on purpose. */
 export async function reach(projectId: string, stage: Stage, back = false): Promise<void> { const before = ORDER.slice(0, ORDER.indexOf(stage)); await query(`update mig_project set stage = $2, updated_at = $3 where id = $1 and ($4 or stage = any($5))`, [projectId, stage, now(), back, before]); }
+/** A stored day in words, for sentences a person reads. */
+export const usDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });

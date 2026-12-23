@@ -107,6 +107,8 @@ export function guessValue(source: string, options: PicklistOption[]): { target:
 // ---------- A column at a glance ----------
 
 export interface Profile { filled: number; distinct: number; type: 'empty' | 'date' | 'number' | 'email' | 'phone' | 'yes_no' | 'text'; samples: string[]; dates: DateFinding | null }
+/** A column of sign-in details. It is never imported or shown, whatever it is matched to. */
+export const isCredential = (heading: string) => /passw|\bpin\b|security (question|answer)|login|user ?name|portal (id|account)/i.test(heading);
 export function profile(values: string[]): Profile {
   const filled = values.map((v) => v.trim()).filter(Boolean); const seen = new Set(filled); const all = (test: (v: string) => boolean) => filled.length > 0 && filled.filter(test).length >= filled.length * 0.9;
   const isDate = (v: string) => NUMERIC.test(v) || /^[a-z]{3,9}\.? \d{1,2},? \d{4}/i.test(v);

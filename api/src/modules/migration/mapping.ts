@@ -10,7 +10,7 @@ import { guessFields, guessValue, norm, profile } from '../imports/detect.js';
 import { cellOf, type ColumnMap } from '../imports/rows.js';
 import { currentFiles, refreshCategories, stagedTable } from './files.js';
 import { log, openProject, reach, SPECIALS, type FileRow, type Mapping, type Project, type SheetMap, type Special } from './tables.js';
-import { isCredential, targetFields, TARGETS } from './targets.js';
+import { isCredential, LEFT_OUT, targetFields, TARGETS } from './targets.js';
 
 /** A later export of the same report has the same name but for its date, so dates and numbers in a name are left out. */
 export const sheetKey = (f: Pick<FileRow, 'name' | 'sheet'>) => `${f.name.toLowerCase().replace(/\.[a-z0-9]+$/, '').replace(/[\d_\-. ()]+/g, ' ').trim()}${f.sheet ? `|${f.sheet.toLowerCase()}` : ''}`;
@@ -26,6 +26,8 @@ export async function draftSheet(p: Project, f: FileRow): Promise<SheetMap> {
   for (const t of await query<{ content: { sheets: SheetMap[] } }>(`select content from mig_template order by (lower(source_system) = lower($1)), made_at`, [p.source_system])) for (const s of t.content.sheets) if (s.object === object) for (const c of s.columns) if (c.field) known[norm(c.column)] = c.field;
   const special: SheetMap['special'] = {}; for (const s of target.specials) { const h = f.headers.find((x) => SPECIAL_WORDS[s].test(x) && !Object.values(special).includes(x)); if (h) special[s] = h; }
   const guesses = guessFields(f.headers, fields, known); const table = await stagedTable(p.agency_id, f);
+  // “Program ID” beside “Program”: a record that comes along in this export is found by its ID, everything else (staff, programs, payers) by its name.
+  for (const [i, h] of f.headers.entries()) { const j = f.headers.indexOf(h.replace(/ ID$/, '')); if (!/ ID$/.test(h) || j < 0 || !(guesses[i]!.field || guesses[j]!.field)) continue; const key = guesses[i]!.field ?? guesses[j]!.field; const field = fields.find((x) => x.key === key); if (!field || !['lookup', 'user'].includes(field.type)) continue; const byId = target.parents.includes(field.key); guesses[i] = { ...guesses[i]!, field: byId ? key : null, sure: byId }; guesses[j] = { ...guesses[j]!, field: byId ? null : key, sure: !byId }; }
   const columns = await Promise.all(f.headers.map(async (column, i): Promise<ColumnMap> => {
     if (isCredential(column)) return { column, field: null, skip_reason: 'Sign-in details are never imported.' }; const field = guesses[i]!.sure ? guesses[i]!.field : null; if (!field) return { column, field: null }; return fill(p, fields, { column, field }, table.rows.map((r) => r[i] ?? ''));
   }));
@@ -40,8 +42,8 @@ async function fill(p: Project, fields: FieldDef[], map: ColumnMap, values: stri
 
 /** The working draft. Changing a published version starts the next one from it. */
 export async function draftMapping(ctx: Ctx, projectId: string): Promise<Mapping> {
-  const p = await openProject(ctx, projectId, { lead: true }); const last = await latestMapping(p.id); const files = (await currentFiles(p.id)).filter((f) => f.kind === 'table' && f.object && TARGETS[f.object]); if (!files.length) throw badRequest('Upload a spreadsheet and choose its record type first.');
-  const sheets = last ? [...last.content.sheets] : []; let changed = !last;
+  const p = await openProject(ctx, projectId, { lead: true }); const last = await latestMapping(p.id); const tables = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const files = tables.filter((f) => f.object && TARGETS[f.object]); if (!files.length) throw badRequest('Upload a spreadsheet and choose its record type first.');
+  const out = new Set(tables.filter((f) => f.object === LEFT_OUT).map(sheetKey)); const sheets = (last?.content.sheets ?? []).filter((x) => !out.has(x.file_name)); let changed = !last || sheets.length !== last.content.sheets.length;
   for (const f of files) { const at = sheets.findIndex((s) => s.file_name === sheetKey(f)); if (at < 0 || sheets[at]!.object !== f.object) { const s = await draftSheet(p, f); if (at < 0) sheets.push(s); else sheets[at] = s; changed = true; } else { const fresh = f.headers.filter((h) => !sheets[at]!.columns.some((c) => c.column === h)); if (fresh.length) { sheets[at] = { ...sheets[at]!, columns: [...sheets[at]!.columns, ...fresh.map((column) => ({ column, field: null }))] }; changed = true; } } }
   if (last?.state === 'draft') { if (!changed) return last; const [m] = await query<Mapping>(`update mig_mapping set content = $2 where id = $1 returning *`, [last.id, JSON.stringify({ sheets })]); return m!; }
   const [m] = await query<Mapping>(`insert into mig_mapping (project_id, version, content, author_name, created_at) values ($1,$2,$3,$4,$5) returning *`, [p.id, (last?.version ?? 0) + 1, JSON.stringify({ sheets }), ctx.user.name, now()]); await reach(p.id, 'mapping'); return m!;
@@ -71,7 +73,7 @@ export async function sheetProblems(p: Project, s: SheetMap, f: FileRow): Promis
 export async function publishMapping(ctx: Ctx, projectId: string, reason: string): Promise<Mapping> {
   const p = await openProject(ctx, projectId, { lead: true }); const m = await latestMapping(p.id); if (!m || m.state !== 'draft') throw badRequest('There is no draft to publish.'); if (m.version > 1 && !reason.trim()) throw badRequest('Reason is required.');
   const files = (await currentFiles(p.id)).filter((f) => f.kind === 'table'); const stop: string[] = []; for (const s of m.content.sheets) { const f = files.find((x) => sheetKey(x) === s.file_name); if (!f) continue; for (const x of await sheetProblems(p, s, f)) stop.push(`${f.name}: ${x}`); } if (stop.length) throw badRequest(stop.slice(0, 5).join(' '));
-  const loose = files.filter((f) => !m.content.sheets.some((s) => s.file_name === sheetKey(f))); if (loose.length) throw badRequest(`${loose[0]!.name} has no record type. Choose one or replace the file.`); if (!m.content.sheets.length) throw badRequest('There is nothing to publish.');
+  const loose = files.filter((f) => f.object !== LEFT_OUT && !m.content.sheets.some((s) => s.file_name === sheetKey(f))); if (loose.length) throw badRequest(`${loose[0]!.name} has no record type. Choose one or replace the file.`); if (!m.content.sheets.length) throw badRequest('There is nothing to publish.');
   const [x] = await query<Mapping>(`update mig_mapping set state = 'published', published_at = $2, reason = $3, author_name = $4 where id = $1 and state = 'draft' returning *`, [m.id, now(), reason.trim() || null, ctx.user.name]); await refreshCategories(p.id); await log(ctx, p.id, 'publish_mapping', `Version ${m.version}`); return x!;
 }
 
