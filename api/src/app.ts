@@ -1,5 +1,5 @@
-import { registerPens } from './modules/clinical/pen.js';
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { registerPens } from './modules/clinical/pen.js';
 import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -21,7 +21,8 @@ import { moduleRoutes } from './routes/index.js';
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
-  const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, ...options });
+  // Loading every route from source takes longer than the usual ten seconds on a computer that has not done it before.
+  const app = Fastify({ trustProxy: true, bodyLimit: 20 * 1024 * 1024, pluginTimeout: 60_000, ...options });
 
   app.removeContentTypeParser('application/json');
   app.addContentTypeParser('application/json', { parseAs: 'string' }, (_request, body, done) => {

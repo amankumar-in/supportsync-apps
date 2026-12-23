@@ -4,6 +4,7 @@ import { beforeLeaving } from '../platform-console/outside.js';
 import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
+import { fieldError } from '../../platform/actions.js';
 import { count } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
@@ -478,7 +479,16 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
 
 // ---------- Sending ----------
 
-export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number, transaction: '837p' | '837i' = '837p'): Promise<InterchangeOptions> {
+/**
+ * Test or production for one payer, decided here and nowhere else: production only when nothing says test, neither the agency's file mode,
+ * nor the payer's record, nor the payer's trading partner connection. The batch and the file inside it always carry the same answer (BILL-121).
+ */
+export async function fileUsage(ctx: Ctx, payer: Row | null | undefined, transaction: '837p' | '837i' | '278' | '276' = '837p'): Promise<'P' | 'T'> {
+  if (!payer?.id || billingSettings(ctx).edi.usageIndicator !== 'P' || payer.edi_test_mode) return 'T';
+  const { partnerFor } = await import('../edi/adapter.js'); const partner = await partnerFor(ctx, String(payer.id), transaction); return partner && partner.envelope.usage !== 'P' ? 'T' : 'P';
+}
+
+export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billingProvider'], providerRow: Row | null, batchReference: string, count: number, transaction: '837p' | '837i' = '837p', usage?: 'P' | 'T'): Promise<InterchangeOptions> {
   const edi = billingSettings(ctx).edi;
   // The payer's trading partner connection, when there is one, sets the envelope (IDs, qualifiers, test or production).
   const { partnerFor } = await import('../edi/adapter.js');
@@ -494,7 +504,7 @@ export async function envelope(ctx: Ctx, payer: Row, provider: ClaimDoc['billing
     ...(partner?.envelope.applicationReceiver ? { applicationReceiver: partner.envelope.applicationReceiver } : {}), submitterName: edi.submitterName ?? provider.name, submitterId: edi.submitterId ?? senderId,
     contactName: edi.contactName ?? provider.contactName ?? null, contactPhone: edi.contactPhone ?? provider.phone ?? null, contactEmail: edi.contactEmail, receiverName: String(payer.name),
     interchangeControl: await nextControl(ctx.agency.id, 'edi_interchange'), groupControl: await nextControl(ctx.agency.id, 'edi_group'), firstSetControl: firstSet,
-    usage: partner ? partner.envelope.usage : edi.usageIndicator === 'P' && !payer.edi_test_mode ? 'P' : 'T', date: today(ctx), time: clockTime(ctx), batchReference,
+    usage: usage ?? await fileUsage(ctx, payer, transaction), date: today(ctx), time: clockTime(ctx), batchReference,
   };
 }
 
@@ -526,9 +536,8 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   if (ids.length > settings.claimsPerBatch) throw badRequest(`A batch holds at most ${count(settings.claimsPerBatch, 'claim')}.`);
   const claims: RecordRow[] = [];
   for (const id of ids) claims.push(await get(ctx, 'claim', id));
-  // Production only when the agency sends production files and this payer's route is not in test mode (BILL-121).
   const routePayer = await raw(ctx, 'payer', claims[0]!.payer_id);
-  const usageNow = settings.edi.usageIndicator === 'P' && !routePayer?.edi_test_mode ? 'P' : 'T';
+  const usageNow = await fileUsage(ctx, routePayer, claims[0]!.form === '837i' ? '837i' : '837p');
   // A real claim file is made only for a payer with an approved electronic route on the register (BILL-029). Test files need none.
   if (usageNow === 'P') await requireRoute(ctx, String(claims[0]!.payer_id), 'claims_out', ['direct_edi', 'clearinghouse']);
   const key = input.idempotencyKey?.trim() || sha256(`${usageNow}|${claims.map((c) => `${c.id}:${new Date(c.approved_at as string).toISOString()}`).sort().join('|')}`);
@@ -560,7 +569,7 @@ export async function createBatch(ctx: Ctx, input: BatchInput): Promise<RecordRo
   const groups = transport === 'stedi' ? docs.map((d) => [d]) : [docs];
   const files: Array<{ name: string; text: string; hash: string; interchange: string; group: string; sets: Array<{ claimNumber: string; setControl: string }> }> = [];
   for (const [i, group] of groups.entries()) {
-    const built = kind.build(group, await envelope(ctx, payer, group[0]!.billingProvider, providerRow, String(batch.number), group.length, kind.transaction));
+    const built = kind.build(group, await envelope(ctx, payer, group[0]!.billingProvider, providerRow, String(batch.number), group.length, kind.transaction, usageNow));
     const check = kind.validate(built.text);
     if (!check.ok) {
       await update(ctx, 'billing_batch', batch.id, { status: 'failed', error: check.errors.join(' ').slice(0, 5000) });
@@ -682,11 +691,14 @@ export async function reportFailure(ctx: Ctx, batch: Row, why: string): Promise<
 /** What an invoice says of the member beside the claim: whether they have a home, and their record number. */
 export async function invoiceMember(ctx: Ctx, claim: Row): Promise<{ homelessIndicator: boolean; mrn: string | null }> { const m = await find(ctx, 'member', claim.member_id); return { homelessIndicator: ['unsheltered', 'shelter', 'vehicle'].includes(String(m?.housing_status ?? '')) || Boolean(m?.no_fixed_address), mrn: (m?.mrn as string) ?? null }; }
 
-export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
+export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
   const [waiting] = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status = 'drafted' and exists (select 1 from o_billing_batch b where b.id = t.batch_record_id and b.deleted_at is null and b.status in ('prepared', 'failed'))`, [claimId], 'limit 1');
   if (waiting) throw conflict(`This claim is in batch ${String(waiting.batch_id ?? '')}, which is ready to send. Cancel the batch first, so that the claim does not go twice.`);
+  if (!input.payerClaimNumber && !input.confirmation?.trim() && !input.proofDocumentId) throw fieldError('confirmation', 'Proof is required: a number from the payer, or a file such as the mailing receipt.');
+  if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
+  if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }
   // Recording a submission needs the approved route for this way of sending (BILL-029).
   const register = await requireRoute(ctx, String(claim.payer_id), 'claims_out', [input.route]);
   await markRouteUsed(ctx, register.id);
@@ -697,7 +709,7 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
   const at = input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString();
   const submission = await create(ctx, 'claim_submission', {
     claim_id: claimId, payer_id: claim.payer_id, route: input.route, transport: 'manual', status: input.payerClaimNumber ? 'received' : 'transmitted', file_name: `${claim.number}-${input.route}.json`, file_content: text, file_sha256: sha256(text), idempotency_key: sha256(text),
-    sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation ?? invoice?.number ?? null,
+    sent_at: at, sent_by: ctx.user.id, portal_confirmation: input.confirmation?.trim() || invoice?.number || null, proof_document_id: input.proofDocumentId ?? null,
   });
   const saved = await update(ctx, 'claim', claimId, { status: 'submitted', submitted_at: at, submitted_by: ctx.user.id, ...(input.payerClaimNumber ? { payer_claim_number: input.payerClaimNumber } : {}) });
   await noteCorrection(ctx, saved, 'sent');

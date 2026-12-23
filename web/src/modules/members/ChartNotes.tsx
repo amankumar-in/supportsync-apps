@@ -1,7 +1,7 @@
 // What sits on top of a member's chart: the photo and the sticky notes. Precedent: the Epic Storyboard and its sticky note.
-import { CloseOutlined, PushpinOutlined, UserOutlined } from '@ant-design/icons';
+import { CloseOutlined, PushpinOutlined, UserOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Avatar, Button, Dropdown, Form, Input, Modal, Segmented, Tooltip, Upload } from 'antd';
+import { App, Avatar, Button, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Tooltip, Upload } from 'antd';
 import { useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -10,7 +10,7 @@ import { DateInput } from '../../platform/FieldInput';
 import { act, usePhoto } from '../cards/data';
 import { contentPath, errorText, uploadFile } from '../documents/api';
 
-interface Sticky { id: string; text: string; visibility: 'staff' | 'me'; show_until: string | null; created_at: string; author: string | null; mine: boolean }
+interface Sticky { id: string; text: string; category: string | null; is_alert: boolean; visibility: 'staff' | 'me'; show_until: string | null; created_at: string; author: string | null; mine: boolean }
 
 export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow; size?: number; canEdit?: boolean }) {
   const { message } = App.useApp(); const client = useQueryClient();
@@ -42,7 +42,7 @@ export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow;
 
 const key = (memberId: string) => ['sticky-notes', memberId];
 export function StickyNotes({ memberId }: { memberId: string }) {
-  const { message } = App.useApp(); const client = useQueryClient();
+  const { can, picklist } = useMeta(); const canEdit = can('member.edit'); const { message } = App.useApp(); const client = useQueryClient();
   const { data } = useQuery({ queryKey: key(memberId), queryFn: () => act<{ notes: Sticky[] }>('list_sticky_notes', { member_id: memberId }) });
   const [editing, setEditing] = useState<Sticky | null>(null);
   if (!data?.notes.length) return null;
@@ -50,10 +50,10 @@ export function StickyNotes({ memberId }: { memberId: string }) {
   return (
     <ul className="mb-stickies" aria-label="Sticky notes">
       {data.notes.map((n) => (
-        <li key={n.id} className="mb-sticky">
-          <PushpinOutlined aria-hidden />
-          <span className="mb-sticky-text">{n.mine ? <button type="button" className="mb-sticky-edit" onClick={() => setEditing(n)}>{n.text}</button> : n.text}<small>{n.visibility === 'me' ? 'Only you' : n.author}{n.show_until ? `, until ${formatDate(n.show_until)}` : ''}</small></span>
-          {n.mine && <Tooltip title="Remove"><Button type="text" size="small" icon={<CloseOutlined />} aria-label="Remove sticky note" onClick={() => void remove(n)} /></Tooltip>}
+        <li key={n.id} className={n.is_alert ? 'mb-sticky is-alert' : 'mb-sticky'}>
+          {n.is_alert ? <WarningOutlined aria-hidden /> : <PushpinOutlined aria-hidden />}
+          <span className="mb-sticky-text">{n.mine ? <button type="button" className="mb-sticky-edit" onClick={() => setEditing(n)}>{n.text}</button> : n.text}<small>{n.category ? `${picklist('sticky_note_category')?.options.find((o) => o.value === n.category)?.label ?? ''} · ` : ''}{n.visibility === 'me' ? 'Only you' : n.author}{n.show_until ? `, until ${formatDate(n.show_until)}` : ''}</small></span>
+          {(n.mine || (n.is_alert && canEdit)) && <Tooltip title={n.is_alert ? 'Dismiss' : 'Remove'}><Button type="text" size="small" icon={<CloseOutlined />} aria-label={n.is_alert ? 'Dismiss alert' : 'Remove sticky note'} onClick={() => void remove(n)} /></Tooltip>}
         </li>
       ))}
       {editing && <StickyDialog memberId={memberId} note={editing} onClose={() => setEditing(null)} />}
@@ -65,16 +65,18 @@ export function AddStickyNote({ memberId }: { memberId: string }) {
   return <><Button icon={<PushpinOutlined />} onClick={() => setOpen(true)}>Add sticky note</Button>{open && <StickyDialog memberId={memberId} onClose={() => setOpen(false)} />}</>;
 }
 function StickyDialog({ memberId, note, onClose }: { memberId: string; note?: Sticky; onClose: () => void }) {
-  const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
+  const { message } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const { picklist } = useMeta();
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true);
-    try { await act('save_sticky_note', { member_id: memberId, ...(note ? { note_id: note.id } : {}), text: v.text, visibility: v.visibility, show_until: v.show_until ?? null }); void client.invalidateQueries({ queryKey: key(memberId) }); onClose(); }
+    try { await act('save_sticky_note', { member_id: memberId, ...(note ? { note_id: note.id } : {}), text: v.text, visibility: v.visibility, show_until: v.show_until ?? null, category: v.category ?? null, is_alert: v.is_alert ?? false }); void client.invalidateQueries({ queryKey: key(memberId) }); onClose(); }
     catch (e) { void message.error(errorText(e)); setBusy(false); }
   };
   return (
     <Modal open title="Sticky note" okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={440} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ text: note?.text, visibility: note?.visibility ?? 'staff', show_until: note?.show_until?.slice(0, 10) }}>
+      <Form form={form} layout="vertical" requiredMark={false} initialValues={{ text: note?.text, category: note?.category ?? undefined, is_alert: note?.is_alert ?? false, visibility: note?.visibility ?? 'staff', show_until: note?.show_until?.slice(0, 10) }}>
         <Form.Item name="text" label="Text" rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea rows={3} maxLength={500} showCount autoFocus /></Form.Item>
+        <Form.Item name="category" label="Category (optional)"><Select allowClear options={picklist('sticky_note_category')?.options.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+        <Form.Item name="is_alert" valuePropName="checked"><Checkbox>Alert</Checkbox></Form.Item>
         <Form.Item name="visibility" label="Shown to"><Segmented options={[{ value: 'staff', label: 'All staff' }, { value: 'me', label: 'Only me' }]} /></Form.Item>
         <Form.Item name="show_until" label="Show until (optional)"><DateInput /></Form.Item>
       </Form>
