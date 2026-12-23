@@ -3,6 +3,7 @@
 // and the facilitator. Each person invited has an invitation status. A class holds a set number of people: registering
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
+import { cameToSession } from './visit-rules.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -72,7 +73,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
         // The last check of how to reach this person; a message needs one from the last 30 days.
         safe_contact: safe ? safe.get(e.member_id) ?? null : null };
     }),
-    earlier: earlier.map((s) => ({ id: s.id, start_at: s.start_at.toISOString(), topic: s.class_topic, followups: s.class_followups, held: s.status === 'completed', attended: (s.roster ?? []).filter((r) => r.attendance === 'attended' || r.attendance === 'present').length })),
+    earlier: earlier.map((s) => ({ id: s.id, start_at: s.start_at.toISOString(), topic: s.class_topic, followups: s.class_followups, held: s.status === 'completed', attended: (s.roster ?? []).filter(cameToSession).length })),
     can_edit: mayEdit, can_approve: mayEdit && (ctx.can('scheduling.manage_others') || ctx.can('setup.agency')) && row.class_plan_by !== ctx.user.id && Boolean(own && row.class_topic) && !row.class_approved_at,
   };
 }

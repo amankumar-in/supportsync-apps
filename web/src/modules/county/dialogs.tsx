@@ -68,8 +68,8 @@ export function CloseDialog({ d, onClose }: { d: Detail; onClose: () => void }) 
 export function EditDialog({ r, member, onClose }: { r: RecordRow; member: string | null; onClose: () => void }) {
   const keys = ['member_id', 'source', 'received_at', 'referral_number', 'client_number', 'worker_name', 'worker_phone', 'worker_email', 'reporting', 'owner_id', 'notes'];
   return (
-    <Ask wide title="Edit details" ok="Save details" done="Details saved" onClose={onClose} initial={Object.fromEntries(keys.map((k) => [k, r[k] ?? undefined]))} run={async (v) => { const { api } = await import('../../lib/api'); await api(`/api/o/county_authorization/${r.id}`, { method: 'PATCH', json: Object.fromEntries(keys.filter((k) => (v[k] ?? null) !== (r[k] ?? null)).map((k) => [k, v[k] ?? null])) }); }}>
-      <OriginFields member={member} /><Form.Item name="owner_id" label="Owner"><UserInput /></Form.Item><Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+    <Ask wide title="Edit details" ok="Save details" done="Details saved" onClose={onClose} initial={Object.fromEntries(keys.map((k) => [k, r[k] ?? undefined]))} run={async (v) => { const { api } = await import('../../lib/api'); await api(`/api/o/county_authorization/${r.id}`, { method: 'PATCH', json: Object.fromEntries(keys.filter((k) => k in v && (v[k] ?? null) !== (r[k] ?? null)).map((k) => [k, v[k] ?? null])) }); }}>
+      <OriginFields member={member} settled={Boolean(r.member_id) && r.status !== 'received'} /><Form.Item name="owner_id" label="Owner"><UserInput /></Form.Item><Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
     </Ask>
   );
 }

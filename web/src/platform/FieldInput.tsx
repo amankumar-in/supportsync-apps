@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { inPipeline } from '../lib/pipeline';
+import { formatPhone } from '../lib/format';
 import type { FieldDef, Filter } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { ListInput } from './ListInput';
@@ -146,7 +147,8 @@ export function FieldInput({ field, initialLabel, pipeline, ...props }: InputPro
     case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
-    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
+    // A stored number (+18055550100) reads as people write it.
+    case 'phone': return <Input {...(p as object)} inputMode="tel" placeholder="(805) 555-0100" autoComplete="off" value={/^\+1\d{10}$/.test(String(props.value ?? '')) ? formatPhone(props.value) : (props.value as string)} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder="https://" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format)} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

@@ -22,11 +22,12 @@ export const sysCreate = (ctx: Ctx, object: string, input: Record<string, unknow
 
 export const signerOf = (ctx: Ctx) => ({ id: ctx.user.id, name: ctx.user.name, credentials: ctx.membership.credentials });
 
-/** Restricted records (42 CFR Part 2, minor consent, safety) open only for people with access to sensitive information. */
+/** Restricted records (42 CFR Part 2, minor consent, safety, county counseling) open only for people with access to sensitive information, and for the person who wrote them (the same rule as the engine's lists). */
+const maySee = (ctx: Ctx, r: Record<string, unknown>) => r.sensitive !== true || ctx.can('phi.sensitive') || (Boolean(r.created_by) && r.created_by === ctx.user.id);
 export function assertMaySee(ctx: Ctx, record: Record<string, unknown>, what = 'record'): void {
-  if (record.sensitive === true && !ctx.can('phi.sensitive')) throw forbidden(`This ${what} is restricted. Ask a supervisor or the privacy officer if you need it.`);
+  if (!maySee(ctx, record)) throw forbidden(`This ${what} is restricted. Ask a supervisor or the privacy officer if you need it.`);
 }
-export const visibleTo = <T extends Record<string, unknown>>(ctx: Ctx, records: T[]): T[] => (ctx.can('phi.sensitive') ? records : records.filter((r) => r.sensitive !== true));
+export const visibleTo = <T extends Record<string, unknown>>(ctx: Ctx, records: T[]): T[] => records.filter((r) => maySee(ctx, r));
 
 export async function logEvent(ctx: Ctx, object: string, record: { id: string; _name?: unknown }, action: string, summary: string, reason?: string) {
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action, object, recordId: record.id, recordLabel: String(record._name ?? ''), summary, reason, ip: ctx.ip, userAgent: ctx.userAgent });
