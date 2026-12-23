@@ -68,6 +68,7 @@ list('health_history_kind', 'History type', [c('procedure', 'Surgery or procedur
 list('family_relationship', 'Relative', ['Mother', 'Father', 'Sister', 'Brother', 'Daughter', 'Son', 'Maternal grandmother', 'Maternal grandfather', 'Paternal grandmother', 'Paternal grandfather', 'Maternal aunt', 'Maternal uncle', 'Paternal aunt', 'Paternal uncle', 'Other relative', 'Unknown (adopted)']);
 list('social_history_topic', 'Social history topic', ['Tobacco use', 'Vaping', 'Alcohol use', 'Drug use', 'Employment', 'Education', 'Living situation', 'Relationships and support', 'Diet and exercise', 'Military service', 'Religion or culture', 'Other']);
 list('social_history_status', 'Status', [c('current', 'Current'), c('former', 'Former'), c('never', 'Never'), c('unknown', 'Unknown')], true);
+list('sticky_note_category', 'Member note category', [c('contact', 'Contact'), c('access', 'Access and visits'), c('billing', 'Billing'), c('benefits', 'Benefits'), c('other', 'Other')]);
 list('sticky_note_visibility', 'Shown to', [c('staff', 'All staff'), c('me', 'Only the writer')], true);
 list('diagnosis_kind', 'Type', [c('diagnosis', 'Diagnosis'), c('problem', 'Problem'), c('social_need', 'Social need (Z code)')]);
 list('diagnosis_status', 'Status', [c('active', 'Active', 'blue'), c('resolved', 'Resolved', 'green', true), c('ruled_out', 'Ruled out', 'default', true), c('entered_in_error', 'Entered in error', 'red', true)], true);
@@ -604,7 +605,7 @@ defineObject({
 
 defineObject({
   key: 'sticky_note', label: 'Sticky note', plural: 'Sticky notes', group: 'care', icon: 'pushpin', hidden: true, phi: true, nameTemplate: '{text}', description: 'Short reminders at the top of a member’s chart',
-  fields: [ref('member_id', 'Member', 'member', { required: true }), text('text', 'Text', { required: true, maxLength: 500 }), pick('visibility', 'Shown to', 'sticky_note_visibility', { required: true, default: 'staff' }), date('show_until', 'Show until')],
+  fields: [ref('member_id', 'Member', 'member', { required: true }), text('text', 'Text', { required: true, maxLength: 500 }), pick('category', 'Category', 'sticky_note_category'), bool('is_alert', 'Alert'), pick('visibility', 'Shown to', 'sticky_note_visibility', { required: true, default: 'staff' }), date('show_until', 'Show until')],
   sections: [{ key: 'main', label: 'Sticky note', columns: 1, fields: ['member_id', 'text', 'visibility', 'show_until'] }], listColumns: ['text', 'visibility', 'show_until'],
   rowFilter: (ctx, p) => `(t.visibility = 'staff' or t.created_by = ${p(ctx.user.id)})`,
 });

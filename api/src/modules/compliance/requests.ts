@@ -1,4 +1,5 @@
 // Records requests: copies, inspections, corrections and accountings of disclosures, from receipt to release.
+import { memberReach } from '../members/contact-use.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -67,7 +68,7 @@ async function suggestedFee(ctx: Ctx, r: RecordRow, pages: number | null): Promi
   return r.for_benefits || r.kind !== 'copies' || s.fee_per_page === null || s.fee_cap === null || !pages ? 0 : Math.min(Math.round(pages * s.fee_per_page * 100) / 100, s.fee_cap);
 }
 /** A confidential address is never offered; mail goes to the mailing address on file. */
-const addressText = (m: RecordRow) => { const a = (p: string) => [m[`${p}street`], m[`${p}unit`], m[`${p}city`], m[`${p}state`], m[`${p}zip`]].filter(Boolean).join(', '); return a('mailing_') || (m.confidential_address ? '' : a('')); };
+const addressText = (m: RecordRow) => { const a = memberReach(m, 'mail').address; return a ? [a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ') : ''; };
 
 async function disclose(ctx: Ctx, r: RecordRow, v: { route: string | null; description: string; documentRef: string | null; on: string; categories: string[] }): Promise<string> {
   const court = r.requester === 'court';

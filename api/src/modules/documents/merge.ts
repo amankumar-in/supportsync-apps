@@ -2,6 +2,7 @@
 // family and helpers and coverage), an episode (with its program and authorizations) and the record
 // the document is being made from. Values are read with the person's own access, so a template can
 // never show someone a fact their role hides.
+import { memberReach } from '../members/contact-use.js';
 import { ifMissing } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
@@ -57,6 +58,13 @@ async function loadList(ctx: Ctx, object: string, field: string, id: string, lis
 
 export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null }
 
+/** A letter or form leaves the desk: a confidential address or phone number, or a safety hold, blanks what may not be printed. */
+function keepPrivate(member: Record<string, unknown>): void {
+  const reach = memberReach(member, 'print'); const a = reach.address;
+  Object.assign(member, { street: a?.street ?? '', unit: a?.unit ?? '', city: a?.city ?? '', state: a?.state ?? '', zip: a?.zip ?? '', phone: reach.phone ?? '', phone_alt: reach.phoneAlt ?? '' });
+  if (member.safety_hold === true) Object.assign(member, { email: '', mailing_street: '', mailing_unit: '', mailing_city: '', mailing_state: '', mailing_zip: '' });
+}
+
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
   const lists = await picklistLabels(ctx);
   const today = todayIn(ctx.agency.timezone);
@@ -93,6 +101,7 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
     const member = await load(ctx, 'member', memberId, lists);
     if (member) {
       member.full_name = [member.first_name, member.middle_name, member.last_name, member.suffix].filter(Boolean).join(' ');
+      keepPrivate(member);
       member.contacts = await loadList(ctx, 'member_contact', 'member_id', memberId, lists);
       member.coverages = await loadList(ctx, 'coverage', 'member_id', memberId, lists, { field: 'rank', dir: 'asc' });
       member.coverage = (member.coverages as Array<Record<string, unknown>>)[0] ?? {};

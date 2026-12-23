@@ -124,3 +124,5 @@
 .cs-link-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cs-link-head .ant-typography { margin: 0; }
 .cs-scroll { overflow-x: auto; }
+.mb-sticky.is-alert { background: var(--ant-color-error-bg); }
+.mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
