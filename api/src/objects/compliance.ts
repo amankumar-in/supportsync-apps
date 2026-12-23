@@ -287,13 +287,13 @@ defineObject({
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
 list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('agency', 'The whole agency')], true);
-list('hold_status', 'Legal hold status', [c('active', 'In effect', 'red'), c('released', 'Released')], true);
+list('hold_status', 'Legal hold status', [c('active', 'In effect', 'red'), c('released', 'Released', undefined, true)], true);
 defineObject({
-  key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, noClone: true, dateField: 'placed_on',
+  key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, route: '/compliance/holds', noClone: true, dateField: 'placed_on',
   description: 'Legal holds', nameTemplate: '{number}',
   fields: [
     text('matter', 'Name', { required: true, searchable: true }), text('matter_reference', 'Matter reference', { searchable: true, placeholder: 'Case or claim number' }), text('ordered_by', 'Ordered by', { required: true, placeholder: 'Attorney, court or agency' }), area('reason', 'Reason', { required: true }), ref('order_file_id', 'Written order', 'document'),
-    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] } }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] } }),
+    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] }, requiredWhen: [{ field: 'scope', in: ['member', 'episode'] }] }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] }, requiredWhen: [{ field: 'scope', in: ['episode'] }] }),
     date('from_on', 'Records from'), date('to_on', 'Records to', { help: 'Leave both dates empty to hold records of every date.' }), date('placed_on', 'Start date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }), pick('status', 'Status', 'hold_status', { required: true, default: 'active', readOnly: true }), num('record_count', 'Records held', { readOnly: true }), date('counted_on', 'Counted on', { readOnly: true }),
     date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
@@ -316,7 +316,7 @@ list('retention_class', 'Record type', [c('member_service', 'Member service reco
 list('keep_unit', 'Period', [c('years', 'Years'), c('months', 'Months'), c('days', 'Days'), c('permanent', 'Permanently')], true);
 list('retention_status', 'Retention status', [c('unconfirmed', 'Not confirmed', 'gold'), c('approved', 'Approved', 'green')], true);
 defineObject({
-  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, noClone: true,
+  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, route: '/compliance/retention', noClone: true,
   description: 'How long each type of record is kept', nameField: 'record_kind',
   // One line for each type of record. A period changes through its own step, with a reason, and needs a new approval.
   fields: [

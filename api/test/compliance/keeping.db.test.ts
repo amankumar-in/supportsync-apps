@@ -45,7 +45,7 @@ describe.skipIf(!url)('Legal holds and retention', () => {
   it('stops every way of deleting, and tells only those who may know that it is a hold', async () => {
     const files = await import('../../src/modules/documents/files.js'); const doc = await file([{ object: 'member', recordId: other }]); const h = await hold({ scope: 'member', member_id: other });
     await expect(f.engine.deleteRecord(officer, 'member', other, { system: true })).rejects.toThrow(`legal hold ${String(h.number)}`); await expect(f.engine.deleteRecord(worker, 'member', other, { system: true })).rejects.toThrow('This record cannot be deleted. Ask your Privacy Officer.');
-    await expect(files.trashDocument(backup, doc)).rejects.toThrow(/legal hold LH/); await expect(files.unlinkDocument(officer, doc, 'member', other)).rejects.toThrow(/legal hold LH/);
+    await expect(files.trashDocument(backup, doc)).rejects.toThrow(/legal hold LH/); await expect(files.unlinkDocument(backup, doc, 'member', other)).rejects.toThrow(/legal hold LH/);
     await release(h.id); await files.trashDocument(backup, doc);
   });
 
@@ -68,6 +68,7 @@ describe.skipIf(!url)('Legal holds and retention', () => {
   });
 
   it('takes the longest period, from the latest of service, contract end and audit, and says which one decided', async () => {
+    f.setNow('2026-12-24T18:00:00Z'); await f.steps(officer, 'retention_rule', await rule('member_service'), 'review', { note: 'After the holds' });
     const payer = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' }); const contract = await make('payer_contract', { name: 'ZZTEST', payer_id: payer, effective_from: '2010-01-01' }); await make('coverage', { member_id: other, payer_id: payer, status: 'active' });
     const old = async (who: string) => { const id = await make('allergy', { member_id: who, allergen: 'ZZTEST' }); await f.db.query(`update o_allergy set created_at = '2005-03-01T18:00:00Z', updated_at = '2005-03-01T18:00:00Z' where id = $1`, [id]); return id; };
     const a = await old(other); expect(await k.keeping(officer, 'allergy', a)).toMatchObject({ kept: true, why: 'contract' });

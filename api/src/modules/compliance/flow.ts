@@ -28,7 +28,7 @@ export interface Step<S = ComplianceSettings> {
 }
 
 export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
-export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', legal_hold: '/o/legal_hold', retention_rule: '/o/retention_rule' };
+export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention' };
 export const pathOf = (object: string, id: string) => `${PATHS[object] ?? '/compliance'}/${id}`;
 
 /** A task for a compliance item. It names the item by its number only and stays off the member's record. */

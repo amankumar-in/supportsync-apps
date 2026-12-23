@@ -1,5 +1,6 @@
 // One page for a grievance, incident report, privacy incident or records request: where it stands, who must hear by when, what is known, and the
-// next step as the one solid button. Precedent: the case file in RLDatix and Symplr (work on the left, deadlines, people and history on the right)
+// next step as the one solid button. A legal hold and a line of the retention schedule are worked the same way.
+// Precedent: the case file in RLDatix and Symplr (work on the left, deadlines, people and history on the right)
 // and MRO's release-of-information worklist for the records list.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton, Tabs } from 'antd';
@@ -20,13 +21,16 @@ import { MemberFacts } from '../members/Head';
 import { AffectedMembers } from './AffectedMembers';
 import { Due, FactSection, hasValue, StatusOf } from './CaseFacts';
 import { EvidenceList, noticeName, PrivacyFacts, type StepButton } from './PrivacyCase';
+import { ProgramParts } from './ProgramParts';
 import { RequestItems } from './RequestItems';
 import { RequestPapers } from './RequestPapers';
 import { StepDialog, type Dialog } from './StepDialog';
 import { PATHS, type CaseDetail, type Level, type OpenStep, type Register, type StepLine } from './types';
 import '../../styles/compliance.css';
 
-const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request' };
+const SLUG: Record<string, Register> = { grievances: 'grievance', incidents: 'incident_report', privacy: 'privacy_incident', records: 'records_request', holds: 'legal_hold', retention: 'retention_rule' };
+/** The list this item came from. */
+const listOf = (slug: string | undefined) => (slug === 'holds' || slug === 'retention' ? `/compliance/program?tab=${slug}` : `/compliance?tab=${slug}`);
 /** Each deadline, and the field that shows it was met. */
 const DATES: Record<string, Array<[string, string]>> = {
   grievance: [['send_by', 'plan_filed_on'], ['appeal_by', 'plan_filed_on'], ['continue_by', 'continue_asked_on'], ['ack_due', 'acknowledged_on'], ['resolution_due', 'resolved_on'], ['hearing_by', 'next_level']],
@@ -55,6 +59,7 @@ const PLACED = new Set(['outside', 'containment', 'sessions', 'integration', 'ev
 
 /** The stages this item goes through. One that ended another way, such as a withdrawn request, shows its status only. */
 function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value: string; label: string }>, value: string) {
+  if (object === 'legal_hold' || object === 'retention_rule') return null;
   let out = all;
   if (object === 'privacy_incident') {
     if (r.false_alarm === true || r.category === 'attempt_no_access') return null;
@@ -71,7 +76,7 @@ function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value
 export function CasePage() {
   const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
-  const { object: getObject, option, picklist, meta } = useMeta();
+  const { object: getObject, option, picklist, meta, can } = useMeta();
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false); const [busy, setBusy] = useState<string | null>(null);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });
@@ -107,7 +112,7 @@ export function CasePage() {
   const field = (k: string): FieldDef | undefined => def.fields.find((f) => f.key === k); const filled = (k: string) => hasValue(r, k);
   const stageKey = privacy ? 'stage' : 'status'; const list = field(stageKey)?.picklist ?? ''; const closed = Boolean(option(list, r[stageKey])?.closed);
   const stages = stagesOf(object, r, picklist(list)?.options ?? [], String(r[stageKey]));
-  const editable = object === 'incident_report' ? ['draft', 'returned'].includes(String(r.status)) : !closed;
+  const editable = object === 'incident_report' ? ['draft', 'returned'].includes(String(r.status)) : object === 'retention_rule' ? false : object === 'legal_hold' ? !closed && can('compliance.legal_hold') : !closed;
   const today = agencyToday(); const now = new Date().toISOString(); const levels = object === 'grievance' ? (r.levels as Level[] | null) ?? [] : [];
   const dates = (DATES[object] ?? []).filter(([due]) => filled(due)).map(([due, met]) => ({ f: field(due)!, on: String(r[due]), met: closed || filled(met) || r.outcome === 'withdrawn' || (met === 'next_level' && levels.length > 1) })).filter((x, _i, all) => !(x.f.key === 'outer_due_on' && all[0]?.on === x.on));
   const late = dates.filter((x) => !x.met && (x.f.type === 'datetime' ? x.on < now : x.on.slice(0, 10) < today));
@@ -150,6 +155,7 @@ export function CasePage() {
         ]} /></Section>}
         {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && r.kind === 'amendment')).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
       </>}
+      {(object === 'legal_hold' || object === 'retention_rule') && <ProgramParts object={object} detail={d} />}
       {addenda.length > 0 && <Section title="Addenda" count={addenda.length}>{addenda.map((a) => <div key={a.at} className="cp-text"><h3>{a.by_name}, {formatDateTime(a.at)}</h3><p>{a.text}</p></div>)}</Section>}
       {object === 'grievance' && d.linked.appeals.length > 0 && <Section title="Appeals" count={d.linked.appeals.length}><DataTable rowKey="id" pagination={false} dataSource={d.linked.appeals} opens={{ to: (a) => `${PATHS.grievance}/${a.id}` }} columns={[
         { title: 'Appeal', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Received', dataIndex: 'received_on', render: formatDate }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusOf list="grievance_status" value={v} /> },
@@ -161,7 +167,7 @@ export function CasePage() {
     ...(object === 'records_request' && d.items?.length ? [{ key: 'items', label: <>Records<Count n={d.items.length} /></>, children: <RequestItems detail={d} onDone={reload} /> }] : []),
     { key: 'details', label: 'Details', children: details },
     ...(privacy && d.manages && r.category !== 'attempt_no_access' ? [{ key: 'affected', label: <>Members affected<Count n={d.affected?.length ?? 0} /></>, children: <AffectedMembers detail={d} onDone={reload} /> }, { key: 'evidence', label: 'Evidence', children: <EvidenceList detail={d} step={step} /> }] : []),
-    { key: 'files', label: 'Files', children: <RecordFiles object={object} id={r.id} label={number} /> },
+    { key: 'files', label: 'Files', children: <RecordFiles object={object} id={r.id} label={number || String(r.record_kind ?? '')} /> },
     { key: 'history', label: 'History', children: <RecordHistory object={object} id={r.id} /> },
   ];
   const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
@@ -169,12 +175,12 @@ export function CasePage() {
     ...(editable ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(true) }] : []), ...others.filter((s) => !s.danger).map((s) => ({ key: s.key, label: s.label, onClick: () => start(s) })),
     ...(others.some((s) => s.danger) ? [{ type: 'divider' as const }, ...others.filter((s) => s.danger).map((s) => ({ key: s.key, label: s.label, danger: true, onClick: () => start(s) }))] : []),
   ];
-  const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label;
+  const kind = object === 'grievance' && r.kind === 'appeal' ? 'Appeal' : def.label; const title = object === 'retention_rule' ? String(r.record_kind) : object === 'legal_hold' ? String(r.matter) : `${kind} ${number}`;
   return (
     <Page>
-      <Head title={`${kind} ${number}`} back={{ to: `/compliance?tab=${slug}`, label: def.plural }}
+      <Head title={title} back={{ to: listOf(slug), label: def.plural }}
         status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
-        about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
+        about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : object === 'legal_hold' ? <span>{number}</span> : object === 'retention_rule' ? <span>{String(r.includes ?? '')}</span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" loading={busy === main.key} onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
       <Notice of={situations} />
       <Columns side={<>
@@ -187,10 +193,10 @@ export function CasePage() {
           ['Source', <span key="s">{d.terms.source ?? 'None'}{!d.terms.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</span>],
         ]} /></Side>}
         {d.request && <Side title="Records for the appeal"><Link to={`${PATHS.records_request}/${d.request.id}`}>{d.request.number}</Link> <StatusOf list="records_status" value={d.request.status} /></Side>}
-        <Side title="People"><Facts items={[
-          object === 'grievance' && ['Decided by', r.handled_by === 'plan' ? r._labels?.payer_id ?? 'Health plan' : 'Agency'], person && [person.label, r.assigned_to ? <FieldValue key="a" field={person} record={r} /> : 'Unassigned'], Boolean(r.created_by) && ['Entered by', r._labels?.created_by ?? <FieldValue key="c" field={{ key: 'created_by', label: '', type: 'user' }} record={r} />],
+        {object !== 'retention_rule' && <Side title="People"><Facts items={[
+          object === 'grievance' && ['Decided by', r.handled_by === 'plan' ? r._labels?.payer_id ?? 'Health plan' : 'Agency'], object === 'legal_hold' && ['Placed by', <FieldValue key="b" field={field('placed_by')!} record={r} />], person && [person.label, r.assigned_to ? <FieldValue key="a" field={person} record={r} /> : 'Unassigned'], Boolean(r.created_by) && !['legal_hold', 'retention_rule'].includes(object) && ['Entered by', r._labels?.created_by ?? <FieldValue key="c" field={{ key: 'created_by', label: '', type: 'user' }} record={r} />],
           d.runbook && ['Runbook', <Link key="r" to={recordPath('policy', d.runbook.id)}>{d.runbook.name}</Link>],
-        ]} /></Side>
+        ]} /></Side>}
         {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
       </>}>
         {stages && <Stages label="Status" items={stages.items} at={stages.at} />}

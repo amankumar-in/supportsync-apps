@@ -24,7 +24,7 @@ const officer = (ctx: Ctx) => must(manages(ctx), 'Your role cannot do this.');
 export const actionSteps: Step[] = [
   {
     key: 'done', label: 'Mark done', primary: true, open: (r, ctx) => r.status === 'open' && (r.assignee_id === ctx.user.id || manages(ctx)), asks: (_r, ctx) => [{ ...date('done_on', 'Completed date', { required: true, max: 0 }), initial: agencyToday(ctx) }, { ...area('evidence', 'Evidence of completion', { required: true }), rows: 4 }],
-    run: async (ctx, r, v) => { await closeTask(ctx, `corrective_action:${r.id}:do`); const who = await officerFor(ctx.agency.id, [r.assignee_id as string]); await notify(ctx, who, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance?tab=program&list=corrective_action'); return { patch: { ...v, status: 'done' } }; },
+    run: async (ctx, r, v) => { await closeTask(ctx, `corrective_action:${r.id}:do`); const who = await officerFor(ctx.agency.id, [r.assignee_id as string]); await notify(ctx, who, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance/program?tab=actions'); return { patch: { ...v, status: 'done' } }; },
   },
   {
     key: 'verify', label: 'Verify', primary: true, open: (r, ctx) => r.status === 'done' && manages(ctx) && r.assignee_id !== ctx.user.id, asks: () => [area('verify_note', 'Verification note', { required: true })],
@@ -144,7 +144,7 @@ export const retentionSteps: Step[] = [
 /** What stands beside a line of the schedule: the health plans' own periods, which are kept with their other requirements, and whether the person may approve. */
 export async function retentionExtras(ctx: Ctx, r: RecordRow) {
   const plans = service(r) ? await query<{ id: string; name: string; years: number; source: string | null; confirmed: boolean }>(`select q.id, p.name, q.retention_years::int as years, concat_ws(', ', q.source, q.retention_source) as source, q.contract_reference is not null as confirmed from o_plan_requirement q join o_payer p on p.id = q.payer_id where q.agency_id = $1 and q.deleted_at is null and q.retention_years is not null order by p.name`, [ctx.agency.id]) : [];
-  return { plans: plans.map((p) => ({ ...p, period: periodText(p.years, 'years') })), problem: r.status !== 'approved' && r.changed_by === ctx.user.id ? 'You changed this line, so another person must approve it.' : null };
+  return { retention_plans: plans.map((p) => ({ ...p, period: periodText(p.years, 'years') })), problem: r.status !== 'approved' && r.changed_by === ctx.user.id ? 'You changed this line, so another person must approve it.' : null };
 }
 
 // ---------- Access reviews ----------
