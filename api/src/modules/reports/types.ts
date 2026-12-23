@@ -31,6 +31,8 @@ export interface MeasureSpec {
   id: string; fn: MeasureFn; field?: FieldRef; formula?: string; label?: string; format?: ValueFormat; decimals?: number;
   /** Count or total only the records that also match these filters (for example "converted" out of all leads). */
   filters?: ReportFilter[];
+  /** The metric definition it was taken from, in the version of that day (metrics.ts). */
+  metric?: { key: string; version: number };
   show?: 'value' | 'pct_row' | 'pct_col' | 'pct_total';
 }
 export interface ColumnSpec { field: FieldRef; label?: string }
@@ -73,12 +75,13 @@ export interface DashboardFilters {
 }
 
 export interface GroupMeta { field: FieldRef; label: string; kind: 'date' | 'choice' | 'record' | 'person' | 'text' | 'number' | 'yesno' | 'bucket'; grain?: Grain }
-export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number }
-/** `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. */
-export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[] }
+/** `base`: what an average or rate rests on: "records", or the label of the measure it is out of. */
+export interface MeasureMeta { id: string; label: string; format: ValueFormat; decimals: number; base?: string }
+/** `b`: how many records or members each average or rate rests on (inside the agency only). `s`: nothing of the cell is shown. `h`: the measures (by position) that are not shown while the rest is. */
+export interface GridCell { v: Array<number | string | null>; n: number | null; s?: true; h?: number[]; b?: Array<number | null> }
 export interface GridColumn { id: string; keys: Array<string | null>; labels: string[]; level: number; total: boolean }
 export interface GridRow { id: string; keys: Array<string | null>; labels: string[]; level: number; leaf: boolean; total: boolean; cells: Record<string, GridCell> }
-export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number }
+export interface DetailColumn { id: string; field: FieldRef; label: string; type: string; format?: ValueFormat; decimals?: number; broken?: true }
 export interface DetailRow { id: string; values: Array<string | number | boolean | null>; links: Record<string, { object: string; id: string }> }
 
 export interface ReportResult {

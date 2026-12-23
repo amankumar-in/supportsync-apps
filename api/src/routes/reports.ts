@@ -1,6 +1,7 @@
 // Reports, dashboards, schedules, ready-made library and the ECM provider summary.
 // The contract for screens is in docs/api/reports.md.
 import '../modules/reports/required.js';
+import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
 import { stat } from 'node:fs/promises';
 import path from 'node:path';
@@ -46,7 +47,7 @@ const definitionSchema = z.object({
   cols: z.array(group).max(2, 'A report can group columns by two fields at most.').default([]),
   measures: z.array(z.object({
     id, fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max', 'median', 'formula']), field: ref.optional(), formula: z.string().max(2000).optional(), label: z.string().max(80).optional(),
-    format: format.optional(), decimals: z.number().int().min(0).max(4).optional(), filters: z.array(filter).max(10).optional(), show: z.enum(['value', 'pct_row', 'pct_col', 'pct_total']).optional(),
+    format: format.optional(), decimals: z.number().int().min(0).max(4).optional(), filters: z.array(filter).max(10).optional(), show: z.enum(['value', 'pct_row', 'pct_col', 'pct_total']).optional(), metric: z.object({ key: z.string().max(80), version: z.number().int().min(1) }).optional(),
   })).max(12).default([]),
   calcs: z.array(z.object({ id, label: z.string().min(1).max(80), formula: z.string().min(1).max(2000), format: format.optional(), decimals: z.number().int().min(0).max(4).optional() })).max(20).default([]),
   buckets: z.array(z.object({
@@ -256,6 +257,15 @@ export async function reportRoutes(app: FastifyInstance) {
       ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), approved: Boolean(release), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
       dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
+  });
+
+  /** How the numbers of a report are counted: for a saved report, a tile or one that is still being built. */
+  app.post('/api/reports/how-counted', async (request) => {
+    const ctx = await requireMember(request); assertCan(ctx, 'reports.view');
+    const body = z.object({ reportId: z.string().uuid().optional(), definition: z.unknown().optional() }).parse(request.body ?? {});
+    const report = body.reportId ? await getReport(ctx, body.reportId) : null; if (report?.kind === 'pack') throw badRequest('A report pack holds several reports. Open one of them.');
+    const definition = report ? report.definition : parseDefinition(body.definition); const objects = await loadObjects(ctx.agency.id); const root = objects.get(definition.object);
+    return howCounted(ctx, definition, root ? dashboardField(objects, root, definition, 'date') : null, report?.audience);
   });
 
   app.patch<{ Params: { id: string } }>('/api/reports/:id', async (request) => {

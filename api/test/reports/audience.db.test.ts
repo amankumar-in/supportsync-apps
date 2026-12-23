@@ -108,4 +108,31 @@ describe.skipIf(!url)('reports for people without the records', () => {
     }
     expect(checked).toBeGreaterThan(60); expect(wrong).toEqual([]);
   });
+
+  it('defines each metric once, says how it is counted, and lets the agency add its own in versions', async () => {
+    const { runAction } = await import('../../src/platform/actions.js'); const metrics = await import('../../src/modules/reports/metrics.js'); const listed = (await runAction(admin, 'list_metrics', {})) as any;
+    expect(new Set(listed.metrics.map((m: any) => m.name)).size).toBe(listed.metrics.length); expect(listed.uncounted.every((u: any) => u.why)).toBe(true);
+    for (const m of listed.metrics) { const r = await run.runReport(admin, m.definition, { details: false }); expect(r.missing, m.key).toBeUndefined(); expect(r.warnings, m.key).toEqual([]); }
+    const rate = listed.metrics.find((m: any) => m.key === 'reach_rate'); const main = rate.how.measures.at(-1); expect(main).toMatchObject({ what: 'Reached ÷ Outreach attempts', out_of: { label: 'Outreach attempts' }, metric: { basis_label: 'Product', version: 2, newer: false } }); expect(main.top.only[0]).toContain('Outcome is any of Reached'); expect(rate.how).toMatchObject({ records: 'Outreach attempts', period: 'Date and time' }); expect(JSON.stringify(rate.how)).not.toMatch(/rel:|calc:|not_billable/);
+    const body = { measures: [{ id: 'n', fn: 'count', label: 'Declined referrals' }], filters: [{ field: 'status', op: 'eq', value: 'declined' }], date: 'received_at' };
+    const made = (await runAction(admin, 'save_metric', { key: null, name: 'ZZTEST declined', means: 'Referrals declined.', object: 'referral', body })) as any; expect(made.version).toBe(1);
+    await expect(runAction(admin, 'save_metric', { key: null, name: 'Reach rate', means: 'x', object: 'referral', body })).rejects.toThrow(/exists already/); await expect(runAction(admin, 'save_metric', { key: null, name: 'ZZTEST broken', means: 'x', object: 'referral', body: { measures: [{ id: 'n', fn: 'sum', field: 'nowhere' }] } })).rejects.toThrow();
+    const old = metrics.metricReport((await metrics.agencyMetrics(admin.agency.id))[0]!); expect((await runAction(admin, 'save_metric', { key: made.key, name: 'ZZTEST declined', means: 'Referrals declined or withdrawn.', object: 'referral', body }) as any).version).toBe(2);
+    // A report made before the change keeps its version and says that there is a newer one.
+    expect((await metrics.howCounted(admin, old)).measures[0]!.metric).toMatchObject({ version: 1, newer: true, basis_label: 'Agency-defined' }); expect(await metrics.metricVersions(admin.agency.id, old)).toEqual([{ key: made.key, name: 'ZZTEST declined', version: 2, basis: 'agency' }]);
+    await expect(runAction(manager, 'save_metric', { key: null, name: 'ZZTEST no', means: 'x', object: 'referral', body })).rejects.toThrow();
+  });
+
+  it('gives the base of a rate or an average, inside the agency only, and hides what rests on a few people', async () => {
+    const d = def({ object: 'referral', filters: [{ field: 'direction', op: 'eq', value: 'in' }], rows: [{ field: 'origin' }], related: [{ id: 'enrolled', label: 'Enrollment date', object: 'episode', via: 'referral_id', fn: 'min', field: 'enrolled_on', filters: [{ field: 'enrolled_on', op: 'gte', value: '2026-04-01' }] }], calcs: [{ id: 'd', label: 'Days', formula: 'DATEDIFF([rel:enrolled], [received_at])' }],
+      measures: [{ id: 'all', fn: 'count', label: 'All' }, { id: 'days', fn: 'avg', field: 'calc:d', label: 'Average days' }, { id: 'ok', fn: 'count', label: 'Accepted', filters: [{ field: 'status', op: 'eq', value: 'converted' }] }, { id: 'rate', fn: 'formula', formula: 'ok / all * 100', format: 'percent', label: 'Rate' }] });
+    const inside = await run.runReport(admin, d, { details: false }); expect(inside.measures.map((m) => m.base)).toEqual([undefined, 'records', undefined, 'All']); expect(row(inside, 'Provider').b).toEqual([null, 2, null, 14]);
+    // Two of the fourteen have the date, so the average is about two people.
+    const out = await run.runReport(admin, d, { details: false, suppress: 11 }); expect(JSON.stringify(out.rows)).not.toContain('"b"'); expect(total(out).v[0]).toBe(17); expect(total(out).v[1]).toBeNull(); expect(total(out).h).toContain(1);
+  });
+
+  it('marks a column whose field is gone and opens the rest; a filter that is gone stops the report', async () => {
+    const r = await run.runReport(admin, def({ object: 'referral', columns: [{ field: 'number' }, { field: 'no_such_field', label: 'Old field' }] }), { details: {} }); expect(r.details!.columns[1]).toMatchObject({ label: 'Old field', broken: true }); expect(r.details!.rows[0]!.values[0]).toBeTruthy(); expect(r.warnings[0]).toContain('Old field');
+    await expect(run.runReport(admin, def({ object: 'referral', filters: [{ field: 'no_such_field', op: 'eq', value: 'x' }] }), { details: {} })).rejects.toThrow(/not a field/);
+  });
 });

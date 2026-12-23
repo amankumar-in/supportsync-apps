@@ -172,10 +172,10 @@ const OP_WORDS: Record<string, string> = {
   lt: 'is less than', lte: 'is at most', between: 'is between', is_empty: 'is empty', is_not_empty: 'is filled in', relative: 'is in', in_team: 'is on the team', with: 'has at least one', without: 'has none',
 };
 
-export function describeFilters(def: ReportDefinition, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>, people: Map<string, string>, extra: ReportFilter[] = []): string[] {
-  const root = objects.get(def.object);
-  if (!root) return [];
-  const describe = (filter: ReportFilter): string => {
+/** Says one filter in words: "Stage is any of Outreach, Enrolled". `start` is the record type its field belongs to. */
+export function filterWords(def: ReportDefinition, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>, people: Map<string, string>) {
+  return (filter: ReportFilter, start = def.object): string => {
+    const root = objects.get(start);
     let object: ResolvedObject | undefined = root;
     const labels: string[] = [];
     let picklist: string | undefined;
@@ -203,10 +203,15 @@ export function describeFilters(def: ReportDefinition, objects: Map<string, Reso
     const value = ['is_empty', 'is_not_empty', 'with', 'without'].includes(filter.op) ? '' : filter.op === 'between' && Array.isArray(filter.value) ? `${show(filter.value[0])} and ${show(filter.value[1])}` : Array.isArray(filter.value) ? filter.value.map(show).join(', ') : show(filter.value);
     return `${labels.join(' › ')} ${OP_WORDS[filter.op] ?? filter.op} ${value}`.trim();
   };
-  const own = (def.filters ?? []).map(describe);
+}
+
+export function describeFilters(def: ReportDefinition, objects: Map<string, ResolvedObject>, picklists: Map<string, PicklistOption[]>, people: Map<string, string>, extra: ReportFilter[] = []): string[] {
+  if (!objects.has(def.object)) return [];
+  const describe = filterWords(def, objects, picklists, people);
+  const own = (def.filters ?? []).map((f) => describe(f));
   const out: string[] = [];
   if (own.length) out.push(`Filters: ${def.logic?.trim() ? `${own.map((text, i) => `(${i + 1}) ${text}`).join('; ')}; combined as ${def.logic.trim()}` : own.join(def.match === 'or' ? ' OR ' : '; ')}`);
-  if (extra.length) out.push(`Also limited to: ${extra.map(describe).join('; ')}`);
+  if (extra.length) out.push(`Also limited to: ${extra.map((f) => describe(f)).join('; ')}`);
   return out;
 }
 

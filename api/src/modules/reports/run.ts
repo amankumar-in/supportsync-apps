@@ -39,6 +39,8 @@ interface Val {
   masked?: boolean;
   /** For buckets: the labels in the order they were defined. */
   order?: string[];
+  /** The field is gone or closed to this person. */
+  broken?: boolean;
 }
 
 export interface RunOptions {
@@ -57,6 +59,8 @@ export interface RunOptions {
   drill?: { rows?: Array<string | null>; cols?: Array<string | null>; measure?: string } | null;
   /** Work done by the system itself (scheduled jobs run as the schedule's owner instead, so this is rarely set). */
   system?: boolean;
+  /** How long the database may take. Background and scheduled runs get longer. */
+  seconds?: number;
   /** Leave the summary out (detail-only runs such as drill-down). */
   skipSummary?: boolean;
 }
@@ -467,9 +471,19 @@ export function compactParams(sql: string, params: unknown[]): { sql: string; pa
   });
   return { sql: text, params: order.map((index) => params[index - 1]) };
 }
-const run = <T = Record<string, unknown>>(sql: string, params: unknown[]) => { const compact = compactParams(sql, params); return query<T>(compact.sql, compact.params); };
-/** The grouped figures are sorted, never hashed: database servers before the minor versions of November 2025 can lose a subtotal of a hashed "grouping sets" query without an error. */
-const runGrouped = (sql: string, params: unknown[]) => { const compact = compactParams(sql, params); return transaction(async (q) => { await q('set local enable_hashagg = off'); const rows = await q<Record<string, unknown>>(compact.sql, compact.params); await q('set local enable_hashagg to default'); return rows; }); };
+/**
+ * One question of a report, read only and within its time. The grouped figures are sorted, never hashed: database servers before the minor versions of November 2025
+ * can lose a subtotal of a hashed "grouping sets" query without an error.
+ */
+const ask = <T = Record<string, unknown>>(seconds: number, sql: string, params: unknown[], grouped = false) => {
+  const compact = compactParams(sql, params);
+  return transaction(async (q) => {
+    await q(`set local statement_timeout = ${Math.trunc(seconds * 1000)}`); if (grouped) await q('set local enable_hashagg = off');
+    const rows = await q<T>(compact.sql, compact.params); await q('set local statement_timeout = default'); return rows;
+  });
+};
+/** How long a person waits before a report is offered in the background instead. */
+export const PATIENCE_SECONDS = 25;
 
 /** Turns "1 AND (2 OR NOT 3)" into SQL using the already-built filter conditions. */
 export function filterLogic(logic: string, parts: string[]): string {
@@ -650,6 +664,7 @@ function measureLabel(measure: MeasureSpec, val: Val | null, root: ResolvedObjec
 function pgFriendly(error: unknown): never {
   const code = (error as { code?: string }).code ?? '';
   if (error instanceof HttpError) throw error;
+  if (code === '57014') throw new HttpError(422, 'report_too_slow', 'This report takes too long. Choose a shorter period, remove a grouping or run it in the background.');
   if (code.startsWith('22') || code === '42883' || code === '42804' || code === '42846') throw badRequest('A filter value or formula does not fit the type of its field. Check numbers, dates and text.');
   throw error;
 }
@@ -675,6 +690,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
   }
   if (!options.system && !ctx.can(`${root.key}.view`)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
   const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
+  const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;
   const rowSpecs = (def.rows ?? []).slice(0, 3);
   const colSpecs = (def.cols ?? []).slice(0, 2);
@@ -753,8 +769,12 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       }
       result.measures.push({ id: measure.id, label: measureLabel(measure, val, root), format, decimals });
       aggregates.push(`${sql} as m${i}`);
-      if (people && filterSql) aggregates.push(`count(distinct _p)${tail}::int as p${i}`);
+      // A value rests on the records that have one: three of fourteen people with an enrollment date make an average of three.
+      const counted = measure.fn === 'count' || measure.fn === 'count_distinct'; const has = [filterSql ? `f${i}` : null, val ? `v${i} is not null` : null].filter(Boolean).join(' and ');
+      if (people && has) aggregates.push(`count(distinct _p) filter (where ${has})::int as p${i}`);
+      if (!counted && (measure.fn === 'avg' || measure.fn === 'median')) { aggregates.push(`count(${anyUnnest ? 'distinct _id' : '*'}) filter (where ${has})::int as b${i}`); result.measures[i]!.base = 'records'; }
     });
+    measures.forEach((measure, i) => { const below = formulas.has(measure.id) ? dividedBy(formulas.get(measure.id)!) : null; const base = below ? measures.find((m) => m.id === below) : null; if (base && (base.fn === 'count' || base.fn === 'count_distinct')) result.measures[i]!.base = result.measures[measures.indexOf(base)]!.label; });
 
     const where = builder.where([...(extra ? [extra] : []), ...drillParts]);
     result.rowGroups = groups.slice(0, R).map((g) => g.meta);
@@ -770,7 +790,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...(people ? ['count(distinct _p)::int as _pn'] : []), ...aggregates].join(', ')}
         from (select ${select.join(', ')} from ${tableOf(root.base)} t ${builder.joins.join(' ')} where ${where}) b
         ${groups.length ? `group by grouping sets (${sets.join(', ')})` : ''} limit ${MAX_GROUP_ROWS + 1}`;
-      const raw = await (groups.length ? runGrouped(sql, builder.params) : run<Record<string, unknown>>(sql, builder.params));
+      const raw = await ask<Record<string, unknown>>(seconds, sql, builder.params, groups.length > 0);
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
       const behind = await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
       if (threshold) applySuppression(result, threshold, behind, measures, formulas, options.hideZeros === true);
@@ -791,7 +811,13 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
         if (own) drill.push(own);
       }
       const specs: ColumnSpec[] = (def.columns?.length ? def.columns : root.listColumns.map((field) => ({ field }))).slice(0, 40);
-      const vals = specs.map((spec) => detail.ref(spec.field, true));
+      // A column whose field was deleted or closed to this person is marked; the rest of the report still opens.
+      const vals = specs.map((spec): Val => {
+        try { return detail.ref(spec.field, true); } catch (error) {
+          if (!(error instanceof HttpError)) throw error;
+          const label = spec.label?.trim() || spec.field.split('.').at(-1)!.replace(/^(calc|bucket|rel):/, '').replace(/_/g, ' '); result.warnings.push(`Column “${label}”: ${error.message}`); return { sql: 'null::text', kind: 'text', label, broken: true };
+        }
+      });
       const selects: string[] = ['t.id as _id'];
       vals.forEach((val, i) => {
         if (val.kind === 'record' && val.ref) {
@@ -814,12 +840,12 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const detailWhere = detail.where([...(dashAgain ? [dashAgain] : []), ...drill]);
       const from = `from ${tableOf(root.base)} t ${detail.joins.join(' ')} where ${detailWhere}`;
       const [rows, count] = await Promise.all([
-        run<Record<string, unknown>>(`select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
-        run<{ count: number }>(`select count(*)::int as count ${from}`, detail.params),
+        ask<Record<string, unknown>>(seconds, `select ${selects.join(', ')} ${from} order by ${order.join(', ')} limit ${pageSize} offset ${(page - 1) * pageSize}`, detail.params),
+        ask<{ count: number }>(seconds, `select count(*)::int as count ${from}`, detail.params),
       ]);
       const columns: DetailColumn[] = specs.map((spec, i) => ({
         id: `c${i}`, field: spec.field, label: spec.label?.trim() || vals[i]!.label,
-        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals,
+        type: vals[i]!.masked ? 'text' : vals[i]!.kind, format: vals[i]!.format, decimals: vals[i]!.decimals, ...(vals[i]!.broken ? { broken: true as const } : {}),
       }));
       const option = (list: string | undefined, value: unknown) => picklists.get(list ?? '')?.find((o) => o.value === value)?.label ?? (value === null || value === undefined ? null : String(value));
       const detailRows: DetailRow[] = rows.map((row) => {
@@ -850,7 +876,7 @@ async function assemble(
   formulas: Map<string, Node>, picklists: Map<string, PicklistOption[]>, R: number, C: number,
 ): Promise<People> {
   const N = groups.length;
-  interface Cell { rk: Array<string | null>; ck: Array<string | null>; rl: number; cl: number; n: number; v: Array<number | string | null>; p: number; ps: Array<number | null> }
+  interface Cell { rk: Array<string | null>; ck: Array<string | null>; rl: number; cl: number; n: number; v: Array<number | string | null>; p: number; ps: Array<number | null>; b: Array<number | null> }
   const cells = new Map<string, Cell>();
   const cellKey = (rk: Array<string | null>, ck: Array<string | null>) => `${rk.length}|${keyOf(rk)}|${ck.length}|${keyOf(ck)}`;
   for (const row of raw) {
@@ -863,7 +889,7 @@ async function assemble(
     const rk = Array.from({ length: rl }, (_, i) => (row[`g${i}`] === null || row[`g${i}`] === undefined ? null : String(row[`g${i}`])));
     const ck = Array.from({ length: cl }, (_, i) => (row[`g${R + i}`] === null || row[`g${R + i}`] === undefined ? null : String(row[`g${R + i}`])));
     const v = measures.map((_, i) => { const value = row[`m${i}`]; return value === null || value === undefined ? null : typeof value === 'number' ? value : String(value); });
-    cells.set(cellKey(rk, ck), { rk, ck, rl, cl, n: Number(row._n ?? 0), v, p: Number(row._pn ?? row._n ?? 0), ps: measures.map((_, i) => (row[`p${i}`] === undefined ? null : Number(row[`p${i}`]))) });
+    cells.set(cellKey(rk, ck), { rk, ck, rl, cl, n: Number(row._n ?? 0), v, p: Number(row._pn ?? row._n ?? 0), ps: measures.map((_, i) => (row[`p${i}`] === undefined ? null : Number(row[`p${i}`]))), b: measures.map((_, i) => (row[`b${i}`] === undefined ? null : Number(row[`b${i}`]))) });
   }
 
   // Summary formulas and "percent of" views are worked out per cell from the other measures.
@@ -877,6 +903,7 @@ async function assemble(
         get: (name) => cell.v[index.get(name)!] as Scalar,
         total: (name) => (grand?.v[index.get(name)!] ?? null) as Scalar,
       });
+      const below = result.measures[i]!.base ? dividedBy(tree) : null; if (below) { const base = cell.v[index.get(below)!]; cell.b[i] = typeof base === 'number' ? base : null; }
       cell.v[i] = typeof value === 'number' ? (Number.isFinite(value) ? value : null) : typeof value === 'boolean' ? (value ? 1 : 0) : value;
     });
   }
@@ -980,7 +1007,7 @@ async function assemble(
     const out: Record<string, GridCell> = {};
     for (const column of columns) {
       const cell = cells.get(cellKey(rk, column.keys));
-      if (cell) out[column.id] = { v: cell.v, n: cell.n };
+      if (cell) out[column.id] = { v: cell.v, n: cell.n, ...(cell.b.some((x) => x !== null) ? { b: cell.b } : {}) };
     }
     return out;
   };
@@ -1027,6 +1054,12 @@ async function assemble(
 /** The people behind a cell: all of its records, and the records each measure with filters of its own counts. */
 interface People { of: (rowKeys: Array<string | null>, colKeys: Array<string | null>) => { all: number; each: Array<number | null> } | null; cut: boolean }
 
+/** The measure a rate is out of: the "all" of "some / all * 100". */
+function dividedBy(node: Node): string | null {
+  if (node.kind === 'binary') return node.op === '/' && node.right.kind === 'ref' ? node.right.name : dividedBy(node.left) ?? dividedBy(node.right);
+  return null;
+}
+
 /** Whom a record is about: its member, else its staff member, else the record itself. Small numbers are counted in people, not in records. */
 function personOf(builder: Builder): string {
   const { root, objects } = builder; const own = `t.id::text`;
@@ -1057,7 +1090,8 @@ function applySuppression(result: ReportResult, threshold: number, behind: Peopl
   const zero = (counts: Map<string, number>) => new Set(hideZeros ? [...counts].filter(([, n]) => n === 0).map(([id]) => id) : []);
   const whole = protect(all, lines, threshold, zero(all));
   // A measure with filters is a number of its own, and what it leaves out is one too: 39 accepted of 40 says that one was not.
-  const single = each.map((counts) => (counts.size ? protect(counts, lines, threshold, new Set([...zero(counts), ...[...counts].filter(([id, n]) => isSmall((all.get(id) ?? 0) - n, threshold)).map(([id]) => id)])) : new Map<string, Reason>()));
+  const remainder = (m: MeasureSpec) => m.fn === 'count' || m.fn === 'count_distinct';
+  const single = each.map((counts, i) => (counts.size ? protect(counts, lines, threshold, new Set([...zero(counts), ...[...counts].filter(([id, n]) => remainder(measures[i]!) && isSmall((all.get(id) ?? 0) - n, threshold)).map(([id]) => id)])) : new Map<string, Reason>()));
   const index = new Map(measures.map((m, i) => [m.id, i])); const total = result.rows.find((r) => r.total)!; let hiddenCells = 0; let of = 0; const log: SuppressionEntry[] = [];
   const out = new Map<string, Set<number>>();
   for (const id of cells.keys()) {
@@ -1069,7 +1103,7 @@ function applySuppression(result: ReportResult, threshold: number, behind: Peopl
   for (const row of result.rows) for (const column of result.columns) {
     const id = at(row, column); const cell = cells.get(id); if (!cell) continue; const gone = out.get(id)!;
     measures.forEach((m, i) => { if (!m.show || m.show === 'value') return; const base = m.show === 'pct_total' ? `${total.id}|total` : m.show === 'pct_row' ? `${row.id}|total` : `${total.id}|${column.id}`; if (out.get(base)?.has(i)) gone.add(i); });
-    of += measures.length; hiddenCells += gone.size; if (!gone.size) continue;
+    delete cell.b; of += measures.length; hiddenCells += gone.size; if (!gone.size) continue;
     for (const i of gone) log.push({ row: row.labels, column: column.labels, measure: result.measures[i]!.label, reason: whole.get(id) ?? single[i]!.get(id) ?? 'derived' });
     if (gone.size === measures.length) { cell.v = cell.v.map(() => null); cell.n = null; cell.s = true; } else { cell.v = cell.v.map((v, i) => (gone.has(i) ? null : v)); cell.n = null; cell.h = [...gone].sort((a, b) => a - b); }
   }
