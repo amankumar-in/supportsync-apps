@@ -1,308 +1,65 @@
-// One signature request. While it is a draft this is the builder (who signs, in what order, how they
-// prove who they are, and where each mark goes on the pages). Once sent it is the tracker.
-import { DateInput } from '../../../platform/FieldInput';
-import { CheckCircleTwoTone, CloseCircleTwoTone, CopyOutlined, DeleteOutlined, PlusOutlined, SafetyCertificateOutlined, SendOutlined } from '@ant-design/icons';
+// One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
+// and what can still be done about it. Precedent: the DocuSign envelope page.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Descriptions, Dropdown, Empty, Form, Input, InputNumber, Modal, Radio, Result, Select, Skeleton, Switch, Tag, Timeline, Tooltip, Typography } from 'antd';
-import dayjs from 'dayjs';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Radio, Skeleton, type MenuProps } from 'antd';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDateTime, fromNow } from '../../../lib/format';
+import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { UserInput } from '../../../platform/FieldInput';
+import { Choose } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Columns, Facts, Fold, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../../ui/Page';
+import { ChoiceAnswers, PaperSignature } from '../../consents/PaperSignature';
 import { contentPath, errorText, fetchBytes, printDocument } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
-import { ChoiceAnswers, PaperSignature } from '../../consents/PaperSignature';
-import { KIND_LABEL, SIGNER_STATUS, type FieldType, type LinkResult, type RequestDetail, type Signer, type SignerInput, type SignerKind, type Suggestion } from './types';
+import { LinkList } from './links';
+import { RequestStatus } from './parts';
+import { Prepare } from './Prepare';
+import { KIND_LABEL, ROLE_LABEL, type LinkResult, type RequestDetail, type Signer } from './types';
 import '../../../styles/documents.css';
 import '../../../styles/documents-sign.css';
-import { Back } from '../../../ui/Page';
 
-interface DraftSigner extends SignerInput { local: string }
-interface DraftField { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; choice?: string | null }
+const stateOf = (s: Signer): [Tone, string] => (s.status === 'signed' ? ['good', s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
+  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.staff_explain_needed ? ['warn', 'Needs explanation'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
+    : s.status === 'viewed' ? ['info', 'Opened'] : s.active ? ['info', 'Waiting'] : ['none', 'Not their turn']);
 
-const FIELD_LABEL: Record<FieldType, string> = { signature: 'Signature', initials: 'Initials', date: 'Date signed', text: 'Text', checkbox: 'Checkbox' };
-const FIELD_SIZE: Record<FieldType, [number, number]> = { signature: [0.34, 0.055], initials: [0.09, 0.04], date: [0.18, 0.032], text: [0.28, 0.032], checkbox: [0.028, 0.022] };
-const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
-/** The box label, with the signer's name when there is room for it. */
-const fit = (label: string, name: string | undefined, width: number, size: number) => {
-  const room = Math.floor((width - 6) / (size * 0.58));
-  const full = name ? `${label}: ${name}` : label;
-  return full.length <= room ? full : label.length <= room ? label : label.slice(0, Math.max(1, room));
-};
-let serial = 0;
-const localId = () => `n${++serial}`;
-const READ_REASON = 'Preparing or checking a signature request';
+/** Why each way of sending was refused, one line each. */
+const Reasons = ({ text }: { text: string }) => <ul>{text.replace(/^Not sent\. /, '').replace(/ They can sign on the member website.*$/, '').split(/(?=Text: |Email: )/).map((line) => <li key={line}>{line}</li>)}</ul>;
 
-function useDetail(id: string) {
-  return useQuery({ queryKey: ['esign-request', id], queryFn: () => api<RequestDetail>(`/api/esign/requests/${id}`), refetchInterval: (query) => (query.state.data && ['sent', 'viewed', 'partly_signed'].includes(query.state.data.request.status) ? 30_000 : false) });
-}
-function useDocumentBytes(documentId: string | undefined) {
-  return useQuery({ queryKey: ['esign-doc-bytes', documentId], enabled: Boolean(documentId), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(documentId!, { reason: READ_REASON }))).data });
-}
-
-// ---------- The builder (draft) ----------
-
-function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () => void }) {
-  const { request } = detail;
-  const { message, modal } = App.useApp();
-  const navigate = useNavigate();
-  const [title, setTitle] = useState(request.title);
-  const [order, setOrder] = useState(request.order_mode);
-  const [identity, setIdentity] = useState(request.identity_check);
-  const [note, setNote] = useState(request.message ?? '');
-  const [expires, setExpires] = useState<string | null>(request.expires_at ? String(request.expires_at) : null);
-  const [remind, setRemind] = useState<number | null>(request.remind_every_days ?? 0);
-  const [explain, setExplain] = useState(Boolean(request.require_explanation));
-  const [verbal, setVerbal] = useState(Boolean(request.verbal_allowed));
-  const [signers, setSigners] = useState<DraftSigner[]>(() => detail.signers.map((s) => ({ local: s.id, key: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, language: s.language })));
-  const [fields, setFields] = useState<DraftField[]>(() => detail.fields.map((f) => ({ local: f.id, choice: f.choice, signer: f.signer_id, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label ?? '' })));
-  const [who, setWho] = useState<string | null>(detail.signers[0]?.id ?? null);
-  const [tool, setTool] = useState<FieldType | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
-  const [dirty, setDirty] = useState(false);
-  const [busy, setBusy] = useState<'save' | 'send' | null>(null);
+interface CorrectValues { name: string; email?: string; phone?: string; language: 'en' | 'es'; message?: string }
+function CorrectDrawer({ requestId, signer, onClose, onDone }: { requestId: string; signer: Signer; onClose: () => void; onDone: (link: LinkResult) => void }) {
+  const [form] = Form.useForm<CorrectValues>();
+  const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [links, setLinks] = useState<LinkResult[] | null>(null);
-  const [pages, setPages] = useState<PageInfo[]>([]);
-  const drag = useRef<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; orig: DraftField; width: number; height: number } | null>(null);
-  const pdf = useDocumentBytes(detail.document?.id);
-  const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
-
-  const touch = () => setDirty(true);
-  const colorOf = useMemo(() => new Map(signers.map((s, index) => [s.local, index % 6])), [signers]);
-  const activeWho = who && signers.some((s) => s.local === who) ? who : signers[0]?.local ?? null;
-  const current = fields.find((f) => f.local === selected) ?? null;
-
-  const patchSigner = (local: string, patch: Partial<DraftSigner>) => { setSigners((list) => list.map((s) => (s.local === local ? { ...s, ...patch } : s))); touch(); };
-  const addSigner = (values: Omit<DraftSigner, 'local'>) => {
-    const local = localId();
-    setSigners((list) => [...list, { ...values, local, position: values.position ?? Math.max(0, ...list.map((s) => s.position ?? 0)) + 1 }]);
-    setWho(local);
-    touch();
+  const outside = signer.kind === 'outside';
+  const save = async () => {
+    const v = await form.validateFields();
+    setBusy(true); setProblem(null);
+    try { onDone({ ...(await api<LinkResult>(`/api/esign/requests/${requestId}/signers/${signer.id}/correct`, { json: { language: v.language, message: v.message || null, ...(outside ? { name: v.name, email: v.email || null, phone: v.phone || null } : {}) } })), name: v.name ?? signer.name }); }
+    catch (e) { setProblem(errorText(e)); setBusy(false); }
   };
-  const removeSigner = (local: string) => { setSigners((list) => list.filter((s) => s.local !== local)); setFields((list) => list.filter((f) => f.signer !== local)); touch(); };
-  const patchField = (local: string, patch: Partial<DraftField>) => { setFields((list) => list.map((f) => (f.local === local ? { ...f, ...patch } : f))); touch(); };
-  const removeField = (local: string) => { setFields((list) => list.filter((f) => f.local !== local)); setSelected(null); touch(); };
-
-  const place = (event: React.PointerEvent<SVGRectElement>, page: PageInfo) => {
-    if (!tool) { setSelected(null); return; }
-    if (!activeWho) { setProblem('Add a signer first.'); return; }
-    const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    const [w, h] = FIELD_SIZE[tool];
-    const local = localId();
-    const x = clamp((event.clientX - box.left) / box.width - w / 2, 0, 1 - w);
-    const y = clamp((event.clientY - box.top) / box.height - h / 2, 0, 1 - h);
-    setFields((list) => [...list, { local, signer: activeWho, type: tool, page: page.number, x, y, w, h, required: true, label: '' }]);
-    setSelected(local);
-    setTool(null);
-    touch();
-  };
-  const startDrag = (event: React.PointerEvent<SVGElement>, field: DraftField, mode: 'move' | 'resize') => {
-    event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const box = event.currentTarget.ownerSVGElement!.getBoundingClientRect();
-    drag.current = { id: field.local, mode, startX: event.clientX, startY: event.clientY, orig: field, width: box.width, height: box.height };
-    setSelected(field.local);
-    setWho(field.signer);
-  };
-  const onDrag = (event: React.PointerEvent<SVGElement>) => {
-    const d = drag.current;
-    if (!d) return;
-    const dx = (event.clientX - d.startX) / d.width;
-    const dy = (event.clientY - d.startY) / d.height;
-    if (d.mode === 'move') patchField(d.id, { x: clamp(d.orig.x + dx, 0, 1 - d.orig.w), y: clamp(d.orig.y + dy, 0, 1 - d.orig.h) });
-    else patchField(d.id, { w: clamp(d.orig.w + dx, 0.015, 1 - d.orig.x), h: clamp(d.orig.h + dy, 0.012, 1 - d.orig.y) });
-  };
-  const endDrag = () => { drag.current = null; };
-  const nudge = (event: React.KeyboardEvent, field: DraftField) => {
-    const step = event.shiftKey ? 0.02 : 0.004;
-    const moves: Record<string, [number, number]> = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] };
-    if (event.key === 'Delete' || event.key === 'Backspace') { event.preventDefault(); removeField(field.local); return; }
-    const move = moves[event.key];
-    if (!move) return;
-    event.preventDefault();
-    patchField(field.local, { x: clamp(field.x + move[0], 0, 1 - field.w), y: clamp(field.y + move[1], 0, 1 - field.h) });
-  };
-  const addAtBottom = () => {
-    const last = pages[pages.length - 1];
-    if (!last || !activeWho) { setProblem(activeWho ? 'The document is loading.' : 'Add a signer first.'); return; }
-    const index = signers.findIndex((s) => s.local === activeWho);
-    const y = clamp(0.86 - index * 0.075, 0.05, 0.9);
-    const sig = localId();
-    setFields((list) => [...list, { local: sig, signer: activeWho, type: 'signature', page: last.number, x: 0.1, y, w: 0.4, h: 0.055, required: true, label: '' }, { local: localId(), signer: activeWho, type: 'date', page: last.number, x: 0.56, y: y + 0.02, w: 0.2, h: 0.032, required: true, label: '' }]);
-    setSelected(sig);
-    touch();
-  };
-
-  const body = () => ({
-    title: title.trim() || request.title, order_mode: order, identity_check: identity, message: note.trim() || null, expires_at: expires, remind_every_days: remind ?? 0,
-    ...(request.explanation.has_question ? { require_explanation: explain } : {}), ...(detail.settings.verbal_consent_allowed ? { verbal_allowed: verbal } : {}),
-    signers: signers.map((s, index) => ({ ...(s.key ? { key: s.key } : {}), kind: s.kind, name: s.name, email: s.email || null, phone: s.phone || null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship || null, position: s.position ?? index + 1, language: s.language ?? 'en' })),
-    fields: fields.map((f) => ({ signer: signers.findIndex((s) => s.local === f.signer), choice: f.choice, type: f.type, page: f.page, x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label.trim() || null })),
-  });
-  const save = async (): Promise<boolean> => {
-    setProblem(null);
-    try { await api(`/api/esign/requests/${request.id}`, { method: 'PUT', json: body() }); setDirty(false); return true; }
-    catch (e) { setProblem(errorText(e)); return false; }
-  };
-  const saveOnly = async () => { setBusy('save'); if (await save()) { message.success('Saved'); onChanged(); } setBusy(null); };
-  const send = async () => {
-    setBusy('send');
-    if (await save()) {
-      try {
-        const result = await api<{ links: LinkResult[] }>(`/api/esign/requests/${request.id}/send`, { json: {} });
-        const toShow = result.links.filter((l) => l.url);
-        message.success('Sent for signature');
-        if (toShow.length) setLinks(result.links); else onChanged();
-      } catch (e) { setProblem(errorText(e)); onChanged(); }
-    }
-    setBusy(null);
-  };
-  const discard = () => modal.confirm({
-    title: 'Cancel draft?', content: 'The draft is kept on file as canceled.', okText: 'Cancel draft', okButtonProps: { danger: true }, cancelText: 'Keep draft',
-    onOk: async () => { try { await api(`/api/esign/requests/${request.id}/void`, { json: { reason: 'Draft canceled before sending' } }); navigate('/documents/signing'); } catch (e) { message.error(errorText(e)); } },
-  });
-
-  const overlay = (page: PageInfo) => (
-    <g>
-      <rect className={tool ? 'ss-place-bg ss-place-bg-on' : 'ss-place-bg'} x={0} y={0} width={page.width} height={page.height} onPointerDown={(e) => place(e, page)} />
-      {fields.filter((f) => f.page === page.number).map((f) => {
-        const x = f.x * page.width, y = f.y * page.height, w = f.w * page.width, h = f.h * page.height;
-        const signer = signers.find((s) => s.local === f.signer);
-        const size = clamp(h * 0.5, 5, 10);
-        return (
-          <g key={f.local} className={`ss-place-field ss-place-c${colorOf.get(f.signer) ?? 0} ${selected === f.local ? 'ss-place-selected' : ''}`} tabIndex={0} role="button"
-            aria-label={`${FIELD_LABEL[f.type]} for ${signer?.name ?? 'signer'}, page ${f.page}`} onKeyDown={(e) => nudge(e, f)} onFocus={() => setSelected(f.local)}>
-            <rect className="ss-place-box" x={x} y={y} width={w} height={h} rx={2} onPointerDown={(e) => startDrag(e, f, 'move')} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />
-            {f.type !== 'checkbox' && <text className="ss-place-label" x={x + 3} y={y + h / 2 + size * 0.35} fontSize={size}>{fit(`${FIELD_LABEL[f.type]}${f.required ? '' : ' (optional)'}`, signer?.name, w, size)}</text>}
-            {selected === f.local && <rect className="ss-place-handle" x={x + w - 5} y={y + h - 5} width={10} height={10} rx={2} onPointerDown={(e) => startDrag(e, f, 'resize')} onPointerMove={onDrag} onPointerUp={endDrag} onPointerCancel={endDrag} />}
-          </g>
-        );
-      })}
-    </g>
-  );
-
-  const used = new Set(signers.map((s) => `${s.kind}:${s.contact_id ?? s.user_id ?? s.member_id ?? ''}`));
-  const addMenu = [
-    ...(suggestions.data?.signers ?? []).filter((s) => !used.has(`${s.kind}:${s.contact_id ?? s.user_id ?? s.member_id ?? ''}`)).map((s, index) => ({
-      key: `s${index}`, disabled: Boolean(s.blocked), label: <span>{s.name} <Typography.Text type="secondary">({KIND_LABEL[s.kind]}{s.blocked ? `. ${s.blocked}` : ''})</Typography.Text></span>,
-      onClick: () => addSigner({ kind: s.kind, name: s.name, email: s.email ?? null, phone: s.phone ?? null, member_id: s.member_id ?? null, contact_id: s.contact_id ?? null, user_id: s.user_id ?? null, relationship: s.relationship ?? null, language: s.language === 'es' ? 'es' : 'en' }),
-    })),
-    { key: 'outside', label: 'Outside party', onClick: () => addSigner({ kind: 'outside' as SignerKind, name: '', email: '', phone: '', language: 'en' }) },
-  ];
-
   return (
-    <>
-      <header className="ss-page-head">
-        <div>
-          <Back to="/documents/signing" label="Signing" />
-          <Typography.Title level={3} className="ss-page-title">{request.title} <Tag>Draft</Tag></Typography.Title>
-          <Typography.Text type="secondary">{request.number}{detail.document ? ` · ${detail.document.name}` : ''}</Typography.Text>
-        </div>
-        <div className="ss-record-actions">
-          <Button onClick={discard}>Cancel draft</Button>
-          <Button onClick={() => void saveOnly()} loading={busy === 'save'} disabled={!dirty}>Save</Button>
-          <Button type="primary" icon={<SendOutlined />} loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button>
-        </div>
-      </header>
-      {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" closable={{ onClose: () => setProblem(null) }} />}
-      <div className="ss-sig-layout">
-        <div className="ss-sig-side">
-          <Card title="Signers" size="small" extra={<Dropdown menu={{ items: addMenu }} trigger={['click']}><Button size="small" icon={<PlusOutlined />}>Add signer</Button></Dropdown>}>
-            {suggestions.data?.safetyHold && <Alert type="warning" showIcon title="Safety hold: only the member may sign." className="ss-gap-bottom" />}
-            {!signers.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No signers" />}
-            {signers.map((s) => (
-              <div key={s.local} className="ss-sig-signer">
-                <Tooltip title="Signing order. Signers with the same number sign in any order."><InputNumber min={1} max={20} value={s.position} aria-label={`Signing order for ${s.name || 'this signer'}`} onChange={(v) => patchSigner(s.local, { position: v ?? 1 })} className="ss-full" /></Tooltip>
-                <div className="ss-sig-signer-body">
-                  <div className="ss-sig-signer-head"><span className={`ss-sig-dot ss-sig-c${colorOf.get(s.local) ?? 0}`} aria-hidden /><Tag variant="filled">{KIND_LABEL[s.kind]}</Tag>{s.relationship && <Typography.Text type="secondary">{s.relationship}</Typography.Text>}</div>
-                  <Input value={s.name} placeholder="Name" aria-label="Signer name" disabled={s.kind !== 'outside'} onChange={(e) => patchSigner(s.local, { name: e.target.value })} />
-                  {s.kind === 'staff' ? <Typography.Text type="secondary">Signs from their signing inbox.</Typography.Text> : (
-                    <div className="ss-sig-signer-row">
-                      <Input value={s.email ?? ''} placeholder="Email" aria-label={`Email for ${s.name || 'this signer'}`} inputMode="email" onChange={(e) => patchSigner(s.local, { email: e.target.value })} />
-                      <Input value={s.phone ?? ''} placeholder="Phone" aria-label={`Phone for ${s.name || 'this signer'}`} inputMode="tel" onChange={(e) => patchSigner(s.local, { phone: e.target.value })} />
-                    </div>
-                  )}
-                  {s.kind !== 'staff' && <Select size="small" value={s.language ?? 'en'} aria-label={`Language for ${s.name || 'this signer'}`} onChange={(v) => patchSigner(s.local, { language: v })} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} />}
-                  {s.kind !== 'staff' && !s.email && !s.phone && <Typography.Text type="secondary">No email or phone: sign in person or share the signing link.</Typography.Text>}
-                </div>
-                <Button type="text" danger icon={<DeleteOutlined />} aria-label={`Remove ${s.name || 'this signer'}`} onClick={() => removeSigner(s.local)} />
-              </div>
-            ))}
-          </Card>
-          <Card title="Settings" size="small">
-            <Form layout="vertical" className="ss-sig-form-grid">
-              <Form.Item label="Title" className="ss-full"><Input value={title} maxLength={200} onChange={(e) => { setTitle(e.target.value); touch(); }} /></Form.Item>
-              <Form.Item label="Signing order" className="ss-full">
-                <Radio.Group value={order} onChange={(e) => { setOrder(e.target.value as typeof order); touch(); }} options={[{ value: 'sequential', label: 'Sequential' }, { value: 'parallel', label: 'Parallel' }]} />
-              </Form.Item>
-              <Form.Item label="Identity verification" className="ss-full" extra={identity === 'dob_phone' ? 'Helpers and outside parties receive a one-time code instead.' : undefined}>
-                <Select value={identity} onChange={(v) => { setIdentity(v); touch(); }} options={[{ value: 'none', label: 'None' }, { value: 'dob_phone', label: 'Date of birth and last 4 phone digits' }, { value: 'code', label: 'One-time code' }]} />
-              </Form.Item>
-              <Form.Item label="Message to signers" className="ss-full" extra="Shown on the signing page. Do not include health information."><Input.TextArea value={note} maxLength={2000} autoSize={{ minRows: 2, maxRows: 5 }} onChange={(e) => { setNote(e.target.value); touch(); }} /></Form.Item>
-              <Form.Item label="Expires"><DateInput showTime value={expires ?? undefined} disabledDate={(d) => d.isBefore(dayjs().startOf('day'))} onChange={(v) => { setExpires(v); touch(); }} /></Form.Item>
-              <Form.Item label="Reminder interval (days)"><InputNumber className="ss-full" min={0} max={30} value={remind} onChange={(v) => { setRemind(v); touch(); }} /></Form.Item>
-              <Form.Item label="Require explanation" className="ss-full" extra={request.explanation.has_question ? undefined : 'Requires a template with an explanation and a question.'}>
-                <Switch checked={explain} disabled={!request.explanation.has_question} onChange={(v) => { setExplain(v); touch(); }} aria-label="Require explanation" />
-              </Form.Item>
-              <Form.Item label="Allow verbal consent" className="ss-full" extra={detail.settings.verbal_consent_allowed ? undefined : 'Turned off until written plan acceptance is confirmed in Documents settings.'}>
-                <Switch checked={verbal} disabled={!detail.settings.verbal_consent_allowed} onChange={(v) => { setVerbal(v); touch(); }} aria-label="Allow verbal consent" />
-              </Form.Item>
-            </Form>
-          </Card>
-        </div>
-        <div className="ss-sig-stage">
-          <Card title="Signature fields" size="small">
-            <div className="ss-sig-palette">
-              <Select value={activeWho} onChange={setWho} placeholder="Signer" aria-label="Signer" options={signers.map((s) => ({ value: s.local, label: <span><span className={`ss-sig-dot ss-sig-c${colorOf.get(s.local) ?? 0}`} aria-hidden /> {s.name || 'Unnamed signer'}</span> }))} />
-              <Radio.Group value={tool} optionType="button" buttonStyle="solid" aria-label="Field type" onChange={(e) => setTool(e.target.value as FieldType)} options={(Object.keys(FIELD_LABEL) as FieldType[]).map((type) => ({ value: type, label: FIELD_LABEL[type] }))} />
-              <Button onClick={addAtBottom}>Add signature and date</Button>
-            </div>
-            {tool
-              ? <Alert className="ss-sig-hint" type="info" showIcon title={`Select the page location for the ${FIELD_LABEL[tool].toLowerCase()} field.`} action={<Button size="small" onClick={() => setTool(null)}>Stop</Button>} />
-              : null}
-            {current && (
-              <div className="ss-sig-props">
-                <strong>{FIELD_LABEL[current.type]}</strong>
-                <Select size="small" value={current.signer} aria-label="Assigned signer" onChange={(v) => patchField(current.local, { signer: v })} options={signers.map((s) => ({ value: s.local, label: s.name || 'Unnamed signer' }))} />
-                {current.type !== 'signature' && current.type !== 'date' && <Checkbox checked={current.required} onChange={(e) => patchField(current.local, { required: e.target.checked })}>Required</Checkbox>}
-                {current.type !== 'signature' && current.type !== 'date' && <Input size="small" value={current.label} maxLength={120} placeholder="Field label" aria-label="Field label" onChange={(e) => patchField(current.local, { label: e.target.value })} />}
-                <Button size="small" danger icon={<DeleteOutlined />} onClick={() => removeField(current.local)}>Remove</Button>
-              </div>
-            )}
-            {pdf.error
-              ? <Alert type="warning" showIcon title={errorText(pdf.error, 'Document could not be opened.')} />
-              : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
-          </Card>
-        </div>
-      </div>
-      <Modal open={Boolean(links)} title="Signing links" closable={false} mask={{ closable: false }} footer={<Button type="primary" onClick={() => { setLinks(null); onChanged(); }}>Done</Button>}>
-        <LinkList links={links ?? []} />
-      </Modal>
-    </>
+    <Drawer open title={`Correct ${signer.name}`} size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save and send a new link</Button></div>}>
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Form form={form} layout="vertical" initialValues={{ name: signer.name, email: signer.email ?? '', phone: signer.phone ?? '', language: signer.language, message: signer.message ?? '' }}>
+        {outside && <>
+          <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item>
+          <Form.Item label="Email" name="email" rules={[{ type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item>
+          <Form.Item label="Phone" name="phone"><Input maxLength={40} /></Form.Item>
+        </>}
+        <Form.Item label="Language" name="language"><Choose options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }]} /></Form.Item>
+        <Form.Item label="Message" name="message" extra="No health information."><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>
+      </Form>
+      {!outside && <p className="sg-quiet">Name, email, and phone come from their record. Change them there, then send a new link.</p>}
+    </Drawer>
   );
 }
 
-function LinkList({ links }: { links: LinkResult[] }) {
-  const { message } = App.useApp();
-  const copy = async (url: string) => { await navigator.clipboard.writeText(url); message.success('Link copied'); };
-  return (
-    <div className="ss-sig-links">
-      <Typography.Paragraph type="secondary">Each link is for one signer and is shown once. Don't open it yourself.</Typography.Paragraph>
-      {links.map((link) => (
-        <div key={link.signer_id} className="ss-sig-link">
-          <strong>{link.name ?? 'Signer'}</strong>
-          {link.url ? <><code>{link.url}</code><div><Button size="small" icon={<CopyOutlined />} onClick={() => void copy(link.url!)}>Copy link</Button></div></> : <Typography.Text type="secondary">{link.delivered ? 'Link sent.' : 'Notified when it is their turn.'}</Typography.Text>}
-        </div>
-      ))}
-    </div>
-  );
-}
+type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'explain' | 'verbal' | 'paper' | 'correct'; signer: Signer } | null;
 
-// ---------- The tracker (sent) ----------
-
-function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () => void }) {
+function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail; onChanged: () => void; onCorrectFields: () => void }) {
   const { request, signers } = detail;
   const { can, option, personName, meta } = useMeta();
   const { message } = App.useApp();
@@ -311,134 +68,171 @@ function Tracker({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
   const open = ['sent', 'viewed', 'partly_signed'].includes(request.status);
   const [busy, setBusy] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkResult[] | null>(null);
-  const [voiding, setVoiding] = useState(false);
-  const [reason, setReason] = useState('');
-  const [explaining, setExplaining] = useState<Signer | null>(null);
-  const [verbalFor, setVerbalFor] = useState<Signer | null>(null);
-  const [paperFor, setPaperFor] = useState<Signer | null>(null);
+  const [asking, setAsking] = useState<Asking>(null);
+  const [text, setText] = useState('');
+  const [to, setTo] = useState<string | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [save, setSave] = useState<string[]>([]);
   const [checks, setChecks] = useState<{ ok: boolean; checks: Array<{ label: string; ok: boolean; detail: string }> } | null>(null);
-  const [showDoc, setShowDoc] = useState(false);
   const [verbalForm] = Form.useForm();
-  const pdf = useDocumentBytes(showDoc ? detail.document?.id : undefined);
-  const status = option('signature_status', request.status);
-  const mine = signers.find((s) => s.kind === 'staff' && s.user_id === meta.user.id && s.status !== 'signed');
+  const [showDoc, setShowDoc] = useState(false);
+  const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: showDoc && Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Checking a signature request' }))).data });
+  const mine = signers.find((s) => s.kind === 'staff' && s.user_id === meta.user.id && s.status !== 'signed' && s.active);
 
   const run = async (key: string, action: () => Promise<void>) => { setBusy(key); try { await action(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   const post = <T,>(path: string, json: unknown = {}) => api<T>(`/api/esign/requests/${request.id}${path}`, { json });
+  const ask = (next: Asking) => { setText(''); setTo(null); verbalForm.resetFields(); setAsking(next); };
+  const done = (words: string) => { setAsking(null); message.success(words); onChanged(); };
   const overlay = (page: PageInfo) => detail.fields.filter((f) => f.page === page.number).map((f) => {
     const index = signers.findIndex((s) => s.id === f.signer_id);
     return <g key={f.id} className={`ss-place-field ss-place-static ss-place-c${Math.max(0, index) % 6}`}><rect className="ss-place-box" x={f.x * page.width} y={f.y * page.height} width={f.w * page.width} height={f.h * page.height} rx={2} /></g>;
   });
+  const actions = (s: Signer): NonNullable<MenuProps['items']> => (!open || !manage || s.status === 'signed' || s.role === 'copy' ? [] : [
+    ...(s.active && s.kind !== 'staff' ? [
+      { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
+      ...(s.role !== 'in_person' ? [{ key: 'link', label: s.email || s.phone ? 'Send a new link' : 'Get a new link', onClick: () => void run('link', async () => { setLinks([{ ...(await post<LinkResult>(`/signers/${s.id}/link`)), name: s.name }]); onChanged(); }) }] : []),
+      ...(s.staff_explain_needed ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
+      ...(request.verbal_allowed && detail.settings.verbal_consent_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
+      { key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) },
+    ] : []),
+    { key: 'correct', label: 'Correct recipient', onClick: () => ask({ kind: 'correct', signer: s }) },
+  ]);
+
+  const declined = signers.find((s) => s.status === 'declined');
+  const unanswered = detail.questions.filter((q) => !q.answer);
+  const waiting = signers.filter((s) => s.active && s.status !== 'signed' && s.role !== 'copy');
+  const menu: NonNullable<MenuProps['items']> = [
+    ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : []),
+    { key: 'verify', label: 'Verify integrity', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
+    ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, { key: 'transfer', label: 'Hand to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
+    ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),
+  ];
+  const signer = asking && 'signer' in asking ? asking.signer : null;
+  const last = detail.events[detail.events.length - 1];
 
   return (
-    <>
-      <header className="ss-page-head">
-        <div>
-          <Back to="/documents/signing" label="Signing" />
-          <Typography.Title level={3} className="ss-page-title">{request.title} <Tag color={status?.color}>{status?.label ?? request.status}</Tag></Typography.Title>
-          <Typography.Text type="secondary">{request.number} · {request.progress}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>Member</Link></> : null}{request.document_id ? <> · <Link to={`/documents?doc=${request.document_id}`}>Source document</Link></> : null}</Typography.Text>
-        </div>
-        <div className="ss-record-actions">
-          {mine?.active && open && <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { navigate((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>}
-          {request.signed_document_id && <Link to={`/documents?doc=${request.signed_document_id}`}><Button type="primary">Open signed copy</Button></Link>}
-          {open && manage && <Button loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); message.success(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); onChanged(); })}>Send reminder</Button>}
-          <Button icon={<SafetyCertificateOutlined />} loading={busy === 'verify'} onClick={() => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`)))}>Verify integrity</Button>
-          {!['completed', 'voided'].includes(request.status) && manage && <Button danger onClick={() => { setReason(''); setVoiding(true); }}>Void request</Button>}
-        </div>
-      </header>
-      {request.status === 'voided' && <Alert type="warning" showIcon title="Request voided" description={request.void_reason} className="ss-gap-bottom" />}
-      {request.status === 'declined' && <Alert type="error" showIcon title="Signer declined" description={signers.find((s) => s.status === 'declined')?.decline_reason} className="ss-gap-bottom" />}
-      {request.status === 'expired' && <Alert type="warning" showIcon title="Request expired" className="ss-gap-bottom" />}
-      <div className="ss-sig-layout">
-        <div className="ss-sig-side">
-          <Card title="Signers" size="small">
-            {signers.map((s) => (
-              <div key={s.id} className="ss-sig-person">
-                <div className="ss-sig-person-head">
-                  <strong>{s.position}. {s.name}</strong><Tag variant="filled">{KIND_LABEL[s.kind]}</Tag>
-                  <Tag color={SIGNER_STATUS[s.status]?.color}>{s.status === 'waiting' && s.active ? 'Next to sign' : SIGNER_STATUS[s.status]?.label ?? s.status}</Tag>
-                  {s.staff_explain_needed && <Tag color="orange">Needs staff explanation</Tag>}
-                  {s.wants_paper_at && !s.signed_at && <Tag color="orange">Paper requested</Tag>}
-                  {s.locked && <Tag color="red">Link locked</Tag>}
-                </div>
-                <Typography.Text type="secondary">
-                  {[s.relationship, s.email, s.phone].filter(Boolean).join(' · ')}
-                  {s.signed_at && <><br />{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'} · Witness: ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.in_person ? ' (in person)' : ''}`} on {formatDateTime(s.signed_at)}{s.ip ? ` from ${s.ip}` : ''}</>}
-                  {!s.signed_at && s.viewed_at && <><br />Opened {fromNow(s.viewed_at)}</>}
-                  {!s.signed_at && !s.viewed_at && s.last_notified_at && <><br />Notified {fromNow(s.last_notified_at)}</>}
-                  {s.decline_reason && <><br />Reason: {s.decline_reason}</>}
-                </Typography.Text>
-                {open && manage && s.active && s.status !== 'signed' && s.kind !== 'staff' && (
-                  <div className="ss-sig-person-actions">
-                    <Button size="small" type="primary" loading={busy === `in${s.id}`} onClick={() => void run(`in${s.id}`, async () => { navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); })}>Sign in person</Button>
-                    <Button size="small" loading={busy === `ln${s.id}`} onClick={() => void run(`ln${s.id}`, async () => { const link = await post<LinkResult>(`/signers/${s.id}/link`); setLinks([{ ...link, name: s.name }]); onChanged(); })}>{s.email || s.phone ? 'Resend link' : 'Get new link'}</Button>
-                    {s.staff_explain_needed && <Button size="small" onClick={() => { setReason(''); setExplaining(s); }}>Record explanation</Button>}
-                    {request.verbal_allowed && detail.settings.verbal_consent_allowed && <Button size="small" onClick={() => { verbalForm.resetFields(); setVerbalFor(s); }}>Record verbal consent</Button>}
-                    <Button size="small" onClick={() => setPaperFor(s)}>Record paper signature</Button>
-                  </div>
-                )}
-                {open && s.kind === 'staff' && s.status !== 'signed' && s.user_id !== meta.user.id && <Typography.Text type="secondary">{s.active ? 'Signs from their signing inbox.' : 'Pending earlier signers.'}</Typography.Text>}
-              </div>
-            ))}
-          </Card>
-          <Card title="Details" size="small">
-            <Descriptions column={1} size="small" items={[
-              { key: 'order', label: 'Signing order', children: request.order_mode === 'parallel' ? 'Parallel' : 'Sequential' },
-              { key: 'id', label: 'Identity verification', children: option('signer_identity_check', request.identity_check)?.label ?? request.identity_check },
-              { key: 'sent', label: 'Date sent', children: `${formatDateTime(request.sent_at)}${request.owner_id ? ` by ${personName(request.owner_id)}` : ''}` },
-              { key: 'exp', label: 'Expires', children: request.expires_at ? formatDateTime(request.expires_at) : 'None' },
-              ...(request.completed_at ? [{ key: 'done', label: 'Date completed', children: formatDateTime(request.completed_at) }] : []),
-              { key: 'src', label: 'Original SHA-256', children: <Tooltip title={request.source_sha256}><span className="ss-sig-hash">{request.source_sha256?.slice(0, 12)}</span></Tooltip> },
-              ...(request.signed_sha256 ? [{ key: 'sig', label: 'Signed SHA-256', children: <Tooltip title={request.signed_sha256}><span className="ss-sig-hash">{request.signed_sha256.slice(0, 12)}</span></Tooltip> }] : []),
-            ]} />
-            {detail.document && <div className="ss-record-actions ss-gap-top">{!showDoc && <Button onClick={() => setShowDoc(true)}>Show document</Button>}{open && <Button onClick={() => void run('print', () => printDocument(detail.document!.id))}>Print</Button>}</div>}
-          </Card>
-        </div>
-        <div className="ss-sig-side">
-          <Card title="Audit trail" size="small">
-            <Timeline items={detail.events.map((e) => ({ color: e.kind === 'declined' || e.kind === 'voided' || e.kind === 'identity_failed' ? 'red' : e.kind === 'signed' || e.kind === 'completed' || e.kind === 'verbal_recorded' ? 'green' : 'blue',
-              content: <><strong>{e.label}</strong> · {e.who}{e.detail ? <><br /><Typography.Text type="secondary">{e.detail}</Typography.Text></> : null}<br /><Typography.Text type="secondary">{formatDateTime(e.at)}</Typography.Text> <Tooltip title={`SHA-256: ${e.hash}`}><span className="ss-sig-hash">{e.hash.slice(0, 12)}</span></Tooltip></> }))} />
-          </Card>
-          {showDoc && <Card title={detail.document?.name} size="small">{pdf.error ? <Alert type="warning" showIcon title={errorText(pdf.error)} /> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} /></div>}</Card>}
-        </div>
-      </div>
+    <Page>
+      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signing' }} status={<RequestStatus value={request.status} />}
+        about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>Member</Link></> : null}</>}
+        actions={<>
+          <MoreActions items={menu} />
+          {mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { void navigate((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
+            : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
+              : open && manage ? <Button loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
+        </>} />
+      <Notice of={[
+        request.status === 'voided' && { tone: 'warn', title: 'Request voided', why: request.void_reason },
+        declined && { tone: 'bad', title: `${declined.name} declined to sign`, why: declined.decline_reason },
+        request.status === 'expired' && { tone: 'warn', title: 'Request expired', why: 'Send a new request if it is still needed.' },
+        ...(open ? waiting.filter((s) => s.not_sent).map((s) => ({ tone: 'warn' as const, title: `Nothing was sent to ${s.name}`, why: 'They can sign on the member website, in person, or on paper.', details: <Reasons text={s.not_sent!} /> })) : []),
+        ...(open ? waiting.filter((s) => s.staff_explain_needed).map((s) => ({ tone: 'warn' as const, title: `Explain the document to ${s.name}`, why: 'They could not answer the question about it.', action: manage ? <Button onClick={() => ask({ kind: 'explain', signer: s })}>Record explanation</Button> : undefined })) : []),
+        ...(open ? waiting.filter((s) => s.wants_paper_at).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
+      ]} />
+      <Columns side={(
+        <Side title="Details">
+          <Facts items={[
+            ['Sent', request.sent_at ? formatDateTime(request.sent_at) : 'Not sent'],
+            ['Sender', request.owner_id ? personName(request.owner_id) : 'SupportSync'],
+            open && ['Expires', request.expires_at ? formatDateTime(request.expires_at) : 'No expiry'],
+            request.completed_at && ['Completed', formatDateTime(request.completed_at)],
+            ['Signing order', request.order_mode === 'parallel' ? 'All at once' : 'In order'],
+            ['Identity check', option('signer_identity_check', request.identity_check)?.label ?? request.identity_check],
+            detail.authority && ['Who may sign', detail.authority],
+          ]} />
+        </Side>
+      )}>
+        <Section title="Recipients">
+          <ul className="sg-people is-tracker">
+            {signers.map((s, index) => {
+              const [tone, words] = stateOf(s); const items = actions(s);
+              return (
+                <li key={s.id}>
+                  <span className={`ss-sig-dot ss-sig-c${index % 6}`} aria-hidden />
+                  <span className="sg-name">
+                    <b>{s.name}</b>
+                    <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, s.phone].filter(Boolean).join(' · ')}</small>
+                    {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.ip ? ` · ${s.ip}` : ''}{s.meaning ? ` · as ${s.meaning}` : ''}</small>}
+                    {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
+                    {!s.signed_at && !s.viewed_at && s.last_notified_at && <small>Sent {formatDateTime(s.last_notified_at)}</small>}
+                    {(s.attached ?? []).map((a) => <small key={a.key}><Link to={`/documents?doc=${a.document_id}`}>{a.name}</Link></small>)}
+                  </span>
+                  <Status tone={tone}>{words}</Status>
+                  {items.length > 0 ? <Dropdown trigger={['click']} menu={{ items }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${s.name}`} /></Dropdown> : <span />}
+                </li>
+              );
+            })}
+          </ul>
+        </Section>
+        {detail.questions.length > 0 && (
+          <Section title="Questions" count={unanswered.length || undefined}>
+            <ul className="sg-results">
+              {detail.questions.map((q) => (
+                <li key={q.id}>
+                  <span><b>{q.question}</b><small>{signers.find((s) => s.id === q.signer_id)?.name} · {formatDateTime(q.asked_at)}</small>{q.answer && <small>{q.answered_name}: {q.answer}</small>}
+                    {!q.answer && manage && <span className="sg-answer"><Input.TextArea aria-label="Answer" placeholder="Answer" maxLength={2000} autoSize={{ minRows: 1, maxRows: 4 }} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
+                      <Button disabled={!answers[q.id]?.trim()} loading={busy === q.id} onClick={() => void run(q.id, async () => { await post(`/questions/${q.id}/answer`, { answer: answers[q.id] }); done('Answer sent'); })}>Send answer</Button></span>}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </Section>
+        )}
+        {detail.offers.length > 0 && can('member.edit') && (
+          <Section title="Answers that differ from the record">
+            <Checkbox.Group className="sg-stack" value={save} onChange={(v) => setSave(v as string[])} options={detail.offers.map((o) => ({ value: o.field_id, label: `${o.label}: ${o.value}${o.current ? ` (record has ${o.current})` : ''}` }))} />
+            <Button className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
+          </Section>
+        )}
+        {detail.document && (
+          <Fold title="Document" summary={detail.document.name}>
+            <Button onClick={() => setShowDoc(!showDoc)}>{showDoc ? 'Hide pages' : 'Show pages'}</Button>
+            {showDoc && (pdf.error ? <p role="alert">{errorText(pdf.error)}</p> : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} /></div>)}
+          </Fold>
+        )}
+        <Fold title="History" summary={last ? `${last.label} · ${formatDateTime(last.at)}` : 'Nothing yet'}>
+          <ol className="sg-history">
+            {detail.events.map((e) => <li key={e.hash}><b>{e.label}</b> · {e.who}{e.detail ? <small>{e.detail}</small> : null}<small>{formatDateTime(e.at)} · <span className="ss-sig-hash">{e.hash.slice(0, 12)}</span></small></li>)}
+          </ol>
+          <Facts items={[['Original SHA-256', <span key="s" className="ss-sig-hash">{request.source_sha256 ?? ''}</span>], request.signed_sha256 && ['Signed SHA-256', <span key="g" className="ss-sig-hash">{request.signed_sha256}</span>]]} />
+        </Fold>
+      </Columns>
 
       <Modal open={Boolean(links)} title="Signing link" onCancel={() => setLinks(null)} footer={<Button type="primary" onClick={() => setLinks(null)}>Done</Button>}><LinkList links={links ?? []} /></Modal>
-      <Modal open={voiding} title="Void request" okText="Void request" okButtonProps={{ danger: true, disabled: !reason.trim() }} cancelText="Keep request" confirmLoading={busy === 'void'} onCancel={() => setVoiding(false)}
-        onOk={() => void run('void', async () => { await post('/void', { reason }); setVoiding(false); message.success('Request voided.'); onChanged(); })}>
-        <Typography.Paragraph>Signing links stop working.</Typography.Paragraph>
-        <Input.TextArea value={reason} maxLength={500} autoSize={{ minRows: 2 }} placeholder="Reason" aria-label="Reason" onChange={(e) => setReason(e.target.value)} />
+      <Modal open={asking?.kind === 'void'} title="Void request" okText="Void request" okButtonProps={{ danger: true, disabled: !text.trim() }} cancelText="Keep request" confirmLoading={busy === 'void'} onCancel={() => setAsking(null)}
+        onOk={() => void run('void', async () => { await post('/void', { reason: text }); done('Request voided'); })}>
+        <p>Signing links stop working.</p>
+        <Input.TextArea value={text} maxLength={500} autoSize={{ minRows: 2 }} placeholder="Reason" aria-label="Reason" onChange={(e) => setText(e.target.value)} />
       </Modal>
-      <Modal open={Boolean(explaining)} title={`Record explanation for ${explaining?.name ?? ''}`} okText="Record explanation" okButtonProps={{ disabled: !reason.trim() }} confirmLoading={busy === 'explained'} onCancel={() => setExplaining(null)}
-        onOk={() => void run('explained', async () => { await post(`/signers/${explaining!.id}/explained`, { note: reason }); setExplaining(null); message.success('Explanation recorded.'); onChanged(); })}>
-        <Input.TextArea value={reason} maxLength={1000} autoSize={{ minRows: 3 }} placeholder="Explanation" aria-label="Explanation" onChange={(e) => setReason(e.target.value)} />
+      <Modal open={asking?.kind === 'transfer'} title="Hand to another sender" okText="Hand over" okButtonProps={{ disabled: !to }} confirmLoading={busy === 'transfer'} onCancel={() => setAsking(null)}
+        onOk={() => void run('transfer', async () => { await post('/transfer', { user_id: to }); done('Handed over'); })}>
+        <UserInput value={to ?? undefined} onChange={(v) => setTo((v as string) ?? null)} placeholder="Staff member" />
       </Modal>
-      <Modal open={Boolean(verbalFor)} title={`Record verbal consent from ${verbalFor?.name ?? ''}`} okText="Record verbal consent" confirmLoading={busy === 'verbal'} onCancel={() => setVerbalFor(null)} destroyOnHidden
-        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string> }; await post(`/signers/${verbalFor!.id}/verbal`, { ...rest, ticked: Object.values(marks ?? {}) }); setVerbalFor(null); message.success('Verbal consent recorded.'); onChanged(); })).catch(() => undefined)}>
-        <Alert type="info" showIcon className="ss-gap-bottom" title="Recorded as verbal consent, never as a signature. Recording a call requires everyone’s agreement." />
-        <Typography.Title level={5}>Consent script</Typography.Title>
+      <Modal open={asking?.kind === 'explain'} title="Record explanation" okText="Record explanation" okButtonProps={{ disabled: !text.trim() }} confirmLoading={busy === 'explained'} onCancel={() => setAsking(null)}
+        onOk={() => void run('explained', async () => { await post(`/signers/${signer!.id}/explained`, { note: text }); done('Explanation recorded'); })}>
+        <Input.TextArea value={text} maxLength={1000} autoSize={{ minRows: 3 }} placeholder="How you explained it, in person or by phone" aria-label="Explanation" onChange={(e) => setText(e.target.value)} />
+      </Modal>
+      <Modal open={asking?.kind === 'verbal'} title="Record verbal consent" width={640} okText="Record verbal consent" confirmLoading={busy === 'verbal'} onCancel={() => setAsking(null)} destroyOnHidden
+        onOk={() => void verbalForm.validateFields().then((values) => run('verbal', async () => { const { marks, ...rest } = values as Record<string, unknown> & { marks?: Record<string, string> }; await post(`/signers/${signer!.id}/verbal`, { ...rest, ticked: Object.values(marks ?? {}) }); done('Verbal consent recorded'); })).catch(() => undefined)}>
+        <p>It is recorded as verbal consent, never as a signature. Recording a call needs everyone’s agreement.</p>
         <div className="ss-sig-script ss-gap-bottom">{request.explanation.verbal_script || 'No script. Read the full document aloud.'}</div>
         <Form form={verbalForm} layout="vertical" requiredMark="optional">
           {request.require_explanation && request.explanation.has_question && (
-            <Form.Item name="answer" label={request.explanation.question} rules={[{ required: true, message: 'Answer is required.' }]}>
-              <Radio.Group options={(request.explanation.options ?? []).map((o) => ({ value: o, label: o }))} />
-            </Form.Item>
+            <Form.Item name="answer" label={request.explanation.question} rules={[{ required: true, message: 'Answer is required.' }]}><Radio.Group options={(request.explanation.options ?? []).map((o) => ({ value: o, label: o }))} /></Form.Item>
           )}
-          {verbalFor && <ChoiceAnswers fields={detail.fields} signerId={verbalFor.id} />}
+          {signer && <ChoiceAnswers fields={detail.fields} signerId={signer.id} />}
           <Form.Item name="script_read" valuePropName="checked" rules={[{ validator: (_, v) => (v ? Promise.resolve() : Promise.reject(new Error('Confirm the signer heard the script and agreed.'))) }]}><Checkbox>Script read; signer agreed</Checkbox></Form.Item>
           <Form.Item name="witness" label="Witness" rules={[{ required: true, message: 'Witness is required.' }]}><Input maxLength={160} /></Form.Item>
           <Form.Item name="recording_reference" label="Recording reference"><Input maxLength={200} /></Form.Item>
           <Form.Item name="note" label="Note"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item>
         </Form>
       </Modal>
-      {paperFor && <PaperSignature requestId={request.id} signerId={paperFor.id} onClose={() => setPaperFor(null)} onSaved={onChanged} />}
-      <Modal open={Boolean(checks)} title={checks?.ok ? 'Integrity verified' : 'Integrity check failed'} onCancel={() => setChecks(null)} footer={<Button type="primary" onClick={() => setChecks(null)}>Close</Button>}>
-        {checks && !checks.ok && <Alert type="error" showIcon className="ss-gap-bottom" title="Report this to your administrator before relying on this document." />}
-        <div className="ss-sig-checks">
-          {checks?.checks.map((c) => <div key={c.label}>{c.ok ? <CheckCircleTwoTone twoToneColor="#52c41a" /> : <CloseCircleTwoTone twoToneColor="#ff4d4f" />} <strong>{c.label}</strong><br /><Typography.Text type="secondary">{c.detail}</Typography.Text></div>)}
-        </div>
+      {asking?.kind === 'paper' && <PaperSignature requestId={request.id} signerId={signer!.id} onClose={() => setAsking(null)} onSaved={onChanged} />}
+      {asking?.kind === 'correct' && <CorrectDrawer requestId={request.id} signer={signer!} onClose={() => setAsking(null)} onDone={(link) => { setAsking(null); if (link.url || link.refused) setLinks([link]); else message.success('Recipient corrected'); onChanged(); }} />}
+      <Modal open={Boolean(checks)} title={checks?.ok ? 'Integrity verified' : 'Integrity check failed'} onCancel={() => setChecks(null)} footer={<Button onClick={() => setChecks(null)}>Close</Button>}>
+        {checks && !checks.ok && <p role="alert">Tell your administrator before relying on this document.</p>}
+        <ul className="sg-results">{checks?.checks.map((c) => <li key={c.label}><span><b><Icon name={c.ok ? 'ok' : 'failed'} label={c.ok ? 'Passed' : 'Failed'} /> {c.label}</b><small>{c.detail}</small></span></li>)}</ul>
       </Modal>
-    </>
+    </Page>
   );
 }
 
@@ -446,16 +240,15 @@ export function SignRequestPage() {
   const { id = '' } = useParams();
   const { can } = useMeta();
   const client = useQueryClient();
-  const { data, error, isLoading, refetch } = useDetail(id);
+  const { data, error, isLoading, refetch } = useQuery({ queryKey: ['esign-request', id], queryFn: () => api<RequestDetail>(`/api/esign/requests/${id}`), refetchInterval: (query) => (query.state.data && ['sent', 'viewed', 'partly_signed'].includes(query.state.data.request.status) ? 30_000 : false) });
   const [version, setVersion] = useState(0);
+  const [correcting, setCorrecting] = useState(false);
   const changed = () => { void client.invalidateQueries({ queryKey: ['esign-inbox'] }); void refetch().then(() => setVersion((v) => v + 1)); };
-  useEffect(() => { setVersion(0); }, [id]);
-  if (isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 8 }} /></div>;
-  if (error || !data) return <div className="ss-page"><Result status="warning" title="Signature request could not be opened" subTitle={errorText(error, 'The request was removed, or your role can’t view it.')} extra={<Link to="/documents/signing"><Button type="primary">Signing</Button></Link>} /></div>;
+  useEffect(() => { setVersion(0); setCorrecting(false); }, [id]);
+  if (isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
+  if (error || !data) return <Page><Nothing title="Signature request could not be opened" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error, 'It was removed, or your role can’t view it.')}</Nothing></Page>;
   const editable = data.request.status === 'draft' && (can('signature_request.edit') || can('signature_request.create'));
-  return (
-    <div className="ss-page">
-      {editable ? <Builder key={`${id}:${version}`} detail={data} onChanged={changed} /> : <Tracker detail={data} onChanged={changed} />}
-    </div>
-  );
+  if (editable) return <Prepare key={`${id}:${version}`} detail={data} onChanged={changed} />;
+  if (correcting) return <Prepare key={`${id}:fix`} detail={data} correcting onChanged={changed} onClose={() => setCorrecting(false)} />;
+  return <Tracker detail={data} onChanged={changed} onCorrectFields={() => setCorrecting(true)} />;
 }

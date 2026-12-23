@@ -1,7 +1,7 @@
 // Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Select, Tabs } from 'antd';
+import { App, Button, Input, Popover, Select, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { api, download } from '../../../lib/api';
@@ -12,6 +12,7 @@ import type { Filter } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
 import { searchBox } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
 import { Chart } from '../../../ui/Chart';
 import { Head, MoreActions, Nothing, Page, Section, Status, type Tone } from '../../../ui/Page';
 import { errorText, useClinical, type FormRow, type ResponseRow } from '../api';
@@ -19,14 +20,18 @@ import { Loadable, MemberLink, SeverityTag } from '../shared';
 import '../../../styles/clinical.css';
 
 const STATUS: Record<string, [Tone, string]> = { draft: ['warn', 'In progress'], completed: ['info', 'Completed'], signed: ['good', 'Signed'], amended: ['good', 'Amended'] };
+/** More than three filters stand behind one button, which says how many are on. */
+function Filters({ on, children }: { on: number; children: React.ReactNode }) {
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="cl-filters-pop">{children}</div>}><Button icon={<Icon name="filter" />}>Filter{on ? ` (${on})` : ''}</Button></Popover>;
+}
 const statusOptions = Object.entries(STATUS).map(([value, [, label]]) => ({ value, label }));
 
 export function ResponsesPage() {
   const [params, setParams] = useSearchParams();
   const formId = params.get('form');
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
-  const options = (forms.data?.forms ?? []).filter((f) => f.published_version).map((f) => ({ value: f.id, label: f.name }));
-  const choose = <Select popupMatchSelectWidth={false} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
+  const options = (forms.data?.forms ?? []).filter((f) => f.published_version && f.category !== 'note_template').map((f) => ({ value: f.id, label: f.name }));
+  const choose = <Select popupMatchSelectWidth={false} classNames={{ popup: { root: 'cl-wrap-popup' } }} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
   return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} choose={choose} /> : <AllResponses choose={choose} />;
 }
 
@@ -44,8 +49,10 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
       <div className="clb-filters">
         {choose}
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
+        <Filters on={[status, category].filter(Boolean).length}>
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
-        <Select popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
+        </Filters>
       </div>
       <Loadable query={query}>
         {(data) => (
@@ -100,10 +107,12 @@ function OneForm({ formId, name, choose }: { formId: string; name?: string; choo
       <Tabs activeKey={tab} onChange={setTab} items={[{ key: 'table', label: `Responses (${table.data?.total ?? 0})` }, { key: 'summary', label: 'Summary' }]} />
       <div className="clb-filters cl-no-print">
         {choose}
+        <Filters on={[from, to, status, programId].filter(Boolean).length}>
         <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} className="cl-day" />
         <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} className="cl-day" />
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
         {(programs.data?.records.length ?? 0) > 0 && <Select popupMatchSelectWidth={false} allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
+        </Filters>
         {tab === 'table' && <><Input.Search allowClear placeholder="Search answers" aria-label="Search answers" onChange={(e) => setQ(e.target.value)} />
           <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${x.length} columns`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
       </div>

@@ -114,6 +114,7 @@ export const STARTER_FORMS: StarterForm[] = [
   {
     name: 'Telehealth consent', consent_type: 'telehealth_video', source: 'DHCS Telehealth Policy Implementation, Patient Consent: Model Language. Fill the example; do not change other words.',
     summary: 'You choose if you want visits by video or by phone.', what_it_means: 'You can still have visits in person. You can change your mind at any time.',
+    check_question: 'Can you still have visits in person?', check_options: ['Yes', 'No', 'Only if the agency agrees'], check_answer: 'Yes',
     body: [
       '1. I agree to receive health care services via telehealth. I understand that:',
       'a. I have the right to access Medi-Cal covered services through an in-person, face-to-face visit or through telehealth.',
@@ -131,15 +132,18 @@ export const STARTER_FORMS: StarterForm[] = [
   {
     name: 'Notice of privacy practices: receipt', consent_type: 'privacy_notice', source: OURS,
     summary: 'You confirm that you received our privacy notice.', what_it_means: 'Signing means you received the notice. It does not give any new permission.',
+    check_question: 'Does signing give any new permission to share your information?', check_options: ['No', 'Yes'], check_answer: 'No',
     body: ['I received the Notice of Privacy Practices of {{agency.name}}, dated [DATE OF THE NOTICE].', '', 'The notice explains how my information may be used and shared, and my rights. I can ask for another copy at any time.'].join('\n'),
     spanish: {
       title: 'Aviso de prácticas de privacidad: recibo', summary: 'Usted confirma que recibió nuestro aviso de privacidad.', what_it_means: 'Firmar significa que recibió el aviso. No da ningún permiso nuevo.',
+      check_question: '¿Firmar da algún permiso nuevo para compartir su información?', check_option_0: 'No', check_option_1: 'Sí',
       body: ['Recibí el Aviso de prácticas de privacidad de {{agency.name}}, con fecha [FECHA DEL AVISO].', '', 'El aviso explica cómo se puede usar y compartir mi información, y mis derechos. Puedo pedir otra copia en cualquier momento.'].join('\n'),
     },
   },
   {
     name: 'Recording and AI note-taking', consent_type: 'recording', source: OURS,
     summary: 'You choose if we may record visits and use an AI tool to help write notes.', what_it_means: 'Saying no does not change your services. You can change your mind at any time.',
+    check_question: 'If you say no, do your services change?', check_options: ['No', 'Yes'], check_answer: 'No',
     body: [
       '{{agency.name}} asks for your permission to record some calls and visits, and to use an AI tool that helps staff write notes.', '',
       '- Why: [PURPOSE]', '- Who can see or hear it: [ROLES]', '- How long we keep it: [RETENTION PERIOD]', '- Saying no will not change your services. You can change your mind at any time, and we will stop from then on.', '- Staff will ask everyone at the start of each recorded call or visit.',
@@ -150,6 +154,7 @@ export const STARTER_FORMS: StarterForm[] = [
     ],
     spanish: {
       title: 'Grabación y notas con inteligencia artificial', summary: 'Usted elige si podemos grabar visitas y usar una herramienta de inteligencia artificial que ayuda a escribir notas.', what_it_means: 'Decir que no no cambia sus servicios. Puede cambiar de opinión en cualquier momento.',
+      check_question: '¿Cambian sus servicios si dice que no?', check_option_0: 'No', check_option_1: 'Sí',
       body: [
         '{{agency.name}} le pide permiso para grabar algunas llamadas y visitas, y para usar una herramienta de inteligencia artificial que ayuda al personal a escribir notas.', '',
         '- Para qué: [PROPÓSITO]', '- Quién puede verlo u oírlo: [PUESTOS]', '- Cuánto tiempo lo guardamos: [PLAZO]', '- Decir que no no cambiará sus servicios. Puede cambiar de opinión en cualquier momento y dejaremos de hacerlo desde entonces.', '- El personal preguntará a todos al inicio de cada llamada o visita grabada.',

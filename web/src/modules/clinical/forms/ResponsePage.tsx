@@ -175,7 +175,21 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     catch (e) { void message.error(errorText(e)); }
   };
   const written = useAssistantAnswers('form_response', r.status === 'signed' ? undefined : r.id, r.updated_at as string);
-  const marks = Object.fromEntries([...written].map((k) => [k, ASSISTANT_MARK]));
+  const carried = (r as unknown as { carried?: { from: string; values: Answers } | null }).carried;
+  // Carried from the member's last copy: marked until someone confirms or changes it.
+  const [toConfirm, setToConfirm] = useState<string[]>([]);
+  useEffect(() => {
+    if (!toConfirm.length) return;
+    setToConfirm([]);
+    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version: versionRef.current }));
+    // Runs once for each press.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toConfirm]);
+  const stillCarried = Object.entries(carried?.values ?? {}).filter(([k, v]) => JSON.stringify(answers[k] ?? null) === JSON.stringify(v)).map(([k]) => k);
+  const marks = Object.fromEntries([
+    ...stillCarried.map((k) => [k, <span key={k}>Carried from {carried!.from}{drafting && <Button type="link" size="small" onClick={() => setToConfirm([k])}>Confirm</Button>}</span>] as const),
+    ...[...written].map((k) => [k, ASSISTANT_MARK] as const),
+  ]);
   const isMemberReported = r.fill_source === 'member' && !r.verified && r.status !== 'draft';
   const waiting = extra.signature_status === 'waiting';
   const main = drafting ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
@@ -218,6 +232,7 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
         evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: evaluation.stop.message },
         r.review_status === 'returned' && r.review_comment && { tone: 'bad', title: 'Returned', why: r.review_comment },
         isMemberReported && { tone: 'warn', title: 'Member-reported answers. Check them before use.', action: <VerifyButton view={view} onDone={(next) => { setView(next); refresh(); }} /> },
+        drafting && stillCarried.length > 0 && { tone: 'warn', title: `${stillCarried.length} answer${stillCarried.length === 1 ? ' is' : 's are'} carried from ${carried!.from}`, action: <Button onClick={() => setToConfirm(stillCarried)}>Confirm all</Button> },
         waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button onClick={() => void signHere()}>Sign in person</Button> <Button type="link" onClick={() => navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
         extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
         r.review_status === 'pending' && { tone: 'info', title: 'Pending review' },

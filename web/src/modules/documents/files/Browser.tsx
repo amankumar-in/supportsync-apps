@@ -260,13 +260,13 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
     ] : []),
     { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
-    ...(compact ? [{ title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }] : [
-      { title: 'Member', key: 'member', width: 180, responsive: ['lg' as const], render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
-      { title: 'Owner', ...sorted('owner_id'), width: 150, responsive: ['xxl' as const], render: file((d) => personName(d.owner_id ?? d.created_by)) },
+    ...(compact ? [{ title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }, { title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
+      { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
+      { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
+      { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
     ]),
-    { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
-    ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, responsive: ['xxl' as const], render: file((d) => fileTypeLabel(d)) }]),
-    { title: 'Size', ...sorted('size'), width: 90, align: 'right', responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
+    ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
+    { title: 'Size', ...sorted('size'), width: 90, responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
     { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 

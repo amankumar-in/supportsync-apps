@@ -59,6 +59,8 @@ describe.skipIf(!url)('forms', () => {
     const one = (await start(id)).b.response; expect(one.answers).toMatchObject({ seq: 1, h: 'z' }); expect(one.answers.uid).toHaveLength(10);
     const done = await complete(one.id, { code: 'A-1', uid: 'typed', seq: 99 }); expect(done.s, JSON.stringify(done.b)).toBe(200); expect(done.b.response.answers).toMatchObject({ code: 'A-1', seq: 1, h: 'z' }); expect(done.b.response.answers.uid).not.toBe('typed'); expect(done.b.response.answers.at).toBeTruthy();
     const two = (await start(id)).b.response; expect(two.answers.code).toBe('A-1'); expect(two.carried.values.code).toBe('A-1');
+    const kept = await request('ana', 'PATCH', `/api/clinical/responses/${two.id}`, { answers: two.answers }); expect(kept.b.response.carried.values.code).toBe('A-1');
+    const sure = await request('ana', 'PATCH', `/api/clinical/responses/${two.id}`, { answers: two.answers, confirmed: ['code'] }); expect(sure.b.response.carried?.values?.code).toBeUndefined();
     expect((await complete(two.id, { code: 'a-1' })).b.message).toMatch(/already used/);
     expect((await act('ana', 'correct_form_response', { response_id: one.id, answers: { code: 'A-2' }, reason: 'Wrong code' })).s).toBe(200);
     expect((await read('form_response', one.id)).history.at(-1)).toMatchObject({ reason: 'Wrong code', answers: { code: 'A-1' } });
@@ -127,6 +129,15 @@ describe.skipIf(!url)('forms', () => {
     const gone = await read('form_assignment', again.b.assignment.id); expect(gone.status).toBe('cancelled');
     expect((await db.query(`select 1 from o_form_response where id = $1 and deleted_at is null`, [gone.items[0].response_id])).length).toBe(0);
     expect((await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2 and status = 'open'`, [agencyId, `form_assignment:${gone.id}:overdue`])).length).toBe(0);
+  });
+
+  it('ends what was asked of a member who died', async () => {
+    const who = await make('member', { first_name: 'ZZTEST', last_name: 'Gone', date_of_birth: '1950-05-05', care_manager_id: people.ana!.id, status: 'active' });
+    await make('episode', { member_id: who.id, program_id: program.id, stage: 'enrolled', enrolled_on: '2026-10-01', benefit_start: '2026-10-01', care_manager_id: people.ana!.id });
+    const asked = await act('ana', 'assign_forms', { member_id: who.id, form_id: await published(name), send: 'portal' }); expect(asked.s, JSON.stringify(asked.b)).toBe(200);
+    const { closeAfterDeath } = await import('../../src/modules/casework/care-rules.js');
+    expect(await closeAfterDeath(sys, who.id)).toBe(1);
+    expect((await read('form_assignment', asked.b.assignment.id)).status).toBe('cancelled');
   });
 
   it('asks what a booked visit still needs, from the appointment type’s own list', async () => {

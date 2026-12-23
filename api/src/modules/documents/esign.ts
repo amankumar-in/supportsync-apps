@@ -13,6 +13,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { verifyPassword } from 'better-auth/crypto';
+import sharp from 'sharp';
 import { audit } from '../../platform/audit.js';
 import { draftAllowed } from '../consents/forms.js';
 import { notifyUsers } from '../scheduling/notify.js';
@@ -31,7 +32,8 @@ import { agreementOf, agreementText, recordAgreement } from '../consents/agreeme
 import { appendEvent, requestEvents, verifyAgencyChain, verifyChain, type StoredEvent } from './chain.js';
 import { createDocument, createDocumentFromBuffer, formatWhen, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
-import { mayReach } from './reach.js';
+import { sendToPerson } from '../messaging/send.js';
+import { queueOutbox } from '../scheduling/tables.js';
 import { buildMergeData } from './merge.js';
 import { imageToPdf, pageSizes, sealPdf, textToPdf, textToPdfWithAnchors, type SealField, type SignatureAnchor } from './pdf.js';
 import {
@@ -81,7 +83,7 @@ export interface SignerRow {
   user_id: string | null; relationship: string | null; position: number; status: SignerStatus; language: string; token_hash: string | null; token_expires_at: Date | null; in_person_host: string | null;
   identity_check: string; identity_verified_at: Date | null; identity_attempts: number; check_tries: number; explained_at: Date | null; staff_explain_needed: boolean; consent_at: Date | null;
   viewed_at: Date | null; signed_at: Date | null; method: string | null; signature_image: Buffer | null; signature_text: string | null; signature_sha256: string | null; ip: string | null; user_agent: string | null;
-  decline_reason: string | null; role: SignerRole; message: string | null; sees: number[] | null; wants: Wanted[] | null; attached: Attached[] | null; identity_want: string | null; host_id: string | null; stepup_user: string | null; meaning: string | null; sample_at: Date | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null; /** For a paper signature: the date on the paper and the scan. */ signed_on?: string; scan_id?: string; scan_number?: string } | null; last_notified_at: Date | null; wants_paper_at: Date | null;
+  decline_reason: string | null; role: SignerRole; message: string | null; sees: number[] | null; wants: Wanted[] | null; attached: Attached[] | null; identity_want: string | null; host_id: string | null; stepup_user: string | null; meaning: string | null; sample_at: Date | null; not_sent: string | null; verbal: { by: string; by_name: string; witness: string; recording_reference: string | null; note: string | null; /** For a paper signature: the date on the paper and the scan. */ signed_on?: string; scan_id?: string; scan_number?: string } | null; last_notified_at: Date | null; wants_paper_at: Date | null;
 }
 export const SIGNER_ROLES = ['signer', 'in_person', 'approver', 'copy', 'viewer', 'witness'] as const;
 export type SignerRole = (typeof SIGNER_ROLES)[number];
@@ -133,14 +135,26 @@ export async function record(agencyId: string, requestId: string, signerId: stri
   return transaction((tx) => appendEvent(tx, agencyId, { requestId, signerId, kind, body, at: now() }));
 }
 
-/** The one door for a message to a signer: nothing leaves without the person's permission (reach.ts). */
-export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, kind: string, requestId: string): Promise<boolean> {
-  const { channel, to } = await mayReach(agencyId, signer);
-  if (!channel || !to) return false;
-  await query(`insert into outbox_message (agency_id, channel, "to", subject, body, status, related_object, related_id, member_id, kind, meta, created_at) values ($1,$2,$3,$4,$5,'queued','signature_request',$6,$7,$8,$9,$10)`,
-    [agencyId, channel, to, subject, body, requestId, signer.member_id, kind, JSON.stringify({ signer_id: signer.id }), now()]);
-  await query(`update sig_signer set last_notified_at = $2 where id = $1`, [signer.id, now()]);
-  return true;
+/** How else someone can sign when nothing may be sent to them. */
+export const OTHER_WAYS = 'They can sign on the member website, in person or on paper.';
+type Delivery = { sent: true } | { sent: false; reasons: string[] };
+/** A message to a signer. Members and their helpers go through the one send function, which checks every sending rule; staff and outside parties are queued as they are. */
+export async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, use: 'signature_request' | 'signed_copy', requestId: string, urgent?: string): Promise<Delivery> {
+  const about = { object: 'signature_request', id: requestId };
+  if (signer.kind === 'member' || signer.kind === 'helper') {
+    const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
+    if (!to) return { sent: false, reasons: [`${signer.name} is not on the member’s record.`] };
+    const answer = await sendToPerson({ agencyId, userId: null, to, channel: 'either', use, words: body, subject, about, urgent });
+    // Quiet hours only delay a message; they are not why it cannot go.
+    if (!answer.sent) return { sent: false, reasons: answer.reasons.filter((r) => !/quiet hours/.test(r)) };
+  } else {
+    const to = signer.email ?? signer.phone;
+    if (!to) return { sent: false, reasons: [`${signer.name} has no email address or phone number.`] };
+    const id = await queueOutbox({ agencyId, channel: signer.email ? 'email' : 'sms', to, subject, body, memberId: null, userId: null, kind: use, at: now() });
+    await query(`update outbox_message set related_object = 'signature_request', related_id = $2 where id = $1`, [id, requestId]);
+  }
+  await query(`update sig_signer set last_notified_at = $2, not_sent = null where id = $1`, [signer.id, now()]);
+  return { sent: true };
 }
 
 export const signingUrl = (token: string) => `${env.WEB_ORIGINS[0] ?? ''}/sign/${token}`;
@@ -217,7 +231,7 @@ async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTem
   const problem = signableProblem(facts) ?? releaseProblem(facts);
   if (problem) throw badRequest(problem);
   const member = memberId ? await getRecord(ctx, 'member', memberId, { system: true }).catch(ifMissing(null)) : null;
-  if (!member || draftAllowed(ctx.agency, member)) return;
+  if (!member || draftAllowed(ctx.agency, member as Record<string, unknown>)) return;
   if (!String(template.lawyer_approval ?? '').trim()) throw badRequest('This template has no lawyer approval on record, so it can be used with fictional members only. Add the approval reference on the template.');
   if (String(template.language ?? 'English').toLowerCase() !== 'english' && !String(template.translator_review ?? '').trim()) throw badRequest('This template has no translator review on record. Add who reviewed the translation before using it.');
 }
@@ -415,7 +429,7 @@ function publicSigner(s: SignerRow, active: Set<string>) {
     id: s.id, kind: s.kind, name: s.name, email: s.email, phone: s.phone, member_id: s.member_id, contact_id: s.contact_id, user_id: s.user_id, relationship: s.relationship, position: s.position, status: s.status, language: s.language,
     role: s.role, message: s.message, sees: s.sees, wants: s.wants, attached: s.attached, identity: s.identity_want, host_id: s.host_id, meaning: s.meaning, identity_check: s.identity_check, identity_verified_at: s.identity_verified_at, explained_at: s.explained_at, staff_explain_needed: s.staff_explain_needed, check_tries: s.check_tries, consent_at: s.consent_at, viewed_at: s.viewed_at,
     signed_at: s.signed_at, method: s.method, method_label: s.method ? METHOD_LABEL[s.method.replace(/^in_person_/, '')] ?? s.method : null, in_person: Boolean(s.method?.startsWith('in_person_')), ip: s.ip, decline_reason: s.decline_reason, verbal: s.verbal,
-    wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
+    wants_paper_at: s.wants_paper_at, last_notified_at: s.last_notified_at, not_sent: s.not_sent, has_link: Boolean(s.token_hash), link_expires_at: s.token_expires_at, active: active.has(s.id), locked: s.identity_attempts >= MAX_IDENTITY_ATTEMPTS,
   };
 }
 
@@ -475,25 +489,25 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end, last_notified_at = $2 where id = $1`, [signer.id, now()]);
     return { signer_id: signer.id, url: null, delivered: true };
   }
-  // Without permission, or under a safety hold, no message is written and staff get no link to pass on.
-  const { refused } = await mayReach(ctx.agency.id, signer);
-  if (refused) {
-    await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
-    return { signer_id: signer.id, url: null, delivered: false, refused };
-  }
   const expires = request.expires_at ? new Date(request.expires_at) : new Date(now().getTime() + 30 * 86400_000);
-  const token = await issueToken(signer, expires);
+  const { token, hash } = newToken();
   const url = signingUrl(token);
   const spanish = signer.language === 'es';
   const until = formatWhen(expires, ctx.agency.timezone);
-  // The message names no document and no health detail: only who is asking and where to go.
+  // The message names no document and no health detail: only who is asking and where to go. Short, so that it also fits in a text.
   const body = spanish
-    ? `${ctx.agency.name} le pide que firme un documento.\n\nÁbralo aquí: ${url}\n\nEste enlace es solo para usted. Vence el ${until}. Si no esperaba este mensaje, no abra el enlace y llame a ${ctx.agency.name}${ctx.agency.phone ? ` al ${ctx.agency.phone}` : ''}.`
-    : `${ctx.agency.name} is asking you to sign a document.\n\nOpen it here: ${url}\n\nThis link is only for you. It expires on ${until}. If you were not expecting this, do not open the link and call ${ctx.agency.name}${ctx.agency.phone ? ` at ${ctx.agency.phone}` : ''}.`;
-  const delivered = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, reminder ? 'signature_reminder' : 'signature_request', request.id);
+    ? `${ctx.agency.name} le pide su firma. Abra: ${url}\nEl enlace es solo para usted. Vence ${until}.`
+    : `${ctx.agency.name} asks you to sign a document. Open: ${url}\nThe link is only for you. It ends ${until}.`;
+  const answer = await queueMessage(ctx.agency.id, signer, spanish ? `${reminder ? 'Recordatorio: ' : ''}Documento para firmar de ${ctx.agency.name}` : `${reminder ? 'Reminder: ' : ''}A document to sign from ${ctx.agency.name}`, body, 'signature_request', request.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
-  // When the link went straight to the signer, staff are not shown it: a signing link is for the signer alone.
-  return { signer_id: signer.id, url: delivered ? null : url, delivered };
+  // The new link replaces the old one only when it went out, or when it is handed over by staff.
+  const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
+  if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
+  if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
+  if (handOver) return { signer_id: signer.id, url, delivered: false };
+  const refused = `Not sent. ${answer.reasons.join(' ')} ${OTHER_WAYS}`;
+  await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);
+  return { signer_id: signer.id, url: null, delivered: false, refused };
 }
 
 function progressText(signers: Array<{ status: string }>): string {
@@ -766,7 +780,7 @@ export async function publicState(token: string) {
   const { request, signer, agency } = s;
   const base = {
     agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null },
-    signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host),
+    signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host), host: signer.in_person_host, agency_id: agency.id,
   };
   if (s.problem) return { ...base, step: 'problem' as const, problem: s.problem, message: PROBLEM_TEXT[s.problem] };
   if (signer.status === 'signed' || (signer.role === 'copy' && request.status === 'completed')) {
@@ -805,6 +819,12 @@ export async function publicState(token: string) {
   };
 }
 
+/** The signer behind a private link who may act now, for the other things their page can do. */
+export async function publicContext(token: string) {
+  const { signer, request, agency } = await ready(token);
+  return { signer, request, agency };
+}
+
 /** The pages this signer may see: all of them, or only those of their documents. */
 async function seenPages(agencyId: string, request: RequestRow, signer: SignerRow): Promise<number[]> {
   return pagesSeen(request.parts, signer.sees, (await pageSizes(await readBlob(agencyId, String(request.source_sha256)))).length);
@@ -829,10 +849,8 @@ export async function publicSendCode(token: string, ip: string) {
   const code = newCode();
   await query(`insert into sig_code (signer_id, code_hash, expires_at, attempts) values ($1,$2,$3,0) on conflict (signer_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`, [signer.id, hashCode(signer.id, code), new Date(now().getTime() + 10 * 60_000)]);
   const spanish = signer.language === 'es';
-  const { refused } = await mayReach(agency.id, signer);
-  if (refused) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
-  const sent = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_code', request.id);
-  if (!sent) throw badRequest('There is no email address or mobile number to send a code to. Call the person who sent you this link.');
+  const answer = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_request', request.id, 'The signer asked for a code on the signing page');
+  if (!answer.sent) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
   await record(agency.id, request.id, signer.id, 'code_sent', { to: maskContact(signer), ip });
   return { sent_to: maskContact(signer) };
 }
@@ -951,13 +969,15 @@ export interface SignInput {
 
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 /** A signature picture sent as a data URL, checked to be a real PNG of a sensible size. */
-export function pngFrom(data: string | null | undefined, ask: string): Buffer {
+export async function pngFrom(data: string | null | undefined, ask: string): Promise<Buffer> {
   const match = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(data ?? ''));
   if (!match) throw badRequest(ask);
   const image = Buffer.from(match[1]!, 'base64');
   if (!image.subarray(0, 8).equals(PNG_MAGIC)) throw badRequest('That picture could not be read. Try again.');
   if (image.length < 300) throw badRequest(ask);
   if (image.length > 600_000) throw badRequest('That picture is too large. Use a smaller one, or draw your signature instead.');
+  // A damaged picture would only be found when the pages are sealed, after everyone has signed.
+  await sharp(image).stats().catch(() => { throw badRequest('That picture could not be read. Try again.'); });
   return image;
 }
 
@@ -980,7 +1000,7 @@ export async function publicSign(token: string, input: SignInput & { language?: 
     if (typed.length < 2 || !/\p{L}/u.test(typed)) throw badRequest('Type your full name to sign.');
     if (typed.length > 120) throw badRequest('That name is too long.');
   } else if (input.method === 'draw' || input.method === 'upload') {
-    image = pngFrom(input.image, input.method === 'draw' ? 'Draw your signature in the box.' : 'Choose a picture of your signature.');
+    image = await pngFrom(input.image, input.method === 'draw' ? 'Draw your signature in the box.' : 'Choose a picture of your signature.');
   } else if (input.method === 'saved') {
     if (signer.kind !== 'staff' || !signer.user_id) throw badRequest('Only staff can use a saved signature. Members sign each time.');
     const [saved] = await query<{ image: Buffer }>(`select image from sig_staff_signature where user_id = $1`, [signer.user_id]);
@@ -1202,11 +1222,10 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     const spanish = signer.language === 'es';
     const subject = spanish ? `Su copia firmada de ${agency.name}` : `Your signed copy from ${agency.name}`;
     if (signer.role === 'copy') {
-      if ((await mayReach(agency.id, signer)).refused) continue;
       const url = signingUrl(await issueToken(signer, new Date(completedAt.getTime() + 30 * 86400_000)));
-      await queueMessage(agency.id, signer, subject, spanish ? `Su copia está lista: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `Your copy is ready: ${url}\n\nThe link is only for you and works for 30 days.`, 'signature_completed', request.id);
+      await queueMessage(agency.id, signer, subject, spanish ? `Su copia está lista: ${url}\n\nEl enlace es solo para usted y dura 30 días.` : `Your copy is ready: ${url}\n\nThe link is only for you and works for 30 days.`, 'signed_copy', request.id);
     } else if (signer.token_hash) await queueMessage(agency.id, signer, subject,
-      spanish ? `Todos firmaron. Puede descargar su copia durante 30 días con el mismo enlace privado que usó para firmar.` : `Everyone has signed. You can download your copy for 30 days using the same private link you used to sign.`, 'signature_completed', request.id);
+      spanish ? `Todos firmaron. Puede descargar su copia durante 30 días con el mismo enlace privado que usó para firmar.` : `Everyone has signed. You can download your copy for 30 days using the same private link you used to sign.`, 'signed_copy', request.id);
   }
 }
 

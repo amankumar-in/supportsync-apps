@@ -160,7 +160,7 @@ export async function makeRequest(ctx: Ctx, member: RecordRow, form: ConsentForm
   return createRequest(ctx, {
     title, memberId: member.id, episodeId: more.episodeId ?? null, payload, signers,
     text: {
-      title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.font_size ?? undefined, language,
+      title, body, closing, footer: `${form.number ? `${form.number}, ${form.edition}` : `${form.name}, ${frame.version} ${form.version ?? 1}`}${draft ? ' (draft wording, fictional use only)' : ''}`, category: form.consent_type === 'release_of_information' ? 'release' : 'consent', fontSize: form.consent_type === 'release_of_information' ? Math.max(14, form.font_size ?? 14) : form.font_size ?? undefined, language,
       questions: words.questions, captions: { signature: frame.signature, date: frame.date }, roles: frame.roles, template: form.template_id ? { id: form.template_id, version: form.version ?? 1, verbal: form.verbal_allowed } : null,
       explanation: form.state ? undefined : { summary: t.summary, what_it_means: t.what_it_means, question: words.answer ? t.check_question : undefined, options: words.answer ? words.options : undefined, answer: words.answer ?? undefined, verbal_script: t.verbal_script ? renderTemplate(t.verbal_script, { agency: { name: ctx.agency.name } }, today).text : undefined },
     },

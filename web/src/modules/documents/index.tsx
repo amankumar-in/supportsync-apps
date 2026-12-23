@@ -10,6 +10,7 @@ registerModule({
     { path: 'documents/templates/:id', element: lazy(() => import('./templates/TemplatePage').then((m) => ({ default: m.TemplatePage }))) },
     { path: 'admin/documents', element: lazy(() => import('./AdminPage').then((m) => ({ default: m.DocumentAdminPage }))) },
     { path: 'documents/signing', element: lazy(() => import('./sign/SigningInboxPage').then((m) => ({ default: m.SigningInboxPage }))) },
+    { path: 'documents/signing/reports', element: lazy(() => import('./sign/ReportsPage').then((m) => ({ default: m.ReportsPage }))) },
     { path: 'documents/signing/:id', element: lazy(() => import('./sign/SignRequestPage').then((m) => ({ default: m.SignRequestPage }))) },
   ],
 });

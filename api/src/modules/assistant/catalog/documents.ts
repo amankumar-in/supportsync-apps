@@ -35,7 +35,6 @@ route('POST /api/documents/drafts/:id/reject', 'reject_filled_form_draft', 'Reje
 
 route('GET /api/documents/fax/status', 'get_fax_status', 'Check whether fax is connected', 'read', 'Says whether documents can be faxed from here.');
 route('GET /api/documents/sends', 'list_document_sends', 'List documents sent', 'read', 'Lists the record of documents sent to plans and others, with acknowledgements.', { fields: { document: 'document id', member: 'member id' } });
-route('POST /api/documents/sends', 'send_or_record_document_send', 'Fax a document or record sending', 'final', 'Records that a document was sent; with transmit true and route fax it faxes it. The record cannot be deleted.', { fields: { document_id: 'id of the document', destination: 'who it went to', destination_detail: 'fax number or address', transmit: 'true to fax it now' } });
 route('PATCH /api/documents/sends/:id', 'record_document_send_result', 'Record what came back', 'change', 'Records the acknowledgement, acceptance or rejection of a send. id: the send record.', { fields: { ack_reference: 'confirmation number', ack_date: 'YYYY-MM-DD' } });
 
 skip('file upload', 'POST /api/documents/upload', 'POST /api/documents/verify', 'POST /api/documents/:id/versions');

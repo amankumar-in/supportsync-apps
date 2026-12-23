@@ -157,7 +157,7 @@ function SettingsForm({ initial, onClose }: { initial: Settings; onClose: () => 
       </div>
       <h3 className="clb-subhead">Where completed forms show on the member</h3>
       {(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => (
-        <Form.Item key={o.value} label={o.label}><Choose label={o.label} value={value.chartPlaces[o.value] ?? 'assessments'} onChange={(place) => setValue({ ...value, chartPlaces: { ...value.chartPlaces, [o.value]: place } })} options={PLACES} /></Form.Item>
+        <Form.Item key={o.value} label={o.label}><Select aria-label={o.label} value={value.chartPlaces[o.value] ?? 'assessments'} onChange={(place: string) => setValue({ ...value, chartPlaces: { ...value.chartPlaces, [o.value]: place } })} options={PLACES} /></Form.Item>
       ))}
       <div className="clb-drawer-do"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save settings</Button></div>
     </Form>

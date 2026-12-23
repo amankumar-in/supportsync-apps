@@ -70,6 +70,16 @@ const en = {
   handBack: 'Please hand the device back to staff', handBackHelp: 'Your signature is saved. Ask staff for your copy.', staffBack: 'Staff: back to SupportSync', backInbox: 'Back to my signing inbox',
   others: 'Others signing', zoomIn: 'Larger', zoomOut: 'Smaller', page: 'Page',
   message: 'Message from the sender',
+  // Added: the other kinds of box, other ways to finish, questions and files.
+  passwordTitle: 'Enter your password again', passwordHelp: 'This document gives a permission, so we check it is you.', password: 'Your password',
+  tap: 'Tap to agree', tapHelp: 'Tapping the button below counts as your signature.', tapAgree: 'I agree', tapped: 'Agreed', saved: 'My saved signature', savedHelp: 'Enter your password or signing PIN to place it.', secret: 'Password or signing PIN',
+  meaning: 'What your signature means', meanings: { author: 'I wrote it', reviewer: 'I reviewed it', approver: 'I approve it' } as Record<string, string>,
+  approve: 'Approve', approveHelp: 'Read the document, then approve it or decline.', approveValues: ['Approve', 'Do not approve'] as [string, string], seen: 'I have read it', seenHelp: 'Read the document, then confirm that you read it.',
+  choose: 'Choose an answer', calculated: 'Worked out when you finish', attach: 'Add a file', attachHelp: 'A PDF or a picture, up to 5 MB.', attached: 'Added', replace: 'Change file', attachments: 'Files to add', optionalMark: '(optional)',
+  questions: 'Your questions', ask: 'Ask a question', askTitle: 'Ask a question', askHelp: 'We will answer here. Open this link again to read the answer.', yourQuestion: 'Your question', send: 'Send', asked: 'Question sent', noAnswer: 'Not answered yet',
+  passOn: 'Someone else should sign', passOnTitle: 'Give this to another person', passOnHelp: 'We will send them their own link. Yours stops working.', passOnDone: 'Sent. You can close this page.', theirName: 'Their name', theirEmail: 'Their email',
+  staffUnlock: 'Staff: enter your password or PIN', unlock: 'Unlock', lockedTitle: 'This device was handed to a signer', lockedHelp: 'Staff enter their password or signing PIN to go on.',
+  linkStart: 'Start', linkHelp: 'Enter your name to read and sign this document.', yourEmail: 'Your email (optional, to get your copy)', linkDead: 'This link does not work', agreedBy: (name: string) => `Agreed by ${name}`,
 };
 export type Strings = typeof en;
 
@@ -141,6 +151,15 @@ const es: Strings = {
   handBack: 'Por favor devuelva el dispositivo al personal', handBackHelp: 'Su firma está guardada. Pida su copia al personal.', staffBack: 'Personal: volver a SupportSync', backInbox: 'Volver a mi bandeja de firmas',
   others: 'Otras personas que firman', zoomIn: 'Más grande', zoomOut: 'Más pequeño', page: 'Página',
   message: 'Mensaje de quien lo envía',
+  passwordTitle: 'Escriba su contraseña otra vez', passwordHelp: 'Este documento da un permiso, así que revisamos que es usted.', password: 'Su contraseña',
+  tap: 'Tocar para aceptar', tapHelp: 'Tocar el botón de abajo cuenta como su firma.', tapAgree: 'Acepto', tapped: 'Aceptado', saved: 'Mi firma guardada', savedHelp: 'Escriba su contraseña o PIN de firma para ponerla.', secret: 'Contraseña o PIN de firma',
+  meaning: 'Qué significa su firma', meanings: { author: 'Yo lo escribí', reviewer: 'Yo lo revisé', approver: 'Yo lo apruebo' },
+  approve: 'Aprobar', approveHelp: 'Lea el documento y luego apruébelo o rechácelo.', approveValues: ['Aprobar', 'No aprobar'], seen: 'Ya lo leí', seenHelp: 'Lea el documento y luego confirme que lo leyó.',
+  choose: 'Elija una respuesta', calculated: 'Se calcula al terminar', attach: 'Agregar un archivo', attachHelp: 'Un PDF o una foto, hasta 5 MB.', attached: 'Agregado', replace: 'Cambiar archivo', attachments: 'Archivos que se piden', optionalMark: '(opcional)',
+  questions: 'Sus preguntas', ask: 'Hacer una pregunta', askTitle: 'Hacer una pregunta', askHelp: 'Le contestaremos aquí. Abra este enlace otra vez para leer la respuesta.', yourQuestion: 'Su pregunta', send: 'Enviar', asked: 'Pregunta enviada', noAnswer: 'Todavía sin respuesta',
+  passOn: 'Otra persona debe firmar', passOnTitle: 'Dar esto a otra persona', passOnHelp: 'Le enviaremos su propio enlace. El suyo dejará de funcionar.', passOnDone: 'Enviado. Puede cerrar esta página.', theirName: 'Nombre de la persona', theirEmail: 'Correo de la persona',
+  staffUnlock: 'Personal: escriba su contraseña o PIN', unlock: 'Desbloquear', lockedTitle: 'Este dispositivo se entregó a una persona que firma', lockedHelp: 'El personal escribe su contraseña o PIN de firma para continuar.',
+  linkStart: 'Empezar', linkHelp: 'Escriba su nombre para leer y firmar este documento.', yourEmail: 'Su correo (opcional, para recibir su copia)', linkDead: 'Este enlace no funciona', agreedBy: (name) => `Aceptado por ${name}`,
 };
 
 export const STRINGS: Record<Lang, Strings> = { en, es };

@@ -4,7 +4,7 @@
 import { yearsBetween } from '../clinical/forms-eval.js';
 
 export interface HelperFacts { may_sign: boolean | null; authority_basis?: string | null; valid_from?: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }
-export interface MemberFacts { date_of_birth?: unknown; is_minor_consent?: unknown; safety_hold?: unknown }
+export interface MemberFacts { date_of_birth?: unknown; is_minor_consent?: unknown; safety_hold?: unknown; [key: string]: unknown }
 export interface Authority { memberOnly: boolean; minor: boolean; /** Said to the sender before sending. */ why: string }
 
 const PARENT = /parent|guardian|conservator|court|foster/i;

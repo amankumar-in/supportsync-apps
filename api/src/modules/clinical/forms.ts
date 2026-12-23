@@ -11,7 +11,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
-  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered,
 } from './forms-eval.js';
 import { count } from '../../lib/words.js';
@@ -272,6 +272,9 @@ function maskAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Answers {
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, ...rest } = response;
   const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) };
+  // The answers carried from an earlier copy are answers too, and are hidden the same way.
+  const carried = response.carried as { from: string; values: Answers } | null;
+  if (carried) shown.carried = { from: carried.from, values: maskAnswers(ctx, def, carried.values) };
   return {
     response: shown, definition: def, evaluation,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
@@ -330,8 +333,20 @@ async function carryForward(ctx: Ctx, def: FormDefinition, formId: string, membe
   const [last] = await query<{ number: string; answers: Answers }>(`select number, answers from o_form_response where agency_id = $1 and form_id = $2 and member_id = $3 and deleted_at is null and status <> 'draft' order by completed_at desc nulls last limit 1`, [ctx.agency.id, formId, memberId]);
   if (!last) return null;
   const values: Answers = {};
-  for (const field of allFields(def)) if (!isSignature(field) && !['file', 'terms', 'hidden', 'unique_id', 'sequence', 'timestamp'].includes(field.type) && !(field.key in answers) && last.answers?.[field.key] !== undefined) values[field.key] = answers[field.key] = last.answers[field.key];
+  for (const field of allFields(def)) if (!isSignature(field) && !['file', 'terms', 'hidden', 'unique_id', 'sequence', 'timestamp'].includes(field.type) && !(field.key in answers) && last.answers?.[field.key] !== undefined) {
+    values[field.key] = answers[field.key] = last.answers[field.key];
+    // The words of an "Other" answer belong to it.
+    const words = last.answers[otherKey(field.key)];
+    if (words !== undefined) answers[otherKey(field.key)] = words;
+  }
   return { from: last.number, values };
+}
+/** A carried answer stays marked until a person changes it or confirms it. */
+function stillCarried(response: RecordRow, next: Answers, confirmed: string[] = []): { carried?: { from: string; values: Answers } | null } {
+  const carried = response.carried as { from: string; values: Answers } | null;
+  if (!carried) return {};
+  const values = Object.fromEntries(Object.entries(carried.values).filter(([k, v]) => !confirmed.includes(k) && JSON.stringify(next[k] ?? null) === JSON.stringify(v)));
+  return { carried: Object.keys(values).length ? { from: carried.from, values } : null };
 }
 /** Signatures and server-given values are never typed: what a save sends for them is ignored. */
 export function keepGiven(def: FormDefinition, current: Answers, next: Answers): Answers {
@@ -356,7 +371,7 @@ export async function getResponse(ctx: Ctx, id: string) {
 
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
 /** Saves answers on a draft (autosave). A copy is kept in the version history every few minutes. */
-export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null } = {}) {
+export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null; confirmed?: string[] } = {}) {
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
@@ -369,7 +384,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   if (JSON.stringify(current) !== JSON.stringify(next) && Object.keys(current).length && (!last || now().getTime() - Date.parse(last.at) >= minutes * 60_000)) {
     history.push({ at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current });
   }
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
   return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */

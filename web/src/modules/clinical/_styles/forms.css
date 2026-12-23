@@ -78,3 +78,9 @@
 .cl-inline { display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(var(--ss-48) * 6), 1fr)); gap: var(--ss-12); margin: 0; }
 .cl-inline dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .cl-inline dd { margin: 0; white-space: pre-wrap; }
+.cl-print-h { font-size: var(--ss-text-section); margin: var(--ss-12) 0 var(--ss-8); }
+/* On a phone the way back to staff goes under the agency's name instead of off the screen. */
+.calb-head:has(.cl-return) { flex-wrap: wrap; row-gap: var(--ss-8); }
+.cl-filters-pop { display: flex; flex-direction: column; gap: var(--ss-8); width: calc(var(--ss-48) * 5); max-width: 80vw; }
+.cl-wrap-popup { max-width: calc(100vw - var(--ss-32)); }
+.cl-wrap-popup .ant-select-item-option-content { white-space: normal; }

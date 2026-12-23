@@ -11,13 +11,14 @@ import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Nothing, Section } from '../../../ui/Page';
 import { errorText, type FormDetail, type FormRow } from '../api';
-import { allFields, logicReport, type FormDefinition, type FormField, type FormSection } from '../forms-eval';
+import { allFields, logicReport, type Condition, type FormDefinition, type FormField, type FormSection } from '../forms-eval';
+import { ConditionEditor } from './pieces';
 import { findField, text, typeLabel, uniqueKey } from './defs';
 import type { Mutate } from './FieldProperties';
 
 export const act = <T,>(name: string, input: unknown) => api<T>(`/api/actions/${name}`, { json: input });
 export const ROLE_OPTIONS = [['supervisor', 'Supervisors'], ['care_manager', 'Care managers'], ['clinician', 'Clinicians'], ['intake_coordinator', 'Intake coordinators'], ['nurse', 'Nurses'], ['agency_admin', 'Agency admins']].map(([v, l]) => ({ value: `role:${v}`, label: l! }));
-type Who = { user_id?: string; role?: string };
+type Who = { user_id?: string; role?: string; when?: Condition };
 const whoValue = (w: Who) => (w.role ? `role:${w.role}` : String(w.user_id));
 const whoOf = (v: string): Who => (v.startsWith('role:') ? { role: v.slice(5) } : { user_id: v });
 
@@ -26,7 +27,7 @@ export interface FormRulesValue { editAfterSubmit?: boolean; onePerMember?: bool
 export const ACCENT_OPTIONS = [{ value: 'blue', label: 'Blue' }, { value: 'teal', label: 'Teal' }, { value: 'green', label: 'Green' }, { value: 'plum', label: 'Plum' }, { value: 'slate', label: 'Slate' }];
 
 /** Settings of the form itself: they apply as soon as they are saved, to every version. */
-export function FormRulesPanel({ form, disabled, onSaved }: { form: FormRow; disabled?: boolean; onSaved: (next: FormDetail) => void }) {
+export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefinition; disabled?: boolean; onSaved: (next: FormDetail) => void }) {
   const { message } = App.useApp();
   const { meta } = useMeta();
   const saved = ((form as unknown as { rules?: FormRulesValue }).rules ?? {}) as FormRulesValue;
@@ -55,7 +56,15 @@ export function FormRulesPanel({ form, disabled, onSaved }: { form: FormRow; dis
           <Form.Item label="Opens on"><DateInput value={rules.opensOn ?? undefined} onChange={(v) => put({ opensOn: v })} aria-label="Opens on" /></Form.Item>
           <Form.Item label="Closes on"><DateInput value={rules.closesOn ?? undefined} onChange={(v) => put({ closesOn: v })} aria-label="Closes on" /></Form.Item>
         </div>
-        <Form.Item label="Tell when a response comes in"><Select mode="multiple" aria-label="Tell when a response comes in" placeholder="Nobody" showSearch={{ optionFilterProp: 'label' }} value={(rules.notify ?? []).map(whoValue)} options={people} onChange={(v: string[]) => put({ notify: v.map(whoOf) })} /></Form.Item>
+        <Form.Item label="Tell when a response comes in">
+          {(rules.notify ?? []).map((n, i) => (
+            <div key={whoValue(n)} className="clb-rule-box">
+              <header><b>{people.find((p) => p.value === whoValue(n))?.label ?? 'Staff member'}</b><Button type="text" icon={<Icon name="trash" />} aria-label="Stop telling them" onClick={() => put({ notify: rules.notify!.filter((_, j) => j !== i) })} /></header>
+              <ConditionEditor def={def} value={n.when} disabled={disabled} emptyText="Every response." onChange={(when) => put({ notify: rules.notify!.map((x, j) => (j === i ? { ...x, when } : x)) })} />
+            </div>
+          ))}
+          <Select aria-label="Add who is told" placeholder="Add a person or role" showSearch={{ optionFilterProp: 'label' }} value={null} options={people.filter((p) => !(rules.notify ?? []).some((n) => whoValue(n) === p.value))} onChange={(v: string | null) => { if (v) put({ notify: [...(rules.notify ?? []), whoOf(v)] }); }} />
+        </Form.Item>
         <Form.Item label="Approver"><Select allowClear aria-label="Approver" placeholder="No approval" showSearch={{ optionFilterProp: 'label' }} value={rules.approver ? whoValue(rules.approver) : undefined} options={people} onChange={(v?: string) => put({ approver: v ? whoOf(v) : null })} /></Form.Item>
         <Form.Item label="Link check"><Choose label="Link check" value={rules.linkCheck ?? 'none'} onChange={(linkCheck) => put({ linkCheck })} options={[{ value: 'none', label: 'None' }, { value: 'dob', label: 'Date of birth' }, { value: 'code', label: 'Code' }]} /></Form.Item>
         <Form.Item label="Accent color"><Select allowClear aria-label="Accent color" placeholder="Agency’s color" value={rules.theme?.accent} options={ACCENT_OPTIONS} onChange={(accent?: string) => put({ theme: accent ? { ...rules.theme, accent } : null })} /></Form.Item>

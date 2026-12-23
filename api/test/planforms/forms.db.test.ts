@@ -388,7 +388,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`; const text = { [fields.find((f) => f.type === 'text')!.id]: name };
     const sign = (ticked: typeof boxes) => esign.publicSign(token, { method: 'type', typed: name, values: { ...text, ...Object.fromEntries(ticked.map((f) => [f.id, 'true'])) } }, '', 'test');
     await expect(sign([])).rejects.toThrow(/Choose one answer/);
@@ -415,7 +415,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await esign.sendRequest(intake, requestId);
     const [signer] = await db.query<{ id: string }>(`select id from sig_signer where request_id = $1`, [requestId]);
     const { token } = await esign.startInPerson(intake, requestId, signer!.id);
-    await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
+    await esign.publicSample(token, ''); await esign.publicConsent(token, true, '', 'test'); await esign.publicDocument(token, '', 'test');
     const name = `Nora ${String(member.last_name)}`;
     await esign.publicSign(token, { method: 'type', typed: name, values: { [fields.find((f) => f.type === 'text')!.id]: name } }, '', 'test');
     const v = await forms.view(intake, id);

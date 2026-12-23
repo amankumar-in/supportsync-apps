@@ -11,6 +11,11 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Documents (`/documents`, list, grid, Unfiled, Trash) | Dec 23, 2026 | Filter, New, row menus, Share, Details, dialogs, preview, page tools, scan (web, phone; dark on web) | Files list, folders, and sharing |
 | Admin, Document settings (`/admin/documents`) | Dec 23, 2026 | Drop-downs and category panel (web, phone) | |
 | Document templates (`/documents/templates` and one template) | Dec 23, 2026 | New template, field menu, PDF field mapping (web, phone list) | Template editor seen on web only |
-| `/forms`, `/forms/responses`, one form’s responses, `/forms/packets` | 2026-12-23 | Menus, drop-downs, the assign and packet panels (web, phone; light, dark) | |
-| `/setup/forms` and the form builder, one completed form | 2026-12-23 | Menus, drop-downs, field panels (web, phone; light, dark) | The builder’s Scoring, Preview, Settings, and Versions tabs keep their earlier card layout |
-| `/form/:token` (a member’s private link) | 2026-12-23 | A walk from the list to Thank you (phone, light and dark) | |
+| `/forms` (Due, Assigned), `/forms/packets` | 2026-12-23 | Menus, assign panel, start dialog, new and edit packet (web, phone; light, dark) | Time points and Forms tabs not looked at |
+| `/forms/responses`, one form’s responses and summary | 2026-12-23 | Drop-downs, Filter, export menu, columns, calendar (web, phone; light, dark) | |
+| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR (web, phone) | Print view looked at in light only |
+| `/setup/forms` and the form builder | 2026-12-23 | Menus, new form, form settings, question library, import, publish, field panels, all six tabs (web, phone) | Scoring, Logic, and Versions seen with no rules or one version |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
+| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
+| Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
+

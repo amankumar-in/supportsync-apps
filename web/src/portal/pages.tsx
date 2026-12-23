@@ -90,7 +90,7 @@ function FormCard({ item, onDone }: { item: FormItem; onDone: () => void }) {
   return (
     <Card tone="do" title={item.title}>
       <p className="pt-quiet">{t.fillForm}{item.due_on ? ` · ${t.due(longDate(item.due_on, lang))}` : ''}</p>
-      <Button type="primary" size="large" onClick={() => navigate(`/my/forms/${item.id}`)}>{t.openForm}</Button>
+      <Button size="large" onClick={() => navigate(`/my/forms/${item.id}`)}>{t.openForm}</Button>
       <Button type="link" className="pt-link" onClick={() => void papi(`/api/portal/forms/${item.id}/call-me`, { json: {} }).then(() => { void message.success(t.callAsked); onDone(); }).catch((e: unknown) => void message.error(say(e, t)))}>{t.callMe}</Button>
     </Card>
   );

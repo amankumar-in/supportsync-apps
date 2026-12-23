@@ -1,7 +1,7 @@
 // Form settings (title, languages, who fills it in, source and licence, where it is offered) and the version history
 // with a side-by-side compare.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Empty, Input, InputNumber, Modal, Select, Skeleton, Tag, Typography } from 'antd';
+import { App, Button, Checkbox, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../../../lib/api';
 import { formatDateTime } from '../../../lib/format';
@@ -9,7 +9,11 @@ import { useMeta } from '../../../lib/meta';
 import { cGet, errorText, type FormCompare, type FormDetail, type FormRow, type FormVersionRow } from '../api';
 import { FormRenderer } from '../FormRenderer';
 import { diffDefinitions, displayValue, fieldMap, missingTranslations, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
-import { Facts } from '../shared';
+import { uniqueKey } from './defs';
+import { Choose } from '../../../ui/Choose';
+import { Icon } from '../../../ui/Icon';
+import { Facts, MoreActions, Nothing, Section, Status } from '../../../ui/Page';
+import { ConditionEditor } from './pieces';
 import { changeWord, hasSpanish, text, typeLabel } from './defs';
 import type { Mutate } from './FieldProperties';
 import { Row, TextField } from './pieces';
@@ -33,17 +37,30 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
     finally { setSaving(false); }
   };
   const setSettings = (patch: Partial<NonNullable<FormDefinition['settings']>>) => mutate((draft) => { draft.settings = { ...(draft.settings ?? {}), ...patch }; });
+  const closings = def.closings ?? [];
+  const setClosings = (change: (list: NonNullable<FormDefinition['closings']>) => NonNullable<FormDefinition['closings']>) => mutate((draft) => { const next = change(draft.closings ?? []); if (next.length) draft.closings = next; else delete draft.closings; });
   return (
     <div className="clb-settings">
-      <Card size="small" className="cl-card" title="Display">
+      <Section title="Display">
         <div className="clb-props">
           <TextField id="clb-set-title" label="Form title" value={def.title} spanish={spanish} disabled={disabled} onChange={(v) => mutate((draft) => { draft.title = v ?? ''; })} />
           <TextField id="clb-set-desc" label="Description" value={def.description} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.description = v; })} />
           <TextField id="clb-set-inst" label="Instructions" value={def.instructions} spanish={spanish} multiline disabled={disabled} onChange={(v) => mutate((draft) => { draft.instructions = v; })} />
-          <TextField id="clb-set-result" label="Result note" help="For example: “Completing this tool is not an assessment.”" value={settings.resultNote} spanish={spanish} multiline disabled={disabled} onChange={(v) => setSettings({ resultNote: v })} />
+          <TextField id="clb-set-result" label="Result note" value={settings.resultNote} spanish={spanish} multiline disabled={disabled} onChange={(v) => setSettings({ resultNote: v })} />
+          <Row label="Member sees"><Choose label="Member sees" disabled={disabled} value={settings.layout ?? 'pages'} onChange={(layout) => setSettings({ layout: layout === 'pages' ? undefined : layout })} options={[{ value: 'pages', label: 'A page at a time' }, { value: 'one_at_a_time', label: 'One question at a time' }]} /></Row>
+          <Checkbox disabled={disabled} checked={Boolean(settings.keepHidden)} onChange={(e) => setSettings({ keepHidden: e.target.checked || undefined })}>Keep answers of questions that become hidden</Checkbox>
         </div>
-      </Card>
-      <Card size="small" className="cl-card" title="Languages and respondents">
+      </Section>
+      <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
+        {closings.length === 0 ? <Nothing title="No closing messages" /> : closings.map((c, i) => (
+          <div key={c.key} className="clb-rule-box">
+            <header><b>Message {i + 1}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove message ${i + 1}`} onClick={() => setClosings((list) => list.filter((x) => x.key !== c.key))} />}</header>
+            <Row label="Shown when"><ConditionEditor def={def} value={c.when} disabled={disabled} emptyText="Always. The first message that applies is shown." onChange={(when) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, when: when ?? { all: [] } } : x)))} /></Row>
+            <TextField id={`clb-close-${c.key}`} label="Message" value={c.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, message: v ?? '' } : x)))} />
+          </div>
+        ))}
+      </Section>
+      <Section title="Languages and respondents">
         <div className="clb-props">
           <Row label="Languages">
             <div className="clb-switches">
@@ -51,30 +68,25 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
               <Checkbox disabled={disabled} checked={spanish} onChange={(e) => mutate((draft) => { draft.languages = e.target.checked ? ['en', 'es'] : ['en']; })}>Spanish</Checkbox>
             </div>
           </Row>
-          {spanish && (missing.length
-            ? <Alert type="warning" showIcon title={`${missing.length} piece${missing.length === 1 ? '' : 's'} of text have no Spanish wording yet`} description={<span className="cl-small">{missing.slice(0, 8).join(', ')}{missing.length > 8 ? `, and ${missing.length - 8} more` : ''}. People who choose Spanish see the English wording for these.</span>} />
-            : <Alert type="success" showIcon title="Every piece of text has Spanish wording." />)}
+          {spanish && missing.length > 0 && <p className="clb-missing">{missing.length} piece{missing.length === 1 ? '' : 's'} of text have no Spanish: {missing.slice(0, 6).join(', ')}{missing.length > 6 ? ', and more' : ''}</p>}
           <Row label="Completed by">
-            <Checkbox.Group disabled={disabled} value={settings.whoMayFill ?? ['staff']} onChange={(v) => setSettings({ whoMayFill: (v.length ? v : ['staff']) as Array<'staff' | 'member'> })} options={[{ value: 'staff', label: 'Staff' }, { value: 'member', label: 'Member (via link)' }]} />
+            <Checkbox.Group disabled={disabled} value={settings.whoMayFill ?? ['staff']} onChange={(v) => setSettings({ whoMayFill: (v.length ? v : ['staff']) as Array<'staff' | 'member'> })} options={[{ value: 'staff', label: 'Staff' }, { value: 'member', label: 'Member' }]} />
           </Row>
           <Checkbox disabled={disabled} checked={Boolean(settings.requireSignature)} onChange={(e) => setSettings({ requireSignature: e.target.checked || undefined })}>Require staff signature</Checkbox>
         </div>
-      </Card>
-      <Card size="small" className="cl-card" title="Availability" extra={canManage && recordDirty ? <Button type="primary" size="small" loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
+      </Section>
+      <Section title="Availability" extra={canManage && recordDirty ? <Button loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
         <div className="clb-props">
-          <div className="clb-grid2">
-            <Row label="Kind of form" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
-            {record.category === 'note_template' && <Row label="Note types" help="Leave empty to offer it for every kind of note." htmlFor="clb-set-nt"><Select id="clb-set-nt" disabled={!canManage} mode="multiple" value={record.note_types} onChange={(note_types) => setRecord({ ...record, note_types })} options={(picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Row>}
-          </div>
+          <Row label="Category" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
+          {record.category === 'note_template' && <Row label="Note types" htmlFor="clb-set-nt"><Select id="clb-set-nt" disabled={!canManage} mode="multiple" placeholder="Every note type" value={record.note_types} onChange={(note_types) => setRecord({ ...record, note_types })} options={(picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Row>}
           <div className="clb-grid2">
             <Row label="Minimum age" htmlFor="clb-set-min"><InputNumber id="clb-set-min" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.min_age} onChange={(min_age) => setRecord({ ...record, min_age })} /></Row>
             <Row label="Maximum age" htmlFor="clb-set-max"><InputNumber id="clb-set-max" disabled={!canManage} className="clb-points" min={0} max={120} placeholder="Any" value={record.max_age} onChange={(max_age) => setRecord({ ...record, max_age })} /></Row>
           </div>
-          <Row label="Description" htmlFor="clb-set-rd"><Input.TextArea id="clb-set-rd" disabled={!canManage} autoSize={{ minRows: 2, maxRows: 4 }} value={record.description} onChange={(e) => setRecord({ ...record, description: e.target.value })} /></Row>
-          <Typography.Text type="secondary" className="cl-small">These apply as soon as they are saved; they are not part of a published version.</Typography.Text>
+          <Row label="Description in the form list" htmlFor="clb-set-rd"><Input.TextArea id="clb-set-rd" disabled={!canManage} autoSize={{ minRows: 2, maxRows: 4 }} value={record.description} onChange={(e) => setRecord({ ...record, description: e.target.value })} /></Row>
         </div>
-      </Card>
-      <Card size="small" className="cl-card" title="Source and license">
+      </Section>
+      <Section title="Source and license">
         <div className="clb-props">
           <div className="clb-grid2">
             <Row label="Source" htmlFor="clb-set-src"><Input id="clb-set-src" disabled={disabled} value={def.source?.name ?? ''} onChange={(e) => mutate((draft) => { draft.source = e.target.value || draft.source?.edition ? { ...(draft.source ?? { name: '' }), name: e.target.value } : undefined; })} /></Row>
@@ -82,14 +94,14 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           </div>
           <div className="clb-grid2">
             <Row label="License" htmlFor="clb-set-lic"><Select id="clb-set-lic" disabled={disabled} value={def.license?.status ?? 'agency_owned'} options={LICENSES} onChange={(status) => mutate((draft) => { draft.license = { ...(draft.license ?? {}), status }; })} /></Row>
-            <Row label="Who owns it" htmlFor="clb-set-holder"><Input id="clb-set-holder" disabled={disabled} value={def.license?.holder ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), holder: e.target.value || undefined }; })} /></Row>
+            <Row label="Owner" htmlFor="clb-set-holder"><Input id="clb-set-holder" disabled={disabled} value={def.license?.holder ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), holder: e.target.value || undefined }; })} /></Row>
           </div>
           <Row label="Attribution" htmlFor="clb-set-attr"><Input.TextArea id="clb-set-attr" disabled={disabled} autoSize={{ minRows: 2, maxRows: 5 }} value={def.license?.attribution ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), attribution: e.target.value || undefined }; })} /></Row>
           <Row label="License terms" htmlFor="clb-set-terms"><Input.TextArea id="clb-set-terms" disabled={disabled} autoSize={{ minRows: 2, maxRows: 5 }} value={def.license?.terms ?? ''} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), terms: e.target.value || undefined }; })} /></Row>
           <Checkbox disabled={disabled} checked={Boolean(def.license?.confirmBeforeUse)} onChange={(e) => mutate((draft) => { draft.license = { ...(draft.license ?? { status: 'agency_owned' }), confirmBeforeUse: e.target.checked || undefined }; })}>Require license confirmation before use</Checkbox>
-          {form.license_confirmed_at && <Alert type="success" showIcon title={`License confirmed ${formatDateTime(form.license_confirmed_at)}${form._labels?.license_confirmed_by ? ` by ${form._labels.license_confirmed_by}` : ''}`} description={form.license_reference} />}
+          {form.license_confirmed_at && <Facts items={[['Confirmed', `${formatDateTime(form.license_confirmed_at)}${form._labels?.license_confirmed_by ? ` by ${form._labels.license_confirmed_by}` : ''}`], ['Reference', form.license_reference]]} />}
         </div>
-      </Card>
+      </Section>
     </div>
   );
 }
@@ -110,7 +122,7 @@ function describeField(field: FormField | undefined): string {
 function CompareView({ before, after, diff, fromLabel, toLabel }: { before: FormDefinition; after: FormDefinition; diff: DefinitionDiff; fromLabel: string; toLabel: string }) {
   const a = fieldMap(before); const b = fieldMap(after);
   const total = diff.added.length + diff.removed.length + diff.changed.length + diff.other.length;
-  if (!total) return <Alert type="info" showIcon title="No differences" />;
+  if (!total) return <Nothing title="No differences" />;
   const rows = [
     ...diff.added.map((key) => ({ key, change: 'Added', color: 'green', before: '', after: describeField(b.get(key)), what: '' })),
     ...diff.removed.map((key) => ({ key, change: 'Removed', color: 'red', before: describeField(a.get(key)), after: '', what: '' })),
@@ -118,13 +130,12 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
   ];
   return (
     <div className="cl-stack-sm">
-      <div className="cl-row"><Tag color="green" variant="outlined">{diff.added.length} added</Tag><Tag color="red" variant="outlined">{diff.removed.length} removed</Tag><Tag color="gold" variant="outlined">{diff.changed.length} changed</Tag></div>
-      {diff.other.length > 0 && <Alert type="info" showIcon title={`Also changed: ${diff.other.map(changeWord).join(', ')}.`} />}
+      <p>{diff.added.length} added · {diff.removed.length} removed · {diff.changed.length} changed{diff.other.length > 0 ? ` · also changed: ${diff.other.map(changeWord).join(', ')}` : ''}</p>
       {rows.length > 0 && (
         <div className="cl-table">
           <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
-              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Tag color={row.color} variant="outlined">{row.change}</Tag><div className="clb-mono cl-small">{key}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
+              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="clb-mono cl-small">{key}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
               { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not there</span>) },
               { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not there</span>) },
             ]}
@@ -167,42 +178,37 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
   const options = versions.map((v) => ({ value: v.version, label: `Version ${v.version} (${formatDateTime(v.published_at)})` }));
   return (
     <div className="cl-stack">
-      <Card size="small" className="cl-card" title="Status">
-        <Facts columns={4} items={[
-          { label: 'Status', value: detail.form.status === 'published' ? 'Published' : detail.form.status === 'retired' ? 'Retired' : 'Draft, never published' },
-          { label: 'Published version', value: detail.form.published_version ? `Version ${detail.form.published_version}` : 'None yet' },
-          { label: 'Published', value: detail.form.published_at ? formatDateTime(detail.form.published_at) : null },
-          { label: 'Draft last saved', value: formatDateTime(detail.form.updated_at) },
+      <Section title="Status">
+        <Facts items={[
+          ['Status', detail.form.status === 'published' ? 'Published' : detail.form.status === 'retired' ? 'Retired' : 'Draft, never published'],
+          ['Published version', detail.form.published_version ? `Version ${detail.form.published_version}` : 'None'],
+          ['Published', detail.form.published_at ? formatDateTime(detail.form.published_at) : 'Never'],
+          ['Draft last saved', formatDateTime(detail.form.updated_at)],
         ]} />
-        <Typography.Paragraph type="secondary" className="clb-gap-top">A published version never changes. Forms already filled in keep the version they were answered on. Changes you make here stay in the working copy until you publish again.</Typography.Paragraph>
-      </Card>
-      <Card size="small" className="cl-card cl-card-flush" title="Published versions">
-        {versions.length === 0 ? <Empty className="clb-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="Not published" /> : (
-          <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} size="small" rowKey="id" pagination={false} dataSource={versions} scroll={{ x: 620 }}
-            columns={[
-              { title: 'Version', dataIndex: 'version', width: 90, render: (v: number) => <span>Version {v} {v === detail.form.published_version && detail.form.status === 'published' ? <Tag color="green" variant="outlined">In use</Tag> : null}</span> },
-              { title: 'Published', dataIndex: 'published_at', width: 190, render: (v: string, row) => <div>{formatDateTime(v)}<div className="cl-small cl-muted">{row.published_by ? personName(row.published_by) : ''}</div></div> },
-              { title: 'What changed', dataIndex: 'change_note', render: (v: string | null) => v || <span className="ss-empty">No note</span> },
-              { title: '', key: 'actions', width: 250, render: (_: unknown, row) => <div className="cl-row"><Button size="small" onClick={() => setViewing(row)}>View</Button><Button size="small" onClick={() => { setFrom(row.version); setTo('draft'); }}>Compare</Button>{!disabled && <Button size="small" onClick={() => restore(row)}>Restore as draft</Button>}</div> },
-            ]}
-          />
-        )}
-      </Card>
+      </Section>
+      <Section title="Published versions" count={versions.length}>
+        <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} rowKey="id" pagination={false} dataSource={versions} locale={{ emptyText: 'No published versions' }} cards={['Published']}
+          columns={[
+            { title: 'Version', dataIndex: 'version', render: (v: number) => <b>Version {v}{v === detail.form.published_version && detail.form.status === 'published' ? <> <Status tone="good">In use</Status></> : null}</b> },
+            { title: 'Published', dataIndex: 'published_at', render: (v: string, row) => `${formatDateTime(v)}${row.published_by ? ` · ${personName(row.published_by)}` : ''}` },
+            { title: 'Change note', dataIndex: 'change_note', render: (v: string | null) => v || '' },
+            { title: '', key: 'actions', align: 'right', render: (_: unknown, row) => <MoreActions items={[{ key: 'view', label: 'View', onClick: () => setViewing(row) }, { key: 'compare', label: 'Compare with draft', onClick: () => { setFrom(row.version); setTo('draft'); } }, ...(!disabled ? [{ key: 'restore', label: 'Restore as draft', onClick: () => restore(row) }] : [])]} /> },
+          ]}
+        />
+      </Section>
       {versions.length > 0 && (
-        <Card size="small" className="cl-card" title="Compare">
-          <div className="cl-toolbar">
-            <Select aria-label="Compare from" className="clb-compare-pick" value={from} onChange={setFrom} options={options} />
-            <span>with</span>
-            <Select aria-label="Compare with" className="clb-compare-pick" value={to} onChange={setTo} options={[{ value: 'draft', label: 'Draft' }, ...options]} />
-            <Button type="primary" loading={compare.isFetching} disabled={from === undefined || from === to} onClick={() => void runCompare()}>Compare</Button>
+        <Section title="Compare">
+          <div className="clb-filters">
+            <Select aria-label="Compare from" value={from} onChange={setFrom} options={options} popupMatchSelectWidth={false} />
+            <Select aria-label="Compare with" value={to} onChange={setTo} options={[{ value: 'draft', label: 'Draft' }, ...options]} popupMatchSelectWidth={false} />
+            <Button loading={compare.isFetching} disabled={from === undefined || from === to} onClick={() => void runCompare()}>Compare</Button>
           </div>
-          {compare.isFetching ? <Skeleton active paragraph={{ rows: 3 }} /> : compare.error ? <Alert type="error" showIcon title={errorText(compare.error)} /> : compare.data && asked
-            ? <CompareView before={compare.data.before} after={compare.data.after} diff={compare.data.diff} fromLabel={`Version ${asked.from}`} toLabel={asked.to === 'draft' ? 'Working copy' : `Version ${asked.to}`} />
-            : <Typography.Text type="secondary">Choose two versions to see what was added, removed and changed.</Typography.Text>}
-        </Card>
+          {compare.isFetching ? <Skeleton active paragraph={{ rows: 3 }} /> : compare.error ? <Nothing title={errorText(compare.error)} action={<Button onClick={() => void compare.refetch()}>Retry</Button>} /> : compare.data && asked
+            && <CompareView before={compare.data.before} after={compare.data.after} diff={compare.data.diff} fromLabel={`Version ${asked.from}`} toLabel={asked.to === 'draft' ? 'Draft' : `Version ${asked.to}`} />}
+        </Section>
       )}
-      <Modal title={viewing ? `Version ${viewing.version} as published` : ''} open={Boolean(viewing)} onCancel={() => setViewing(null)} footer={<Button onClick={() => setViewing(null)}>Close</Button>} width={760} destroyOnHidden>
-        {view.isLoading ? <Skeleton active /> : view.error ? <Alert type="error" showIcon title={errorText(view.error)} /> : view.data ? <FormRenderer def={view.data} answers={{}} onChange={() => undefined} idPrefix="clbver" staffNotes /> : null}
+      <Modal title={viewing ? `Version ${viewing.version}` : ''} open={Boolean(viewing)} onCancel={() => setViewing(null)} footer={<Button onClick={() => setViewing(null)}>Close</Button>} width={640} destroyOnHidden>
+        {view.isLoading ? <Skeleton active /> : view.error ? <Nothing title={errorText(view.error)} /> : view.data ? <FormRenderer def={view.data} answers={{}} onChange={() => undefined} idPrefix="clbver" staffNotes /> : null}
       </Modal>
     </div>
   );

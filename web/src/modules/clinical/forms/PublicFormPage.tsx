@@ -112,7 +112,7 @@ function ReturnToStaff({ lang }: { lang: Lang }) {
   };
   return (
     <>
-      <Button type="text" onClick={() => setOpen(true)}>{t.ret}</Button>
+      <Button type="text" className="cl-return" onClick={() => setOpen(true)}>{t.ret}</Button>
       <Modal open={open} title={t.ret} okText={t.confirm} cancelText={t.cancel} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(false)} destroyOnHidden>
         <Form form={form} layout="vertical" requiredMark={false} onFinish={check}><Form.Item name="secret" label={t.secret} rules={[{ required: true, message: '' }]}><Input.Password autoFocus autoComplete="off" /></Form.Item></Form>
       </Modal>

@@ -16,7 +16,7 @@ async function upload(request: FastifyRequest): Promise<{ meta: unknown; bytes: 
   for await (const part of request.parts({ limits: { fileSize: LIMIT, files: 1 } })) { if (part.type === 'file') { bytes = await part.toBuffer(); } else if (part.fieldname === 'meta') { try { meta = JSON.parse(String(part.value)); } catch { throw badRequest('The details could not be read.'); } } } if (!bytes?.length) throw badRequest('Choose the PDF.'); return { meta, bytes };
 }
 export async function formLibraryRoutes(app: FastifyInstance) {
-  app.addHook('onReady', async () => { await syncBuiltIn(); await freshLibrary(true); });
+  app.addHook('onReady', async () => { await syncBuiltIn().then(() => freshLibrary(true)).catch((error: unknown) => app.log.warn({ err: String(error) }, 'The library of plan forms could not be brought up to date')); });
   const base = '/api/console/plan-forms';
   app.get(base, async (request) => { await requireOperator(request); return { forms: await list(), kinds: KINDS, plans: PLANS.map((p) => ({ value: p.id, label: p.shortName })), programs: PROGRAMS.map((p) => ({ value: p.recordType, label: p.name })) }; });
   app.get(`${base}/fields`, async (request) => { await requireOperator(request); return { fields: RECORD_FIELDS.map(({ sample: _s, ...f }) => f), elements: ELEMENTS.map((e) => ({ id: e.id, label: e.label, table: e.table })) }; });
