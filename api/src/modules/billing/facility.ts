@@ -48,6 +48,8 @@ export interface FacilityDoc {
 const STAY = ['011', '018', '021', '028', '041', '065', '066', '086'];
 /** Other bills that carry an admission or start of care date. */
 const START_OF_CARE = ['012', '022', '032', '033', '034', '081', '082'];
+/** What the page marks as needed for a type of bill, by its first three digits. */
+export const NEEDED_FOR = { admission: [...STAY, ...START_OF_CARE], diagnosis: STAY };
 
 export const isStay = (billType: string | null | undefined) => STAY.includes(String(billType ?? ''));
 export const needsAdmissionDate = (billType: string | null | undefined) => isStay(billType) || START_OF_CARE.includes(String(billType ?? ''));

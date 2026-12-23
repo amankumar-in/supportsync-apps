@@ -51,13 +51,6 @@ button.rx-cell { cursor: pointer; }
 .rx-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; font-size: 12px; color: var(--ant-color-text-secondary); }
 .rx-result { display: grid; grid-template-columns: 2fr 1.5fr 1fr 1.4fr 1.3fr 32px; gap: 0 12px; align-items: end; }
 .rx-result > .ant-btn { margin-bottom: 24px; }
-.rx-trend svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
-.rx-trend text { font-size: 11px; fill: var(--ant-color-text-secondary); }
-.rx-grid { stroke: var(--ant-color-border-secondary); }
-.rx-cross { stroke: var(--ant-color-border); }
-.rx-line { fill: none; stroke: var(--ant-color-primary); stroke-width: 2; stroke-linejoin: round; }
-.rx-dot { fill: var(--ant-color-primary); stroke: var(--ant-color-bg-elevated); stroke-width: 2; }
-.rx-tip { min-height: 22px; margin: 4px 0 12px; text-align: center; }
 @media (max-width: 767px) {
   .rx-pass { grid-template-columns: minmax(0, 1fr); }
   .rx-people { display: flex; overflow-x: auto; }

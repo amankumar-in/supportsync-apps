@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Space } from 'antd';
 import { useMemo, useState } from 'react';
 import { api } from '../../../lib/api';
-import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
@@ -14,14 +13,14 @@ import { LoadError, SeverityTag } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
-import { TransitionCard } from '../screening/TransitionCard';
+import { TransitionCard, useTransitions } from '../screening/TransitionCard';
 import { ReassessmentCard } from '../screening/ReassessmentCard';
-import { NeedsCard } from '../screening/NeedsCard';
+import { NeedsCard, useNeeds } from '../screening/NeedsCard';
 import { RiskCard } from '../screening/RiskCard';
 import { MeasuresCard } from '../screening/MeasuresCard';
 import { MemberForms } from './MemberForms';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Notice, Section, Status, type Tone } from '../../../ui/Page';
+import { MoreActions, Notice, Section, Status, type Tone } from '../../../ui/Page';
 import { DataTable } from '../../../platform/DataTable';
 
 const PLACES = [['assessments', 'Assessments and forms'], ['consents', 'Consent forms'], ['health', 'Health record forms'], ['documents', 'Document forms']] as const;
@@ -42,11 +41,18 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     const rows = (q.data?.records ?? []) as unknown as ResponseRow[];
     return PLACES.map(([key, title]) => ({ key, title, rows: rows.filter((r) => (places[r.category] ?? 'assessments') === key) })).filter((g) => g.rows.length || g.key === 'assessments');
   }, [q.data, settings.data]);
-  const latestByTool = useMemo(() => {
-    const map = new Map<string, ResponseRow>();
-    for (const r of (q.data?.records ?? []) as unknown as ResponseRow[]) if (r.category === 'instrument' && r.status !== 'draft' && !map.has(r.form_key)) map.set(r.form_key, r);
-    return [...map.values()];
-  }, [q.data]);
+  // What waits for a decision stands first: a reassessment that is offered, and needs a screen found.
+  const needs = useNeeds(memberId ?? '');
+  const undecided = (needs.data?.records ?? []).some((n) => n.status === 'identified');
+  const transitions = useTransitions(memberId ?? '');
+  const [asked, setAsked] = useState<'change' | 'measure' | 'transition' | null>(null);
+  const add = [
+    ...(can('reassessment_offer.view') && can('form_response.create') ? [{ key: 'change', label: 'Record change in needs', onClick: () => setAsked('change') }] : []),
+    ...(can('form_response.create') ? [{ key: 'measure', label: 'Assign measure', onClick: () => setAsked('measure') }] : []),
+    // One decision waits for its tool at a time.
+    ...(can('notes.sign') && can('transition_decision.view') && !(transitions.data?.records ?? []).some((d) => !d.response_id) ? [{ key: 'transition', label: 'Record transition decision', onClick: () => setAsked('transition') }] : []),
+  ];
+  const done = () => setAsked(null);
   if (!memberId) return null;
   if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} />;
   return (
@@ -57,14 +63,11 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
+      <ReassessmentCard memberId={memberId} recording={asked === 'change'} onRecorded={done} />
+      {undecided && <NeedsCard memberId={memberId} />}
       <MemberForms memberId={memberId} memberName={member?._name as string | undefined} />
-      {latestByTool.length > 0 && (
-        <Section title="Latest screening results">
-          <Facts items={latestByTool.map((r) => [r.form_name, <Link key={r.id} to={`/forms/responses/${r.id}`}>{`${r.total_score ?? r.outcome ?? '—'}${r.score_band ? ` · ${r.score_band}` : ''} · ${formatDate(r.administered_on)}`}</Link>])} />
-        </Section>
-      )}
       {groups.map((g) => (
-        <Section key={g.key} title={g.title} extra={g.key === 'assessments' && can('form_response.create') && <Button icon={<Icon name="plus" />} onClick={() => setStart(true)}>Start form</Button>}>
+        <Section key={g.key} title={g.title} extra={g.key === 'assessments' && <span className="rs-acts"><MoreActions items={add} label="Add" />{can('form_response.create') && <Button icon={<Icon name="plus" />} onClick={() => setStart(true)}>Start form</Button>}</span>}>
           <DataTable<ResponseRow> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" loading={q.isLoading} dataSource={g.rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status', 'Date administered']}
             columns={[
               { title: 'Form', key: 'f', render: (_, r) => <b>{r.form_name}</b> },
@@ -76,10 +79,9 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
           />
         </Section>
       ))}
-      <NeedsCard memberId={memberId} />
-      <ReassessmentCard memberId={memberId} />
-      <MeasuresCard memberId={memberId} />
-      <TransitionCard memberId={memberId} />
+      {!undecided && <NeedsCard memberId={memberId} />}
+      <MeasuresCard memberId={memberId} assigning={asked === 'measure'} onAssigned={done} />
+      <TransitionCard memberId={memberId} deciding={asked === 'transition'} onDecided={done} />
       <RiskCard memberId={memberId} />
       {start && <StartFormModal open hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={() => setStart(false)} />}
     </div>

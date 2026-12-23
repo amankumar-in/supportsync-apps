@@ -106,6 +106,21 @@ describe.skipIf(!url)('screening and assessment', () => {
     expect((await engine.getRecord(admin, 'episode', episode.id)).stage).toBe('enrolled');
   });
 
+  it('offers only complete social-need codes, the state’s priority ones first, and names what a risk formula can count', async () => {
+    const needs = await import('../../src/modules/clinical/needs.js');
+    const offered = await needs.needCodes(cm);
+    for (const [domain, codes] of Object.entries(needs.NEED_CODES)) {
+      expect(offered[domain]!.map((c) => c.code).sort()).toEqual([...codes].sort());
+      expect(offered[domain]!.map((c) => c.priority)).toEqual(offered[domain]!.map((c) => c.priority).sort().reverse());
+    }
+    expect(offered.housing!.find((c) => c.code === 'Z59.10')).toMatchObject({ priority: true });
+    expect(offered.transportation).toMatchObject([{ code: 'Z59.82', priority: false }]);
+    const choices = await needs.screeningChoices(admin);
+    expect(choices.forms.find((f) => f.key === 'ahc_hrsn')!.questions.find((q) => q.key === 'q5')!.options.map((o) => o.value)).toContain('yes');
+    expect(choices.flags.find((f) => f.flag === 'need_food')!.forms.length).toBeGreaterThan(0);
+    await expect(needs.screeningChoices(cm)).rejects.toThrow();
+  });
+
   it('keeps the recommended level of care beside the clinician’s different one, with the reason', async () => {
     const definition = { schema: 1 as const, key: 'zz_level', title: 'ZZTEST level tool', languages: ['en' as const], settings: { whoMayFill: ['staff' as const], levelOfCare: true }, license: { status: 'agency_owned' as const },
       pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'q1', type: 'yes_no' as const, label: 'ZZTEST question', required: true }] }] }],

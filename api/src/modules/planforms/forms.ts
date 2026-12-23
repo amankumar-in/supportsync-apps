@@ -755,7 +755,7 @@ export async function correct(ctx: Ctx, id: string, reason: string) {
 }
 
 /** Records that the final copy went to the plan. The same version is never recorded as sent twice. */
-export async function send(ctx: Ctx, id: string, input: { via: string; reference?: string | null; sentAt?: string | null; proofDocumentId?: string | null; portalUser?: string | null; editionReason?: string | null; categories?: DisclosureCategory[] }) {
+export async function send(ctx: Ctx, id: string, input: { via: string; reference?: string | null; sentAt?: string | null; proofDocumentId?: string | null; portalUser?: string | null; editionReason?: string | null; categories?: DisclosureCategory[]; part2Notice?: boolean }) {
   need(ctx, 'edit'); if (!ctx.can('plan_form.finalize')) throw forbidden('Your role cannot record that a form was sent.');
   const { record, form, subject } = await load(ctx, id);
   if (record.status === 'draft') throw conflict('Finalize the form before sending it. Only a final copy is sent.');
@@ -778,7 +778,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
     }
   }
   const newer = newerThan(record, form); if (newer && !newer.sameFile && !(ctx.can('notes.cosign') && input.editionReason?.trim())) throw conflict(`The plan has a newer edition of this form${newer.number ? ` (${newer.number})` : ''}. Correct the form to move it to the new edition, or a supervisor sends this one and says why.`);
-  await ledger(ctx, record, subject, { via: input.via as Via, reference: input.reference, at, proofId: input.proofDocumentId, portalUser: input.portalUser, categories: input.categories });
+  await ledger(ctx, record, subject, { via: input.via as Via, reference: input.reference, at, proofId: input.proofDocumentId, portalUser: input.portalUser, categories: input.categories, part2Notice: input.part2Notice });
   const days = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   await updateRecord(ctx, 'plan_form', id, internal({
     ...ties(subject, record), status: 'sent', sent_at: at.toISOString(), sent_by: ctx.user.id, sent_via: input.via, sent_reference: (input.reference ?? '').trim() || null, proof_document_id: input.proofDocumentId ?? null, ...(newer && !newer.sameFile ? { edition_reason: input.editionReason!.trim() } : {}),

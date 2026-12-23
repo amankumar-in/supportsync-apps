@@ -6,19 +6,20 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPatch, useBillingRefresh } from './data';
-import { billTypeRule, CodeInput, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
+import { billTypeRule, CodeInput, CodeWords, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
 import { Facts, Section } from '../../ui/Page';
 import { FormError, money, placeError } from './shared';
 import type { Claim, ClaimDoc, FacilityForm } from './types';
 
-const SOURCE: Record<string, string> = { contract: 'Payer contract', site: 'Site', agency: 'Agency default', charges: 'Charges', episode: 'Episode', member: 'Member record' };
+const SOURCE: Record<string, string> = { contract: 'from the payer contract', site: 'from the site', agency: 'agency default', charges: 'from the charges', episode: 'from the episode', member: 'from the member record' };
+const span = (from?: string | null, to?: string | null) => (!to || to === from ? formatDate(from) : `${formatDate(from)} to ${formatDate(to)}`);
 const POA = [{ value: 'Y', label: 'Y: Yes' }, { value: 'N', label: 'N: No' }, { value: 'U', label: 'U: Unknown' }, { value: 'W', label: 'W: Clinically undetermined' }, { value: '1', label: '1: Exempt' }];
 const plain = (code: string) => code.replace(/\./g, '').toUpperCase();
 
 /** What the institutional claim carries, on the claim page. Empty values are left out; what the claim lacks stands in its findings. */
 export function FacilitySection({ claim, form, document, onEdit }: { claim: Claim; form: FacilityForm; document: ClaimDoc; onEdit?: () => void }) {
   const { meta } = useMeta(); const v = form.values;
-  const show = (key: keyof FacilityValues, text: ReactNode) => { const s = form.sources[key]; return text ? <>{text}{s && s !== 'claim' && <span className="ss-quiet"> {SOURCE[s]}</span>}</> : null; };
+  const show = (key: keyof FacilityValues, text: ReactNode) => { const s = form.sources[key]; return text ? <>{text}{s && s !== 'claim' && <span className="ss-quiet">, {SOURCE[s]}</span>}</> : null; };
   const person = (p?: Provider | null) => (!p ? null : p.user_id ? meta.people.find((x) => x.id === p.user_id)?.name ?? 'Former staff member' : `${[p.first_name, p.last_name].filter(Boolean).join(' ')} · NPI ${p.npi ?? ''}`);
   const list = (items?: string[]) => (items?.length ? <span className="bl-code">{items.join(', ')}</span> : null);
   const poa = document.diagnoses.map((d) => ({ d, v: v.present_on_admission?.[plain(d)] })).filter((x) => x.v).map((x) => `${x.d} ${x.v}`);
@@ -27,21 +28,21 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
     <Section title="Institutional details" className="bl-fac" extra={onEdit && <Button size="small" onClick={onEdit}>Edit</Button>}>
       {group('Bill', [
         ['Type of bill', show('bill_type', v.bill_type && <span className="bl-code">{claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type}</span>)],
-        ['Statement period', show('statement_from', v.statement_from && `${formatDate(v.statement_from)} to ${formatDate(v.statement_to)}`)],
+        ['Statement period', show('statement_from', v.statement_from && span(v.statement_from, v.statement_to))],
         ['Medical record number', show('medical_record_number', v.medical_record_number)],
         ['DRG', show('drg', v.drg)],
       ])}
       {group('Admission and discharge', [
         ['Admission or start of care', show('admission_date', v.admission_date && `${formatDate(v.admission_date)}${v.admission_hour ? `, hour ${v.admission_hour}` : ''}`)],
-        ['Admission type', show('admission_type', v.admission_type)],
-        ['Point of origin', show('point_of_origin', v.point_of_origin)],
+        ['Admission type', show('admission_type', v.admission_type && <CodeWords set="admission_type" code={v.admission_type} />)],
+        ['Point of origin', show('point_of_origin', v.point_of_origin && <CodeWords set="point_of_origin" code={v.point_of_origin} />)],
         ['Discharge hour', show('discharge_hour', v.discharge_hour)],
-        ['Patient discharge status', show('discharge_status', v.discharge_status)],
+        ['Patient discharge status', show('discharge_status', v.discharge_status && <CodeWords set="discharge_status" code={v.discharge_status} />)],
       ])}
       {group('Codes', [
         ['Condition codes', show('condition_codes', list(v.condition_codes))],
         ['Occurrence codes', show('occurrences', list(v.occurrences?.map((o) => `${o.code} ${formatDate(o.date)}`)))],
-        ['Occurrence span codes', show('occurrence_spans', list(v.occurrence_spans?.map((o) => `${o.code} ${formatDate(o.from)} to ${formatDate(o.to)}`)))],
+        ['Occurrence span codes', show('occurrence_spans', list(v.occurrence_spans?.map((o) => `${o.code} ${span(o.from, o.to)}`)))],
         ['Value codes', show('values', list(v.values?.map((x) => `${x.code} ${money(x.amount)}`)))],
         ['Accident state', show('accident_state', v.accident_state)],
       ])}
@@ -65,7 +66,7 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
 }
 
 export function FacilityDrawer({ claim, form: saved, diagnoses, onClose }: { claim: Claim; form: FacilityForm; diagnoses: string[]; onClose: () => void }) {
-  const [form] = Form.useForm<FacilityValues>();
+  const [form] = Form.useForm<FacilityValues>(); const bill = String(Form.useWatch('bill_type', form) ?? '').slice(0, 3); const needs = (what: 'admission' | 'diagnosis') => Boolean(saved.needed_for?.[what].includes(bill));
   const { message, modal } = App.useApp();
   const refresh = useBillingRefresh();
   const [busy, setBusy] = useState(false);
@@ -96,23 +97,23 @@ export function FacilityDrawer({ claim, form: saved, diagnoses, onClose }: { cla
       open onClose={close} size={640} rootClassName="bl-phone-drawer ss-form-drawer" title="Institutional details" destroyOnHidden
       footer={<><FormError>{error}</FormError><div className="ss-drawer-footer"><Button disabled={busy} onClick={reset}>Use defaults</Button><span className="ss-toolbar-spacer" /><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save details</Button></div></>}
     >
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={saved.values} onValuesChange={() => setDirty(true)}>
+      <Form name="facility" form={form} layout="vertical" requiredMark="optional" initialValues={saved.values} onValuesChange={() => setDirty(true)}>
         <h3 className="bl-form-title">Bill</h3>
         <div className="bl-set-form-grid">
-          <Form.Item name="bill_type" label="Type of bill" rules={[billTypeRule]}><CodeInput set="type_of_bill" max={4} label="Type of bill" /></Form.Item>
+          <Form.Item name="bill_type" label="Type of bill" required rules={[billTypeRule]}><CodeInput set="type_of_bill" max={4} label="Type of bill" /></Form.Item>
           <Form.Item name="medical_record_number" label="Medical record number"><Input maxLength={24} /></Form.Item>
-          <Form.Item name="statement_from" label="Statement from"><DateInput /></Form.Item>
-          <Form.Item name="statement_to" label="Statement through" dependencies={['statement_from']} rules={[{ validator: async (_, x?: string) => { const f = form.getFieldValue('statement_from') as string | undefined; if (x && f && x < f) throw new Error('The statement period ends before it starts.'); } }]}><DateInput /></Form.Item>
+          <Form.Item name="statement_from" label="Statement from" required><DateInput /></Form.Item>
+          <Form.Item name="statement_to" label="Statement through" required dependencies={['statement_from']} rules={[{ validator: async (_, x?: string) => { const f = form.getFieldValue('statement_from') as string | undefined; if (x && f && x < f) throw new Error('The statement period ends before it starts.'); } }]}><DateInput /></Form.Item>
           <Form.Item name="drg" label="DRG" rules={[{ pattern: /^\d{3,4}$/, message: 'Enter 3 or 4 digits.' }]}><Input maxLength={4} /></Form.Item>
         </div>
         <h3 className="bl-form-title">Admission and discharge</h3>
         <div className="bl-set-form-grid">
-          <Form.Item name="admission_date" label="Admission or start of care date"><DateInput /></Form.Item>
+          <Form.Item name="admission_date" label="Admission or start of care date" required={needs('admission')}><DateInput /></Form.Item>
           <Form.Item name="admission_hour" label="Admission hour"><HourInput /></Form.Item>
-          <Form.Item name="admission_type" label="Admission type" rules={[{ pattern: /^\d$/, message: 'Enter 1 digit.' }]}><CodeInput set="admission_type" max={1} label="Admission type" /></Form.Item>
-          <Form.Item name="point_of_origin" label="Point of origin"><CodeInput set="point_of_origin" max={1} label="Point of origin" /></Form.Item>
+          <Form.Item name="admission_type" label="Admission type" required rules={[{ pattern: /^\d$/, message: 'Enter 1 digit.' }]}><CodeInput set="admission_type" max={1} label="Admission type" /></Form.Item>
+          <Form.Item name="point_of_origin" label="Point of origin" required><CodeInput set="point_of_origin" max={1} label="Point of origin" /></Form.Item>
           <Form.Item name="discharge_hour" label="Discharge hour"><HourInput /></Form.Item>
-          <Form.Item name="discharge_status" label="Patient discharge status" rules={[{ pattern: /^\d{2}$/, message: 'Enter 2 digits.' }]}><CodeInput set="discharge_status" max={2} label="Patient discharge status" /></Form.Item>
+          <Form.Item name="discharge_status" label="Patient discharge status" required rules={[{ pattern: /^\d{2}$/, message: 'Enter 2 digits.' }]}><CodeInput set="discharge_status" max={2} label="Patient discharge status" /></Form.Item>
         </div>
         <h3 className="bl-form-title">Codes</h3>
         <div className="bl-set-form-grid">
@@ -124,7 +125,7 @@ export function FacilityDrawer({ claim, form: saved, diagnoses, onClose }: { cla
         <Form.Item label="Value codes"><CodeRows name="values" set="value_code" kind="amount" label="Value codes" add="Add value code" /></Form.Item>
         <h3 className="bl-form-title">Diagnoses and procedures</h3>
         <div className="bl-set-form-grid">
-          <Form.Item name="admitting_diagnosis" label="Admitting diagnosis" rules={[icd]}><Input maxLength={8} className="bl-mono" /></Form.Item>
+          <Form.Item name="admitting_diagnosis" label="Admitting diagnosis" required={needs('diagnosis')} rules={[icd]}><Input maxLength={8} className="bl-mono" /></Form.Item>
           <Form.Item name="visit_reasons" label="Patient’s reason for visit"><CodeTags /></Form.Item>
           <Form.Item name="external_causes" label="External cause of injury"><CodeTags /></Form.Item>
           {diagnoses.map((d) => <Form.Item key={d} name={['present_on_admission', plain(d)]} label={`Present on admission: ${d}`}><Select allowClear options={POA} /></Form.Item>)}
@@ -149,7 +150,7 @@ export function FacilityDrawer({ claim, form: saved, diagnoses, onClose }: { cla
         </Form.Item>
         <h3 className="bl-form-title">Providers</h3>
         <div className="bl-set-form-grid">
-          <Form.Item name="attending" label="Attending provider" rules={[providerRule]}><ProviderInput /></Form.Item>
+          <Form.Item name="attending" label="Attending provider" required rules={[providerRule]}><ProviderInput /></Form.Item>
           <Form.Item name="operating" label="Operating provider" rules={[providerRule]}><ProviderInput /></Form.Item>
           <Form.Item name="other_operating" label="Other operating provider" rules={[providerRule]}><ProviderInput /></Form.Item>
           <Form.Item name="referring" label="Referring provider" rules={[providerRule]}><ProviderInput /></Form.Item>

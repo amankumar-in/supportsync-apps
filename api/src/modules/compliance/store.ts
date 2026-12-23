@@ -17,4 +17,10 @@ registerDdl(
   `create index if not exists records_request_item_idx on records_request_item (agency_id, request_id, section, item_date)`,
   `create table if not exists policy_ack (
      agency_id uuid not null references agency(id) on delete cascade, policy_id uuid not null, version text not null, user_id text not null, user_name text not null, at timestamptz not null, primary key (policy_id, version, user_id))`,
+  // What was on file when an incident opened: audit entries and record versions, kept as they were, with a fingerprint. Rows are only added.
+  `create table if not exists privacy_evidence (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, incident_id uuid not null,
+     taken_at timestamptz not null, taken_by_name text not null, why text not null, from_at timestamptz, to_at timestamptz, events integer not null, versions integer not null, cut boolean not null default false, sha256 text not null, content jsonb not null)`,
+  `create index if not exists privacy_evidence_idx on privacy_evidence (agency_id, incident_id, taken_at)`,
+  `alter table privacy_affected add column if not exists safe_note text`, `alter table privacy_affected add column if not exists substitute boolean not null default false`,
 );
