@@ -202,7 +202,7 @@ describe.skipIf(!url)('note rules', () => {
   // Only its own module reads the table, so no other reader of the chart (records request, FHIR, reports, assistant, exports) can reach it.
   it('is read by no other module', () => {
     const src = join(__dirname, '../../src'); const hits: string[] = [];
-    const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.ts') && /\bpsychotherapy_note\b/.test(readFileSync(p, 'utf8').replace(/(save|delete|release)_psychotherapy_note|record_psychotherapy_authorization/g, ''))) hits.push(p.slice(src.length + 1)); } };
+    const walk = (dir: string) => { for (const e of readdirSync(dir, { withFileTypes: true })) { const p = join(dir, e.name); if (e.isDirectory()) walk(p); else if (p.endsWith('.ts') && /\bpsychotherapy_note\b/.test(readFileSync(p, 'utf8').replace(/(save|delete|release)_psychotherapy_note|record_psychotherapy_authorization/g, ''))) hits.push(p.slice(src.length + 1).replaceAll('\\', '/')); } };
     walk(src); expect(hits.filter((h) => !['modules/clinical/psychotherapy.ts', 'modules/assistant/tools.ts'].includes(h))).toEqual([]);
   });
 });
