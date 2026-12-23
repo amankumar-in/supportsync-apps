@@ -57,10 +57,12 @@ defineObject({
   nameField: 'name',
   fields: [
     text('name', 'Folder name', { required: true, searchable: true, maxLength: 120 }), ref('parent_id', 'Parent folder', 'document_folder'), area('description', 'Description'),
-    text('color', 'Color'), json('allowed_roles', 'Allowed roles', { }), json('allowed_users', 'Allowed users', { listOf: 'user' }),
+    text('color', 'Color'), bool('starred', 'Starred'), bool('restricted', 'Limited access', { readOnly: true }),
+    // The earlier way of limiting a folder. Start-up moves what is here into sharing (modules/documents/sharing.ts); nothing writes it now.
+    json('allowed_roles', 'Allowed roles', { readOnly: true }), json('allowed_users', 'Allowed users', { readOnly: true, listOf: 'user' }),
     num('position', 'Order'),
   ],
-  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'allowed_roles', 'allowed_users'] }],
+  sections: [{ key: 'main', label: 'Folder', columns: 2, fields: ['name', 'parent_id', 'description', 'color', 'restricted'] }],
   listColumns: ['name', 'parent_id', 'description', 'updated_at'],
   hooks: {
     async beforeSave(ctx, next, existing) {

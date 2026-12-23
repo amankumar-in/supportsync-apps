@@ -34,11 +34,15 @@ const changed = (next: Record<string, unknown>, existing: Record<string, unknown
 const keepDefaults = () => {};
 
 // ----- Dropdown lists -----
-list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')], true);
+list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')]);
 list('form_status', 'Form status', [c('draft', 'Draft', 'default'), c('published', 'Published', 'green'), c('retired', 'Retired', 'default', true)], true);
 list('form_filler', 'Completed by', [c('staff', 'Staff'), c('member', 'Member (through a link)')], true);
 list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form')], true);
 list('form_response_status', 'Response status', [c('draft', 'In progress', 'default'), c('completed', 'Completed', 'blue'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan')], true);
+list('form_answer_source', 'Answers given', [c('in_person', 'In person'), c('phone', 'By phone'), c('video', 'By video'), c('paper', 'From paper')], true);
+list('form_signature_status', 'Signature', [c('waiting', 'Waiting for signature', 'gold'), c('signed', 'Signed', 'green'), c('declined', 'Declined', 'orange')], true);
+list('form_packet_status', 'Packet status', [c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
+list('form_assignment_status', 'Assignment status', [c('open', 'Open', 'gold'), c('done', 'Done', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('form_fill_source', 'Completed by', [c('staff', 'Staff'), c('member', 'Member'), c('staff_assisted', 'Staff with the member')], true);
 list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pending', 'Pending review', 'gold'), c('approved', 'Approved', 'green'), c('returned', 'Returned for changes', 'orange')], true);
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
@@ -140,6 +144,7 @@ defineObject({
     bool('wording_pending', 'Wording pending', { readOnly: true }),
     pick('license_status', 'License status', 'form_license_status'), area('license_note', 'License terms'), bool('license_confirm_needed', 'License confirmation required', { readOnly: true }),
     datetime('license_confirmed_at', 'License confirmed date', { readOnly: true }), user('license_confirmed_by', 'License confirmed by', { readOnly: true }), text('license_reference', 'License reference', { readOnly: true }),
+    json('rules', 'Limits, alerts and schedule', {}), json('translation_reviews', 'Translator reviews', { readOnly: true }), json('publish_request', 'Waiting for approval', { readOnly: true }),
     text('source_name', 'Source'), text('source_edition', 'Edition'), num('min_age', 'Minimum age', { min: 0, max: 120 }), num('max_age', 'Maximum age', { min: 0, max: 120 }),
   ],
   sections: [
@@ -172,7 +177,7 @@ defineObject({
   fields: [
     ref('form_id', 'Form', 'form_definition', { required: true }), num('version', 'Version', { required: true, readOnly: true }),
     json('definition', 'Published definition', { readOnly: true }), datetime('published_at', 'Published date', { readOnly: true }), user('published_by', 'Published by', { readOnly: true }),
-    text('change_note', 'Change note', { maxLength: 1000 }), text('checksum', 'Checksum', { readOnly: true }), date('retired_on', 'Retired date'),
+    text('change_note', 'Change note', { maxLength: 1000 }), text('checksum', 'Checksum', { readOnly: true }), date('retired_on', 'Retired date'), date('effective_on', 'Effective date', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Version', columns: 2, fields: ['form_id', 'version', 'published_at', 'published_by', 'change_note', 'retired_on', 'checksum'] }],
   listColumns: ['form_id', 'version', 'published_at', 'published_by', 'change_note'],
@@ -189,7 +194,8 @@ defineObject({
     text('form_key', 'Form key', { readOnly: true }), text('form_name', 'Form', { readOnly: true, searchable: true }), pick('category', 'Category', 'form_category', { readOnly: true }),
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
     pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 5 }),
-    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
+    pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
+    pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
@@ -218,6 +224,28 @@ defineObject({
       }
     },
   },
+});
+
+defineObject({
+  key: 'form_packet', label: 'Form packet', plural: 'Form packets', group: 'clinical', icon: 'form', route: '/forms/packets', description: 'Forms and consents given together', nameField: 'name',
+  fields: [
+    text('name', 'Packet name', { required: true, searchable: true }), area('description', 'Description'), pick('status', 'Status', 'form_packet_status', { default: 'active' }),
+    json('items', 'Forms and consents', { ownScreen: true }), ref('program_id', 'Program', 'program'), ref('appointment_type_id', 'Appointment type', 'appointment_type'),
+    json('triggers', 'Sent automatically', { ownScreen: true }), num('due_days', 'Due after (days)', { min: 0, max: 365 }), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), json('schedule', 'Time points', { ownScreen: true }),
+  ],
+  sections: [{ key: 'main', label: 'Packet', columns: 2, fields: ['name', 'status', 'description', 'program_id', 'appointment_type_id', 'due_days', 'reminder_days'] }],
+  listColumns: ['name', 'status', 'program_id', 'appointment_type_id'], defaultSort: { field: 'name', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
+});
+
+defineObject({
+  key: 'form_assignment', label: 'Assigned form', plural: 'Assigned forms', group: 'clinical', icon: 'file-done', numberPrefix: 'FA', phi: true, stageField: 'status', dateField: 'due_date', description: 'Forms asked of a member', nameTemplate: '{number} {name}',
+  fields: [
+    text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
+    pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
+    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 5 }), text('sent_how', 'Sent by', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Assignment', columns: 3, fields: ['number', 'name', 'member_id', 'episode_id', 'packet_id', 'status', 'due_date', 'reminder_days', 'sent_how'] }],
+  listColumns: ['number', 'name', 'member_id', 'status', 'due_date', 'sent_how'], defaultSort: { field: 'due_date', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
 });
 
 // ----- Notes: draft history and group sessions -----

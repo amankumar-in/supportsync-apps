@@ -12,7 +12,7 @@ import { internal } from './internal.js';
 import { buildMergeData, type MergeSubject } from './merge.js';
 import { buildSampleForm, checkMapping, fillForm, inspectForm, looksLikeAttestation, looksLikeSignature, SAMPLE_MAPPING, textToPdf, type FilledField, type MapRow } from './pdf.js';
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
-import { evaluateSource, fieldsUsed, renderTemplate } from './template.js';
+import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './template.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
@@ -27,23 +27,29 @@ const bumpUse = (ctx: Ctx, id: string) => query(`update o_document_template set 
 
 // ---------- Letters and packets ----------
 
-export interface Preview { text: string; missing: string[]; fields: string[] }
+export interface Preview { text: string; missing: string[]; fields: string[]; held: Array<{ field: string; reason: string }> }
+
+/** The data for a preview or a letter the person has agreed to make with fields left out. */
+const shown = async (ctx: Ctx, subject: MergeSubject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true }) as Record<string, unknown>;
 
 export async function previewText(ctx: Ctx, body: string, subject: MergeSubject): Promise<Preview> {
-  const data = await buildMergeData(ctx, subject);
+  const data = await shown(ctx, subject);
   const result = renderTemplate(body, data, String(data.today));
-  return { ...result, fields: fieldsUsed(body) };
+  const held = heldFields(body, data);
+  return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'>, subject: MergeSubject): Promise<{ pdf: Uint8Array; text: string; missing: string[] }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'>, subject: MergeSubject, withoutHeld = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
-  const data = await buildMergeData(ctx, subject);
+  const data = await buildMergeData(ctx, subject) as Record<string, unknown>;
+  if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
+  const held = heldFields(template.body, data);
   const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
-  return { pdf, text: merged.text, missing: merged.missing };
+  return { pdf, text: merged.text, missing: merged.missing, held };
 }
 
-export interface GenerateInput extends MergeSubject { folderId?: string | null; name?: string; sensitive?: boolean }
+export interface GenerateInput extends MergeSubject { folderId?: string | null; name?: string; sensitive?: boolean; withoutHeld?: boolean }
 
 const subjectLinks = (subject: MergeSubject) => [
   ...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []),
@@ -56,7 +62,7 @@ export async function generateLetter(ctx: Ctx, templateId: string, input: Genera
   const template = await getTemplate(ctx, templateId);
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
-  const { pdf, text, missing } = await renderLetter(ctx, template, input);
+  const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld);
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
     name: `${input.name?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
@@ -120,11 +126,18 @@ async function fill(ctx: Ctx, template: TemplateRow, subject: MergeSubject, entr
   // A mapping belongs to one exact edition of a form. If the blank file changed, the mapping must be confirmed again.
   if (blankDoc.sha256 !== template.blank_sha256) throw badRequest('The blank form was replaced after this mapping was made. Open the template, check the mapping against the new form and save it again.');
   const blank = await readBlob(ctx.agency.id, blankDoc.sha256);
-  const data = await buildMergeData(ctx, subject);
-  // A draft finished on a later day keeps the date it was drafted and checked with.
-  if (asOf) data.today = asOf;
+  // A draft finished on a later day keeps the date, and the coverage in force then, that it was drafted and checked with.
+  const data = { ...(await buildMergeData(ctx, { ...subject, date: asOf })), _accept_held: true } as Record<string, unknown>;
   const today = String(data.today);
-  const { bytes, fields } = await fillForm({ blank, mapping: template.mapping, data, today, staffEntries: entries, attestations, flatten });
+  const filledForm = await fillForm({ blank, mapping: template.mapping, data, today, staffEntries: entries, attestations, flatten });
+  const { bytes } = filledForm;
+  // A box left empty because the value is held back says why, so that the reviewer decides it.
+  const sources = new Map(template.mapping.map((row) => [row.control, row.source ?? '']));
+  const fields = filledForm.fields.map((field) => {
+    const source = sources.get(field.control) ?? '';
+    const held = field.rule === 'mapped' && source ? heldFields(source.includes('{{') ? source : `{{${source}}}`, data) : [];
+    return held.length ? { ...field, reason: held[0]!.reason } : field;
+  });
   // The snapshot records exactly which recorded facts went into the form, so the draft can be explained later.
   const snapshot: Record<string, unknown> = {};
   for (const row of template.mapping) if (row.rule === 'mapped' && row.source) snapshot[row.source] = evaluateSource(row.source, data, today);

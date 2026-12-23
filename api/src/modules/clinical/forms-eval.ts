@@ -1,10 +1,12 @@
-import { count } from '../../lib/words.js';
 // Form engine: the shape of a form definition and the pure functions that evaluate one
 // (show/hide, skip logic, validation, calculated fields, scoring, interpretation bands,
 // alerts, early stops, prefill, write-back, print payload, version compare).
 //
 // THIS FILE HAS NO SERVER IMPORTS ON PURPOSE. The web app evaluates forms live with the same
 // code: copy this file to web/ unchanged. Keep it free of Node, database and platform imports.
+
+/** Counted words, kept here so that this file has no imports. */
+const count = (n: number, word: string) => `${n} ${n === 1 ? word : `${word}s`}`;
 
 export type Lang = 'en' | 'es';
 /** Text shown to people. A plain string is English; an object carries language variants. */
@@ -17,6 +19,7 @@ export const fieldTypes = [
   'short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no',
   'scale', 'matrix', 'table', 'signature', 'file', 'calculated', 'score', 'heading', 'instructions', 'lookup',
   'address', 'phone', 'email',
+  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'barcode',
 ] as const;
 export type FormFieldType = (typeof fieldTypes)[number];
 
@@ -27,7 +30,7 @@ export type Condition =
   | { any: Condition[] }
   | { not: Condition };
 
-export interface FormOption { value: string | number; label: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean }
+export interface FormOption { value: string | number; label: LText; score?: number; /** Choosing this clears the other choices (for "None of the above"). */ exclusive?: boolean; /** "Other, please specify": the words typed are kept in <field>__other. */ other?: boolean; /** Offered only while this is true. */ showIf?: Condition }
 
 export interface FieldValidation {
   min?: number; max?: number; integer?: boolean; decimals?: number;
@@ -37,6 +40,14 @@ export interface FieldValidation {
   notBeforeField?: string;
   minSelected?: number; maxSelected?: number; minRows?: number; maxRows?: number;
   maxFiles?: number; maxFileMb?: number; fileTypes?: string[];
+  /** zip, ssn, cin, or a pattern where 9 is a digit, A a letter and * either. */
+  mask?: string;
+  /** Days before (negative) or after today. */
+  minDaysFromToday?: number; maxDaysFromToday?: number;
+  /** No other completed copy of this form may hold the same answer (checked by the server). */
+  unique?: boolean;
+  /** Problems with this field warn and let the person go on. */
+  soft?: boolean;
 }
 
 export interface FormField {
@@ -76,6 +87,21 @@ export interface FormField {
   layout?: { span?: 1 | 2 | 3 | 4; group?: string };
   /** The wording is not loaded (licence or official form text still to be added). The form cannot be published for use while any field has this. */
   wordingPending?: boolean;
+  /** Never drawn: filled from the record or by the server. */
+  hidden?: boolean;
+  readOnlyIf?: Condition;
+  /** The answer is set to the first value whose condition is true. */
+  valueIf?: Array<{ when: Condition; value: unknown }>;
+  /** signature and initials: who signs. Signed through e-signature (member, helper) or the staff signature of the form (staff). */
+  signer?: 'member' | 'helper' | 'staff';
+  /** file: taken with the device instead of chosen. */
+  capture?: 'photo' | 'audio' | 'video';
+  /** rating: how it is drawn. */
+  icon?: 'stars' | 'smileys';
+  /** grid: what each cell takes. single and checkbox use the field's choices as columns; text and dropdown use cols. */
+  grid?: { cell: 'single' | 'checkbox' | 'text' | 'dropdown'; cols?: Array<{ key: string; label: LText }> };
+  /** image (a data address) and body_map (an own drawing in place of the body outline). */
+  image?: string;
 }
 
 export interface FormSection { key: string; title?: LText; description?: LText; showIf?: Condition; collapsible?: boolean; fields: FormField[] }
@@ -153,6 +179,8 @@ export interface FormDefinition {
   stops?: StopRule[];
   skips?: SkipRule[];
   validations?: CrossValidation[];
+  /** A different last message by answer or score; the first that applies. */
+  closings?: Array<{ key: string; when: Condition; message: LText }>;
   prefill?: PrefillMap[];
   writeback?: WritebackMap[];
   settings?: {
@@ -164,6 +192,9 @@ export interface FormDefinition {
     practiceModeSetting?: string;
     /** Completing this form is not an assessment (printed on the result). */
     resultNote?: LText;
+    layout?: 'pages' | 'one_at_a_time';
+    /** Keep the answer of a question that became hidden. Without it the answer is cleared when the form is completed. */
+    keepHidden?: boolean;
   };
   source?: { name: string; edition?: string; url?: string; note?: string };
   license?: FormLicense;
@@ -188,7 +219,10 @@ export function allFields(def: FormDefinition): FormField[] {
 export function fieldMap(def: FormDefinition): Map<string, FormField> {
   return new Map(allFields(def).map((f) => [f.key, f]));
 }
-const inputTypes = new Set<FormFieldType>(['short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'table', 'signature', 'file', 'lookup', 'address', 'phone', 'email']);
+const inputTypes = new Set<FormFieldType>(['short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'table', 'signature', 'file', 'lookup', 'address', 'phone', 'email', 'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'terms', 'body_map', 'barcode']);
+/** Signed after the form is sent in, never typed into it. */
+export const isSignature = (field: FormField) => field.type === 'signature' || field.type === 'initials';
+export const otherKey = (key: string) => `${key}__other`;
 export const isInput = (field: FormField) => inputTypes.has(field.type);
 
 export function isEmpty(value: unknown): boolean {
@@ -522,7 +556,7 @@ export interface ScoreResult {
 
 function optionScores(field: FormField): number[] {
   if (field.type === 'yes_no') { const map = field.scoreMap ?? { yes: 1, no: 0 }; return Object.values(map); }
-  if (field.type === 'scale' && field.scale) return [field.scale.min, field.scale.max];
+  if ((field.type === 'scale' || field.type === 'slider' || field.type === 'rating') && field.scale) return [field.scale.min, field.scale.max];
   return (field.options ?? []).map((o) => o.score ?? 0);
 }
 
@@ -530,7 +564,7 @@ function optionScores(field: FormField): number[] {
 export function itemPoints(field: FormField, value: unknown): number | null {
   if (isEmpty(value)) return null;
   if (field.type === 'yes_no') { const map = field.scoreMap ?? { yes: 1, no: 0 }; const v = String(normalizeYesNo(value)); return v in map ? map[v]! : null; }
-  if (field.type === 'number' || field.type === 'scale' || field.type === 'calculated') return toNum(value);
+  if (['number', 'scale', 'calculated', 'currency', 'rating', 'slider'].includes(field.type)) return toNum(value);
   const options = field.options ?? [];
   const pointsOf = (v: unknown) => options.find((o) => String(o.value) === String(v))?.score;
   if (Array.isArray(value)) { const scores = value.map(pointsOf).filter((s): s is number => s !== undefined); return scores.length ? scores.reduce((s, n) => s + n, 0) : null; }
@@ -600,6 +634,34 @@ function parseCached(source: string): Node {
 
 export interface FieldError { field: string; message: string; level: 'error' | 'warning'; row?: number }
 
+export interface BodyMark { side: 'front' | 'back'; x: number; y: number; note?: string }
+/** A day moved by whole days. */
+export const shiftDay = (day: string, days: number): string => new Date((parseDay(day) ?? 0) + days * dayMs).toISOString().slice(0, 10);
+
+const MASKS: Record<string, { pattern: string; words: string }> = {
+  zip: { pattern: '99999', words: 'a 5-digit ZIP code' }, ssn: { pattern: '999-99-9999', words: '999-99-9999' },
+  // 9 letters or digits. Research default; not confirmed as a statewide format.
+  cin: { pattern: '*********', words: '9 letters or digits' }, phone: { pattern: '(999) 999-9999', words: '(999) 999-9999' },
+};
+export const maskPattern = (mask: string) => MASKS[mask]?.pattern ?? mask;
+const maskWords = (mask: string) => MASKS[mask]?.words ?? mask;
+const maskTest: Record<string, RegExp> = { '9': /\d/, A: /[A-Za-z]/, '*': /[A-Za-z0-9]/ };
+export function maskFits(mask: string, value: string): boolean {
+  const pattern = maskPattern(mask);
+  return value.length === pattern.length && [...pattern].every((p, i) => (maskTest[p] ? maskTest[p].test(value[i]!) : value[i] === p));
+}
+/** Puts typed characters into the mask, adding its punctuation. */
+export function applyMask(mask: string, typed: string): string {
+  const pattern = maskPattern(mask); const chars = [...typed.replace(/[^A-Za-z0-9]/g, '')]; let out = '';
+  for (const p of pattern) {
+    if (!chars.length) break;
+    if (!maskTest[p]) { out += p; continue; }
+    while (chars.length && !maskTest[p].test(chars[0]!)) chars.shift();
+    if (chars.length) out += chars.shift()!.toUpperCase();
+  }
+  return out;
+}
+
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const timePattern = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -612,6 +674,7 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       if (v.minLength && value.trim().length < v.minLength) return `${label}: enter at least ${count(v.minLength, 'character')}.`;
       const maxLength = v.maxLength ?? (field.type === 'short_text' ? 500 : 50_000);
       if (value.length > maxLength) return `${label}: use ${count(maxLength, 'character')} or fewer.`;
+      if (v.mask && !maskFits(v.mask, value)) return `${label}: enter it as ${maskWords(v.mask)}.`;
       if (v.pattern) {
         let re: RegExp | null = null;
         try { re = new RegExp(v.pattern); } catch { re = null; }
@@ -619,11 +682,12 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       }
       return null;
     }
-    case 'number': case 'scale': {
+    case 'number': case 'scale': case 'currency': case 'rating': case 'slider': {
       const n = toNum(value);
       if (n === null) return `${label}: enter a number.`;
       const min = v.min ?? field.scale?.min; const max = v.max ?? field.scale?.max;
-      if ((v.integer || field.type === 'scale') && !Number.isInteger(n) && !field.scale?.step) return `${label}: enter a whole number.`;
+      if ((v.integer || field.type === 'scale' || field.type === 'rating') && !Number.isInteger(n) && !field.scale?.step) return `${label}: enter a whole number.`;
+      if (field.type === 'currency' && Math.round(n * 100) / 100 !== n) return `${label}: use dollars and cents.`;
       if (min !== undefined && n < min) return `${label}: enter ${min} or more.`;
       if (max !== undefined && n > max) return `${label}: enter ${max} or less.`;
       if (v.decimals !== undefined && Math.round(n * 10 ** v.decimals) / 10 ** v.decimals !== n) return `${label}: use up to ${v.decimals} decimal places.`;
@@ -636,6 +700,8 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       if (v.notPast && scope.today && day < scope.today) return `${label}: the date cannot be in the past.`;
       if (v.minDate && day < v.minDate) return `${label}: enter a date on or after ${v.minDate}.`;
       if (v.maxDate && day > v.maxDate) return `${label}: enter a date on or before ${v.maxDate}.`;
+      if (scope.today && v.minDaysFromToday !== undefined && day < shiftDay(scope.today, v.minDaysFromToday)) return `${label}: enter a date on or after ${shiftDay(scope.today, v.minDaysFromToday)}.`;
+      if (scope.today && v.maxDaysFromToday !== undefined && day > shiftDay(scope.today, v.maxDaysFromToday)) return `${label}: enter a date on or before ${shiftDay(scope.today, v.maxDaysFromToday)}.`;
       if (v.notBeforeField) {
         const other = lookupValue(v.notBeforeField, scope);
         if (typeof other === 'string' && parseDay(other) !== null && day < other.slice(0, 10)) return `${label}: the date is earlier than allowed.`;
@@ -679,6 +745,35 @@ function checkValue(field: FormField, value: unknown, scope: Scope, lang: Lang, 
       if (typeof s !== 'object' || s === null || isEmpty(s.name)) return `${label}: type the signer’s full name.`;
       return null;
     }
+    case 'url': return typeof value === 'string' && /^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(value.trim()) ? null : `${label}: enter a web address.`;
+    case 'barcode': return typeof value === 'string' && value.length <= 500 ? null : `${label}: enter the code.`;
+    case 'person_name': {
+      const p = value as Record<string, unknown>;
+      return typeof p === 'object' && !isEmpty(p.first) && !isEmpty(p.last) ? null : `${label}: enter a first and last name.`;
+    }
+    case 'datetime': return typeof value === 'string' && parseDay(value) !== null && timePattern.test(value.slice(11, 16)) ? null : `${label}: enter a date and time.`;
+    case 'date_range': {
+      const r = value as { from?: unknown; to?: unknown };
+      if (parseDay(r?.from) === null || parseDay(r?.to) === null) return `${label}: enter both dates.`;
+      return String(r.to) < String(r.from) ? `${label}: the end date is before the start date.` : null;
+    }
+    case 'ranking': {
+      if (!Array.isArray(value)) return `${label}: put the answers in order.`;
+      return value.some((x) => !optionValues.includes(String(x))) || new Set(value.map(String)).size !== value.length ? `${label}: rank each answer once.` : null;
+    }
+    case 'grid': {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) return `${label}: answer each line.`;
+      const cell = field.grid?.cell ?? 'single'; const known = (x: unknown) => isEmpty(x) || optionValues.includes(String(x));
+      for (const [row, answer] of Object.entries(value as Record<string, unknown>)) {
+        if (!(field.rows ?? []).some((r) => r.key === row)) return `${label}: unknown line "${row}".`;
+        if (cell === 'single' && !known(answer)) return `${label}: choose one of the listed answers on each line.`;
+        if (cell === 'checkbox' && !(Array.isArray(answer) && answer.every(known))) return `${label}: choose from the listed answers.`;
+        if (cell === 'dropdown' && !Object.values(answer as object).every(known)) return `${label}: choose from the listed answers.`;
+      }
+      return null;
+    }
+    case 'terms': return value === 'accepted' ? null : `${label}: accept the terms.`;
+    case 'body_map': return Array.isArray(value) && value.length <= 40 && value.every((m) => typeof (m as BodyMark).x === 'number' && typeof (m as BodyMark).y === 'number') ? null : `${label}: mark a place on the picture.`;
     case 'file': {
       if (!Array.isArray(value)) return `${label}: attach a file.`;
       if (v.maxFiles && value.length > v.maxFiles) return `${label}: attach up to ${count(v.maxFiles, 'file')}.`;
@@ -712,6 +807,12 @@ export interface FormEvaluation {
   progress: { answered: number; total: number; percent: number };
   /** No errors: the form can be completed. */
   complete: boolean;
+  /** Fields that a condition made read-only or set. */
+  readOnly: Record<string, boolean>;
+  /** The choices still offered, for fields whose choices depend on other answers. */
+  options: Record<string, Array<string | number>>;
+  /** The closing message that applies, when the form has several. */
+  closing: string | null;
 }
 
 /** Questions the person saw and left open, that the form does not insist on. Free text is left out: an empty "anything else" says nothing was added. */
@@ -738,6 +839,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     if (!(field.key in input)) continue;
     const value = input[field.key];
     normalized[field.key] = field.type === 'yes_no' ? normalizeYesNo(value) : value;
+    if (field.options?.some((o) => o.other) && !isEmpty(input[otherKey(field.key)])) normalized[otherKey(field.key)] = input[otherKey(field.key)];
   }
 
   // Visibility settles in a few passes: an answer in a hidden field does not count, which can hide more fields.
@@ -753,11 +855,12 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
       nextPages[page.key] = pageOn;
       for (const section of page.sections) {
         const sectionOn = pageOn && testCondition(section.showIf, scope);
-        for (const field of section.fields) nextVisible[field.key] = sectionOn && testCondition(field.showIf, scope);
+        for (const field of section.fields) nextVisible[field.key] = sectionOn && !field.hidden && testCondition(field.showIf, scope);
       }
     }
     const nextEffective: Answers = {};
-    for (const [key, value] of Object.entries(normalized)) if (nextVisible[key]) nextEffective[key] = value;
+    // A hidden-type value still counts in conditions; a question hidden by a rule does not.
+    for (const [key, value] of Object.entries(normalized)) if (nextVisible[key.split('__')[0]!] || map.get(key)?.hidden || map.get(key)?.type === 'hidden') nextEffective[key] = value;
     const settled = JSON.stringify(nextVisible) === JSON.stringify(visible);
     visible = nextVisible; pageVisible = nextPages; effective = nextEffective;
     if (settled) break;
@@ -773,6 +876,23 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
       if (!isEmpty(result)) effective[field.key] = result; else delete effective[field.key];
     } catch (error) {
       errors.push({ field: field.key, message: `${tr(field.label, lang)}: ${(error as Error).message}`, level: 'error' });
+    }
+  }
+
+  const readOnly: Record<string, boolean> = {};
+  const options: Record<string, Array<string | number>> = {};
+  for (const field of fields) {
+    const scope: Scope = { answers: effective, scores: {}, ctx, today };
+    if (field.readOnlyIf && testCondition(field.readOnlyIf, scope)) readOnly[field.key] = true;
+    const set = visible[field.key] ? field.valueIf?.find((r) => testCondition(r.when, scope)) : undefined;
+    if (set) { effective[field.key] = set.value; readOnly[field.key] = true; }
+    if (field.options?.some((o) => o.showIf)) {
+      const offered = field.options.filter((o) => testCondition(o.showIf, scope)).map((o) => o.value);
+      options[field.key] = offered;
+      // A choice that is no longer offered is not kept.
+      const value = effective[field.key]; const still = (x: unknown) => offered.some((o) => String(o) === String(x));
+      if (Array.isArray(value)) effective[field.key] = value.filter(still);
+      else if (value !== undefined && field.type !== 'grid' && field.type !== 'matrix' && !still(value)) delete effective[field.key];
     }
   }
 
@@ -831,10 +951,10 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   const seen = new Map<string, number>(); for (const f of fields) if (isInput(f)) { const l = tr(f.label, lang); seen.set(l, (seen.get(l) ?? 0) + 1); }
   const sectionOf = new Map(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => [f.key, tr(s.title ?? p.title ?? '', lang)] as const))));
   for (const field of fields) {
-    if (!isInput(field) || !visible[field.key]) continue;
+    if (!isInput(field) || !visible[field.key] || isSignature(field)) continue;
     const own = tr(field.label, lang).slice(0, 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
     const value = effective[field.key];
-    const must = !stop && (Boolean(field.required) || (field.requiredIf ? testCondition(field.requiredIf, scope) : false));
+    const must = !stop && (field.type === 'terms' && field.required !== false ? true : Boolean(field.required) || (field.requiredIf ? testCondition(field.requiredIf, scope) : false));
     required[field.key] = must;
     total++;
     const empty = isEmpty(value);
@@ -861,8 +981,14 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
       if (missingRow) errors.push({ field: field.key, message: `${label}: answer "${tr(missingRow.label, lang).slice(0, 60)}".`, level: 'error' });
     }
+    if (field.type === 'grid' && must) {
+      const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
+      if (missingRow) errors.push({ field: field.key, message: `${label}: answer "${tr(missingRow.label, lang).slice(0, 60)}".`, level: 'error' });
+    }
+    const chosen = Array.isArray(value) ? value.map(String) : [String(value)];
+    if (field.options?.some((o) => o.other && chosen.includes(String(o.value))) && isEmpty(effective[otherKey(field.key)])) errors.push({ field: field.key, message: `${label}: say what the other answer is.`, level: 'error' });
     const problem = checkValue(field, value, scope, lang, label);
-    if (problem) errors.push({ field: field.key, message: problem, level: 'error' });
+    if (problem) (field.validation?.soft ? warnings : errors).push({ field: field.key, message: problem, level: field.validation?.soft ? 'warning' : 'error' });
   }
   for (const rule of def.validations ?? []) {
     if (!testCondition(rule.when, scope)) continue;
@@ -881,6 +1007,8 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     errors, warnings, scores, alerts, stop,
     progress: { answered, total, percent: total ? Math.round((answered / total) * 100) : 100 },
     complete: errors.length === 0,
+    readOnly, options,
+    closing: ((found) => (found ? tr(found.message, lang) : null))((def.closings ?? []).find((c) => testCondition(c.when, scope))),
   };
 }
 
@@ -897,7 +1025,7 @@ export function resolvePrefill(def: FormDefinition, ctx: Record<string, unknown>
     const value = map.source === 'today' ? today : dig(ctx, map.source.split('.'));
     if (!isEmpty(value)) out[map.field] = value;
   }
-  for (const field of fields.values()) if (field.default !== undefined && !(field.key in out) && isInput(field)) out[field.key] = field.default;
+  for (const field of fields.values()) if (field.default !== undefined && !(field.key in out) && (isInput(field) || field.type === 'hidden')) out[field.key] = field.default;
   return out;
 }
 
@@ -935,6 +1063,19 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
   switch (field.type) {
     case 'yes_no': return normalizeYesNo(value) === 'yes' ? (lang === 'es' ? 'Sí' : 'Yes') : 'No';
+    case 'ranking': return (value as unknown[]).map((v, i) => `${i + 1}. ${optionLabel(v)}`).join('; ');
+    case 'person_name': { const p = value as Record<string, unknown>; return [p.prefix, p.first, p.middle, p.last, p.suffix].filter((x) => !isEmpty(x)).join(' '); }
+    case 'date_range': { const r = value as Record<string, unknown>; return `${r.from ?? ''} – ${r.to ?? ''}`; }
+    case 'datetime': return String(value).replace('T', ' ').slice(0, 16);
+    case 'currency': { const n = toNum(value); return n === null ? String(value) : `$${n.toFixed(2)}`; }
+    case 'terms': return value === 'accepted' ? (lang === 'es' ? 'Aceptado' : 'Accepted') : '';
+    case 'body_map': return (value as BodyMark[]).map((m, i) => `${i + 1}. ${m.side}${m.note ? `: ${m.note}` : ''}`).join('; ');
+    case 'grid': return (field.rows ?? []).map((r) => {
+      const a = (value as Record<string, unknown>)[r.key]; const cell = field.grid?.cell ?? 'single';
+      const words = isEmpty(a) ? '—' : cell === 'single' ? optionLabel(a) : cell === 'checkbox' ? (a as unknown[]).map(optionLabel).join(', ') : (field.grid?.cols ?? []).map((c) => `${tr(c.label, lang)}: ${cell === 'dropdown' ? optionLabel((a as Record<string, unknown>)[c.key] ?? '—') : (a as Record<string, unknown>)[c.key] ?? '—'}`).join(', ');
+      return `${tr(r.label, lang)}: ${words}`;
+    }).join('\n');
+    case 'initials': return String((value as Record<string, unknown>).name ?? '');
     case 'single_choice': case 'dropdown': return optionLabel(value);
     case 'multi_choice': return (value as unknown[]).map(optionLabel).join('; ');
     case 'matrix': return (field.rows ?? []).map((r) => `${tr(r.label, lang)}: ${optionLabel((value as Record<string, unknown>)[r.key]) || '—'}`).join('\n');
@@ -1008,11 +1149,15 @@ export function checkDefinition(def: FormDefinition): string[] {
         if (seen.has(field.key)) problems.push(`Two fields share the key "${field.key}".`);
         seen.add(field.key); fields.set(field.key, field);
         if (!(fieldTypes as readonly string[]).includes(field.type)) problems.push(`Field "${field.key}" has an unknown type "${field.type}".`);
-        if (['single_choice', 'multi_choice', 'dropdown', 'matrix'].includes(field.type) && !(field.options?.length)) problems.push(`Field "${field.key}" needs answer choices.`);
+        if ((['single_choice', 'multi_choice', 'dropdown', 'matrix', 'ranking'].includes(field.type) || (field.type === 'grid' && field.grid?.cell !== 'text')) && !(field.options?.length)) problems.push(`Field "${field.key}" needs answer choices.`);
         if (field.options && new Set(field.options.map((o) => String(o.value))).size !== field.options.length) problems.push(`Field "${field.key}" has two choices with the same value.`);
         if (field.type === 'matrix' && !(field.rows?.length)) problems.push(`Field "${field.key}" needs at least one line.`);
         if (field.type === 'table' && !(field.columns?.length)) problems.push(`Field "${field.key}" needs at least one column.`);
-        if (field.type === 'scale' && !field.scale) problems.push(`Field "${field.key}" needs a lowest and highest value.`);
+        if (['scale', 'slider', 'rating'].includes(field.type) && !field.scale) problems.push(`Field "${field.key}" needs a lowest and highest value.`);
+        if (field.type === 'grid' && (!field.rows?.length || (['text', 'dropdown'].includes(field.grid?.cell ?? '') && !field.grid?.cols?.length))) problems.push(`Field "${field.key}" needs lines and columns.`);
+        if (field.type === 'image' && !field.image) problems.push(`Field "${field.key}" needs a picture.`);
+        if (field.image && (field.image.length > 600_000 || !/^data:image\/(png|jpe?g);base64,/.test(field.image))) problems.push(`Field "${field.key}": use a PNG or JPG picture under 400 KB.`);
+        if (field.key.includes('__')) problems.push(`Field key "${field.key}" cannot have two underscores in a row.`);
         if (field.type === 'calculated') {
           if (!field.formula) problems.push(`Field "${field.key}" needs a formula.`);
           else try { parseFormula(field.formula); } catch (error) { problems.push(`Field "${field.key}": ${(error as Error).message}`); }
@@ -1029,7 +1174,7 @@ export function checkDefinition(def: FormDefinition): string[] {
     for (const section of page.sections ?? []) {
       checkCondition(`Section "${section.key}"`, section.showIf);
       for (const field of section.fields ?? []) {
-        checkCondition(`Field "${field.key}"`, field.showIf); checkCondition(`Field "${field.key}"`, field.requiredIf);
+        for (const c of [field.showIf, field.requiredIf, field.readOnlyIf, ...(field.valueIf ?? []).map((r) => r.when), ...(field.options ?? []).map((o) => o.showIf)]) checkCondition(`Field "${field.key}"`, c);
         if (field.type === 'score' && (!field.score || !scoreKeys.has(field.score))) problems.push(`Field "${field.key}" shows a score that is not defined.`);
         if (field.type === 'calculated' && field.formula) { try { for (const ref of formulaRefs(field.formula)) if (!known(ref)) problems.push(`Field "${field.key}" formula refers to "${ref}", which is not in the form.`); } catch { /* reported above */ } }
       }
@@ -1045,6 +1190,7 @@ export function checkDefinition(def: FormDefinition): string[] {
   for (const rule of def.alerts ?? []) checkCondition(`Alert "${rule.key}"`, rule.when);
   for (const rule of def.stops ?? []) checkCondition(`Stop rule "${rule.key}"`, rule.when);
   for (const rule of def.validations ?? []) checkCondition(`Check "${rule.key}"`, rule.when);
+  for (const rule of def.closings ?? []) checkCondition(`Closing "${rule.key}"`, rule.when);
   for (const rule of def.skips ?? []) {
     checkCondition(`Skip rule "${rule.key}"`, rule.when);
     if (rule.action === 'goto_page' && (!rule.target || !pageKeys.has(rule.target))) problems.push(`Skip rule "${rule.key}" jumps to a page that does not exist.`);
@@ -1070,12 +1216,12 @@ export function diffDefinitions(before: FormDefinition, after: FormDefinition): 
   for (const [key, field] of b) {
     const old = a.get(key); if (!old) continue;
     const what: string[] = [];
-    for (const prop of ['type', 'label', 'help', 'note', 'required', 'requiredIf', 'showIf', 'options', 'validation', 'formula', 'rows', 'columns', 'scale', 'scoreMap', 'sensitive'] as const) {
+    for (const prop of ['type', 'label', 'help', 'note', 'required', 'requiredIf', 'showIf', 'readOnlyIf', 'valueIf', 'options', 'validation', 'formula', 'rows', 'columns', 'grid', 'scale', 'scoreMap', 'sensitive', 'hidden', 'signer'] as const) {
       if (JSON.stringify(old[prop] ?? null) !== JSON.stringify(field[prop] ?? null)) what.push(prop);
     }
     if (what.length) diff.changed.push({ key, what });
   }
-  for (const prop of ['title', 'scoring', 'alerts', 'stops', 'skips', 'validations', 'prefill', 'writeback', 'settings', 'languages'] as const) {
+  for (const prop of ['title', 'scoring', 'alerts', 'stops', 'skips', 'validations', 'closings', 'prefill', 'writeback', 'settings', 'languages'] as const) {
     if (JSON.stringify(before[prop] ?? null) !== JSON.stringify(after[prop] ?? null)) diff.other.push(prop);
   }
   const order = (d: FormDefinition) => allFields(d).map((f) => f.key).filter((k) => a.has(k) && b.has(k)).join(',');
@@ -1101,4 +1247,84 @@ export function missingTranslations(def: FormDefinition, lang: Lang): string[] {
     }
   }
   return missing;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Piping and the logic map
+// ---------------------------------------------------------------------------------------------
+
+/** Record facts a label may show. The viewer already has to see the member to see the form. */
+const PIPED_MEMBER = new Set(['first_name', 'last_name', 'preferred_name', 'full_name', 'age']);
+/** Puts {{question_key}} and {{member.first_name}} into words. What has no value leaves a blank line. */
+export function pipe(text: string, def: FormDefinition, answers: Answers, ctx: Record<string, unknown> = {}, lang: Lang = 'en'): string {
+  if (!text.includes('{{')) return text;
+  const fields = fieldMap(def);
+  return text.replace(/\{\{\s*([a-z0-9_.]+)\s*\}\}/gi, (_all, path: string) => {
+    if (path.startsWith('member.')) {
+      const prop = path.slice(7); const v = PIPED_MEMBER.has(prop) ? dig(ctx, ['member', prop]) : undefined;
+      return isEmpty(v) ? '___' : String(v);
+    }
+    const field = fields.get(path);
+    return field && !isEmpty(answers[path]) ? displayValue(field, answers[path], lang) : '___';
+  });
+}
+
+export interface LogicLink { from: string; to: string; kind: 'shows' | 'requires' | 'locks' | 'choices' | 'skips' | 'ends' }
+export interface LogicReport { links: LogicLink[]; unreachable: Array<{ key: string; why: string }>; loops: string[][] }
+/** Every branch of a form, the questions nobody can ever reach, and rules that depend on each other in a circle. */
+export function logicReport(def: FormDefinition): LogicReport {
+  const fields = fieldMap(def); const links: LogicLink[] = []; const unreachable: LogicReport['unreachable'] = [];
+  const root = (p: string) => p.split('.')[0]!;
+  const add = (to: string, kind: LogicLink['kind'], c?: Condition) => { for (const p of conditionFields(c)) if (fields.has(root(p))) links.push({ from: root(p), to, kind }); };
+  /** Why a condition can never be true, or null. Only contradictions that are certain are named. */
+  const never = (c: Condition | undefined, dead: Set<string>): string | null => {
+    if (!c) return null;
+    if ('all' in c) {
+      for (const part of c.all) { const why = never(part, dead); if (why) return why; }
+      const equals = new Map<string, string>();
+      for (const part of c.all) if ('field' in part && part.op === 'eq' && fields.get(part.field)?.type !== 'multi_choice') {
+        const before = equals.get(part.field);
+        if (before !== undefined && before !== String(part.value)) return `it needs two different answers to "${part.field}" at once`;
+        equals.set(part.field, String(part.value));
+      }
+      return null;
+    }
+    if ('any' in c) { const whys = c.any.map((p) => never(p, dead)); return c.any.length && whys.every(Boolean) ? whys[0]! : null; }
+    if ('not' in c) return null;
+    const source = fields.get(c.field);
+    if (!source) return null;
+    if (dead.has(source.key) && c.op !== 'not_answered') return `it depends on "${source.key}", which is never shown`;
+    if (source.options?.length && (c.op === 'eq' || c.op === 'contains') && !source.options.some((o) => String(o.value) === String(c.value))) return `"${source.key}" has no choice "${String(c.value)}"`;
+    if (source.type === 'yes_no' && c.op === 'eq' && !['yes', 'no'].includes(String(normalizeYesNo(c.value)))) return `"${source.key}" is answered Yes or No`;
+    return null;
+  };
+  const dead = new Set<string>();
+  for (let pass = 0; pass < 4; pass++) {
+    for (const page of def.pages) for (const section of page.sections) for (const field of section.fields) {
+      if (dead.has(field.key)) continue;
+      const why = never(page.showIf, dead) ?? never(section.showIf, dead) ?? never(field.showIf, dead);
+      if (why) { dead.add(field.key); unreachable.push({ key: field.key, why }); }
+    }
+  }
+  for (const page of def.pages) for (const section of page.sections) for (const field of section.fields) {
+    add(field.key, 'shows', page.showIf); add(field.key, 'shows', section.showIf); add(field.key, 'shows', field.showIf);
+    add(field.key, 'requires', field.requiredIf); add(field.key, 'locks', field.readOnlyIf);
+    for (const r of field.valueIf ?? []) add(field.key, 'locks', r.when);
+    for (const o of field.options ?? []) add(field.key, 'choices', o.showIf);
+    if (field.formula) { try { for (const ref of formulaRefs(field.formula)) if (fields.has(root(ref))) links.push({ from: root(ref), to: field.key, kind: 'locks' }); } catch { /* checkDefinition reports it */ } }
+  }
+  for (const rule of def.skips ?? []) for (const p of conditionFields(rule.when)) links.push({ from: root(p), to: rule.action === 'end' ? 'end' : rule.target ?? 'end', kind: rule.action === 'end' ? 'ends' : 'skips' });
+  // Circles among questions.
+  const next = new Map<string, Set<string>>();
+  for (const l of links) if (l.kind !== 'skips' && l.kind !== 'ends') (next.get(l.from) ?? next.set(l.from, new Set()).get(l.from)!).add(l.to);
+  const loops: string[][] = []; const found = new Set<string>(); const done = new Set<string>(); const path: string[] = [];
+  const walk = (key: string) => {
+    const at = path.indexOf(key);
+    if (at >= 0) { const loop = path.slice(at); const id = [...loop].sort().join(); if (!found.has(id)) { found.add(id); loops.push(loop); } return; }
+    if (done.has(key)) return;
+    path.push(key); for (const to of next.get(key) ?? []) walk(to); path.pop(); done.add(key);
+  };
+  for (const key of next.keys()) walk(key);
+  const seen = new Set<string>();
+  return { links: links.filter((l) => { const id = `${l.from}>${l.to}>${l.kind}`; if (seen.has(id)) return false; seen.add(id); return true; }), unreachable, loops };
 }

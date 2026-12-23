@@ -8,6 +8,7 @@ export const MODULE_SPECIAL_PERMISSIONS = [
   'compliance.manage', 'compliance.review_withheld', 'compliance.legal_hold', 'privacy.grant_sensitive', 'privacy.access_review', 'safety.lift_hold',
   'workforce.manage', 'workforce.hr', 'time.manage', 'credentialing.manage', 'training.manage', 'grants.manage', 'grants.flag_review',
   'foster.manage', 'foster.pay', 'meds.give', 'meds.inject', 'meds.manage', 'orders.sign',
+  'forms.build', 'forms.publish', 'forms.assign',
 ];
 
 /** Which of the new permissions each standard role should gain. Pure, so it can be tested without a database. */

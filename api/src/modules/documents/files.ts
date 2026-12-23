@@ -15,6 +15,9 @@ import { internal } from './internal.js';
 import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
 import { extractText } from './text.js';
 import './tables.js';
+import './library-tables.js';
+import { assertLevel, blockedFolderIds, fileGrantSql, fileLevel, folderAccess, grantedFolderIds, type Grant } from './access.js';
+export { blockedFolderIds };
 
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; category: string | null; description: string | null; tags: string[] | null;
@@ -36,24 +39,12 @@ class Params {
 
 // ---------- Folders ----------
 
-export interface FolderRow { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; allowed_roles: string[] | null; allowed_users: string[] | null; position: number | null }
+export interface FolderRow { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; position: number | null; restricted: boolean | null; starred: boolean | null; created_by: string | null; grants: Grant[] }
 
 export async function allFolders(agencyId: string): Promise<FolderRow[]> {
-  return query<FolderRow>(`select id, name, parent_id, description, color, allowed_roles, allowed_users, position from o_document_folder where agency_id = $1 and deleted_at is null order by position nulls last, lower(name)`, [agencyId]);
-}
-
-/** Limited to the roles and the people named on the folder. An administrator opens every folder. */
-const roleBlocked = (ctx: Ctx, folder: FolderRow) => { const roles = folder.allowed_roles ?? []; const users = folder.allowed_users ?? []; return roles.length + users.length > 0 && !roles.includes(ctx.role.id) && !users.includes(ctx.user.id) && !ctx.can('setup.customize'); };
-
-/** Folders this person may not open, including everything inside them. */
-export function blockedFolderIds(ctx: Ctx, folders: FolderRow[]): Set<string> {
-  const blocked = new Set(folders.filter((f) => roleBlocked(ctx, f)).map((f) => f.id));
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const folder of folders) if (folder.parent_id && blocked.has(folder.parent_id) && !blocked.has(folder.id)) { blocked.add(folder.id); grew = true; }
-  }
-  return blocked;
+  return query<FolderRow>(`select f.id, f.name, f.parent_id, f.description, f.color, f.position, f.restricted, f.starred, f.created_by,
+      coalesce((select jsonb_agg(jsonb_build_object('who_type', g.who_type, 'who_id', g.who_id, 'level', g.level)) from doc_grant g where g.target_type = 'folder' and g.target_id = f.id), '[]'::jsonb) as grants
+    from o_document_folder f where f.agency_id = $1 and f.deleted_at is null order by f.position nulls last, lower(f.name)`, [agencyId]);
 }
 
 export function folderPath(folders: FolderRow[], id: string | null): string {
@@ -71,21 +62,24 @@ export const canSeeSensitive = (ctx: Ctx) => ctx.can('phi.sensitive');
 const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 'records_request'];
 
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
-function visibility(ctx: Ctx, params: Params, blocked: Set<string>, options: { viaRecord?: boolean } = {}): string[] {
+function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean } = {}): string[] {
+  const blocked = blockedFolderIds(ctx, folders);
+  const sharedFile = fileGrantSql(ctx, 'd', (v) => params.p(v));
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
   if (!canSeeSensitive(ctx)) where.push('coalesce(d.sensitive, false) = false');
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);
   if (!ctx.can('member.view')) { const me = params.p(ctx.user.id); where.push(`(d.member_id is null or d.created_by = ${me} or d.owner_id = ${me})`); }
   const copies = copyClause(ctx, 'd', (v) => params.p(v)); if (copies) where.push(copies);
-  if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]))`);
+  if (blocked.size) where.push(`(d.folder_id is null or d.folder_id <> all(${params.p([...blocked])}::uuid[]) or ${sharedFile})`);
   if (!options.viaRecord && ctx.role.record_access !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
     const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
+    const shared = `${sharedFile} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
     if (ctx.role.record_access === 'team' && ctx.membership.team_id) {
-      where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}))`);
-    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me})`);
+      where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared})`);
+    } else where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or ${shared})`);
   }
   return where;
 }
@@ -94,6 +88,8 @@ export interface ListQuery {
   folderId?: string | null; inFolder?: boolean; q?: string; category?: string; tag?: string; kind?: string; memberId?: string; object?: string; recordId?: string;
   trash?: boolean; starred?: boolean; recent?: boolean; mine?: boolean; expiring?: boolean; sensitive?: boolean; signature?: string; fileType?: string;
   sort?: string; dir?: 'asc' | 'desc'; page?: number; pageSize?: number; viaRecord?: boolean;
+  /** Shared with this person by someone else. */
+  shared?: boolean; ownerId?: string; from?: string; to?: string; ids?: string[];
 }
 
 const SORTS: Record<string, string> = { name: 'lower(d.name)', updated_at: 'd.updated_at', created_at: 'd.created_at', size: 'd.size', category: 'd.category', expires_on: 'd.expires_on', owner_id: 'd.owner_id', kind: 'd.kind', deleted_at: 'd.deleted_at' };
@@ -106,12 +102,19 @@ export function searchQuery(q: string): string {
 export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   const folders = await allFolders(ctx.agency.id);
-  const blocked = blockedFolderIds(ctx, folders);
   const params = new Params();
-  const where = visibility(ctx, params, blocked, { viaRecord: input.viaRecord });
+  const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord });
   where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
+  if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
+  if (input.ownerId) where.push(`coalesce(d.owner_id, d.created_by) = ${params.p(input.ownerId)}`);
+  if (input.from) where.push(`agency_day(d.agency_id, d.updated_at) >= ${params.p(input.from)}::date`);
+  if (input.to) where.push(`agency_day(d.agency_id, d.updated_at) <= ${params.p(input.to)}::date`);
+  if (input.shared) {
+    const mine = fileGrantSql(ctx, 'd', (v) => params.p(v));
+    where.push(`coalesce(d.owner_id, d.created_by) <> ${params.p(ctx.user.id)} and (${mine} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[]))`);
+  }
   if (input.inFolder) {
-    if (input.folderId) where.push(`d.folder_id = ${params.p(input.folderId)}`);
+    if (input.folderId) where.push(`(d.folder_id = ${params.p(input.folderId)} or exists (select 1 from doc_shortcut s where s.document_id = d.id and s.folder_id = ${params.p(input.folderId)}))`);
     else where.push(`d.folder_id is null and d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id)`);
   }
   if (input.category) where.push(`d.category = ${params.p(input.category)}`);
@@ -151,10 +154,15 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   const member = getObject('member');
   const memberName = member ? `(select ${nameExpr(member, 'm')} from ${tableOf(member)} m where m.id = d.member_id)` : 'null';
   const from = `from o_document d left join doc_text x on x.document_id = d.id where ${where.join(' and ')}`;
+  // The count uses the same conditions, without the values only the row columns use.
+  const countParams = params.values.length;
   const [rows, count] = await Promise.all([
     query<DocumentRow & { member_name: string | null; snippet: string | null; link_count: number }>(
-      `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),
-    query<{ count: number; size: number }>(`select count(*)::int as count, coalesce(sum(d.size), 0)::bigint as size ${from}`, params.values),
+      `select d.*, ${memberName} as member_name, ${snippet} as snippet, (select count(*)::int from doc_link l where l.document_id = d.id) as link_count,
+          (select string_agg(s.name, ', ' order by s.position) from o_signature_request r join sig_signer s on s.request_id = r.id and s.signed_at is not null where r.agency_id = d.agency_id and r.signed_document_id = d.id) as signers,
+          (select k.user_id from doc_lock k where k.document_id = d.id and (k.until is null or k.until > ${params.p(now())})) as locked_by,
+          (select b.mismatch_at is not null from doc_blob b where b.agency_id = d.agency_id and b.sha256 = d.sha256) as mismatch ${from} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params.values),
+    query<{ count: number; size: number }>(`select count(*)::int as count, coalesce(sum(d.size), 0)::bigint as size ${from}`, params.values.slice(0, countParams)),
   ]);
   const paths = new Map(folders.map((f) => [f.id, folderPath(folders, f.id)]));
   return { documents: rows.map((row) => ({ ...row, folder_path: row.folder_id ? paths.get(row.folder_id) ?? null : null })), total: count[0]?.count ?? 0, totalSize: Number(count[0]?.size ?? 0), page, pageSize };
@@ -166,7 +174,7 @@ export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boo
   if (!isUuid(id)) throw notFound('Document');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
-  const where = visibility(ctx, params, blockedFolderIds(ctx, folders), { viaRecord: options.viaRecord });
+  const where = visibility(ctx, params, folders, { viaRecord: options.viaRecord });
   where.push(`d.id = ${params.p(id)}`);
   if (!options.deleted) where.push('d.deleted_at is null');
   let [row] = await query<DocumentRow>(`select d.* from o_document d where ${where.join(' and ')}`, params.values);
@@ -302,14 +310,26 @@ export async function freeName(ctx: Ctx, name: string, folderId: string | null, 
 export const listVersions = (ctx: Ctx, id: string) => query<{ id: string; version: number; sha256: string; size: number; mime: string; name: string; note: string | null; restored_from: number | null; created_by: string | null; created_at: string }>(
   `select v.id, v.version, v.sha256, v.size, v.mime, v.name, v.note, v.restored_from, v.created_by, v.created_at, u.name as created_by_name from doc_version v left join "user" u on u.id = v.created_by where v.agency_id = $1 and v.document_id = $2 order by v.version desc`, [ctx.agency.id, id]);
 
-function assertChangeable(doc: DocumentRow) {
-  if (doc.locked) throw badRequest(doc.lock_reason || 'This document is kept exactly as it was and cannot be changed.');
+/** Refuses a change to a finished copy (and records the refusal), and to a file someone else holds. */
+export async function assertChangeable(ctx: Ctx, doc: DocumentRow, tried: string): Promise<void> {
+  if (doc.locked) {
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'security_event', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: `Refused to ${tried} a finished copy`, ip: ctx.ip, userAgent: ctx.userAgent });
+    throw badRequest(doc.lock_reason || 'This document is kept exactly as it was and cannot be changed.');
+  }
+  const [held] = await query<{ name: string | null; kind: string }>(`select u.name, k.kind from doc_lock k left join "user" u on u.id = k.user_id where k.document_id = $1 and k.user_id <> $2 and (k.until is null or k.until > $3)`, [doc.id, ctx.user.id, now()]);
+  if (held) throw badRequest(`${held.name ?? 'Another user'} has this document ${held.kind === 'checkout' ? 'checked out' : 'locked'}.`);
+}
+
+/** The person's access to the file itself, for changes on top of what their role allows. */
+export async function assertFileLevel(ctx: Ctx, doc: DocumentRow, need: 'commenter' | 'editor' | 'manager'): Promise<void> {
+  assertLevel(await fileLevel(ctx, await allFolders(ctx.agency.id), doc), need, 'this document');
 }
 
 export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; size: number; mime: string; name: string; text?: string | null }, note: string | null, restoredFrom: number | null = null): Promise<DocumentRow> {
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
-  assertChangeable(doc);
+  await assertChangeable(ctx, doc, 'replace');
+  await assertFileLevel(ctx, doc, 'editor');
   if (file.sha256 === doc.sha256 && restoredFrom === null) throw badRequest('This file is exactly the same as the current version, so no new version was added.');
   const at = now();
   await transaction(async (q) => {
@@ -339,6 +359,9 @@ export interface DocumentPatch { name?: string; folder_id?: string | null; categ
 export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch): Promise<DocumentRow> {
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
+  // A star and a move change nothing in the file; everything else needs editing access to it.
+  if (Object.keys(patch).some((k) => k !== 'starred')) await assertFileLevel(ctx, doc, 'editor');
+  if (!doc.locked && Object.keys(patch).some((k) => !['starred', 'tags', 'folder_id'].includes(k))) await assertChangeable(ctx, doc, 'change');
   if (patch.sensitive !== undefined && patch.sensitive !== Boolean(doc.sensitive) && !canSeeSensitive(ctx)) throw forbidden('Only people allowed to see sensitive information can mark or unmark a document as sensitive.');
   if (patch.name !== undefined) {
     // The file ending stays with the file: renaming never changes what kind of file it is.
@@ -348,7 +371,8 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   }
   if (patch.folder_id) {
     const folders = await allFolders(ctx.agency.id);
-    if (!folders.some((f) => f.id === patch.folder_id) || blockedFolderIds(ctx, folders).has(patch.folder_id)) throw badRequest('Choose a folder you can open.');
+    if (!folders.some((f) => f.id === patch.folder_id)) throw badRequest('Choose a folder you can open.');
+    assertLevel(folderAccess(ctx, folders, patch.folder_id).level, 'editor', 'that folder');
   }
   const { custom, ...known } = patch;
   if (doc.locked) {
@@ -400,7 +424,12 @@ export async function unlinkDocument(ctx: Ctx, id: string, object: string, recor
 export async function trashDocument(ctx: Ctx, id: string, reason?: string): Promise<void> {
   if (!ctx.can('document.delete')) throw forbidden('Your role does not allow you to delete documents.');
   const doc = await getDocument(ctx, id);
-  if (doc.locked) throw badRequest('Signed copies and finished forms cannot be deleted. If one is wrong, make a corrected version; the earlier copy stays on file.');
+  if (doc.locked) {
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'security_event', object: 'document', recordId: doc.id, recordLabel: doc.number, summary: 'Refused to delete a finished copy', ip: ctx.ip, userAgent: ctx.userAgent });
+    throw badRequest('Signed copies and finished forms cannot be deleted. If one is wrong, make a corrected version; the earlier copy stays on file.');
+  }
+  await assertChangeable(ctx, doc, 'delete');
+  await assertFileLevel(ctx, doc, 'editor');
   const open = await query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]);
   if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
   await refuseHeld(ctx, 'document', { ...doc, id });

@@ -20,6 +20,7 @@ import { agreementOf, agreementText, recordAgreement } from '../consents/agreeme
 import { appendEvent, requestEvents, verifyAgencyChain, verifyChain, type StoredEvent } from './chain.js';
 import { createDocument, createDocumentFromBuffer, formatWhen, getDocument, logAccess, todayIn, type DocumentRow } from './files.js';
 import { internal } from './internal.js';
+import { mayReach } from './reach.js';
 import { buildMergeData } from './merge.js';
 import { imageToPdf, pageSizes, sealPdf, textToPdfWithAnchors, type SealField, type SignatureAnchor } from './pdf.js';
 import {
@@ -100,11 +101,12 @@ async function record(agencyId: string, requestId: string, signerId: string | nu
   return transaction((tx) => appendEvent(tx, agencyId, { requestId, signerId, kind, body, at: now() }));
 }
 
+/** The one door for a message to a signer: nothing leaves without the person's permission (reach.ts). */
 async function queueMessage(agencyId: string, signer: SignerRow, subject: string, body: string, kind: string, requestId: string): Promise<boolean> {
-  const to = signer.email ?? signer.phone;
-  if (!to) return false;
+  const { channel, to } = await mayReach(agencyId, signer);
+  if (!channel || !to) return false;
   await query(`insert into outbox_message (agency_id, channel, "to", subject, body, status, related_object, related_id, member_id, kind, meta, created_at) values ($1,$2,$3,$4,$5,'queued','signature_request',$6,$7,$8,$9,$10)`,
-    [agencyId, signer.email ? 'email' : 'sms', to, subject, body, requestId, signer.member_id, kind, JSON.stringify({ signer_id: signer.id }), now()]);
+    [agencyId, channel, to, subject, body, requestId, signer.member_id, kind, JSON.stringify({ signer_id: signer.id }), now()]);
   await query(`update sig_signer set last_notified_at = $2 where id = $1`, [signer.id, now()]);
   return true;
 }
@@ -350,13 +352,20 @@ async function issueToken(signer: SignerRow, expires: Date, host: string | null 
   return token;
 }
 
-async function notifySigner(ctx: { agency: AgencyRow }, request: RequestRow, signer: SignerRow, reminder = false): Promise<{ signer_id: string; url: string | null; delivered: boolean }> {
+interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string }
+async function notifySigner(ctx: { agency: AgencyRow }, request: RequestRow, signer: SignerRow, reminder = false): Promise<Notified> {
   // Staff sign from their own sign-in, so no link is mailed to them; they get a bell notification instead.
   if (signer.kind === 'staff' && signer.user_id) {
     await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`,
       [ctx.agency.id, signer.user_id, reminder ? 'Reminder: a document is waiting for your signature' : 'A document is waiting for your signature', 'Open your signing inbox to read and sign it.', '/documents/signing', now()]);
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end, last_notified_at = $2 where id = $1`, [signer.id, now()]);
     return { signer_id: signer.id, url: null, delivered: true };
+  }
+  // Without permission, or under a safety hold, no message is written and staff get no link to pass on.
+  const { refused } = await mayReach(ctx.agency.id, signer);
+  if (refused) {
+    await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
+    return { signer_id: signer.id, url: null, delivered: false, refused };
   }
   const expires = request.expires_at ? new Date(request.expires_at) : new Date(now().getTime() + 30 * 86400_000);
   const token = await issueToken(signer, expires);
@@ -426,6 +435,7 @@ export async function issueLink(ctx: Ctx, id: string, signerId: string) {
   const { request, signer } = await staffSigner(ctx, id, signerId);
   if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
   const result = await notifySigner(ctx, request, signer);
+  if (result.refused) throw badRequest(result.refused);
   await record(ctx.agency.id, id, signerId, 'link_issued', { by: ctx.user.id, by_name: ctx.user.name, sent: result.delivered });
   return result;
 }
@@ -506,7 +516,7 @@ export async function remind(ctx: Ctx, id: string) {
   const request = await getRequest(ctx, id);
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status)) throw badRequest('This request is not waiting for signatures.');
   const count = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
-  if (!count) throw badRequest('Nobody could be reminded: the people whose turn it is have no email address or mobile number. Sign in person or add their contact details in a new request.');
+  if (!count) throw badRequest('Nobody could be reminded: the people whose turn it is have no address on file, have not agreed to messages, or are under a safety hold. They can sign on the member website, in person or on paper.');
   return { reminded: count };
 }
 
@@ -668,6 +678,8 @@ export async function publicSendCode(token: string, ip: string) {
   const code = newCode();
   await query(`insert into sig_code (signer_id, code_hash, expires_at, attempts) values ($1,$2,$3,0) on conflict (signer_id) do update set code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0`, [signer.id, hashCode(signer.id, code), new Date(now().getTime() + 10 * 60_000)]);
   const spanish = signer.language === 'es';
+  const { refused } = await mayReach(agency.id, signer);
+  if (refused) throw badRequest(spanish ? 'No podemos enviarle un código. Llame a la persona que le envió este enlace.' : 'We may not send you a code. Call the person who sent you this link.');
   const sent = await queueMessage(agency.id, signer, spanish ? `Su código de ${agency.name}` : `Your code from ${agency.name}`, spanish ? `Su código es ${code}. Vence en 10 minutos. No lo comparta con nadie.` : `Your code is ${code}. It expires in 10 minutes. Do not share it with anyone.`, 'signature_code', request.id);
   if (!sent) throw badRequest('There is no email address or mobile number to send a code to. Call the person who sent you this link.');
   await record(agency.id, request.id, signer.id, 'code_sent', { to: maskContact(signer), ip });

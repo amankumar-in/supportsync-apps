@@ -8,6 +8,8 @@ import { isUuid, type Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, listRecords, resolveObject, type ResolvedObject } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
+import { resolveCoverage } from '../billing/lines.js';
+import { heldContact } from '../members/contact-rules.js';
 import { todayIn } from './files.js';
 
 type Lists = Map<string, Map<string, string>>;
@@ -55,11 +57,44 @@ async function loadList(ctx: Ctx, object: string, field: string, id: string, lis
   return records.map((record) => friendly(resolved, record, lists));
 }
 
-export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null }
+/** `date` is the day the document is dated, when that is not today (a form finished after it was drafted). */
+export interface MergeSubject { memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; date?: string }
+
+const ADDRESS_KEYS = ['street', 'unit', 'city', 'state', 'zip', 'location_notes'];
+/** A referral keeps its own copy of the person's contact details, and a visit's location may be their home. */
+const COPIES: Record<string, Array<[string, 'phone' | 'address' | 'email']>> = { referral: [['person_phone', 'phone'], ['person_email', 'email'], ['person_address', 'address']], calendar_event: [['location', 'address']] };
+
+/**
+ * Takes the member's held-back contact details out of the merge data and notes why under `_held`, by merge path.
+ * The flags are read from the table: a role that cannot see a flag must not print what the flag holds back.
+ */
+async function withhold(ctx: Ctx, data: Record<string, unknown>, memberId: string, object: string | null | undefined): Promise<void> {
+  const [flags] = await query<{ safety_hold: boolean | null; confidential_address: boolean | null; ok_email: boolean | null; email: string | null }>(
+    `select safety_hold, confidential_address, ok_email, email from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]);
+  if (!flags) return;
+  const held = heldContact(flags);
+  const why = (data._held ?? {}) as Record<string, string>;
+  const take = (prefix: string, key: string, reason: string) => {
+    const at = data[prefix] as Record<string, unknown> | undefined;
+    if (at) at[key] = '';
+    why[`${prefix}.${key}`] = reason;
+  };
+  // By field type, so phone and email fields the agency added are held too.
+  const fields = (await resolveObject(ctx.agency.id, 'member')).fields;
+  const keys: Array<[string, 'phone' | 'address' | 'email']> = fields.flatMap((f): Array<[string, 'phone' | 'address' | 'email']> => {
+    if (f.type === 'phone') return [[f.key, 'phone']];
+    if (f.type === 'email') return [[f.key, 'email']];
+    return ADDRESS_KEYS.includes(f.key) || ADDRESS_KEYS.some((k) => f.key === `mailing_${k}`) ? [[f.key, 'address']] : [];
+  });
+  for (const [key, kind] of keys) if (held[kind]) { take('member', key, held[kind]!); if (object === 'member') take('record', key, held[kind]!); }
+  for (const [key, kind] of COPIES[object ?? ''] ?? []) if (held[kind]) { take(object!, key, held[kind]!); take('record', key, held[kind]!); }
+  if (Object.keys(why).length) data._held = why;
+}
+
 
 export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<Record<string, unknown>> {
   const lists = await picklistLabels(ctx);
-  const today = todayIn(ctx.agency.timezone);
+  const today = subject.date ?? todayIn(ctx.agency.timezone);
   const address = ctx.agency.address ?? {};
   // The system has no membership: a document it starts for a member carries no staff phone number.
   const [staff] = ctx.membership.id ? await query<{ phone: string | null }>(`select phone from staff_account where id = $1`, [ctx.membership.id]) : [];
@@ -95,9 +130,12 @@ export async function buildMergeData(ctx: Ctx, subject: MergeSubject): Promise<R
       member.full_name = [member.first_name, member.middle_name, member.last_name, member.suffix].filter(Boolean).join(' ');
       member.contacts = await loadList(ctx, 'member_contact', 'member_id', memberId, lists);
       member.coverages = await loadList(ctx, 'coverage', 'member_id', memberId, lists, { field: 'rank', dir: 'asc' });
-      member.coverage = (member.coverages as Array<Record<string, unknown>>)[0] ?? {};
+      // The plan in force on the document's date, not simply the first in billing order.
+      const current = ctx.can('coverage.view') ? await resolveCoverage(ctx, memberId, today) : null;
+      member.coverage = (current ? await load(ctx, 'coverage', String(current.id), lists) : null) ?? {};
       data.member = member;
     }
+    await withhold(ctx, data, memberId, subject.object);
   }
   return data;
 }
