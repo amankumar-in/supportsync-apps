@@ -404,6 +404,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   const actions = (
     <>
       {view.can.edit && <Button icon={<BookOutlined />} onClick={() => setLibraryOpen(true)}>Add from library</Button>}
+      {view.can.edit && <Link to={`/care-plans/start?episode=${plan.episode_id}&plan=${plan.id}`}><Button icon={<BookOutlined />}>Add from template</Button></Link>}
       {view.can.edit && <Button icon={<PlusOutlined />} onClick={() => setGoalEdit({})}>Add goal</Button>}
       {view.can.edit && <Button type="primary" icon={<SendOutlined />} onClick={() => setSubmitOpen(true)}>Submit for approval</Button>}
       {view.can.approve && <Button icon={<RollbackOutlined />} loading={busy} onClick={() => void sendBack()}>Return</Button>}

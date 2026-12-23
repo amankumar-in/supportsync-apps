@@ -356,6 +356,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
     await stopMessagesFor(ctx, row.member_id, row.end_date);
   }
   const closing = await set(ctx, id, { status: 'closed', closed_at: now(), closed_by: ctx.user.id, closed_by_name: ctx.user.name });
+  await (await import('../documents/record-copies.js')).fileRecordCopies(ctx.agency.id, 1, { object: 'case_closing', id });
   return { closing, episode: saved };
 }
 

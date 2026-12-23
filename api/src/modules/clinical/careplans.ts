@@ -70,7 +70,7 @@ export async function getCarePlan(ctx: Ctx, id: string) {
     goals: goals.map((g): Row & { interventions: Row[]; notes: Row[] } => ({ ...g, interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
     domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })),
-    problems: ['draft', 'returned'].includes(String(plan.status)) ? carePlanProblems(snapshot) : [],
+    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...carePlanProblems(snapshot)] : [],
     review: { due: plan.review_due ?? null, overdue: Boolean(plan.review_due && String(plan.review_due) < today && plan.status === 'active') },
     locked: !['draft', 'returned'].includes(String(plan.status)),
     can: { edit: ['draft', 'returned'].includes(String(plan.status)) && ctx.can('care_plan.edit'), approve: plan.status === 'in_review' && ctx.can('notes.cosign') && plan.author_id !== ctx.user.id && plan.submitted_by !== ctx.user.id },
@@ -84,6 +84,15 @@ export async function plansForEpisode(ctx: Ctx, episodeId: string) {
   return { plans, current: plans.find((p) => p.status === 'active') ?? null, draft: plans.find((p) => ['draft', 'returned', 'in_review'].includes(String(p.status))) ?? null };
 }
 
+/** The signed assessment behind a plan: the plan's own form once it is final, or the agency's signed assessment. `missing` says in words what is still needed. */
+async function assessmentOf(ctx: Ctx, episode: Row, chosen?: string | null): Promise<{ id: string | null; missing: string | null }> {
+  const assessed = await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) });
+  if (assessed.source === 'plan') return { id: null, missing: (await finalPlanAssessment(ctx.agency.id, String(episode.id))) ? null : `This plan needs the assessment first: complete ${assessed.planName}’s own assessment form, have it reviewed and finalize it.` };
+  const [signed] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed','amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${chosen ? 'and id = $4' : ''} order by signed_at desc limit 1`, chosen ? [ctx.agency.id, episode.member_id, episode.id, chosen] : [ctx.agency.id, episode.member_id, episode.id]);
+  if (chosen && !signed) throw badRequest('Choose a signed assessment of this member.');
+  return { id: signed?.id ?? null, missing: signed ? null : 'This plan needs a signed assessment first. Complete and sign the assessment.' };
+}
+
 export async function createCarePlan(ctx: Ctx, input: { episodeId: string; assessmentId?: string | null; startDate?: string; reviewCycleMonths?: number }) {
   assertCan(ctx, 'care_plan.create');
   const episode = await getRecord(ctx, 'episode', input.episodeId);
@@ -91,20 +100,8 @@ export async function createCarePlan(ctx: Ctx, input: { episodeId: string; asses
   if (existing.some((p) => ['draft', 'returned', 'in_review'].includes(String(p.status)))) throw conflict('This episode already has a care plan in progress. Open that one.');
   if (existing.some((p) => p.status === 'active')) throw conflict('This episode has an approved care plan. Start a new version to change it.');
   const settings = settingsOf(ctx);
-  let assessmentId = input.assessmentId ?? null;
-  const assessed = await assessmentSource(ctx.agency.id, { episodeId: input.episodeId });
-  if (settings.carePlanRequiresAssessment && assessed.source === 'plan') {
-    // The plan's own form is this member's assessment: the care plan waits for that form, signed and final.
-    if (!(await finalPlanAssessment(ctx.agency.id, input.episodeId))) throw badRequest(`A care plan needs the assessment first. For this plan the assessment is ${assessed.planName}’s own form: complete it, have it reviewed and finalize it, then start the plan.`);
-    assessmentId = null;
-  } else if (settings.carePlanRequiresAssessment) {
-    const signed = await query<{ id: string }>(
-      `select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed','amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${assessmentId ? 'and id = $4' : ''} order by signed_at desc limit 1`,
-      assessmentId ? [ctx.agency.id, episode.member_id, input.episodeId, assessmentId] : [ctx.agency.id, episode.member_id, input.episodeId],
-    );
-    if (!signed[0]) throw badRequest('A care plan needs a signed assessment first. Complete and sign the assessment, then start the plan.');
-    assessmentId = signed[0].id;
-  }
+  // A draft can be started at any time; it goes to approval only with a signed assessment (submitCarePlan).
+  const assessmentId = settings.carePlanRequiresAssessment || input.assessmentId ? (await assessmentOf(ctx, episode, input.assessmentId)).id : null;
   const start = input.startDate ?? todayOf(ctx);
   const cycle = input.reviewCycleMonths ?? settings.carePlanReviewMonths;
   const plan = await createRecord(ctx, 'care_plan', { member_id: episode.member_id, episode_id: input.episodeId, assessment_id: assessmentId, start_date: start, review_cycle_months: cycle, domains: {} });
@@ -152,7 +149,7 @@ export async function applyTemplate(ctx: Ctx, planId: string, templateId: string
   }
   const goal = await createRecord(ctx, 'care_plan_goal', {
     care_plan_id: planId, member_id: plan.member_id, domain: template.domain ?? 'other', problem: template.problem ?? null, goal: template.text, measurable: template.measurable ?? null,
-    target_date: template.target_days ? addDays(today, Number(template.target_days)) : null, objectives: template.objectives ?? null, core_services: template.core_services ?? [],
+    target_date: template.target_days ? addDays(today, Number(template.target_days)) : null, objectives: Array.isArray(template.objectives) ? (template.objectives as Row[]).map((o) => ({ text: o.text, target_date: o.days ? addDays(today, Number(o.days)) : null, status: 'not_started' })) : null, core_services: template.core_services ?? [],
   });
   for (const action of ((template.interventions ?? []) as Array<{ description: string; frequency?: string; responsible_type?: string }>)) {
     if (!action?.description) continue;
@@ -167,6 +164,7 @@ export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: stri
   if (!['draft', 'returned'].includes(String(plan.status))) throw badRequest('This care plan was already sent for approval.');
   const { goals, interventions } = await children(ctx, planId);
   const problems = carePlanProblems(snapshotOf(plan, goals, interventions));
+  if (settingsOf(ctx).carePlanRequiresAssessment) { const a = await assessmentOf(ctx, await getRecord(ctx, 'episode', String(plan.episode_id), { system: true })); if (a.missing) problems.unshift(a.missing); else if (a.id && !plan.assessment_id) await sysUpdate(ctx, 'care_plan', planId, { assessment_id: a.id }); }
   if (problems.length) throw badRequest(`Before sending for approval: ${problems.join(' ')}`);
   if (plan.member_participated === null || plan.member_participated === undefined) throw badRequest('Record whether the member took part in making this plan.');
   const item = await openReview(ctx, { type: 'care_plan', object: 'care_plan', record_id: planId, summary: `Care plan ${plan.number} version ${plan.version}`, member_id: String(plan.member_id), episode_id: String(plan.episode_id), reviewer_id: reviewerId ?? (plan.reviewer_id as string | null) });
@@ -319,28 +317,10 @@ export async function reviewsDue(ctx: Ctx, options: { withinDays?: number; mine?
 }
 
 // ----- Library -----
-const starter: Array<{ kind: 'goal' | 'intervention'; title: string; domain: string; text: string; measurable?: string; target_days?: number; frequency?: string; interventions?: Array<{ description: string; frequency?: string; responsible_type?: string }> }> = [
-  { kind: 'goal', title: 'Connect with a primary care provider', domain: 'physical_developmental', text: 'I will have a primary care provider I see regularly.', measurable: 'A completed visit with the primary care provider.', target_days: 60,
-    interventions: [{ description: 'Help the member choose a primary care provider and book the first visit.', responsible_type: 'staff' }, { description: 'Attend the first visit.', responsible_type: 'member' }] },
-  { kind: 'goal', title: 'Stable housing', domain: 'housing', text: 'I will have a safe, stable place to live.', measurable: 'A signed lease or confirmed placement.', target_days: 180,
-    interventions: [{ description: 'Complete housing applications and gather the documents needed.', responsible_type: 'staff', frequency: 'Weekly' }, { description: 'Refer to housing navigation services.', responsible_type: 'staff' }] },
-  { kind: 'goal', title: 'Take medications as prescribed', domain: 'medications', text: 'I will take my medications the way my doctor prescribed.', measurable: 'Member reports missing no more than one dose a week.', target_days: 90,
-    interventions: [{ description: 'Review the medication list with the member and set up a pill organizer or reminders.', responsible_type: 'staff', frequency: 'Monthly' }] },
-  { kind: 'goal', title: 'Connect with mental health services', domain: 'mental_health', text: 'I will have a mental health provider and attend my appointments.', measurable: 'Two attended appointments.', target_days: 90,
-    interventions: [{ description: 'Refer to mental health services and confirm the first appointment.', responsible_type: 'staff' }] },
-  { kind: 'goal', title: 'Enough food at home', domain: 'food', text: 'I will have enough healthy food each month.', measurable: 'CalFresh active or a regular food source in place.', target_days: 60,
-    interventions: [{ description: 'Help the member apply for CalFresh.', responsible_type: 'staff' }, { description: 'Share local food pantry days and locations.', responsible_type: 'staff' }] },
-  { kind: 'goal', title: 'Reliable transportation to care', domain: 'transportation', text: 'I will be able to get to my appointments.', measurable: 'No appointments missed for lack of a ride over 60 days.', target_days: 60,
-    interventions: [{ description: 'Show the member how to book the plan’s transportation benefit.', responsible_type: 'staff' }] },
-  { kind: 'intervention', title: 'Monthly check-in', domain: 'other', text: 'Check in with the member on progress and barriers.', frequency: 'Monthly' },
-  { kind: 'intervention', title: 'Follow up after a hospital stay', domain: 'physical_developmental', text: 'Contact the member after discharge, review the discharge instructions and medications, and confirm the follow-up visit.', frequency: 'After each discharge' },
-];
-/** Adds a small starter library the first time. Agencies change, retire and add their own. */
+/** Adds the starter library where it is missing (plan-start.ts). Agencies change, retire and add their own. */
 export async function seedPlanLibrary(ctx: Ctx) {
-  assertCan(ctx, 'setup.customize');
-  const have = await query(`select 1 from o_care_plan_template where agency_id = $1 limit 1`, [ctx.agency.id]);
-  if (have.length) return { created: 0 };
-  for (const item of starter) await sysCreate(ctx, 'care_plan_template', { ...item, status: 'active' });
-  return { created: starter.length };
+  assertCan(ctx, 'setup.customize'); const { ensurePlanLibrary } = await import('./plan-start.js');
+  await query(`update agency set settings = settings - 'planLibraryEdition' where id = $1`, [ctx.agency.id]); const of = async () => (await query<{ n: number }>(`select count(*)::int as n from o_care_plan_template where agency_id = $1 and library_key is not null`, [ctx.agency.id]))[0]!.n;
+  const before = await of(); await ensurePlanLibrary(ctx.agency.id); return { created: (await of()) - before };
 }
 

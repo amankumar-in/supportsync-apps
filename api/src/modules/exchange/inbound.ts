@@ -5,6 +5,8 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { createHash } from 'node:crypto';
+import { claim, release } from './sftp.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { differs, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
@@ -176,14 +178,22 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
 }
 
 export async function receiveInbound(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
+  // Two copies of one file that arrive at the same moment are read one after the other, so the second finds the first.
+  const key = `file:${input.payerId}:${input.kind}:${createHash('sha256').update(input.data).digest('hex')}`; for (let tries = 0; !(await claim(ctx.agency.id, key, 5)); tries += 1) { if (tries >= 60) throw conflict('This file is being read right now. Try again in a minute.'); await new Promise((r) => setTimeout(r, 250)); }
+  try { return await receiveOne(ctx, input); } finally { await release(ctx.agency.id, key); }
+}
+async function receiveOne(ctx: Ctx, input: ReceiveInput): Promise<{ file: RecordRow; duplicate: boolean }> {
   const payer = await getRecord(ctx, 'payer', input.payerId, { system: true });
   const profileRecord = await requireProfile(ctx, input.payerId, input.profileId);
   const profile = toProfile(profileRecord);
   const kept = await keepFile(ctx.agency.id, input.data);
 
   // The same bytes for the same plan and kind of file are the same file: nothing new is created.
-  const [same] = await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and sha256 = $2 and kind = $3 and payer_id = $4 and direction = 'inbound' and deleted_at is null order by created_at limit 1`, [ctx.agency.id, kept.sha256, input.kind, payer.id]);
+  const find = async () => (await query<{ id: string }>(`select id from o_exchange_file where agency_id = $1 and sha256 = $2 and kind = $3 and payer_id = $4 and direction = 'inbound' and deleted_at is null order by created_at limit 1`, [ctx.agency.id, kept.sha256, input.kind, payer.id]))[0];
+  const same = await find();
   if (same) {
+    // Collected from the plan's folder again under another date: remember where, so that it is not collected every time.
+    if (input.remotePath) await query(`update o_exchange_file set remote_path = coalesce(remote_path, $2) where id = $1`, [same.id, input.remotePath]);
     await logEvent(ctx, same.id, 'received_again', `The same file was received again (${input.fileName}). Nothing was changed.`, { source: input.source });
     return { file: await getRecord(ctx, 'exchange_file', same.id, { system: true }), duplicate: true };
   }

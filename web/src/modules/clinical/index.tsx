@@ -54,6 +54,8 @@ registerModule({
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },
     { path: '/setup/forms/:id', element: page(() => import('./builder/FormBuilderPage'), 'FormBuilderPage') },
     { path: '/care-plans/library', element: page(() => import('./careplan/GoalLibraryPage'), 'GoalLibraryPage') },
+    { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },
+    { path: '/care-plans/templates/:id', element: page(() => import('./careplan/PlanSetPage'), 'PlanSetPage') },
     { path: '/care-plans/:id', element: page(() => import('./careplan/CarePlanPage'), 'CarePlanPage') },
     { path: '/care-plans/:id/print', element: page(() => import('./careplan/CarePlanPrintPage'), 'CarePlanPrintPage') },
     { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },

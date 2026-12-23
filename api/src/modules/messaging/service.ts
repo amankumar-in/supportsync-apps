@@ -47,9 +47,11 @@ const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim(
 
 /** SQL condition (alias t) for the conversations this person may see. Adds its values to `params`. */
 export function visibleSql(ctx: Ctx, params: unknown[]): string {
-  if (ctx.role.record_access === 'all') return 'true';
+  if (ctx.role.record_access === 'all' && ctx.can('member.view')) return 'true';
   params.push(ctx.user.id);
   const me = `$${params.length}`;
+  // A role without members sees partners' conversations and its own, never a member's.
+  if (ctx.role.record_access === 'all') return `(t.member_id is null or t.assignee_id = ${me} or t.created_by = ${me} or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me}))`;
   const mine = `(t.assignee_id = ${me} or t.created_by = ${me} or (t.assignee_id is null and t.queue_id is null)
     or exists (select 1 from msg_participant vp where vp.thread_id = t.id and vp.user_id = ${me})
     or exists (select 1 from o_message_queue vq where vq.id = t.queue_id and vq.member_ids ? ${me}))`;

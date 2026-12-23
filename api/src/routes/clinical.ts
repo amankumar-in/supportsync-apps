@@ -2,6 +2,7 @@
 // go through the generic record routes (/api/o/<type>); the routes here are the workflows on top:
 // forms and scoring, note signing, care plan approval, consents and the sharing check, referrals
 // out, the health record and supervision. Contract: docs/api/clinical.md.
+import '../modules/clinical/plan-start.js';
 import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/clinical/text-phrases.js';

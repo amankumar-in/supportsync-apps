@@ -1,6 +1,7 @@
 // Documents and e-signature: files and folders, what each program requires, letter and form
 // templates, signature requests, and the ledger of everything sent outside the agency.
 // File contents, versions, signers and the signing trail live in the documents module's own tables.
+import { copyClause } from '../modules/documents/copy-access.js';
 import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
 import { badRequest, conflict } from '../lib/errors.js';
@@ -28,7 +29,7 @@ definePicklist('document_category', 'Document category', [
 // Locked: the software sets and reads these.
 definePicklist('document_kind', 'Document type', [
   c('file', 'Uploaded file'), c('generated', 'Made from a template'), c('form_draft', 'Form draft (not checked yet)', 'orange'), c('form_final', 'Finished form', 'green'),
-  c('signed', 'Signed copy', 'green'), c('blank', 'Blank form'),
+  c('signed', 'Signed copy', 'green'), c('blank', 'Blank form'), c('record_copy', 'Copy of a finished record', 'green'),
 ], true);
 definePicklist('document_template_kind', 'Template type', [
   c('letter', 'Letter'), c('packet', 'Packet (several pages)'), c('signable', 'Document to sign'), c('pdf_form', 'PDF form to fill in'),
@@ -101,6 +102,8 @@ defineObject({
   ],
   listColumns: ['name', 'category', 'member_id', 'folder_id', 'size', 'version', 'expires_on', 'owner_id', 'updated_at'],
   defaultSort: { field: 'updated_at', dir: 'desc' },
+  // A fixed copy of a record is seen by the people who may open that record.
+  rowFilter: (ctx, p) => copyClause(ctx, 't', p),
   hooks: {
     beforeSave(_ctx, next, existing) {
       const own = takeInternal(next);

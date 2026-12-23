@@ -10,29 +10,31 @@ interface Set_ { label: string; rows: Array<{ key: string; label: string }>; sql
 
 /** ECM cases, by what happened between two days. $1 agency, $2 from, $3 to, $4 plan or null. */
 const CASES = `from o_episode e join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = e.member_id and m.deleted_at is null where e.agency_id = $1 and e.deleted_at is null and ($4::uuid is null or e.payer_id = $4)`;
-const OPENED = `coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at))`;
+const OPENED = `least(coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)), e.enrolled_on)`;
 /** Assigned for outreach: the case was open before enrollment on some day of the period. */
 const ASSIGNED = `${OPENED} <= $3::date and (e.enrolled_on is null or e.enrolled_on >= $2::date) and (e.closed_on is null or e.closed_on >= $2::date)`;
-const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at))${more}`;
+const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
 const REACHED = ` and a.outcome in ('reached', 'reached_helper', 'booked', 'declined')`;
 
 export const FIGURES: Record<string, Set_> = {
   outreach: {
     label: 'ECM outreach', path: (r) => `/o/member/${r.member_id}?group=case`,
-    rows: [{ key: 'assigned', label: 'Members assigned for outreach' }, { key: 'tried', label: 'Members with at least one attempt' }, { key: 'attempts', label: 'Outreach attempts' }, { key: 'reached', label: 'Members reached' }, { key: 'enrolled', label: 'Members enrolled' }],
+    rows: [{ key: 'assigned', label: 'Members assigned for outreach' }, { key: 'tried', label: 'Members with at least one attempt' }, { key: 'attempts', label: 'Outreach attempts' }, { key: 'reached', label: 'Members reached' }, { key: 'enrolled', label: 'Members enrolled' }, { key: 'no_contact', label: 'Enrolled with no logged contact in the period' }],
     sql: (k) => ({
       assigned: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${CASES} and ${ASSIGNED}`,
       tried: `select distinct on (a.member_id) a.member_id::text as id, a.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${TRY()}`,
       attempts: `select a.id::text, a.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(agency_day(a.agency_id, a.attempted_at), 'YYYY-MM-DD') as detail ${TRY()}`,
       reached: `select distinct on (a.member_id) a.member_id::text as id, a.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${TRY(REACHED)}`,
-      enrolled: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(e.enrolled_on, 'YYYY-MM-DD') as detail ${CASES} and e.enrolled_on between $2::date and $3::date`,
+      enrolled: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(e.enrolled_on, 'YYYY-MM-DD') as detail ${CASES} and ${ASSIGNED} and e.enrolled_on between $2::date and $3::date`,
+      // What makes the figures add up: enrolled minus these is never more than the members reached.
+      no_contact: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, to_char(e.enrolled_on, 'YYYY-MM-DD') as detail ${CASES} and ${ASSIGNED} and e.enrolled_on between $2::date and $3::date and e.member_id not in (select a.member_id ${TRY(REACHED)})`,
     } as Record<string, string>)[k]!,
   },
   services: {
     label: 'ECM services', path: (r) => `/o/member/${r.member_id}?group=case`,
     rows: [{ key: 'members', label: 'Members enrolled in the period' }, { key: 'served', label: 'Members with a signed service' }, { key: 'contacts', label: 'Signed services' }, { key: 'in_person', label: 'In-person services' }, { key: 'closed', label: 'Members whose services ended' }],
     sql: (k) => {
-      const note = (more = '') => `from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = n.member_id and m.deleted_at is null where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and n.type <> 'outreach' and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4)${more}`;
+      const note = (more = '') => `from o_note n join o_episode e on e.id = n.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = n.member_id and m.deleted_at is null where n.agency_id = $1 and n.deleted_at is null and n.status in ('signed', 'amended') and n.type <> 'outreach' and coalesce(n.encounter_status, 'completed') = 'completed' and n.service_date between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $2::date)${more}`;
       return ({
         members: `select distinct on (e.member_id) e.member_id::text as id, e.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${CASES} and e.enrolled_on <= $3::date and (e.closed_on is null or e.closed_on >= $2::date)`,
         served: `select distinct on (n.member_id) n.member_id::text as id, n.member_id::text, m.last_name || ', ' || m.first_name as name, e.number as detail ${note()}`,

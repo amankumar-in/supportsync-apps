@@ -295,7 +295,7 @@ export async function resolveFlag(ctx: Ctx, flagId: string, input: { resolution:
     status: 'resolved', resolution: input.resolution, resolution_note: input.note.trim(), clause: input.clause?.trim() || null, resolved_by: ctx.user.id, resolved_at: at,
     history: stamp(ctx, flag.history, { action: 'resolved', resolution: input.resolution, note: input.note.trim(), clause: input.clause?.trim() || null }),
   }, input.note);
-  await log(ctx, 'funding_flag', saved, 'resolve', `Possible duplicate funding flag resolved: ${input.resolution}`, input.note);
+  await log(ctx, 'funding_flag', saved, 'resolve', `Possible duplicate funding flag resolved: ${({ allowed_by_terms: 'allowed by the grant terms', remove_from_grant: 'removed from the grant count', not_same_service: 'not the same service', escalate: 'escalated' })[input.resolution]}`, input.note);
   return saved;
 }
 

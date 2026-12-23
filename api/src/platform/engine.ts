@@ -12,6 +12,8 @@ import { isUuid, personId, refusal } from '../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
+import { AGENCY_WIDE } from './agency-wide.js';
+import { nameSignatures } from './signatures.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 
@@ -329,11 +331,13 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   else if (def.restrictedField && !ctx.can('phi.sensitive')) parts.push(`(t."${def.restrictedField}" is not true or t.created_by = ${sql.p(ctx.user.id)})`);
   const custom = def.rowFilter?.(ctx, (value) => sql.p(value));
   if (custom) parts.push(`(${custom})`);
+  // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
+  if (!ctx.can('member.view') && def.key !== 'task' && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member')) { const me = sql.p(ctx.user.id); parts.push(`(t.member_id is null or t.created_by = ${me} or t.owner_id = ${me})`); }
   return parts.length ? parts.join(' and ') : null;
 }
 
 function accessSql(ctx: Ctx, sql: Sql, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'>): string | null {
-  if (ctx.role.record_access === 'all' || def?.ownAccessRule) return null;
+  if (ctx.role.record_access === 'all' || def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key))) return null;
   const me = sql.p(ctx.user.id);
   const team = ctx.role.record_access === 'team' && ctx.membership.team_id ? sql.p(ctx.membership.team_id) : null;
   // The agency is a parameter only when the filter names it: a parameter no part of the statement uses makes the
@@ -779,6 +783,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
     const issues: FieldIssue[] = [];
     const columns: Record<string, unknown> = {};

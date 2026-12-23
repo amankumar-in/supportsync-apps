@@ -16,6 +16,9 @@ await import('./modules/compliance/role-sync.js').then(async (m) => { await m.gr
 await import('./modules/imports/permissions.js').then((m) => m.grantImportPermissions()).catch((error: unknown) => app.log.error(error, 'Import permissions could not be granted'));
 await import('./modules/platform-console/catalog-sync.js').then((m) => m.syncCatalog()).catch((error: unknown) => app.log.error(error, 'New modules could not be added to packages'));
 await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedAreas()).catch((error: unknown) => app.log.error(error, 'Removed areas could not be closed'));
+await import('./modules/clinical/plan-start.js').then((m) => m.ensurePlanLibrary()).catch((error: unknown) => app.log.error(error, 'The care plan library could not be made'));
+await import('./platform/signatures.js').then((m) => m.repairSignatureNames()).catch((error: unknown) => app.log.error(error, 'Names of signatures could not be repaired'));
+await import('./modules/billing/old-tasks.js').then((m) => m.repairOldBillingTasks()).catch((error: unknown) => app.log.error(error, 'Old billing tasks could not be repaired'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));

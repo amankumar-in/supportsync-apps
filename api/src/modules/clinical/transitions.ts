@@ -61,7 +61,7 @@ export async function stopMessagesFor(ctx: Ctx, memberId: string, date: string |
   if (!member.date_of_death && date) patch.date_of_death = date;
   if (member.status !== 'deceased') patch.status = 'deceased';
   await sysUpdate(ctx, 'member', memberId, patch, 'A death was recorded: messages to the member are stopped');
-  const blocked = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'The member is recorded as deceased. No message is sent.' where agency_id = $1 and member_id = $2 and status = 'queued' returning id`, [ctx.agency.id, memberId]).catch(() => []);
+  const blocked = await query<{ id: string }>(`update outbox_message set status = 'blocked', error = 'The member is recorded as deceased. No message is sent.' where agency_id = $1 and member_id = $2 and status = 'queued' returning id`, [ctx.agency.id, memberId]);
   return { blocked: blocked.length };
 }
 

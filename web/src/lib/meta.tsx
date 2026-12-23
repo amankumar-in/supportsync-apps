@@ -1,7 +1,7 @@
 import { setDisplayTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import type { FieldDef, Meta, ObjectDef, Picklist, PicklistOption } from './types';
 
 interface MetaContextValue {
@@ -28,7 +28,9 @@ export const SYSTEM_FIELDS: Record<string, FieldDef> = {
 };
 
 export function useMetaQuery() {
-  return useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/api/meta'), staleTime: 5 * 60_000, retry: false });
+  return useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/api/meta'), staleTime: 5 * 60_000,
+    // While the server restarts (a new version going out) the page waits and tries again by itself; a refusal is shown at once.
+    retry: (n, e) => n < 30 && (!(e instanceof ApiError) || e.status >= 500), retryDelay: 2000 });
 }
 
 export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {

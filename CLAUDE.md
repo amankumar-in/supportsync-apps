@@ -85,6 +85,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   given to roles in `platform/default-roles.ts` (existing agencies receive it through a start-up step like
   `modules/compliance/role-sync.ts`).
 - The server decides, every time (`requireMember`, `assertCan`, the engine). The screen hides what the role cannot do.
+- "Own" and "team" record access is about members and a person's work. The agency's shared lists (programs, plans, templates, partners) are named in `platform/agency-wide.ts`;
+  every record type without a member link is in one of its two lists, or a test fails.
+- A failed question to the database is never read as "nothing found" where something depends on the answer (sending, billing, collecting files, consent): no `.catch(() => [])` there.
 - Every query is filtered by `agency_id`. `{ system: true }` is only for the system's own work.
 - Restricted rows use `restrictedField` or `rowFilter`, so lists, totals, exports and links all obey them.
 - A record type with its own circle of readers sets `ownAccessRule: true` (its `rowFilter` is the whole rule), one that only a
@@ -174,9 +177,16 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.
 - **Plan files**: an authorization in a plan's file is a `proposal` until a person confirms it (`exchange/proposals.ts`); it covers nothing before that.
+- **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
+  `documents/record-copies.ts` and its permission to `copy-access.ts`.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
+- **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
+  `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
+  its next version. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
 - **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
+- **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a
+  name: list a new one in `platform/signatures.ts` and the engine fills or refuses it.
 - After any change every open panel reloads (`lib/refresh.ts`); do not add refresh buttons or stale copies.
 
 ## Actions and the assistant

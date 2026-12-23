@@ -37,12 +37,12 @@ export function GoalLinksEditor({ memberId, value, onChange, disabled }: { membe
   const update = (id: string, patch: Partial<GoalLink>) => onChange(value.map((l) => (l.goal_id === id ? { ...l, ...patch } : l)));
   return (
     <Loadable
-      query={goals} rows={3} isEmpty={(list) => !list.length}
+      query={goals} rows={3} isEmpty={(list) => !list.some((g) => g.current || find(g.id))}
       empty={<Blank action={<Link to={memberPath(memberId)}>Open chart</Link>}>No care plan goals</Blank>}
     >
       {(list) => (
         <div className="cln-goals">
-          {list.map((goal) => {
+          {list.filter((g) => g.current || find(g.id)).map((goal) => {
             const link = find(goal.id);
             const htmlId = `cln-goal-${goal.id}`;
             return (
@@ -285,10 +285,10 @@ function EarlierNotes({ memberId, exceptId }: { memberId: string; exceptId: stri
 function PlanSummary({ memberId }: { memberId: string }) {
   const goals = useMemberGoals(memberId);
   return (
-    <Loadable query={goals} isEmpty={(g) => !g.length} empty={<Blank>No care plan goals</Blank>}>
+    <Loadable query={goals} isEmpty={(g) => !g.some((x) => x.current)} empty={<Blank>No care plan goals</Blank>}>
       {(list) => (
         <List
-          dataSource={list}
+          dataSource={list.filter((g) => g.current)}
           renderItem={(g) => (
             <List.Item>
               <div className="cl-stack-sm cl-grow">
