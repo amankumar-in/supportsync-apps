@@ -4,6 +4,8 @@ import { Skeleton } from 'antd';
 import { API_URL } from '../../config';
 import { fetchBytes } from '../documents/api';
 import { PdfPages } from '../documents/PdfPages';
+// The viewer's own styles: the link and member website pages load no documents screen that would bring them.
+import '../../styles/documents.css';
 
 export default function FormPdf({ href, label }: { href: string; label: string }) {
   const file = useQuery({ queryKey: ['form-pdf', href], retry: false, staleTime: Infinity, queryFn: async () => (await fetchBytes(href.slice(API_URL.length))).data });
