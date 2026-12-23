@@ -9,4 +9,7 @@ registerDdl(
   `create table if not exists plan_form_edition_check (
      form_set text not null, form_id text not null, checked_at timestamptz not null default now(), matches boolean not null, found_sha256 text, message text,
      primary key (form_set, form_id))`,
+  // Blanks an agency adds for a plan whose forms have no field map. One row is one edition and never changes: a form keeps the edition it was made on, and a new edition is a new row.
+  ...['agency_id uuid references agency(id) on delete cascade', 'payer_id uuid', 'title text', 'kind text', 'number text', 'edition text', 'language text', 'file_name text', 'mime text', 'added_by_name text', 'checked_on date', 'checked_by_name text', 'replaces text', 'retired_at timestamptz'].map((c) => `alter table plan_form_blank add column if not exists ${c}`),
+  `create index if not exists plan_form_blank_payer_idx on plan_form_blank (agency_id, payer_id) where agency_id is not null`,
 );

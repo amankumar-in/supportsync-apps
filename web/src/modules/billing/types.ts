@@ -39,7 +39,7 @@ export interface ClaimDoc {
 }
 export interface Submission extends RecordRow {
   number: string; claim_id: string; route: string | null; transport: string | null; status: string | null; batch_id: string | null; batch_record_id: string | null; interchange_control: string | null; group_control: string | null; set_control: string | null;
-  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; ack_999_at: string | null; ack_999_result: string | null; clearinghouse_ack_at?: string | null; clearinghouse_ack_result?: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null;
+  file_name: string | null; file_sha256: string | null; sent_at: string | null; sent_by: string | null; proof_document_id?: string | null; ack_999_at: string | null; ack_999_result: string | null; clearinghouse_ack_at?: string | null; clearinghouse_ack_result?: string | null; ack_277_at: string | null; ack_277_result: string | null; errors: string | null; portal_confirmation: string | null;
 }
 export interface LedgerEntry extends RecordRow {
   number: string; type: string; status: string; amount: number; posted_on: string; claim_id: string | null; service_line_id: string | null; remittance_id: string | null; remittance_line_id: string | null;

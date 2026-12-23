@@ -2,13 +2,15 @@
 // the referral page, the member's case overview and the page workflow steps open.
 import { UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Modal, Skeleton, Tag, Tooltip, Typography, Upload } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Modal, Skeleton, Tag, Tooltip, Typography, Upload } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { ApiError } from '../../lib/api';
 import { errorText, uploadFile } from '../documents/api';
 import '../../styles/planforms.css';
+import { handStatus, startByHand } from './hand';
+import { Status } from '../../ui/Page';
 import { getOptions, KIND, startForm, STATUS, type FormOption, type Subject } from './api';
 
 export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subject: Subject; kinds?: string[]; title?: string }) {
@@ -56,15 +58,25 @@ export function PlanFormsCard({ subject, kinds, title = 'Plan forms' }: { subjec
       </li>
     );
   };
+  // The plan's own forms worked by hand: what was made for this case, and the blanks one can be started on. The newest version speaks for a form.
+  const made = (d.hand?.forms ?? []).filter((f) => (!kinds || kinds.includes(f.kind)) && f.status !== 'superseded'); const blanks = (d.hand?.blanks ?? []).filter((b) => !kinds || kinds.includes(b.kind));
+  const begin = async (blank: string) => { setBusy(blank); try { navigate(`/plan-forms/${(await startByHand(blank, subject)).id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
+  const byHand = (made.length > 0 || blanks.length > 0) && (
+    <>
+      <div className="pf-hand"><Typography.Text strong>By hand</Typography.Text>{d.canEdit && blanks.length > 0 && <Dropdown trigger={['click']} menu={{ items: blanks.map((b) => ({ key: b.id, label: `${b.title} (${b.kind_label}, ${b.edition})`, onClick: () => void begin(b.id) })) }}><Button size="small" loading={blanks.some((b) => b.id === busy)}>Start form by hand</Button></Dropdown>}</div>
+      {made.length > 0 && <ul className="pf-options">{made.map((f) => { const s = handStatus(f); return <li key={f.id} className="pf-option"><div className="pf-option-main"><span className="pf-option-title"><Link to={`/plan-forms/${f.id}`}>{f.title}</Link></span><Typography.Text type="secondary" className="pf-option-meta">{KIND[f.kind] ?? f.kind} · Version {f.version}{f.sentAt ? ` · Sent ${formatDate(f.sentAt)}` : ''}{f.status === 'sent' && f.acknowledgeBy ? ` · Receipt due ${formatDate(f.acknowledgeBy)}` : f.status === 'acknowledged' && !f.answer && f.answerBy ? ` · Answer due ${formatDate(f.answerBy)}` : ''}</Typography.Text></div><div className="pf-option-act"><Status tone={s.tone}>{s.label}</Status></div></li>; })}</ul>}
+    </>
+  );
   return (
     <section className="pf-card" aria-label={title}>
       <Typography.Title level={5}>{title}{d.plan && all.some((f) => !f.statewide) ? `: ${d.plan}` : ''}</Typography.Title>
-      {all.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={d.payer ? `No ${d.payer.name} forms` : 'No payer on this case'} /> : (
+      {all.length === 0 && !byHand ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={d.payer ? `No ${d.payer.name} forms` : 'No payer on this case'} /> : (
         <>
           {!d.identity.ok && <Alert className="pf-alert" type="warning" showIcon title="Identity not verified" description={d.identity.why} action={d.identity.fix && <Link to={d.identity.fix.path}>{d.identity.fix.label}</Link>} />}
-          {fits.length === 0 ? <Typography.Text type="secondary">No applicable forms</Typography.Text> : <ul className="pf-options">{fits.map(row)}</ul>}
+          {all.length === 0 ? null : fits.length === 0 ? <Typography.Text type="secondary">No applicable forms</Typography.Text> : <ul className="pf-options">{fits.map(row)}</ul>}
           {others.length > 0 && <Button type="link" size="small" className="pf-more" onClick={() => setShowAll((x) => !x)}>{showAll ? 'Hide' : 'Show'} {others.length === 1 ? '1 inapplicable form' : `${others.length} inapplicable forms`}</Button>}
           {showAll && <ul className="pf-options is-muted">{others.map(row)}</ul>}
+          {byHand}
         </>
       )}
       <Modal open={Boolean(needBlank)} title="Upload blank form" footer={null} onCancel={() => setNeedBlank(null)} destroyOnHidden>

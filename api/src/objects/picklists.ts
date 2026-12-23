@@ -36,6 +36,7 @@ list('card_capture', 'Card capture', [c('camera', 'Camera'), c('file', 'Scanner 
 list('payer_type', 'Payer type', [c('medi_cal_mcp', 'Medi-Cal managed care plan'), c('medi_cal_ffs', 'Medi-Cal fee-for-service'), c('medicare_b', 'Medicare Part B'), c('medicare_advantage', 'Medicare Advantage'), c('county', 'County'), c('commercial', 'Commercial'), c('grant', 'Grant'), c('self_pay', 'Self-pay')], true);
 list('coding_edits', 'National coding edits', [c('not_confirmed', 'Not confirmed: warn'), c('applies', 'The payer applies them: hold'), c('not_used', 'The payer does not use them')], true);
 list('correction_method', 'Correction method', [c('electronic_replacement', 'Electronic replacement and void (837P frequency 7 and 8)'), c('payer_portal', 'Payer portal'), c('paper_form', 'Payer correction form'), c('not_confirmed', 'Not confirmed', 'orange')], true);
+list('status_route', 'Referral status method', [c('return_file', 'Monthly return file'), c('portal', 'Plan’s provider portal'), c('secure_email', 'Secure email'), c('fax', 'Fax'), c('phone', 'Phone'), c('mail', 'Mail'), c('in_person', 'Handed over in person')], true);
 list('claim_route', 'Claim submission method', [c('edi_837p', 'Electronic claim (837)'), c('portal', 'Payer portal entry'), c('invoice', 'Invoice'), c('paper', 'Paper claim form')], true);
 list('active_status', 'Status', [c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default')]);
 

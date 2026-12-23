@@ -9,10 +9,12 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { act } from '../cards/data';
+import { ROUTES } from '../planforms/api';
+import { ProofFields, ProofLink, type ProofFile } from '../planforms/ProofFields';
 
 export interface Suggested { status: string; on: string; closure_reason: string | null; why: string; choose?: string[] }
-interface Entry { id: string; status: string; on_date: string; closure_reason: string | null; note: string | null; source: 'agency' | 'plan'; by_name: string; corrects_id: string | null; correction_reason: string | null; reported_file_id: string | null; reported_file: string | null; replaced: boolean }
-type Loop = { tracked: false } | { tracked: true; entries: Entry[]; decision: { needed: boolean; on: string | null; denied: boolean; number: string | null }; suggestion: Suggested | null; closed: boolean; may_edit: boolean };
+interface Entry { id: string; status: string; on_date: string; closure_reason: string | null; note: string | null; source: 'agency' | 'plan'; by_name: string; corrects_id: string | null; correction_reason: string | null; reported_file_id: string | null; reported_file: string | null; reported_via: string | null; reported_ref: string | null; reported_doc: string | null; reported_by: string | null; reported_on: string | null; replaced: boolean }
+type Loop = { tracked: false } | { tracked: true; entries: Entry[]; tell: { by_hand: boolean; route: string | null }; decision: { needed: boolean; on: string | null; denied: boolean; number: string | null }; suggestion: Suggested | null; closed: boolean; may_edit: boolean };
 export const useLoopLabels = () => { const { option } = useMeta(); return { status: (v: string) => option('referral_loop_status', v)?.label ?? v, color: (v: string) => option('referral_loop_status', v)?.color ?? 'default', reason: (v: string) => (option('referral_loop_closure', v)?.label ?? v).replace(/^\d\s/, '') }; };
 
 /** Records a status, or corrects the latest one. */
@@ -40,10 +42,28 @@ export function StatusDialog({ referralId, preset, correct, onClose, onSaved }: 
   );
 }
 
+/** How staff told the plan, for a plan that takes no return file. */
+function ToldDialog({ referralId, entries, route, onClose, onSaved }: { referralId: string; entries: Entry[]; route: string | null; onClose: () => void; onSaved: () => void }) {
+  const { message } = App.useApp(); const label = useLoopLabels(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const save = async (v: { entry_ids: string[]; via: string; on: string; reference?: string; proof?: ProofFile }) => { setBusy(true); setError(null); try { await act('record_referral_status_told', { entry_ids: v.entry_ids, via: v.via, on: v.on, reference: v.reference ?? null, document_id: v.proof?.id ?? null }); message.success('Saved'); onSaved(); onClose(); } catch (e) { setError(e instanceof ApiError ? e.message : 'This was not saved.'); } finally { setBusy(false); } };
+  return (
+    <Modal title="Record how the plan was told" open onCancel={onClose} okText="Record as sent" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+      {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}
+      <Form form={form} layout="vertical" initialValues={{ entry_ids: entries.map((e) => e.id), via: route ?? undefined, on: agencyToday() }} onFinish={(v) => void save(v)}>
+        <Form.Item name="entry_ids" label="Status" rules={[{ required: true, message: 'Status is required.' }]}><Select mode="multiple" options={entries.map((e) => ({ value: e.id, label: `${label.status(e.status)}, ${formatDate(e.on_date)}` }))} /></Form.Item>
+        <Form.Item name="via" label="Sent by" rules={[{ required: true, message: 'Sent by is required.' }]}><Select options={ROUTES} /></Form.Item>
+        <ProofFields object="referral" record={referralId} />
+        <Form.Item name="on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
 export function StatusHistory({ referralId, memberId }: { referralId: string; memberId: string | null }) {
-  const client = useQueryClient(); const label = useLoopLabels(); const [dialog, setDialog] = useState<null | { preset?: Suggested | null; correct?: Entry }>(null);
+  const client = useQueryClient(); const label = useLoopLabels(); const [telling, setTelling] = useState(false); const [dialog, setDialog] = useState<null | { preset?: Suggested | null; correct?: Entry }>(null);
   const q = useQuery({ queryKey: ['intake', 'loop', referralId], queryFn: () => act<Loop>('get_referral_loop', { referral_id: referralId }) }); const d = q.data;
   if (!d || !d.tracked) return null; const s = d.suggestion; const last = d.entries.filter((e) => !e.replaced).at(-1); const waiting = d.decision.needed && !d.decision.on;
+  const untold = d.tell.by_hand ? d.entries.filter((e) => !e.replaced && e.source === 'agency' && !e.reported_via && !e.reported_file_id) : [];
   const refresh = () => { void client.invalidateQueries({ queryKey: ['intake'] }); };
   return (
     <section className="ri-card" aria-label="Referral status">
@@ -58,20 +78,24 @@ export function StatusHistory({ referralId, memberId }: { referralId: string; me
       )}
       {d.entries.length > 0 ? (
         <Timeline className="ri-timeline" items={[...d.entries].reverse().map((e) => ({
-          color: e.replaced ? 'gray' : 'blue', content: (
+          color: 'gray', content: (
             <div className={e.replaced ? 'ri-replaced' : undefined}>
               <div><strong>{label.status(e.status)}</strong>, {formatDate(e.on_date)}{e.closure_reason ? ` · ${label.reason(e.closure_reason)}` : ''}</div>
               <div className="ri-small ri-muted">{e.source === 'plan' ? 'Set by the plan' : e.by_name}{e.correction_reason ? ` · Correction: ${e.correction_reason}` : ''}</div>
               <Space size={6} wrap>
                 {e.replaced && <Tag>Corrected</Tag>}
+                {e.reported_via && <span className="ri-small">Plan told {formatDate(e.reported_on!)} · {[ROUTES.find((r) => r.value === e.reported_via)?.label, e.reported_ref, e.reported_by].filter(Boolean).join(' · ')}{e.reported_doc && <> · <ProofLink id={e.reported_doc} /></>}</span>}
+                {d.tell.by_hand && e.source === 'agency' && !e.replaced && !e.reported_via && !e.reported_file && <Tag color="orange">Plan not told</Tag>}
                 {e.reported_file && <Link className="ri-small" to={`/exchange?tab=send&file=${e.reported_file_id}`}>Reported in {e.reported_file}</Link>}
-                {e.id === last?.id && e.source === 'agency' && !e.reported_file_id && d.may_edit && <Button type="link" size="small" className="ri-link" onClick={() => setDialog({ correct: e })}>Correct</Button>}
+                {e.id === last?.id && e.source === 'agency' && !e.reported_file_id && !e.reported_via && d.may_edit && <Button type="link" size="small" className="ri-link" onClick={() => setDialog({ correct: e })}>Correct</Button>}
               </Space>
             </div>
           ),
         }))} />
       ) : !s && !waiting && <Typography.Text type="secondary">No status recorded</Typography.Text>}
       {d.may_edit && !d.closed && !waiting && <Button size="small" onClick={() => setDialog({})}>{s ? 'Record another status' : 'Record status'}</Button>}
+      {untold.length > 0 && d.may_edit && <Button size="small" onClick={() => setTelling(true)}>Record how the plan was told</Button>}
+      {telling && <ToldDialog referralId={referralId} entries={untold} route={d.tell.route} onClose={() => setTelling(false)} onSaved={refresh} />}
       {dialog && <StatusDialog referralId={referralId} preset={dialog.preset} correct={dialog.correct} onClose={() => setDialog(null)} onSaved={refresh} />}
     </section>
   );
