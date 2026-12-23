@@ -5,14 +5,11 @@ import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
-import { Chart, type ChartPoint } from '../../../ui/Chart';
+import { TimeChart } from '../../../ui/TimeChart';
 import { act } from '../../cards/data';
 import { errorText, useClinical, type FormRow } from '../api';
 
 interface Trends { measures: Array<{ formKey: string; name: string; points: Array<{ id: string; on: string; score: number; band: string | null; reported: boolean }> }>; events: Array<{ on: string; kind: 'care_plan' | 'transition'; label: string }> }
-const MARKS = { care_plan: 'Care plan version', transition: 'Transition' } as const;
-const day = (on: string) => Math.round(Date.parse(`${on}T00:00:00Z`) / 86_400_000);
-const dayWords = (n: number) => formatDate(new Date(n * 86_400_000).toISOString().slice(0, 10));
 
 export function MeasuresCard({ memberId }: { memberId: string }) {
   const { can } = useMeta();
@@ -36,19 +33,12 @@ export function MeasuresCard({ memberId }: { memberId: string }) {
       ))}
       {!measures.length && !rows.length && <Typography.Text type="secondary">No measures</Typography.Text>}
       {measures.map((m) => {
-        const first = m.points[0]!.on;
-        const events = (trends.data?.events ?? []).filter((e) => e.on >= first);
-        const points: ChartPoint[] = [
-          ...m.points.map((p) => ({ x: p.id, across: day(p.on), y: p.score, series: m.name })),
-          ...events.map((e, i) => ({ x: `${e.kind}-${i}`, across: day(e.on), y: 0, series: MARKS[e.kind] })),
-        ];
         const last = m.points[m.points.length - 1]!;
         return (
           <section key={m.formKey}>
             <Typography.Title level={5}>{m.name}</Typography.Title>
             <Typography.Text type="secondary">{last.score}{last.band ? ` · ${last.band}` : ''} · {formatDate(last.on)}{last.reported ? ' · Member-reported' : ''}</Typography.Text>
-            <Chart kind="scatter" height={200} points={points} axes={['Date', 'Score']} acrossWords={dayWords} words={(v) => String(v)} short={(v) => String(v)} whole />
-            {events.length > 0 && <Typography.Paragraph type="secondary" className="cl-muted">{events.map((e) => `${formatDate(e.on)} ${e.label}`).join(' · ')}</Typography.Paragraph>}
+            {m.points.length > 1 && <TimeChart label={`${m.name} over time`} whole lines={[{ name: m.name, points: m.points.map((p) => ({ on: p.on, value: p.score, means: p.band })) }]} events={trends.data?.events.map((e) => ({ on: e.on, label: e.label })) ?? []} />}
           </section>
         );
       })}

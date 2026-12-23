@@ -54,7 +54,7 @@ A fact stands once on a page. If it is in the head, it is not in a card below. I
 - Leave everything the page already knows filled in. Do not ask again.
 
 **One way for each of these**, never a second one: a document that is written and signed, `ui/document`; text with fields of a record in it (letters, templates), `documents/merge/MergeEditor.tsx`, with the names of
-the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; a date, `platform/FieldInput` and `platform/pickers`; a chart, `ui/Chart`.
+the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; a date, `platform/FieldInput` and `platform/pickers`; a chart, `ui/Chart`; one person's measurements over time, `ui/TimeChart` (from the second one on: a single value is a sentence, not a chart).
 
 ## 6. Buttons in dialogs and panels
 - At the right end: Cancel, then the solid button, last. On a phone they share the width in the same order. A third one ("Save as draft") stands at the left.
