@@ -914,7 +914,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
     if (patch.status === 'closed') { set('waiting_since', null); set('snoozed_until', null); set('escalated_at', null); }
     await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.status === 'closed' ? 'closed this conversation' : patch.status === 'pending' ? 'marked this as waiting for a reply' : 'reopened this conversation'}.`, actor);
   }
-  if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); }
+  if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); if (patch.priority === 'urgent' && thread.assignee_id && thread.assignee_id !== ctx.user.id) await notify(ctx.agency.id, thread.assignee_id, { event: 'message.urgent', kind: 'message', urgent: true, title: 'A conversation of yours is marked urgent', link: `/inbox?c=${id}` }); }
   if (patch.subject !== undefined && patch.subject.trim() && patch.subject.trim() !== thread.subject) set('subject', patch.subject.trim().slice(0, 200));
   if (patch.category !== undefined) set('category', patch.category);
   if (patch.sensitive === false && (await query(`select 1 from msg_thread_link where thread_id = $1 and keeps_sensitive`, [id]))[0]) throw badRequest(`This conversation stays sensitive. ${KEPT_SENSITIVE}`);
@@ -1109,6 +1109,10 @@ export async function applyKeyword(agency: AgencyRow, address: string, kind: 'st
       if (cancelled.length) await query(`update msg_message set status = 'blocked', reasons = $2 where outbox_id = any($1::uuid[])`, [cancelled.map((c) => c.id), JSON.stringify(['This phone number opted out of texts.'])]);
     });
     if (fresh.length) await say(reply, 'optout_confirmation');
+    if (fresh.length) for (const p of people.filter((x) => x.object === 'member')) {
+      const [m] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [p.id, agency.id]);
+      await notify(agency.id, m?.care_manager_id, { event: 'message.optout', kind: 'message', title: 'A person on your caseload stopped texts', link: `/o/member/${p.id}` });
+    }
   } else if (kind === 'start' && by === null && !settings.startRestores) {
     // Staff ask what the person agrees to and record it: that ends the opt-out (agreements.ts). Nothing is texted to a number that opted out.
     reply = '';
@@ -1262,7 +1266,10 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
       addresses.push({ channel, address, permission: channel === 'sms' ? person.okText : person.okEmail, ...state, ...(channel === 'sms' && address && (person.kind === 'member' || person.kind === 'helper') ? { agreement: await agreementFacts(ctx.agency.id, person, 'sms', address) } : {}) });
     }
   }
-  return { blocked, other, consent, calls, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
+  // What to know before reaching a member, in one place (COMM-171).
+  const [rules] = memberOnly ? await query(`select m.safe_phone, m.ok_voicemail, m.quiet_start::text as quiet_start, m.quiet_end::text as quiet_end, m.spoken_language, m.written_language, m.discreet_notices, m.unsafe_to_text,
+      (select a.status from portal_account a where a.agency_id = m.agency_id and a.member_id = m.id order by a.status = 'active' desc limit 1) as website from o_member m where m.agency_id = $1 and m.id = $2`, [ctx.agency.id, id]) : [];
+  return { rules: rules ?? null, blocked, other, consent, calls, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
     numbers: person ? await numbersOf(ctx.agency.id, person) : [], person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind, memberId: person.memberId, unsafeToText: person.unsafeToText === true } : null };
 }
 

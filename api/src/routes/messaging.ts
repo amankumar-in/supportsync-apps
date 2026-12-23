@@ -521,13 +521,13 @@ export async function messagingRoutes(app: FastifyInstance) {
   // ----- Notification centre -----
   app.get('/api/messaging/notifications', async (request) => {
     const ctx = await requireMember(request);
-    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
+    const q = z.object({ filter: z.enum(['all', 'unread', 'mentions', 'assigned', 'approvals', 'system', 'archived', 'snoozed']).default('all'), kind: z.string().max(40).optional(), page: z.coerce.number().int().min(1).default(1) }).parse(request.query);
     const at = now();
     const where = ['agency_id = $1', 'user_id = $2', '$3::timestamptz is not null'];
     const params: unknown[] = [ctx.agency.id, ctx.user.id, at];
     if (q.filter === 'archived') where.push('archived_at is not null');
     else if (q.filter === 'snoozed') where.push('snoozed_until > $3 and archived_at is null');
-    else { where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)'); if (q.filter === 'unread') where.push('read_at is null'); if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`); }
+    else { where.push('archived_at is null', '(snoozed_until is null or snoozed_until <= $3)'); if (q.filter === 'unread') where.push('read_at is null'); if (q.filter === 'mentions') where.push(`(kind = 'mention' or event like '%.mention')`); if (q.filter === 'assigned') where.push(`event like '%assigned'`); if (q.filter === 'approvals') where.push(`(kind = 'approval' or event like 'approval%' or event like 'template.%')`); if (q.filter === 'system') where.push(`(event like 'import.%' or event like 'integration.%' or event like 'calendar.outside' or event = 'broadcast.finished')`); }
     if (q.kind) { params.push(q.kind); where.push(`kind = $${params.length}`); }
     const [items, counts] = await Promise.all([
       query(`select id, kind, event, title, body, link, read_at, snoozed_until, archived_at, created_at from notification where ${where.join(' and ')} order by created_at desc limit 50 offset ${(q.page - 1) * 50}`, params),

@@ -172,7 +172,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
 
   const sensitive = useSensitiveTags('conversation', detail ? { id, memberId: detail.thread.member_id } : null, canEdit);
   if (isLoading) return <div className="msg-conversation"><Skeleton active paragraph={{ rows: 8 }} className="msg-pad" /></div>;
-  if (error || !detail) return <div className="msg-conversation"><Result status="warning" title="Could not open the conversation" subTitle={errorText(error, 'It may have been removed, or you may not have access.')} extra={onBack ? <Button onClick={onBack}>Back</Button> : undefined} /></div>;
+  if (error || !detail) return <div className="msg-conversation"><Result status="warning" title={/not found|cannot|access/i.test(errorText(error, '')) ? 'You no longer have access to this record' : 'Could not open the conversation'} subTitle={errorText(error, 'It may have been removed.')} extra={onBack ? <Button onClick={onBack}>Back</Button> : undefined} /></div>;
 
   const t = detail.thread; const lastEmail = detail.messages.findLast((m) => m.channel === 'email' && m.direction === 'in')?.id;
   const replying = others.filter((o) => o.state === 'replying');
