@@ -52,7 +52,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     let v = raw[f.key];
     if (typeof v === 'string') v = v.trim();
     if (v === undefined || v === '' || v === null || (Array.isArray(v) && !v.length)) {
-      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
+      if (f.required || (f.either && (raw[f.either] === undefined || raw[f.either] === null || String(raw[f.either]).trim() === ''))) throw badRequest(f.either && !asks.some((x) => (x.key === f.either || x.key === f.key) && x.file) ? `${asks.filter((x) => x.key === f.either || x.key === f.key).map((x, i) => (i ? x.label.toLowerCase() : x.label)).join(' or ')} is required.` : f.either ? `Proof is required: ${asks.filter((x) => x.key === f.either || x.key === f.key).map((x) => x.label.toLowerCase()).join('; or ')}.` : `${f.label} is required.`);
       out[f.key] = null; continue;
     }
     if (f.type === 'boolean') { if (f.required && v !== true) throw badRequest(`${f.label} is required.`); v = v === true; }

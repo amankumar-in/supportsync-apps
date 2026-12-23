@@ -18,7 +18,7 @@ const GROUNDS = ['danger', 'other_person', 'representative_harm', 'minor_harm', 
 /** Where a record stands on the request. */
 const STATES: Array<{ key: string; label: string; tone: Tone; of: (i: RequestItem) => boolean }> = [
   { key: 'waiting', label: 'Waiting for reviewer', tone: 'warn', of: waiting }, { key: 'withheld', label: 'Withheld', tone: 'bad', of: (i) => i.state === 'withheld' }, { key: 'left_out', label: 'Left out', tone: 'none', of: (i) => i.state === 'left_out' },
-  { key: 'hidden', label: 'Not for a representative', tone: 'none', of: (i) => i.state === 'hidden' }, { key: 'included', label: 'Included', tone: 'good', of: (i) => i.state === 'included' && !waiting(i) },
+  { key: 'hidden', label: 'Not for a representative', tone: 'none', of: (i) => i.state === 'hidden' }, { key: 'included', label: 'Included', tone: 'none', of: (i) => i.state === 'included' && !waiting(i) },
 ];
 
 export function RequestItems({ detail, onDone }: { detail: CaseDetail; onDone: () => unknown }) {
@@ -49,7 +49,7 @@ export function RequestItems({ detail, onDone }: { detail: CaseDetail; onDone: (
     }
     return out;
   };
-  const why = (i: RequestItem) => waiting(i) ? `${i.asked_by_name}: ${i.asked_reason}` : i.state === 'withheld' ? [option('withhold_ground', i.ground_code)?.label, i.ground, `${i.reviewer_name}, license ${i.reviewer_license}`].filter(Boolean).join('. ') : i.state_reason;
+  const why = (i: RequestItem) => waiting(i) ? `${i.asked_reason} Asked by ${i.asked_by_name}.` : i.state === 'withheld' ? [option('withhold_ground', i.ground_code)?.label, i.ground, `${i.reviewer_name}, license ${i.reviewer_license}`].filter(Boolean).map((x) => String(x).replace(/\.$/, '')).join('. ') : i.state_reason;
   const found = STATES.map((s) => ({ ...s, n: items.filter(s.of).length })).filter((s) => s.n > 0); const at = found.some((s) => s.key === filter) ? filter : 'all';
   const rows = at === 'all' ? items : items.filter(STATES.find((s) => s.key === at)!.of);
   return (
@@ -57,8 +57,8 @@ export function RequestItems({ detail, onDone }: { detail: CaseDetail; onDone: (
       {found.length > 1 && <div className="cp-bar"><Select value={at} onChange={setFilter} aria-label="Status" className="cp-filter" showSearch={false} options={[{ value: 'all', label: `All records, ${items.length}` }, ...found.map((s) => ({ value: s.key, label: `${s.label}, ${s.n}` }))]} /></div>}
       <DataTable<RequestItem> rowKey="id" dataSource={rows} opens={null} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Date', 'Section', 'Status']} locale={{ emptyText: 'No records' }} columns={[
         { title: 'Record', dataIndex: 'label', render: (v: string, i) => <div className="cp-record"><strong>{v}</strong>{i.sensitive && <> <Status tone="info">Restricted</Status></>}</div> },
-        { title: 'Date', dataIndex: 'item_date', render: formatDate }, { title: 'Section', dataIndex: 'section', render: (v: string) => option('records_section', v)?.label ?? v },
-        { title: 'Status', render: (_, i) => { const s = STATES.find((x) => x.of(i))!; return <div className="cp-state"><Status tone={s.tone}>{s.label}</Status>{why(i) && <small>{why(i)}</small>}{i.second_decision && <small>Second review: {option('second_review_decision', i.second_decision)?.label}, {i.second_reviewer_name}</small>}</div>; } },
+        { title: 'Date', dataIndex: 'item_date', render: (v: string | null) => <span className="cp-day">{formatDate(v)}</span> }, { title: 'Section', dataIndex: 'section', render: (v: string) => option('records_section', v)?.label ?? v },
+        { title: 'Status', render: (_, i) => { const s = STATES.find((x) => x.of(i))!; return <div className="cp-state"><Status tone={s.tone}>{s.key === 'waiting' && i.reviewer_name ? `Waiting for ${i.reviewer_name}` : s.label}</Status>{why(i) && <small>{why(i)}</small>}{i.second_decision && <small>Second review: {option('second_review_decision', i.second_decision)?.label}, {i.second_reviewer_name}</small>}</div>; } },
         { title: '', key: 'actions', width: 48, render: (_, i) => { const m = menu(i); return m.length ? <Dropdown trigger={['click']} menu={{ items: m }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${i.label}`} /></Dropdown> : null; } },
       ]} />
       {dialog && <StepDialog step={{ ...dialog, asks: dialog.asks.map((a) => (a.key === 'reviewer' ? { ...a, people: reviewers.data?.people.map((p) => p.id) } : a)) }} onClose={() => setDialog(null)} />}

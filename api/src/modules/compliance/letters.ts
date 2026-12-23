@@ -10,8 +10,8 @@ import { query } from '../../db/client.js';
 import { area, date, pick } from '../../objects/helpers.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { sys } from '../clinical/common.js';
-import { memberReach } from '../members/contact-use.js';
+import { internal } from '../documents/internal.js';
+import { addressLines, memberReach } from '../members/contact-use.js';
 import { sendToPerson } from '../messaging/send.js';
 import { safeContactProblem } from '../programs/safe-contact.js';
 import { logEvent } from '../portal/service.js';
@@ -85,8 +85,8 @@ export async function extensionDraft(ctx: Ctx, r: RecordRow, name: string, days:
 export interface LetterSent { title: string; document_id: string; sent_on: string; delivery: string; by_name: string; at: string }
 /** What each step with a letter asks for: the letter, how it goes and when. */
 export async function letterAsks(ctx: Ctx, r: RecordRow, label: string, draft: string): Promise<Ask[]> {
-  const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const reach = memberReach(m, 'mail'); const a = reach.address;
-  const mail = r.requester !== 'member' ? '' : a ? `Mail goes to ${[a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ')}.` : `No mail: ${reach.addressWhy ?? 'no address on file.'}`;
+  const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const reach = memberReach(m, 'mail');
+  const mail = r.requester !== 'member' ? '' : reach.address ? `Mail goes to ${addressLines(reach.address).join(', ')}.` : reach.addressWhy ?? 'No mailing address on file.';
   return [
     { ...area('letter', label, { required: true }), initial: draft, rows: 16 },
     { ...pick('letter_delivery', 'Delivery method', 'records_delivery', { required: true, help: mail || undefined }), choices: ['member_app', 'mail', 'secure_email', 'fax', 'pickup', 'other'], initial: r.portal_account_id && r.requester === 'member' ? 'member_app' : undefined },
@@ -106,7 +106,7 @@ export async function deliveryProblem(ctx: Ctx, r: RecordRow, delivery: string, 
 export async function sendLetter(ctx: Ctx, r: RecordRow, title: string, v: Record<string, unknown>): Promise<{ letters: LetterSent[]; id: string }> {
   const body = String(v.letter); if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
   const delivery = String(v.letter_delivery); const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const at = memberReach(m, 'mail').address;
-  const address = (v.letter_to as string | null | undefined) || (at ? [at.street, at.unit, at.city, at.state, at.zip].filter(Boolean).join(', ') : null);
+  const address = (v.letter_to as string | null | undefined) || (at ? addressLines(at).join(', ') : null);
   const problem = await deliveryProblem(ctx, r, delivery, delivery === 'mail' ? address : null); if (problem) throw badRequest(problem);
   if (delivery === 'mail' && r.requester === 'member' && !address) throw badRequest(memberReach(m, 'mail').addressWhy ?? 'There is no mailing address on file.');
   const id = await fileLetter(ctx, 'records_request', r, title, body);
@@ -115,7 +115,7 @@ export async function sendLetter(ctx: Ctx, r: RecordRow, title: string, v: Recor
 }
 /** Shows a document to the member after sign-in, and sends a notice with fixed words that says only that something is ready. */
 export async function onWebsite(ctx: Ctx, r: RecordRow, documentId: string): Promise<void> {
-  await updateRecord(ctx, 'document', documentId, sys({ member_id: r.member_id }), { system: true, reason: `Released for ${String(r.number)}` });
+  await updateRecord(ctx, 'document', documentId, internal({ member_id: r.member_id }), { system: true, reason: `Released for ${String(r.number)}` });
   await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) select $1,$2,'document',$3,$4,$5,$6 where not exists (select 1 from portal_share where agency_id = $1 and member_id = $2 and kind = 'document' and ref_id = $3)`, [ctx.agency.id, r.member_id, documentId, ctx.user.id, ctx.user.name, now()]);
   await logEvent({ agencyId: ctx.agency.id, memberId: String(r.member_id), actorKind: 'staff', actorName: ctx.user.name, action: 'records_released', detail: { request: r.id } });
   // Every sending rule is checked there; a member who gets no messages still finds it on the website.

@@ -89,4 +89,12 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('records requests', () => {
     const { extractText } = await import('../../src/modules/documents/text.js'); const { readBlob } = await import('../../src/modules/documents/storage.js'); const { mkdtempSync, writeFileSync } = await import('node:fs'); const file = `${mkdtempSync('/tmp/request-')}/p.pdf`; writeFileSync(file, await readBlob(f.agencyId, String(doc.sha256)));
     expect((await extractText(file, 'application/pdf'))?.text).toMatch(/never had a reaction/); expect(await words(built.packet_id)).toBe('');
   });
+
+  it('releases the finished packet to the member website and shares it with the member', async () => {
+    const m = await person(); await make('allergy', { member_id: m, allergen: 'Penicillin' }); const r = await ask(m); await step(r.id, 'gather'); const built = await step(r.id, 'packet'); const release = { delivery: 'member_app', released_on: '2026-12-22' };
+    await expect(step(r.id, 'release', release)).rejects.toThrow(/no member website account/);
+    await f.db.query(`insert into portal_account (id, agency_id, user_id, kind, member_id, status, lang, created_at) values (gen_random_uuid(), $1, $2, 'member', $3, 'active', 'en', now())`, [f.agencyId, f.backup.user.id, m]);
+    expect(await step(r.id, 'release', release)).toMatchObject({ status: 'completed' });
+    expect((await f.get('document', String(built.packet_id))).member_id).toBe(m); expect(await f.db.query(`select 1 from portal_share where member_id = $1 and ref_id = $2`, [m, built.packet_id])).toHaveLength(1);
+  });
 });

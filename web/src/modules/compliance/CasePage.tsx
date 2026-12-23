@@ -49,6 +49,7 @@ const PARTS: Record<string, Array<{ label: string; fields: string[] }>> = {
     { label: 'Correction', fields: ['amendment_decision', 'amendment_ground', 'amend_document_id', 'amend_attach', 'amendment_reason', 'disagreement_on', 'disagreement', 'rebuttal'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] }, { label: 'Papers', fields: ['written_request_id', 'benefits_proof_id'] },
   ],
 };
+const LATE: Record<string, string> = { due_on: 'The answer is late', outer_due_on: 'The legal limit has passed' };
 /** Steps with a place of their own on the page, which stay out of the menu. */
 const PLACED = new Set(['outside', 'containment', 'sessions', 'integration', 'evidence', 'delay_end']);
 
@@ -60,7 +61,7 @@ function stagesOf(object: string, r: Record<string, unknown>, all: Array<{ value
     const safe = r.phi_involved === 'no'; out = all.filter((o) => !(safe && ['assessment', 'notices'].includes(o.value)) && !(o.value === 'notices' && r.decision && r.decision !== 'breach'));
   }
   if (object === 'incident_report') { out = all.filter((o) => o.value !== 'returned'); if (value === 'returned') value = 'draft'; }
-  if (object === 'records_request') { if (['denied', 'withdrawn'].includes(value)) return null; out = all.filter((o) => !['denied', 'withdrawn'].includes(o.value)); }
+  if (object === 'records_request') { if (['denied', 'withdrawn'].includes(value) || ['amendment', 'accounting'].includes(String(r.kind))) return null; out = all.filter((o) => !['denied', 'withdrawn'].includes(o.value)); }
   const at = out.findIndex((o) => o.value === value); if (at < 0) return null;
   return { items: out.map((o) => ({ key: o.value, label: o.label })), at: at === out.length - 1 ? out.length : at };
 }
@@ -69,7 +70,7 @@ export function CasePage() {
   const { slug, id } = useParams(); const object = SLUG[slug ?? '']; const [params, setParams] = useSearchParams();
   const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp();
   const { object: getObject, option, picklist } = useMeta();
-  const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false);
+  const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false); const [adding, setAdding] = useState(false); const [allSteps, setAllSteps] = useState(false); const [busy, setBusy] = useState<string | null>(null);
   const key = ['compliance', 'case', object, id];
   const q = useQuery({ queryKey: key, queryFn: () => api<CaseDetail>(`/api/compliance/case/${object}/${id}`), enabled: Boolean(object && id) });
   const def = object ? getObject(object) : undefined; const d = q.data; const r = d?.record; const number = r?.number ? String(r.number) : '';
@@ -82,15 +83,17 @@ export function CasePage() {
   }
 
   const reload = () => client.invalidateQueries({ queryKey: ['compliance'] });
-  const start = (step: OpenStep, label = step.label, initial: Record<string, unknown> = {}) => setDialog({
-    ...step, label, record: { object, id: r.id }, asks: step.asks.map((a) => (a.key in initial ? { ...a, initial: initial[a.key] } : a)),
-    run: async (values) => {
-      const done = await api<{ go: string | null; detail: CaseDetail | null }>(`/api/compliance/case/${object}/${id}/${step.key}`, { json: values });
-      if (done.detail) client.setQueryData(key, done.detail);
-      void reload(); void message.success(`${step.label}: saved`);
-      if (done.go) navigate(done.go); else if (!done.detail) navigate('/compliance');
-    },
-  });
+  const save = async (step: OpenStep, values: Record<string, unknown>) => {
+    const done = await api<{ go: string | null; detail: CaseDetail | null }>(`/api/compliance/case/${object}/${id}/${step.key}`, { json: values });
+    if (done.detail) client.setQueryData(key, done.detail);
+    void reload(); void message.success(`${step.label}: saved`);
+    if (done.go) navigate(done.go); else if (!done.detail) navigate('/compliance');
+  };
+  const start = (step: OpenStep, label = step.label, initial: Record<string, unknown> = {}) => {
+    // A step that asks nothing and warns of nothing is done at once: an empty question helps nobody.
+    if (!step.asks.length && !step.warning && !step.danger) { setBusy(step.key); void save(step, {}).catch((e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Could not save. Try again.')).finally(() => setBusy(null)); return; }
+    setDialog({ ...step, label, record: { object, id: r.id }, asks: step.asks.map((a) => (a.key in initial ? { ...a, initial: initial[a.key] } : a)), run: (values) => save(step, values) });
+  };
   const next = d.steps.find((s) => s.primary && !s.danger); const privacy = object === 'privacy_incident';
   // Of the notices still to send, the one due first is the next step; the review waits in the menu.
   const waiting = privacy && r.decision === 'breach' && (d.affected ?? []).some((a) => !a.sent_on);
@@ -117,7 +120,8 @@ export function CasePage() {
     privacy && r.ongoing === true && !closed && { tone: 'bad', title: 'Information is still exposed', why: 'Record what stopped it as soon as it is contained.' },
     membersLate && { tone: 'bad', title: 'Member notices are late', why: `They were due ${formatDate(r.notice_due)}.` },
     ...overdue.map((n): Situation => ({ tone: 'bad', title: `Notice to ${noticeName(n, option('privacy_notice_to', n.to)?.label)} is late`, why: `It was due ${n.at ? formatDateTime(n.at) : formatDate(n.due)}.` })),
-    ...late.map((x): Situation => ({ tone: 'bad', title: `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
+    // A records request has our own date and the limit in the law: only the one that matters most is said.
+    ...(object === 'records_request' ? late.slice(-1) : late).map((x): Situation => ({ tone: 'bad', title: LATE[x.f.key] ?? `${x.f.label.replace(/ due$| date$/i, '')} is late`, why: `It was due ${x.f.type === 'datetime' ? formatDateTime(x.on) : formatDate(x.on)}.` })),
     d.problem ? { tone: 'warn', title: d.problem } : null,
     r.status === 'returned' && r.return_reason ? { tone: 'warn', title: 'Returned for changes', why: String(r.return_reason) } : null,
     pausedUntil ? { tone: 'info', title: `Notices are paused until ${formatDate(pausedUntil)}`, why: 'Law enforcement asked for a delay.' } : null,
@@ -135,9 +139,9 @@ export function CasePage() {
   const details = (
     <>
       {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
-        {def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
+        {object === 'records_request' ? <FactSection title="Request" {...of} fields={['kind', 'received_on', 'requester', ...def.sections.flatMap((s) => s.fields)].filter((k, i, all) => all.indexOf(k) === i && k !== 'member_id' && !(k === 'format' && r.kind !== 'copies'))} /> : def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
         {object === 'records_request' && <RequestPapers record={r} />}
-        {(PARTS[object] ?? []).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
+        {(PARTS[object] ?? []).filter((p) => !(p.label === 'Release' && r.kind === 'amendment')).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
       </>}
       {addenda.length > 0 && <Section title="Addenda" count={addenda.length}>{addenda.map((a) => <div key={a.at} className="cp-text"><h3>{a.by_name}, {formatDateTime(a.at)}</h3><p>{a.text}</p></div>)}</Section>}
       {object === 'grievance' && d.linked.appeals.length > 0 && <Section title="Appeals" count={d.linked.appeals.length}><DataTable rowKey="id" pagination={false} dataSource={d.linked.appeals} opens={{ to: (a) => `${PATHS.grievance}/${a.id}` }} columns={[
@@ -164,7 +168,7 @@ export function CasePage() {
       <Head title={`${kind} ${number}`} back={{ to: `/compliance?tab=${slug}`, label: def.plural }}
         status={<><StatusOf list={list} value={r[stageKey]} />{r.priority === 'expedited' && !closed && <> <Status tone="bad">Expedited</Status></>}{r.practice === true && <> <Status tone="info">Practice</Status></>}</>}
         about={memberId ? <span className="pg-who"><Link to={recordPath('member', memberId)}>{r._labels?.member_id ?? 'Member'}</Link><MemberFacts id={memberId} /></span> : privacy ? <span>{[option('privacy_category', r.category)?.label, r.severity && `Severity ${option('privacy_severity', r.severity)?.label}`].filter(Boolean).join(', ')}</span> : undefined}
-        actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
+        actions={<><MoreActions items={menu} />{main && <Button type="primary" loading={busy === main.key} onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Send member notices</Button>}</>} />
       <Notice of={situations} />
       <Columns side={<>
         {(dates.some((x) => !x.met) || (d.clocks?.length ?? 0) > 0) && <Side title="Deadlines"><dl className="cp-clocks">

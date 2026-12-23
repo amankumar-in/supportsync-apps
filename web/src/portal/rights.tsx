@@ -42,7 +42,7 @@ export function RecordsCard() {
             <li key={r.id}>
               <span className="pt-list-main">
                 <strong>{name(r)}</strong>
-                <span className="pt-meta">{r.number} · {t.asOf(longDate(r.requested_on, lang))}{r.due_on ? ` · ${t.due(longDate(r.due_on, lang))}` : ''}</span>
+                <span className="pt-meta">{r.number} · {t.asOf(longDate(r.requested_on, lang))}{r.due_on ? ` · ${t.answerBy(longDate(r.due_on, lang))}` : ''}</span>
                 {r.some_withheld && <span>{t.someWithheld}</span>}
                 {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
                 {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}

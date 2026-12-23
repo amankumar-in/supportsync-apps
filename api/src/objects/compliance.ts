@@ -227,7 +227,7 @@ defineObject({
     { key: 'who', label: 'Requester', columns: 2, fields: ['member_id', 'requester', 'requester_name', 'requester_organization_id', 'contact_id', 'requester_phone', 'requester_email', 'deliver_to'] },
     { key: 'what', label: 'Request', columns: 2, fields: ['kind', 'received_on', 'method', 'format', 'scope', 'from_date', 'to_date', 'for_benefits', 'benefit_program', 'request_note', 'amend_to'] },
   ],
-  listColumns: ['number', 'received_on', 'member_id', 'kind', 'requester', 'status', 'assigned_to', 'due_on'], defaultSort: { field: 'due_on', dir: 'asc' },
+  listColumns: ['number', 'member_id', 'kind', 'status', 'received_on', 'assigned_to', 'due_on'], defaultSort: { field: 'due_on', dir: 'asc' },
   ownAccessRule: true, rowFilter: register('assigned_to', ['second_reviewer'], (me) => `exists (select 1 from records_request_item ri where ri.request_id = t.id and ri.reviewer_id = ${me})`), hooks: viaSteps('records request', (r) => ['completed', 'denied', 'withdrawn'].includes(String(r.status))),
 });
 

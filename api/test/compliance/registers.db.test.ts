@@ -64,7 +64,7 @@ describe.skipIf(!url)('compliance registers', () => {
     const contact = items.find((i) => i.object === 'member_contact') ?? items[0]!;
     await expect(requests.decideItem(officer, r.id, contact.id, { action: 'leave_out' })).rejects.toThrow(/whole record/);
     await requests.decideItem(officer, r.id, contact.id, { action: 'ask', reason: 'Names another person', reviewer: reviewer.user.id });
-    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/still has to decide on 1 record/);
+    await expect(steps(officer, 'records_request', r.id, 'packet')).rejects.toThrow(/not open/);
     await expect(requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person' })).rejects.toThrow(/License number/);
     await requests.decideItem(reviewer, r.id, contact.id, { action: 'withhold', reason: 'Reason', ground: 'other_person', license: 'ZZ-100' });
     const built = await steps(officer, 'records_request', r.id, 'packet');

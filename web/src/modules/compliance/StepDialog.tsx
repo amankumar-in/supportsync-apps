@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { FieldInput } from '../../platform/FieldInput';
+import { MergeEditor } from '../documents/merge/MergeEditor';
 import { ListInput } from '../../platform/ListInput';
 import { Choose, searchBox } from '../../ui/Choose';
 import { FileField, type ProofFile } from '../planforms/ProofFields';
@@ -13,10 +14,15 @@ import type { Ask } from './types';
 
 export interface Dialog { label: string; asks: Ask[]; warning?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
 
+/** A letter is written as it will look, not as plain text with marks in it. */
+const isLetter = (a: Ask) => a.type === 'textarea' && (a.rows ?? 0) >= 10;
+/** Where the AI has nothing to write: letters have their own wording, an address is a fact. */
+const noAi = (a: Ask) => isLetter(a) || /deliver_to|address/.test(a.key);
 /** Answers of a short list whose words fit beside each other stand as buttons; a longer list opens. */
 const asButtons = (options: Array<{ label: string }>) => options.length > 0 && options.length <= 4 && options.reduce((n, o) => n + o.label.length + 4, 0) <= 42;
 function AskInput({ ask, record, ...p }: { ask: Ask; record?: Dialog['record']; id?: string; value?: unknown; onChange?: (v: unknown) => void }) {
   const { picklist, object } = useMeta();
+  if (isLetter(ask)) return <MergeEditor id={p.id} label={ask.label} value={(p.value as string | undefined) ?? ''} onChange={(v) => p.onChange?.(v)} groups={[]} />;
   if (ask.listOf) return <ListInput id={p.id} listOf={ask.listOf} value={p.value as string[] | null} onChange={(v) => p.onChange?.(v)} placeholder={`Search ${object(ask.listOf)?.plural.toLowerCase() ?? 'staff'}`} />;
   if (ask.file) return record ? <FileField object={record.object} record={record.id} value={p.value as ProofFile | undefined} onChange={(f) => p.onChange?.(f)} /> : null;
   const listed = ask.type === 'picklist' ? (picklist(ask.picklist!)?.options ?? []).filter((o) => o.active !== false && (!ask.choices || ask.choices.includes(o.value))).map((o) => ({ value: o.value, label: o.label })) : null;
@@ -33,8 +39,8 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
   const [dirty, setDirty] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const values = (Form.useWatch([], form) ?? {}) as Record<string, unknown>;
-  const shown = step.asks.filter((a) => !a.visibleWhen || a.visibleWhen.in.includes(values[a.visibleWhen.field]));
-  const long = step.asks.length > 4 || step.asks.some((a) => (a.rows ?? 0) > 5);
+  const shown = step.asks.filter((a) => (!a.visibleWhen || a.visibleWhen.in.includes(values[a.visibleWhen.field])) && (!a.drafts || values[a.drafts.by]));
+  const long = step.asks.length > 4 || step.asks.some(isLetter);
 
   const finish = async (v: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
@@ -52,12 +58,12 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
       onValuesChange={(v) => { setDirty(true); draft(v as Record<string, unknown>); }} onFinish={(v) => void finish(v as Record<string, unknown>)}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       {step.warning && <Alert type="warning" showIcon title={step.warning} className="ss-gap-bottom" />}
-      {shown.map((a) => (ai && a.type === 'textarea' && !a.options && !a.choices ? (
-        <WriteWithAi key={a.key} {...ai} field={a.key} name={a.label} value={String(values[a.key] ?? '')} onChange={(v) => { form.setFieldValue(a.key, v); setDirty(true); }} label={<label htmlFor={a.key}>{a.label}{a.required ? '' : <span className="ant-form-item-optional"> (optional)</span>}</label>}
+      {shown.map((a) => (ai && a.type === 'textarea' && !a.options && !a.choices && !noAi(a) ? (
+        <WriteWithAi key={a.key} {...ai} field={a.key} name={a.label} value={String(values[a.key] ?? '')} onChange={(v) => { form.setFieldValue(a.key, v); setDirty(true); }} label={<label htmlFor={a.key} className="cp-label">{a.label}{a.required ? '' : <span className="ant-form-item-optional"> (optional)</span>}</label>}
           around={() => Object.fromEntries(shown.filter((x) => x.key !== a.key && x.type === 'textarea' && values[x.key]).map((x) => [x.label, String(values[x.key])]))}>
-          <Form.Item name={a.key} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
+          <Form.Item name={a.key} extra={a.help} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
         </WriteWithAi>) : (
-        <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} className={(a.rows ?? 0) > 5 ? 'cp-letter' : undefined} dependencies={a.either ? [a.either] : undefined}
+        <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} dependencies={a.either ? [a.either] : undefined}
           rules={[{ required: a.required || (Boolean(a.either) && !values[a.either!]), message: a.either ? 'One of these two is required.' : `${a.label} is required.` }]}><AskInput ask={a} record={step.record} /></Form.Item>)
       ))}
     </Form>

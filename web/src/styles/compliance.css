@@ -14,7 +14,8 @@
 .cp-addendum { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .cp-foot { width: 100%; justify-content: flex-end; }
 .cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.cp-letter textarea { min-height: 280px; }
+.cp-label { font-weight: 600; }
+.cp-label .ant-form-item-optional { font-weight: 400; }
 .cp-settings { max-width: 860px; }
 .cp-hidden { display: none; }
 .cp-progress { max-width: 260px; margin-bottom: 12px; }
@@ -73,4 +74,7 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: 400; }
 tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }
 .cp-state { display: grid; justify-items: start; gap: 2px; min-width: 0; max-width: 44ch; white-space: normal; }
+.cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); }
+.cp-day { white-space: nowrap; }
 .cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }
+.ss-stack .cp-state small { margin-inline-start: var(--ss-8); }

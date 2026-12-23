@@ -1,13 +1,12 @@
 // The records packet: every record that could answer a request, which of them go in, and the one bookmarked PDF that holds them.
 // Works like MRO and Epic Release of Information: gather, check, review, build, release.
-import { phoneText } from '../../lib/words.js';
+import { count, phoneText, usDay } from '../../lib/words.js';
 import { PDFDocument, PDFHexString, PDFName, PDFNumber, StandardFonts, rgb, type PDFRef } from 'pdf-lib';
 import { query } from '../../db/client.js';
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
 import { agencyPicklists, getRecord, picklistOptions, resolveObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, RecordRow } from '../../platform/types.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
@@ -45,7 +44,7 @@ async function rowsOf(ctx: Ctx, s: Source, def: ObjectDef, memberId: string, epi
     `select t.id, ${def.fields.some((f) => f.key === 'number') ? 't.number' : 'null::text'} as number, (${s.day})::date::text as day, ${s.until ? `(${s.until})::date::text` : 'null::text'} as until, ${s.object === 'conversation' ? OWN_MESSAGES : 'false'} as own_messages, t.created_at as at, (${mark || 'false'}) as sensitive, ${typed ? `t.${typed.key}::text` : titleOf(s.object)} as title, ${linked ? 't.episode_id::text' : s.object === 'episode' ? 't.id::text' : 'null::text'} as episode
        from o_${s.object} t where t.agency_id = $1 and ${s.object === 'member' ? 't.id = $2' : 't.member_id = $2'} and $3::uuid[] is not null and t.deleted_at is null ${s.where ? `and ${s.where}` : ''}`, [ctx.agency.id, memberId, episodes]);
   const names = typed ? new Map((await picklistOptions(ctx.agency.id, typed.picklist!)).map((o) => [o.value, o.label])) : null; // the label of the type, never its stored value
-  return rows.map((x) => ({ ...x, label: [def.label, names ? names.get(String(x.title)) : x.title, x.number].filter(Boolean).join(' · '), day: x.day ?? dayIn(ctx.agency.timezone, x.at) }));
+  return rows.map((x) => ({ ...x, label: [s.object === 'member' ? 'Personal details' : def.label, names ? names.get(String(x.title)) : x.title, x.number].filter(Boolean).join(' · '), day: x.day ?? dayIn(ctx.agency.timezone, x.at) }));
 }
 /** Every single record a correction can be about, newest first. A person without access to restricted records does not see those. */
 export async function listCandidates(ctx: Ctx, r: RecordRow): Promise<Array<{ object: string; record_id: string; label: string; sensitive: boolean }>> {
@@ -127,7 +126,7 @@ export async function kindsIn(ctx: Ctx, items: Item[], minorConsent: boolean): P
 
 type Labels = Map<string, Map<string, string>>;
 const labelsFor = async (ctx: Ctx): Promise<Labels> => new Map((await agencyPicklists(ctx.agency.id)).map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))]));
-const day = (v: unknown) => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(v instanceof Date ? v.toISOString() : String(v)); return m ? `${m[2]}/${m[3]}/${m[1]}` : String(v); };
+const day = (v: unknown) => { const text = v instanceof Date ? v.toISOString() : String(v); return /^\d{4}-\d{2}-\d{2}/.test(text) ? usDay(text.slice(0, 10)) : text; };
 const moment = (ctx: Ctx, v: unknown) => new Date(v as string).toLocaleString('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'medium', timeStyle: 'short' });
 
 function show(ctx: Ctx, f: FieldDef, r: RecordRow, labels: Labels): string | null {

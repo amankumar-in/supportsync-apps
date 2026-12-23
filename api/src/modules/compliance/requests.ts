@@ -1,6 +1,6 @@
 // Records requests: copies, inspections, corrections and accountings of disclosures, from receipt to release.
 import { canDisclose } from '../clinical/consents.js';
-import { memberReach } from '../members/contact-use.js';
+import { addressLines, memberReach } from '../members/contact-use.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -83,7 +83,7 @@ async function suggestedFee(ctx: Ctx, r: RecordRow, pages: number | null): Promi
   return r.for_benefits || r.kind !== 'copies' || r.format === 'electronic' || s.fee_per_page === null || s.fee_cap === null || !pages ? 0 : Math.min(Math.round(pages * s.fee_per_page * 100) / 100, s.fee_cap);
 }
 /** A confidential address is never offered; mail goes to the mailing address on file. */
-const addressText = (m: RecordRow) => { const a = memberReach(m, 'mail').address; return a ? [a.street, a.unit, a.city, a.state, a.zip].filter(Boolean).join(', ') : ''; };
+const addressText = (m: RecordRow) => { const a = memberReach(m, 'mail').address; return a ? addressLines(a).join(', ') : ''; };
 
 /** How it left, as a value of the disclosure log's own list. */
 const DELIVERED: Record<string, string> = { member_app: 'member_website', mail: 'mail', fax: 'fax', secure_email: 'secure_email', in_person: 'in_person', pickup: 'in_person' };
@@ -118,7 +118,7 @@ const releaseAsks = async (r: RecordRow, ctx: Ctx): Promise<Ask[]> => {
 export const requestSteps: Step[] = [
   {
     key: 'basis', label: 'Record legal basis', primary: true, open: (r, ctx) => open(r) && r.kind !== 'amendment' && outsider(r) && !r.consent_id && !r.legal_basis && manages(ctx),
-    asks: () => [ref('consent_id', 'Signed release', 'consent'), text('legal_basis', 'Other legal basis', { help: 'Law, subpoena or order, with its number.' })],
+    asks: () => [{ ...ref('consent_id', 'Signed release', 'consent'), either: 'legal_basis' }, { ...text('legal_basis', 'Other legal basis', { help: 'Law, subpoena or order, with its number.' }), either: 'consent_id' }],
     run: async (ctx, r, v) => {
       if (!v.consent_id && !v.legal_basis) throw badRequest('Choose the signed release or enter the legal basis.');
       const problem = await requesterProblem(ctx, { ...r, ...v } as RecordRow); if (problem) throw badRequest(problem);
@@ -134,7 +134,7 @@ export const requestSteps: Step[] = [
     },
   },
   {
-    key: 'packet', label: 'Build packet', primary: true, open: (r, ctx) => ['gathering', 'review'].includes(String(r.status)) && isRecords(r) && works(r, ctx),
+    key: 'packet', label: 'Build packet', primary: true, open: async (r, ctx) => ['gathering', 'review'].includes(String(r.status)) && isRecords(r) && works(r, ctx) && (r.status !== 'review' || !(await itemsOf(ctx, r.id)).some((i) => i.asked_by && !i.decided_at)),
     // Notes, forms and documents are text: only a person can say what kind of information is in them.
     asks: async (r, ctx) => (outsider(r) ? [{ ...multi('packet_kinds', 'Kinds of information in this packet', 'disclosure_category', { required: true }), initial: (await packetKinds(ctx, r, await included(ctx, r), (r.packet_kinds as string[] | null) ?? [])).all }] : []),
     run: async (ctx, r, v) => {
@@ -215,7 +215,7 @@ export const requestSteps: Step[] = [
     run: async (ctx, r, v) => { const { letters } = await sendLetter(ctx, r, REVIEW_TITLE, v); await endTask(ctx, O, r.id, 'second_letter'); return { patch: { letters } }; },
   },
   {
-    key: 'extend', label: 'Extend due date', open: (r, ctx) => open(r) && ['accounting', 'amendment'].includes(String(r.kind)) && !r.extended_on && manages(ctx), warning: 'One extension of 30 days is allowed. The letter with the reason and the new date must go before the legal limit.',
+    key: 'extend', label: 'Extend due date', open: (r, ctx) => open(r) && ['accounting', 'amendment'].includes(String(r.kind)) && !r.extended_on && !(r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) && manages(ctx), warning: 'One extension of 30 days is allowed. The letter with the reason and the new date must go before the legal limit.',
     asks: async (r, ctx) => [{ ...area('extension_reason', 'Reason, for the file', { required: true }), rows: 2 }, ...(await letterAsks(ctx, r, 'Letter to the requester', await extensionDraft(ctx, r, await who(ctx, r), LAW.records_outer_days)))],
     run: async (ctx, r, v) => {
       if (r.outer_due_on && agencyToday(ctx) > String(r.outer_due_on).slice(0, 10)) throw badRequest('The legal limit has passed, so it cannot be extended.');
@@ -262,7 +262,7 @@ async function allWithheld(ctx: Ctx, r: RecordRow): Promise<boolean> {
 
 async function secondReviewer(ctx: Ctx, r: RecordRow, id: string): Promise<void> {
   if (withheldBy(await itemsOf(ctx, r.id)).has(id)) throw badRequest('Choose a reviewer who did not withhold these records.');
-  const [can] = await query(`select 1 from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, id]);
+  const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, id]);
   if (!can) throw badRequest('Choose a person who can decide on withheld records.');
   await giveTask(ctx, O, r, 'second', 'Decide second review of', id, null, 'high'); await tell(ctx, id, O, r.id);
 }
@@ -343,9 +343,9 @@ export async function decideItem(ctx: Ctx, requestId: string, itemId: string, in
   } else if (input.action === 'ask') {
     if (!reason) throw badRequest('Reason is required.');
     if (!input.reviewer || input.reviewer === ctx.user.id) throw badRequest('Choose another person as the licensed reviewer.');
-    const [can] = await query(`select 1 from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, input.reviewer]);
+    const [can] = await query<{ name: string }>(`select u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions)`, [ctx.agency.id, input.reviewer]);
     if (!can) throw badRequest('Choose a person who can decide on withheld records.');
-    await set(`asked_by = $4, asked_by_name = $5, asked_reason = $6, reviewer_id = $7, decided_at = null`, [ctx.user.id, ctx.user.name, reason, input.reviewer]);
+    await set(`asked_by = $4, asked_by_name = $5, asked_reason = $6, reviewer_id = $7, reviewer_name = $8, decided_at = null`, [ctx.user.id, ctx.user.name, reason, input.reviewer, can.name]);
     await query(`update o_records_request set status = 'review' where id = $1 and agency_id = $2`, [requestId, ctx.agency.id]);
     await giveTask(ctx, O, r, `review:${input.reviewer}`, 'Decide on records to withhold for', input.reviewer, r.due_on as string | null, 'high'); await tell(ctx, input.reviewer, O, requestId);
   } else {
