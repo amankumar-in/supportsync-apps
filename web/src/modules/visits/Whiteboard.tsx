@@ -24,10 +24,10 @@ function paint(canvas: HTMLCanvasElement, strokes: BoardStroke[], live: BoardStr
   }
 }
 
-export function Whiteboard({ t, board, me, host, onStroke, onUndo, onClear, onClose, onEveryone }: {
-  t: VisitStrings; board: BoardState; me: string; host: boolean; onStroke: (s: BoardStroke) => void; onUndo: () => void; onClear: () => void; onClose: () => void; onEveryone: (on: boolean) => void;
+export function Whiteboard({ t, board, me, host, onStroke, onUndo, onClear, onClose, onEveryone, onFile }: {
+  t: VisitStrings; board: BoardState; me: string; host: boolean; onStroke: (s: BoardStroke) => void; onUndo: () => void; onClear: () => void; onClose: () => void; onEveryone: (on: boolean) => void; /** Files the drawing with the member. */ onFile?: (picture: Blob) => Promise<unknown>;
 }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null); const [filing, setFiling] = useState(false);
   const drawing = useRef<BoardStroke | null>(null);
   const [color, setColor] = useState(COLORS[0]!);
   const [width, setWidth] = useState(WIDTHS[1]!);
@@ -67,6 +67,7 @@ export function Whiteboard({ t, board, me, host, onStroke, onUndo, onClear, onCl
     const el = canvas.current; if (!el) return;
     const a = document.createElement('a'); a.download = 'whiteboard.png'; a.href = el.toDataURL('image/png'); a.click();
   };
+  const file = () => canvas.current?.toBlob((blob) => { if (!blob || !onFile) return; setFiling(true); void onFile(blob).finally(() => setFiling(false)); }, 'image/png');
   const mine = board.strokes.some((s) => s.by === me);
 
   return (
@@ -82,6 +83,7 @@ export function Whiteboard({ t, board, me, host, onStroke, onUndo, onClear, onCl
         <div className="vv-board-do">
           {host && <label className="vv-board-toggle"><Switch size="small" checked={board.everyone} onChange={onEveryone} aria-label={t.everyoneDraws} />{t.everyoneDraws}</label>}
           <Button type="text" icon={<Icon name="download" />} onClick={save}>{t.savePicture}</Button>
+          {onFile && <Button type="text" icon={<Icon name="documents" />} loading={filing} disabled={!board.strokes.length} onClick={file}>Save to documents</Button>}
           {host && <Button icon={<Icon name="close" />} onClick={onClose}>{t.closeBoard}</Button>}
         </div>
       </div>

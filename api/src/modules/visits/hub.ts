@@ -16,6 +16,7 @@ import { closingFor, keepChat } from './share.js';
 import { canTranslate, translateLine, type CaptionLanguage } from './translate.js';
 import { agencyOf, endVisit, markSession, OBSERVER, refreshVisit, seatByTicket, touchSeat, writeLog, type SeatRow, type VisitRow } from './service.js';
 import { visitSettings } from './settings.js';
+import { logFailure } from '../../lib/errors.js';
 
 registerNotificationEvent({ key: 'visit.waiting', group: 'Video visits', label: 'Someone is waiting for a video visit of mine', defaults: { push: true } });
 
@@ -26,7 +27,7 @@ interface Stroke { id: string; by: string; color: string; width: number; points:
 /** The whiteboard lives only while the room does: it is never written to the database or the visit log. */
 interface Board { open: boolean; everyone: boolean; strokes: Stroke[] }
 /** Breakout rooms: the people of one visit split into smaller rooms. Someone with no place is in the main room. */
-interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string> }
+interface Breakout { active: boolean; rooms: Array<{ id: string; name: string }>; place: Map<string, string>; /** When the rooms close by themselves, by the server's running clock, and what does it. */ closes?: number; timer?: NodeJS.Timeout }
 /** Sound recording for the visit note. It runs only while every person in the visit has agreed: it waits when somebody new comes in, and
  *  ends when a person takes their agreement back. `id` is the run in visit_capture; `words` says that the devices also send speech for the transcript. */
 interface Recording { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; bySeat: string | null; why: 'host' | 'joined' | null; words: boolean; answers: Map<string, Agreed> }
@@ -57,6 +58,7 @@ function readStroke(raw: unknown, by: string): Stroke | null {
   return { id, by, color: BOARD_COLORS.includes(String(s.color)) ? String(s.color) : BOARD_COLORS[0]!, width: Math.min(12, Math.max(1, Number(s.width) || 3)), points: points.map((n) => Math.round((n as number) * 10000) / 10000) };
 }
 const rooms = new Map<string, Room>();
+const live = (visitId: string) => rooms.get(visitId);
 
 const send = (conn: Conn | undefined, message: Record<string, unknown>) => { if (conn && conn.socket.readyState === 1) conn.socket.send(JSON.stringify(message)); };
 const isHost = (seat: SeatRow) => seat.role === 'host';
@@ -74,9 +76,14 @@ function tellBreakout(room: Room): void {
   for (const c of admitted(room)) {
     const mine = groupOf(room, c.seat.id);
     const name = mine === MAIN ? 'Main room' : b.rooms.find((r) => r.id === mine)?.name ?? 'Room';
-    send(c, { t: 'breakout', active: b.active, mine: b.active ? { id: mine, name } : null,
+    send(c, { t: 'breakout', active: b.active, mine: b.active ? { id: mine, name } : null, seconds: b.active && b.closes ? Math.max(0, Math.round((b.closes - performance.now()) / 1000)) : undefined,
       rooms: b.active && isHost(c.seat) ? [{ id: MAIN, name: 'Main room' }, ...b.rooms].map((r) => ({ ...r, seats: admitted(room).filter((x) => groupOf(room, x.seat.id) === r.id).map((x) => ({ id: x.seat.id, name: x.seat.name, host: isHost(x.seat) })) })) : undefined });
   }
+}
+/** Everyone comes back to the main room, by a host's hand or because the time is up. */
+function endBreakout(room: Room): void {
+  if (room.breakout.timer) clearTimeout(room.breakout.timer);
+  regroup(room, () => { room.breakout = { active: false, rooms: [], place: new Map() }; });
 }
 /** Applies a change to who is in which room, then connects and disconnects exactly the pairs it affects. */
 function regroup(room: Room, change: () => void): void {
@@ -468,8 +475,10 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
       wanted.forEach((r, i) => { for (const seat of Array.isArray(r.seats) ? r.seats : []) if (typeof seat === 'string' && room.conns.get(seat)?.seat.state === 'admitted') place.set(seat, `b${i + 1}`); });
       // The whiteboard belongs to the whole visit, so it is closed while people are in separate rooms.
       if (room.board.open) { room.board = { ...room.board, open: false, everyone: false }; broadcast(room, { t: 'board', open: false, everyone: false }); }
-      regroup(room, () => { room.breakout = { active: true, rooms, place }; });
-      await writeLog(await visit(), { kind: 'breakout_started', seat: conn.seat, detail: { rooms: rooms.length } });
+      const minutes = Number.isFinite(Number(m.minutes)) ? Math.min(120, Math.max(0, Number(m.minutes))) : 0; if (room.breakout.timer) clearTimeout(room.breakout.timer);
+      const timer = minutes ? setTimeout(() => { if (live(room.visitId) !== room || room.breakout.timer !== timer) return; endBreakout(room); void visit().then((v) => writeLog(v, { kind: 'breakout_ended', seat: conn.seat, detail: { timer: true } })).catch(logFailure('breakout end')); }, minutes * 60_000) : undefined; timer?.unref();
+      regroup(room, () => { room.breakout = { active: true, rooms, place, ...(timer ? { timer, closes: performance.now() + minutes * 60_000 } : {}) }; });
+      await writeLog(await visit(), { kind: 'breakout_started', seat: conn.seat, detail: { rooms: rooms.length, ...(minutes ? { minutes } : {}) } });
       return;
     }
     case 'breakout_move': {
@@ -486,7 +495,7 @@ async function handle(room: Room, conn: Conn, body: string): Promise<void> {
     }
     case 'breakout_end': {
       if (!room.breakout.active) return;
-      regroup(room, () => { room.breakout = { active: false, rooms: [], place: new Map() }; });
+      endBreakout(room);
       await writeLog(await visit(), { kind: 'breakout_ended', seat: conn.seat });
       return;
     }

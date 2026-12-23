@@ -15,7 +15,7 @@ export interface Reaction { id: number; from: string; kind: string }
 /** One line on the shared whiteboard. Points are x, y pairs as fractions of the board (0 to 1). */
 export interface BoardStroke { id: string; by: string; color: string; width: number; points: number[] }
 /** Breakout rooms as this person sees them: their own room, and (for a host) every room with who is in it. */
-export interface BreakoutState { active: boolean; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
+export interface BreakoutState { active: boolean; /** When the rooms close by themselves, on this device's clock. */ closes?: number; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
 export interface BoardState { open: boolean; everyone: boolean; strokes: BoardStroke[] }
 export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
 export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info' | 'withdrawn'; name?: string; text?: string }
@@ -136,7 +136,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         }
         case 'reaction': { const id = ++seq.current; setReactions((all) => [...all, { id, from: String(msg.from), kind: String(msg.kind) }]); window.setTimeout(() => setReactions((all) => all.filter((r) => r.id !== id)), 4000); return; }
         case 'spotlight': setSpotlight((msg.id as string | null) ?? null); return;
-        case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, rooms: msg.rooms as BreakoutState['rooms'] }); return;
+        case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, closes: typeof msg.seconds === 'number' ? Date.now() + msg.seconds * 1000 : undefined, rooms: msg.rooms as BreakoutState['rooms'] }); return;
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
         case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
         case 'recording': setRecording(recordingOf(msg)); return;
@@ -229,7 +229,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     messageWaiting: (seat: string, text: string) => send({ t: 'waiting_message', seat, text }),
     hostMute: (seat: string) => send({ t: 'host_mute', seat }), hostStopVideo: (seat: string) => send({ t: 'host_stop_video', seat }),
     rename: (seat: string, name: string) => send({ t: 'rename', seat, name }), cohost: (seat: string) => send({ t: 'cohost', seat }),
-    breakoutStart: (rooms: Array<{ name: string; seats: string[] }>) => send({ t: 'breakout_start', rooms }),
+    breakoutStart: (rooms: Array<{ name: string; seats: string[] }>, minutes: number) => send({ t: 'breakout_start', rooms, minutes }),
     breakoutMove: (seat: string, room: string) => send({ t: 'breakout_move', seat, room }),
     breakoutSay: (text: string) => send({ t: 'breakout_broadcast', text }),
     breakoutHelp: () => send({ t: 'breakout_help' }),

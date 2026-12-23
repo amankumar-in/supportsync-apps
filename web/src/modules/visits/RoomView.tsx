@@ -10,6 +10,7 @@ import { Choose } from '../../ui/Choose';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
+import { api } from '../../lib/api';
 import { act } from '../cards/data';
 import { saveBytes } from '../documents/api';
 import { Ask, errorText, needed, neededText } from './Ask';
@@ -61,6 +62,11 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
   const [chosen, setView] = useState<'gallery' | 'speaker' | null>(null); // With one other person, that person is large and the own picture small.
   const view = chosen ?? (room.peers.length === 1 ? 'speaker' : 'gallery'); const [pinned, setPinned] = useState<string | null>(null); const [panel, setPanel] = useState<string | null>(null); const [hideSelf, setHideSelf] = useState(false); const [full, setFull] = useState(false); const [dialog, setDialog] = useState<Dialog>(null);
   const root = useRef<HTMLDivElement>(null); const talking = useRef(false); const speaker = useSpeaker(room.peers); const close = () => setDialog(null); const rec = room.recording;
+
+  // The time left in breakout rooms, in whole minutes, on this device's running clock.
+  const closes = room.breakout.active ? room.breakout.closes : undefined; const [clock, setClock] = useState(() => Date.now()); useEffect(() => { if (!closes) return undefined; const read = () => setClock(Date.now()); const first = window.setTimeout(read, 0); const id = window.setInterval(read, 5000); return () => { window.clearTimeout(first); window.clearInterval(id); }; }, [closes]);
+  const left = closes ? Math.max(0, Math.ceil((closes - clock - 1000) / 60_000)) : null;
+  const fileBoard = (picture: Blob) => api(`/api/visits/${visitId}/whiteboard`, { method: 'POST', body: picture, headers: { 'Content-Type': 'application/octet-stream' } }).then(() => { void message.success('Whiteboard saved to documents'); }, (e: unknown) => { void message.error(errorText(e)); });
 
   // Each person answers once. A new recording, or one that somebody joins, asks again.
   const [gave, setGave] = useState(false); if (gave && !['asking', 'paused'].includes(rec.state)) setGave(false); const answer = (yes: boolean) => { setGave(true); actions.recordingAnswer(yes); };
@@ -136,7 +142,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
     ...(rec.state === 'asking' && (rec.hostSeat === room.me.id || gave) && rec.waitingFor.length ? [{ key: 'asking', icon: 'clock' as const, title: t.recWaiting(rec.waitingFor.join(', ')), actions: host ? <Button size="small" onClick={() => actions.recordingStop()}>{t.cancel}</Button> : undefined }] : []),
     ...(room.observe && room.observe.state !== 'asking' ? [{ key: 'observe', icon: 'view' as const, title: room.observe.state === 'waiting' ? t.observeWait(room.observe.name) : room.observe.state === 'agreed' ? t.observeYes(room.observe.name) : t.observeNo(room.observe.name), actions: <Button size="small" type="text" onClick={() => actions.clearObserve()}>{t.close}</Button> }] : []),
     ...(room.audioOnly ? [{ key: 'weak', icon: 'videoOff' as const, title: t.audioOnlyWhy, actions: <Button size="small" onClick={() => media.setCam(true)}>{t.startVideo}</Button> }] : []), ...(room.screen ? [{ key: 'share', icon: 'screen' as const, title: t.sharing, actions: <Button size="small" onClick={() => actions.stopShare()}>{t.stopShare}</Button> }] : []),
-    ...(room.breakout.active ? [host ? { key: 'rooms', icon: 'columns' as const, title: `Breakout rooms are open. Current room: ${room.breakout.mine?.name ?? 'Main room'}`, actions: <Button size="small" onClick={() => setPanel('breakout')}>Rooms</Button> } : { key: 'rooms', icon: 'columns' as const, title: `${t.inRoom} ${room.breakout.mine?.name ?? ''}`, text: t.inRoomWhy, actions: <Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button> }] : []),
+    ...(room.breakout.active ? [host ? { key: 'rooms', icon: 'columns' as const, title: `Breakout rooms are open. Current room: ${room.breakout.mine?.name ?? 'Main room'}${left === null ? '' : `. ${t.closesIn(left)}`}`, actions: <Button size="small" onClick={() => setPanel('breakout')}>Rooms</Button> } : { key: 'rooms', icon: 'columns' as const, title: `${t.inRoom} ${room.breakout.mine?.name ?? ''}`, text: left === null ? t.inRoomWhy : `${t.inRoomWhy} ${t.closesIn(left)}.`, actions: <Button size="small" onClick={() => { actions.breakoutHelp(); void message.success(t.askedHost); }}>{t.askHost}</Button> }] : []),
     ...(rec.state === 'off' && rec.reason && !['left', 'ended'].includes(rec.reason) ? [{ key: 'rec-off', icon: 'stop' as const, title: ['declined', 'new_declined'].includes(rec.reason) ? t.recOffDeclined(rec.who ?? '') : rec.reason === 'joined' ? t.recOffJoined(rec.who ?? '') : t.recOffStopped }] : []),
     ...room.notices.map((n) => ({ key: `n${n.id}`, icon: n.kind === 'error' ? 'warning' as const : 'info' as const, bad: n.kind === 'error', title: n.kind === 'asked_mute' ? t.askedMute(n.name ?? '') : n.kind === 'asked_stop' ? t.askedStop(n.name ?? '') : n.kind === 'audio_only_peer' ? t.audioOnlyThem(n.name ?? '') : n.kind === 'audio_only_self' ? t.audioOnlyWhy : n.kind === 'reconnected' ? t.reconnected : n.kind === 'withdrawn' ? (n.name ? t.withdrew(n.name, n.text === 'keep') : n.text === 'keep' ? t.keptDone : t.deletedDone) : n.text, actions: <Button size="small" type="text" onClick={() => actions.dismiss(n.id)}>{t.close}</Button> })),
   ];
@@ -170,7 +176,7 @@ export function RoomView({ room, media, t, lang, features, ticket, staff, visitI
           {room.quality && room.quality !== 'good' && <span className="vv-mark is-weak"><Icon name="warning" />{room.quality === 'fair' ? t.qualityFair : t.qualityPoor}</span>}{full && quickly}</div>
         {lines.length > 0 && <ul className="vv-says" aria-live="assertive">{lines.slice(0, 3).map((l) => <li key={l.key} className={l.bad ? 'is-bad' : undefined}><Icon name={l.icon} size={20} /><span><b>{l.title}</b>{l.text && <small>{l.text}</small>}</span>{l.actions}</li>)}</ul>}
         <div className={`vv-stage${focused || room.board.open ? ' vv-focused' : ''}`} data-count={Math.min(room.peers.length + (hideSelf ? 0 : 1), 9)}>
-          {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} /></div><div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div></>
+          {room.board.open ? <><div className="vv-stage-main"><Whiteboard t={t} board={room.board} me={room.me.id} host={host} onStroke={actions.boardStroke} onUndo={actions.boardUndo} onClear={actions.boardClear} onClose={() => actions.boardOpen(false, false)} onEveryone={(on) => actions.boardOpen(true, on)} onFile={host && visitId && member ? fileBoard : undefined} /></div><div className="vv-strip">{room.peers.map((p) => tile(p))}{selfTile}</div></>
             : focused ? <><div className="vv-stage-main">{focusScreen ? screenTile(focusScreen) : tile(focusPeer!, true)}</div><div className="vv-strip">{(focusScreen ? room.peers : room.peers.filter((p) => p.id !== focusPeer?.id)).map((p) => tile(p))}{selfTile}</div></> : <>{room.peers.map((p) => tile(p))}{selfTile}</>}
           {question}
         </div>

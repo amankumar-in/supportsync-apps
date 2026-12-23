@@ -60,6 +60,13 @@ describe.skipIf(!url)('together in a visit', () => {
     expect(await h.db.query(`select 1 from visit_chat where visit_id = $1`, [q.id])).toHaveLength(0); expect(await h.db.query(`select 1 from o_document where member_id = $1`, [m2])).toHaveLength(0); late.host.close(); late.guest.close();
   });
 
+  it('closes breakout rooms when their time is up, and files the whiteboard with the member', async () => {
+    const m = await h.member(); const r = await h.inRoom(m, '2027-06-15T17:00:00Z'); const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]);
+    const { document_id } = await share.saveWhiteboard(h.ana, r.id, PNG); expect(await h.db.query(`select 1 from o_document where id = $1 and member_id = $2`, [document_id, m])).toHaveLength(1);
+    r.host.send({ t: 'breakout_start', rooms: [{ name: 'Room 1', seats: [seat!.id] }], minutes: 0.01 }); const open = await r.guest.until((x) => x.t === 'breakout' && x.active === true); expect(open.seconds).toBeLessThanOrEqual(1); await r.guest.until((x) => x.t === 'breakout' && x.active === false);
+    await expect.poll(async () => (await h.db.query(`select 1 from visit_log where visit_id = $1 and kind = 'breakout_ended' and detail->>'timer' = 'true'`, [r.id])).length).toBe(1); r.host.close(); r.guest.close();
+  });
+
   it('saves a picture only with the person’s yes, once, and puts the yes on the document', async () => {
     const m = await h.member(); const r = await h.inRoom(m, '2027-05-13T16:00:00Z'); const [seat] = await h.db.query<{ id: string }>(`select id from visit_seat where visit_id = $1 and role = 'member'`, [r.id]);
     r.host.send({ t: 'snapshot_ask', seat: seat!.id }); const first = await r.guest.until((x) => x.t === 'snapshot_ask'); await expect(share.saveSnapshot(h.ana, r.id, { grant: first.id as string, image: PNG })).rejects.toThrow(/has not agreed/);
