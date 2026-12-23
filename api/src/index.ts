@@ -19,6 +19,7 @@ await import('./modules/workforce/removed-areas.js').then((m) => m.closeRemovedA
 await import('./modules/clinical/plan-start.js').then((m) => m.ensurePlanLibrary()).catch((error: unknown) => app.log.error(error, 'The care plan library could not be made'));
 await import('./modules/messaging/member-app.js').then((m) => m.moveOldAppMessages()).catch((error: unknown) => app.log.error(error, 'Older member website messages could not be moved to the Inbox'));
 await import('./modules/messaging/agreements.js').then(async (m) => { await m.fillAgreements(); await m.moveSafePhones(); }).catch((error: unknown) => app.log.error(error, 'Agreements to texts could not be filled in'));
+await import('./modules/workflow/messages.js').then((m) => m.moveRuleTemplates()).catch((error: unknown) => app.log.error(error, 'Message templates of automation rules could not be moved'));
 await import('./platform/signatures.js').then((m) => m.repairSignatureNames()).catch((error: unknown) => app.log.error(error, 'Names of signatures could not be repaired'));
 await import('./modules/billing/old-tasks.js').then((m) => m.repairOldBillingTasks()).catch((error: unknown) => app.log.error(error, 'Old billing tasks could not be repaired'));
 await import('./modules/billing/remittance-dates.js').then((m) => m.repairRemittanceDates()).catch((error: unknown) => app.log.error(error, 'Remittance dates could not be repaired'));

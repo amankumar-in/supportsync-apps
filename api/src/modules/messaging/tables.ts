@@ -69,6 +69,7 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, to_address text, person_object text, person_id uuid, member_id uuid,
      thread_id uuid, message_id uuid, broadcast_id uuid, purpose text, outcome text not null, reasons jsonb not null default '[]', checks jsonb not null default '[]',
      created_by text, created_at timestamptz not null)`,
+  `alter table msg_block_log add column if not exists related_object text, add column if not exists related_id uuid, add column if not exists template_id uuid`,
   `create index if not exists msg_block_log_idx on msg_block_log (agency_id, created_at desc)`,
   `create index if not exists msg_block_log_member_idx on msg_block_log (agency_id, member_id)`,
 

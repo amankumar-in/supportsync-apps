@@ -1,7 +1,7 @@
 # Handover: programs, reporting, customization (branch area/programs)
 
 Written 2026-12-23. Delete this file when the three areas are merged. Areas in order: `13 Workflows by program and plan`, `14 Reporting and analytics`, `02 Client customisation`.
-Only the server side of area 13 is written, and not all of it. **No screen exists yet.** Areas 14 and 02 are not started. `tracker.csv` is not updated for any of them.
+Only the server side of area 13 is written, and not all of it. Areas 14 and 02 are not started. `tracker.csv` is not updated for any of them.
 
 ## Tests run
 - `test/programs` 16 of 16, `test/casework/next-step` and `program-rules` 13 of 13, `no-customer-names` and `assistant/catalog` 6 of 6, `npx tsc --noEmit` clean, all on the last code.
@@ -29,7 +29,7 @@ Only the server side of area 13 is written, and not all of it. **No screen exist
 `benefits`: CHW warning from the rule, approved remediation counts as spoken for. Program types added: prerelease, maternal, medicare; `street` now reads Field Medicine. Readiness registry record types corrected to match (`bh`, `street`).
 
 ## Half done
-- Domestic violence groups are enforced (`programs/groups.ts`): `checkGroup` on every save of a calendar entry, `safeContactProblem` in the one check before a message (`messaging/rules.ts`, `safe_contact`) and `unsafeAddress` when it leaves. `authorizedFor` says who may be served: a plan authorization or a county referral.
+- Domestic violence groups are enforced (`programs/groups.ts`): `checkGroup` on every save of a calendar entry, `safeContactProblem` in the one check before a message (`messaging/rules.ts`, `safe_contact`) and `unsafeAddress` (`programs/reach.ts`, every place a number can stand) when it leaves. `authorizedFor` says who may be served: a plan authorization or a county referral.
 - `dv.roster` reaches the standard roles of existing agencies once through `compliance/role-sync.ts`.
 - `remediation_item.charge_id` is never written, so a delivered item leaves the reservation by its status only.
 - `group_size` and `pregnancy_notice_days`, `chw_continuation`, `outreach_days`, `provider_change_days` partly: check each has a user; a rule that nothing reads should be used or removed.
@@ -48,7 +48,7 @@ fields per program (024); capacity shown (028); configuration history (029); for
 
 ## Points from others, still open
 - Work by hand with a plan's blank form (PROG-002, 003, 137, 143) is built on `onboarding/manual-mode`, whose last commit (23ae58a) is not in this branch. Do not build it again.
-- From the thread that watches connections: workflow messages are queued in `wf_message_queue` and never sent (wait for builder 1's one sending function, show why a message is held, never send what already waits there); move `wf_message_template` rows into Message templates;
+- Workflow messages go through `sendToPerson` (`workflow/messages.ts`); the old queue and template tables are read once at start (`moveRuleTemplates`) and never again. From the thread that watches connections, still open:
   reports take overdue tasks from `taskCounts`, open cases from `caseloads`, authorizations from `authState`, open balances from `billing/open-balance.ts`; no second list of statuses, templates, reminders or steps. Its point on the two deadline calculations is done in `runtime.ts`, without a test of its own.
 - From the coordinator: follow `docs/design-rules.md`, use `Notice` and `Choose`, check pages with `e2e/open-all.mjs`, list finished pages in `docs/requirements/pages-done.md`. Run only the tests of what changed, the full set once per area. Never deploy or push to main. One commit per area with test numbers, pictures (web, phone, dark) and the tracker.
 

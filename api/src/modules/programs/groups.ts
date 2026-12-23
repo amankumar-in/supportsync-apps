@@ -52,12 +52,6 @@ export function assertGroupService(ctx: Ctx, next: unknown, before?: unknown): v
 export async function safeContactProblem(agencyId: string, memberId: string, today: string): Promise<string | null> {
   return (await dvContactProblem(query, agencyId, memberId, today)) ? 'Contact details need a safety check first.' : null;
 }
-/** The same at the moment a message leaves: only for a number or address of the member or of their helpers, so that mail about the member to a plan or partner goes on. */
-export async function unsafeAddress(agencyId: string, memberId: string, address: string): Promise<string | null> {
-  const [agency] = await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]); const problem = agency ? await safeContactProblem(agencyId, memberId, dayIn(agency.timezone, now())) : null; if (!problem) return null;
-  const theirs = await query<{ a: string | null }>(`select unnest(array[phone, phone_alt, email]) as a from o_member where agency_id = $1 and id = $2 union all select unnest(array[phone, email]) from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agencyId, memberId]);
-  const same = (x: string) => (x.includes('@') ? x.trim().toLowerCase() : x.replace(/\D/g, '').slice(-10)); return theirs.some((r) => r.a && same(r.a) === same(address)) ? problem : null;
-}
 /** Asks the person who holds the referral to make that check. One task per referral, closed by the check. */
 export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null): Promise<void> {
   const [r] = await query<{ id: string; owner_id: string | null; episode_id: string | null }>(`select id, owner_id, episode_id from o_county_authorization where agency_id = $1 and member_id = $2 and service = any($3::text[]) and status = 'active' and deleted_at is null order by received_at desc limit 1`, [ctx.agency.id, memberId, DV]); if (!r) return;

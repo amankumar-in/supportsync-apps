@@ -152,6 +152,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
+- **Safe contact**: while the check of a domestic violence referral is out of date, nothing reaches the person. Any other way to reach a member (a call, a visit) asks `safeContactProblem` (`programs/groups.ts`). A message is checked again
+  as it leaves against every phone and email field of the member's records (`programs/reach.ts`); a new field there that holds a professional's number is named in `PROFESSIONAL`.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next

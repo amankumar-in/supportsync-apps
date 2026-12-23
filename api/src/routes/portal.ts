@@ -12,7 +12,7 @@ import { sendUpload } from '../modules/messaging/files.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { query } from '../db/client.js';
-import { badRequest, forbidden, notFound, ifMissing } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, ifMissing } from '../lib/errors.js';
 import { discard, receive } from '../modules/documents/storage.js';
 import * as rights from '../modules/compliance/member-app.js';
 import { askRefill, health, newResults } from '../modules/portal/health.js';
@@ -28,6 +28,8 @@ import { staffQueue } from '../modules/portal/queue.js';
 import * as wired from '../modules/portal/wired.js';
 import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
+import { safeContactProblem } from '../modules/programs/groups.js';
+import { agencyToday } from '../lib/agency-date.js';
 
 let overdueTimer: NodeJS.Timeout | null = null;
 const uuid = z.string().uuid();
@@ -208,6 +210,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/invites', async (request, reply) => {
     const body = z.object({ kind: z.enum(['link', 'assisted']), email: z.string().max(200).nullable().optional(), contact_id: uuid.nullable().optional(), identity_method: z.enum(portal.IDENTITY_METHODS).nullable().optional(), send: z.boolean().optional() }).parse(request.body);
     const ctx = await staff(request, member(request), 'edit');
+    if (body.kind === 'link' && body.send === true) { const unsafe = await safeContactProblem(ctx.agency.id, member(request), agencyToday(ctx)); if (unsafe) throw conflict(unsafe); }
     const made = await portal.createInvite(ctx, member(request), body);
     const url = `${env.WEB_ORIGINS[0] ?? ''}${made.path}`;
     // A link invitation can be emailed from here. The email says nothing about care: only that an account is ready to set up.

@@ -305,6 +305,8 @@ export interface SendInput {
   recipients?: number;
 }
 
+/** What to tell the person: a message that may not go at all does not also “wait until 9 a.m.” */
+export const reasonsOf = (checks: Check[]): string[] => { const failed = checks.filter((c) => !c.passed); const blocks = failed.filter((c) => c.effect === 'block'); return (blocks.length ? blocks : failed).map((c) => c.message!).filter(Boolean); };
 export interface Check { code: string; label: string; passed: boolean; message: string | null; effect: 'block' | 'hold' }
 export interface SendDecision {
   outcome: 'send' | 'hold' | 'block';
@@ -426,7 +428,7 @@ export function evaluateSend(input: SendInput): SendDecision {
   return {
     outcome: blocked ? 'block' : held ? 'hold' : 'send',
     sendAt: !blocked && held && quietNow ? quietNow.allowedAt : null,
-    reasons: failed.filter((c) => !blocked || c.effect === 'block').map((c) => c.message!).filter(Boolean),
+    reasons: reasonsOf(checks),
     checks,
     urgentOverride: Boolean(!blocked && !held && quietNow && quietNow.quiet && input.urgent?.reason?.trim()),
   };
