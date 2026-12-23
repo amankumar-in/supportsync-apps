@@ -1,6 +1,5 @@
 // A case's form holds: what is on hold and why, who has it, how long, and how each earlier hold was cleared. A hold
 // stops one form only; it never stops notes, tasks, outreach or other forms. Shown only when the case has any.
-import { PauseCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Collapse, Tag, Typography } from 'antd';
 import { useNavigate } from 'react-router';
@@ -28,7 +27,7 @@ export function FormHoldsCard({ episodeId }: { episodeId: string }) {
   );
   return (
     <section className="pf-card" aria-label="Form holds">
-      <Typography.Title level={5}><PauseCircleOutlined /> Form holds {open.length > 0 && <Tag color="gold" variant="filled">{open.length} open</Tag>}</Typography.Title>
+      <Typography.Title level={5}>Form holds {open.length > 0 && <Tag color="gold" variant="filled">{open.length} open</Tag>}</Typography.Title>
       {open.length > 0 ? <ul className="pf-holds">{open.map(line)}</ul> : <Typography.Text type="secondary">No holds</Typography.Text>}
       {cleared.length > 0 && <Collapse ghost size="small" className="pf-holds-past" items={[{ key: 'c', label: `Cleared holds (${cleared.length})`, children: <ul className="pf-holds">{cleared.map(line)}</ul> }]} />}
     </section>

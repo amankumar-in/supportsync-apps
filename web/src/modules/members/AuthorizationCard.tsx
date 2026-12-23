@@ -2,7 +2,7 @@
 // records, and the date it is due. After it is sent: how and when it went and when the plan's decision is due. Then
 // the plan's request for more (and the reply), or its decision, recorded from the plan's own notice.
 // Precedent: prior-authorization worklists in practice management systems (status, clock, next action in one row).
-import { AuditOutlined, CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined } from '@ant-design/icons';
+import { CheckCircleFilled, ClockCircleOutlined, CloseCircleFilled, MinusCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, DatePicker, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -69,7 +69,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
   return (
     <section className="cs-auth" id="authorization" aria-label="ECM authorization">
       <header className="cs-auth-head">
-        <Typography.Title level={5}><AuditOutlined /> ECM authorization{d.payer ? `: ${d.payer.name}` : ''}</Typography.Title>
+        <Typography.Title level={5}>ECM authorization{d.payer ? `: ${d.payer.name}` : ''}</Typography.Title>
         {a && <span className="cs-auth-tags"><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? a.status}</Tag><Link to={`/o/authorization/${a.id}`}>{a.number}</Link></span>}
       </header>
       {d.required === false && <Alert type="info" showIcon title={`${d.payer?.name ?? 'This payer'} does not require authorization for ECM services.`} />}

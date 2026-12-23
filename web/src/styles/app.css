@@ -202,12 +202,20 @@ th.ls-wide, td.ls-wide { min-width: 14rem; }
 .ss-activity-composer { display: grid; gap: 8px; margin-bottom: 20px; }
 .ss-activity-composer-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ss-activity-when { flex: 1; max-width: 240px; }
-.ss-activity-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-.ss-activity-time { font-size: 12px; }
 .ss-activity-actions { margin-inline-start: auto; opacity: 0; transition: opacity 0.15s; }
-.ss-activity-entry:hover .ss-activity-actions, .ss-activity-entry:focus-within .ss-activity-actions { opacity: 1; }
-.ss-activity-pinned { background: var(--ant-color-warning-bg); border-radius: 6px; padding: 6px 8px; }
-.ss-activity-subject { font-weight: 550; }
+.at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
+@media (hover: none) { .ss-activity-actions { opacity: 1; } }
+.at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
+.at-open:hover { border-color: var(--ant-color-primary); }
+.at-do { display: flex; gap: var(--ss-8); }
+.at-list { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
+.at-list > li { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 0 var(--ss-12); align-items: start; }
+.at-list > li > .ss-icon { margin-top: 1px; color: var(--ant-color-text-secondary); }
+.at-list > li.is-pinned { padding: var(--ss-8); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
+.at-what, .at-what a { color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
+.at-what a:hover { color: var(--ant-color-link); text-decoration: underline; }
+.at-by { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.at-all.ant-btn { margin-top: var(--ss-12); padding: 0; }
 
 /* Setup */
 .ss-setup { display: grid; grid-template-columns: 240px minmax(0, 1fr); gap: 24px; align-items: start; }

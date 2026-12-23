@@ -1,0 +1,21 @@
+// What the server knows about a member's case, read once for the head, the Case tab and its parts.
+import { useQuery } from '@tanstack/react-query';
+import { api } from '../../lib/api';
+
+export interface Overview {
+  member: { id: string; name: string; status: string; care_manager_id: string | null };
+  episode: null | { id: string; number: string; stage: string; engagement_status: string | null; assessment_done?: string | null; care_plan_done?: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
+  stages: Array<{ key: string; label: string; state: 'done' | 'current' | 'todo' }>;
+  next: { stage: string; needs: string[] } | null;
+  steps: Array<{ title: string; owner_id: string | null; due_date: string | null }>;
+  tasks: { rows: Array<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; priority: string | null }>; total: number };
+  consent: { ascmi: { id: string; status: string; signed_on: string | null; expires_on: string | null; type: string } | null; releases: number };
+  authorizations: { service: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; plan_reference: string | null }; outreach: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; plan_reference: string | null } };
+  coverage: { active: boolean | null; run_at: string; payer: string | null } | null;
+  contacts: Array<{ kind: 'attempt' | 'note'; id: string; date: string; method: string | null; outcome: string | null; by: string | null; number?: string }>;
+  team: Array<{ id: string; name: string | null; user_id: string | null; role: string | null; organization: string | null; phone: string | null }>;
+  holds: Array<{ kind: string; reason: string; link: string | null }>;
+  today: string;
+}
+
+export const useCase = (memberId: string) => useQuery({ queryKey: ['case', memberId], queryFn: () => api<Overview>(`/api/members/${memberId}/case`) });

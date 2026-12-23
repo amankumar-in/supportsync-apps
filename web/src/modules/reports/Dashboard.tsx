@@ -27,7 +27,7 @@ import { DrillDrawer, isChart, MissingModule, ReportVisual, type DrillTarget } f
 import { DATE_FORMATS } from '../../lib/dates-input';
 
 const ROW_HEIGHT = 56;
-const MARGIN = 16;
+const MARGIN = 16; const GUTTER = 40;
 const contentHeight = (h: number) => Math.max(60, h * ROW_HEIGHT + (h - 1) * MARGIN - 62);
 
 // ---------- Filters ----------
@@ -348,7 +348,7 @@ export function DashboardView({ dashboard, embedded, onChanged, extraActions }: 
             <ReactGridLayout
               width={width}
               layout={widgets.map((w) => ({ i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: 2, minH: 2 }))}
-              gridConfig={{ cols: 12, rowHeight: ROW_HEIGHT, margin: [MARGIN, MARGIN], containerPadding: [0, 0] }}
+              gridConfig={{ cols: 12, rowHeight: ROW_HEIGHT, margin: [GUTTER, MARGIN], containerPadding: [0, 0] }}
               dragConfig={{ enabled: editing, handle: '.ant-card-head' }}
               resizeConfig={{ enabled: editing }}
               onLayoutChange={(layout) => {

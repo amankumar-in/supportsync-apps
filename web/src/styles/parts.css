@@ -1,12 +1,24 @@
 /* The shared parts of a screen (ui/Page.tsx). Every value is named in tokens.css. */
 .pg-fill { display: flex; flex-direction: column; height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 480px; }
 .pg-head-main { display: flex; gap: 14px; flex: 1 1 300px; min-width: 0; }
+.pg-head-main > :first-child:not(.pg-head-words) { flex: none; align-self: flex-start; }
 .pg-head-words { min-width: 0; }
 .pg-status { display: inline-block; margin-inline-start: var(--ss-12); vertical-align: 4px; letter-spacing: 0; line-height: 1; }
 .pg-about, .pg-who { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-16); min-height: 24px; color: var(--ant-color-text-secondary); }
 .pg-who a { font-weight: 600; }
+.pg-who .is-warn { display: inline-flex; align-items: center; gap: 5px; color: var(--ss-warn); font-weight: 600; }
 .pg-who .is-alert { display: inline-flex; align-items: center; gap: 5px; color: var(--ss-bad); font-weight: 600; }
 .pg-actions { display: flex; flex: 0 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: var(--ss-8); }
+@media (min-width: 601px) and (max-width: 900px) { .pg-actions { flex-shrink: 0; max-width: 60%; } }
+/* A button beside the name keeps its picture and count where there is no room for its word. */
+@media (max-width: 900px) { .pg-word { display: none; } }
+/* What a record must be told on arrival: compact, one under the other, under its head. */
+.rc-notices { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+.rc-notices:empty { display: none; }
+.rc-notices .ant-alert { margin: 0 !important; padding: var(--ss-8) var(--ss-12); align-items: center; }
+.rc-notices .ant-alert-icon { font-size: var(--ss-text-lead) !important; margin-block: 2px; }
+.rc-notices .ant-alert-title { font-size: var(--ss-text-body); font-weight: 600; }
+@media (min-width: 601px) { .rc-notices .ant-alert-section { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-12); } }
 .pg-more .ant-popover-container { padding: var(--ss-4); }
 .pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }
 .pg-more .ant-menu { border: 0 !important; background: none; }
@@ -83,6 +95,8 @@
 @media (max-width: 600px) {
   .pg-side { grid-template-columns: minmax(0, 1fr); }
   .pg-head-main { flex: 1 1 100%; }
+  .pg-actions .pg-grow { flex: 1; }
+  .pg-actions .pg-grow > .ant-btn { width: 100%; }
   .pg-actions { width: 100%; }
   .pg-actions > .ant-btn-primary { flex: 1; }
   .pg-lead { flex-wrap: wrap; }
@@ -96,7 +110,8 @@
   .pg-stages li:last-child::before { display: block; }
   .pg-stages li.is-here::before { background: var(--ss-coral); }
   .pg-stages li { position: static; padding-top: 12px; }
-  .pg-stages li > :is(button, div) { position: static; min-height: 32px; }
+  .pg-stages li > :is(button, div) { position: static; min-height: 0; }
+  .pg-stages li > button { min-height: 32px; }
   .pg-stages li::before { position: relative; display: block; margin-top: -12px; }
   .pg-stages i, .pg-stages span, .pg-stages small { display: none; }
   .pg-stages :is(.is-here, .is-end) span { display: block; position: absolute; inset: auto auto 0 0; }

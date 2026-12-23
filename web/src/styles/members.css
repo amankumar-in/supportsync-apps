@@ -12,26 +12,18 @@
 
 /* Case overview (CM-S06). */
 .cs { display: grid; gap: 12px; }
-.cs-actions { display: flex; justify-content: flex-start; }
-.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; align-items: start; }
-.cs-col { display: grid; gap: 12px; }
-.cs-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 12px 14px; display: grid; gap: 8px; }
-.cs-card h5.ant-typography { margin: 0; }
-.cs-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.cs-card-warn { border-color: var(--ant-color-warning-border); }
-.cs-ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.cs-needs ul { margin: 4px 0 0; padding-left: 4px; list-style: none; display: grid; gap: 4px; color: var(--ant-color-warning-text); }
-.cs-facts { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 0; }
-.cs-facts dt { color: var(--ant-color-text-secondary); }
-.cs-facts dd { margin: 0; }
+/* The parts of the Case tab: headings over a line, as every section of a page. */
+.cs { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-32); padding-top: var(--ss-8); }
+.cs > :is(.pg-section, .pg-lead, .pg-stages, .pg-folds) { margin: 0; }
+.cs > .pg-lead { padding-bottom: var(--ss-24); }
+.cs > .pg-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); }
+.cs-wrap > * { white-space: normal; }
+.cs-card { display: grid; gap: var(--ss-8); }
+.cs-card h5.ant-typography, .cs-auth-head, .cs .pf-card h5.ant-typography, .cs .bf-head { margin: 0; padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); }
+.cs .bf-head h5, .cs-auth-head h5 { padding: 0 !important; border: 0 !important; font-size: var(--ss-text-section) !important; }
+.cs .pf-card, .cs .bf-card { display: grid; gap: var(--ss-12); margin: 0; padding: 0; border: 0; background: none; }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
-.cs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.cs-list li { display: grid; gap: 2px; }
-.cs-small { font-size: 12px; }
-.cs-steps { display: grid; gap: 4px; }
-.cs-gap { margin-top: 6px; }
 
-.cs-forms { margin-top: 12px; }
 .cs-contact { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 20px; align-items: start; }
 .cs-contact-how { display: grid; gap: 8px; padding-right: 20px; border-right: 1px solid var(--ant-color-border-secondary); }
 .cs-contact-how h5.ant-typography { margin: 6px 0 0; }
@@ -51,7 +43,7 @@
 @media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }
 .cs-utr { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cs-utr .ant-input { width: 100%; }
-.cs-auth { display: grid; gap: 10px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 14px 16px; }
+.cs-auth { display: grid; gap: var(--ss-12); }
 .cs-auth-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .cs-auth-head h5.ant-typography { margin: 0; display: flex; align-items: center; gap: 8px; }
 .cs-auth-tags { display: inline-flex; align-items: center; gap: 6px; }
@@ -65,12 +57,11 @@
 .cs-auth-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
 .cs-auth-detail { display: block; font-size: 13px; }
 .cs-auth-opt { margin-left: 8px; }
-.cs-yes { color: var(--ant-color-success); } .cs-no { color: var(--ant-color-error); } .cs-maybe { color: var(--ant-color-text-quaternary); }
+.cs-yes { color: var(--ant-color-success); } .cs-no { color: var(--ss-warn); } .cs-maybe { color: var(--ant-color-text-quaternary); }
 .cs-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .cs-auth-history summary { cursor: pointer; color: var(--ant-color-text-secondary); margin-bottom: 6px; }
 .cs-auth-alert { margin-bottom: 12px; }
 @media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } .cs-auth-facts { grid-template-columns: 1fr; } }
-.cs-forms:empty { display: none; }
 
 /* Renewal steps inside the authorization card. */
 .cs-renew { display: grid; gap: 16px; padding-block: 8px; }

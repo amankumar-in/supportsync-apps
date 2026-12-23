@@ -11,8 +11,8 @@ import { inPipeline } from '../lib/pipeline';
 import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Facts, Head, Side, Stages } from '../ui/Page';
-import { extrasFor, layoutFor } from '../modules/registry';
+import { Columns, Facts, Head, MoreActions, Side, Stages } from '../ui/Page';
+import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
@@ -135,7 +135,7 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
   );
 }
 
-export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode }>; actions?: ReactNode; banner?: ReactNode }
+export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -198,8 +198,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
     banner: parts.some((p) => p.banner) ? parts.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>) : undefined,
     tabs: parts.flatMap((p) => p.tabs ?? []),
+    head: parts.find((p) => p.head)?.head,
   };
-  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField).slice(0, 5);
+  const own = extra.head;
+  const highlightFields = def.listColumns.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && f!.key !== def.nameField && !(def.nameTemplate ?? '').includes(`{${f!.key}}`) && f!.key !== def.stageField && !(own && ['date_of_birth', 'status'].includes(f!.key))).slice(0, 5);
   const cloneDefaults = Object.fromEntries(def.fields.filter((f) => !f.readOnly && !f.unique && f.type !== 'autonumber' && !record._masked?.includes(f.key)).map((f) => [f.key, record[f.key]]).filter(([, v]) => v !== null && v !== undefined));
 
   const sub = searchParams.get('sub'); const layout = layoutFor(object);
@@ -236,29 +238,27 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   return (
     <div className="ss-page ss-record">
       <Head
-        back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'}
-        about={number && number !== record._name ? `${def.label} ${number}` : def.label}
+        back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
+        about={own?.about ?? (number && number !== record._name ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
-            <Dropdown
-              trigger={['click']}
-              menu={{
-                items: [
-                  ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
-                  ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
-                  { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
-                  ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
-                ],
-              }}
+            <MoreActions
+              folded={own && <>{own.folded}{extra.actions}</>}
+              items={[
+                ...(own && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
+                { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
+                ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+              ]}
             >
-              <Button aria-label="More actions" icon={<Icon name="more" />} />
-            </Dropdown>
-            {extra.actions}
-            {canEdit && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
+              {!own && extra.actions}
+            </MoreActions>
+            {own ? own.buttons : canEdit && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
           </>
         )}
       />
-      {extra.banner}
+      {extra.banner && <div className="rc-notices">{extra.banner}</div>}
       <Columns side={(
         <>
           {/* A fact stands once: the Details tab already lists these. */}

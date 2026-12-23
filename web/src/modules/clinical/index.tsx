@@ -6,7 +6,6 @@ import { Button } from 'antd';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/clinical.css';
 import './_styles/forms-chart.css';
-import { MemberBanner } from './chart/MemberBanner';
 import { SummaryTab } from './chart/SummaryTab';
 import { HealthRecordTab } from './chart/HealthRecordTab';
 import { MemberAssessmentsTab } from './forms/MemberAssessmentsTab';
@@ -17,9 +16,8 @@ import { MemberReferralsTab } from './referrals/MemberReferralsTab';
 
 const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
 
-// The member record becomes a chart: a summary banner on top and one tab per part of the record.
+// The member record becomes a chart: one tab per part of the record. Its head is in modules/members/Head.tsx.
 registerRecordExtras('member', (record) => ({
-  banner: <MemberBanner member={record} />,
   tabs: [
     { key: 'chart-summary', label: 'Summary', children: <SummaryTab member={record} /> },
     { key: 'chart-notes', label: 'Notes', children: <MemberNotesTab member={record} /> },

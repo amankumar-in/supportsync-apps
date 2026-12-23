@@ -55,7 +55,7 @@
   "width": 1
  },
  "src/styles/app.css": {
-  "size": 25,
+  "size": 24,
   "color": 8,
   "width": 21
  },
@@ -161,7 +161,7 @@
   "width": 7
  },
  "src/styles/members.css": {
-  "size": 9,
+  "size": 8,
   "width": 2
  },
  "src/styles/messaging.css": {

@@ -35,12 +35,12 @@ export function Head({ title, status, about, actions, back, photo, tab }: { titl
 }
 
 /** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,
- *  where they go into the menu too, so that a phone shows one main action. */
-export function MoreActions({ items, children, label = 'More actions' }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string }) {
+ *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
+export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
   const button = <Button icon={<Icon name="more" />} aria-label={label} />;
-  if (!phone || !children) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
-  return <Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{children}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>;
+  if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
+  return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;
 }
 
 /** Work on the left, what is about it on the right. The right column goes under the main one on an upright tablet and a phone. */
@@ -78,7 +78,7 @@ export function Fold({ title, summary, children, open: first = false }: { title:
 export const Folds = ({ children }: { children: ReactNode }) => <div className="pg-folds">{children}</div>;
 
 /** Facts as name and value. */
-export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
+export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 
 export interface Stage { key: string; label: ReactNode; note?: ReactNode; onPick?: () => void }
 /** Where something stands. A step still to do never looks ticked. On a phone the line shows the step you are on by name. */

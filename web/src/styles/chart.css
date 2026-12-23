@@ -11,7 +11,8 @@
 .ch-grid { stroke: var(--ss-chart-grid); }
 .ch-base { stroke: var(--ss-chart-base); }
 .ch-tick { fill: var(--ant-color-text-secondary); }
-.ch-cat { fill: var(--ant-color-text); font-size: var(--ss-text-small); font-weight: 500; }
+/* A category's name stands over the grid lines: the surface shows around the letters, so that no line runs through them. */
+.ch-cat { paint-order: stroke; stroke: var(--ss-surface); stroke-width: 5px; stroke-linejoin: round; fill: var(--ant-color-text); font-size: var(--ss-text-small); font-weight: 500; }
 .ch-value { fill: var(--ss-ink); font-weight: 600; }
 .ch-total { fill: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
 .ch-mark { fill: var(--c); }

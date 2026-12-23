@@ -72,6 +72,9 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .ss-dash-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
 .ss-dash-name { margin: 0; font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
 .ss-dash-embedded > .ss-dash-bar { padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+/* On Home: the name and the actions on one line, the filters under them. */
+@media (min-width: 601px) { .ss-dash-embedded > .ss-dash-bar .ss-dash-filters { order: 3; flex: 1 0 100%; } }
+.ss-dash-embedded > .ss-dash-bar .ss-dash-name { flex: 1; }
 .ss-dash-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .ss-dash-filter { width: 10rem; }
 .ss-dash-filter-wide { width: 260px; }
