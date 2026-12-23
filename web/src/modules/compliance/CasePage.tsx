@@ -21,6 +21,7 @@ import { AffectedMembers } from './AffectedMembers';
 import { Due, FactSection, hasValue, StatusOf } from './CaseFacts';
 import { EvidenceList, noticeName, PrivacyFacts, type StepButton } from './PrivacyCase';
 import { RequestItems } from './RequestItems';
+import { RequestPapers } from './RequestPapers';
 import { StepDialog, type Dialog } from './StepDialog';
 import { PATHS, type CaseDetail, type OpenStep, type Register, type StepLine } from './types';
 import '../../styles/compliance.css';
@@ -44,8 +45,8 @@ const PARTS: Record<string, Array<{ label: string; fields: string[] }>> = {
     { label: 'Supervisor review', fields: ['supervisor_id', 'supervisor_at', 'supervisor_note'] },
   ],
   records_request: [
-    { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note', 'denial_reason'] },
-    { label: 'Amendment', fields: ['amendment_decision', 'amendment_reason', 'disagreement'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] },
+    { label: 'Second review', fields: ['second_review_on', 'second_reviewer', 'second_decision'] }, { label: 'Release', fields: ['delivery', 'released_at', 'released_by', 'packet_id', 'fee', 'fee_basis', 'disclosure_id', 'member_note'] }, { label: 'Denial', fields: ['denial_ground', 'denial_reason'] },
+    { label: 'Correction', fields: ['amendment_decision', 'amendment_ground', 'amend_document_id', 'amend_attach', 'amendment_reason', 'disagreement_on', 'disagreement', 'rebuttal'] }, { label: 'Extension', fields: ['extended_on', 'extension_reason'] }, { label: 'Authority', fields: ['consent_id', 'legal_basis', 'basis_by'] }, { label: 'Papers', fields: ['written_request_id', 'benefits_proof_id'] },
   ],
 };
 /** Steps with a place of their own on the page, which stay out of the menu. */
@@ -135,6 +136,7 @@ export function CasePage() {
     <>
       {privacy ? <PrivacyFacts detail={d} def={def} step={step} toMembers={() => setTab('affected')} /> : <>
         {def.sections.map((s) => <FactSection key={s.key} title={s.label} {...of} fields={s.fields.filter((k) => k !== 'member_id')} />)}
+        {object === 'records_request' && <RequestPapers record={r} />}
         {(PARTS[object] ?? []).map((p) => <FactSection key={p.label} title={p.label} {...of} fields={p.fields} />)}
       </>}
       {addenda.length > 0 && <Section title="Addenda" count={addenda.length}>{addenda.map((a) => <div key={a.at} className="cp-text"><h3>{a.by_name}, {formatDateTime(a.at)}</h3><p>{a.text}</p></div>)}</Section>}

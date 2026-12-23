@@ -72,3 +72,5 @@ p.cp-quiet { padding: var(--ss-12) 0; }
 /* An entry that no longer counts is read as past. */
 tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn *)) { color: var(--ant-color-text-tertiary); font-weight: 400; }
 tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }
+.cp-state { display: grid; justify-items: start; gap: 2px; min-width: 0; max-width: 44ch; white-space: normal; }
+.cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }

@@ -89,7 +89,7 @@ export async function complianceRoutes(app: FastifyInstance) {
 
   // ----- Records request items -----
   app.post<{ Params: { id: string; item: string } }>('/api/compliance/records/:id/items/:item', async (request) => ({ items: await requests.decideItem(await requireMember(request), uuid.parse(request.params.id), uuid.parse(request.params.item),
-    z.object({ action: z.enum(['include', 'leave_out', 'ask', 'withhold', 'keep']), reason: z.string().max(2000).nullish(), license: z.string().max(80).nullish(), exception: z.string().max(200).nullish(), reviewer: z.string().max(80).nullish() }).parse(request.body)) }));
+    z.object({ action: z.enum(['include', 'leave_out', 'ask', 'withhold', 'keep']), reason: z.string().max(2000).nullish(), ground: z.string().max(60).nullish(), license: z.string().max(80).nullish(), exception: z.string().max(200).nullish(), reviewer: z.string().max(80).nullish() }).parse(request.body)) }));
 
   app.get('/api/compliance/reviewers', async (request) => { const ctx = await requireMember(request); return { people: await query(`select u.id, u.name from membership m join role x on x.id = m.role_id join "user" u on u.id = m.user_id where m.agency_id = $1 and m.status = 'active' and 'compliance.review_withheld' = any(x.permissions) and m.user_id <> $2 order by u.name`, [ctx.agency.id, ctx.user.id]) }; });
 

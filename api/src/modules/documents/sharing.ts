@@ -2,6 +2,7 @@
 // folders and can be limited; access requests; ownership; links for outside people; and sends outside the agency, which
 // for a member's document are also a disclosure.
 import { keepRefusal, PART2_NOTICE, part2Page } from '../compliance/disclosures.js';
+import { amendmentPdf, amendmentsOf } from '../compliance/amendment-text.js';
 import { joinPdfs } from './sign-pages.js';
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
@@ -215,6 +216,13 @@ async function memberBehind(ctx: Ctx, doc: { id: string; member_id?: string | nu
   return null;
 }
 
+/** The corrections that must go along when this document leaves (45 CFR 164.526(c) and (d)(5)). A fax takes them by itself; for any other way the screen names them. */
+defineAction({
+  name: 'get_document_corrections', title: 'Corrections that go with a document', description: 'Lists the corrections of the record, or the member’s statement about a denied one, that have to be sent together with this document.', effect: 'read', permission: ['document_send.create'],
+  input: z.object({ document_id: z.string().uuid().describe('The document that is sent') }),
+  run: async (ctx, { document_id }) => { const doc = await getDocument(ctx, document_id); const about = await memberBehind(ctx, doc); return { corrections: about ? (await amendmentsOf(ctx, about, [{ object: 'document', id: doc.id }])).map((a) => ({ number: a.number, document_id: a.document_id })) : [] }; },
+});
+
 /**
  * Records that a document left the agency, in the one ledger of sends. For a document about a member the sharing check
  * runs first and the disclosure is logged; without a recipient, a purpose and authority nothing is recorded.
@@ -273,7 +281,8 @@ export async function faxDocument(ctx: Ctx, input: Omit<SendInput, 'route' | 'de
     if (!check.allowed && !input.requiredByLaw?.trim()) throw forbidden(`This cannot be shared. ${check.decisions.filter((d) => !d.allowed).map((d) => d.reason).join(' ')}`);
     const consent = check.decisions.find((d) => d.category === 'sud_part2')?.consent_id; if (consent && !input.requiredByLaw?.trim()) { const notice = await part2Page(ctx, about, consent); pages = Buffer.from((await joinPdfs([{ bytes: notice, id: 'notice', name: 'Notice' }, { bytes: pages, id: doc.id, name: doc.name }])).bytes); part2 = true; }
   }
-  // The notice goes as the first page, so that nobody has to remember it.
+  if (about) for (const a of await amendmentsOf(ctx, about, [{ object: 'document', id: doc.id }])) pages = Buffer.from((await joinPdfs([{ bytes: pages, id: doc.id, name: doc.name }, { bytes: await amendmentPdf(ctx, a), id: a.number, name: `Correction ${a.number}` }])).bytes);
+  // The notice goes as the first page and a correction of the record as the last, so that nobody has to remember them.
   const { reference } = await fax.send({ agencyId: ctx.agency.id, to: number, fileName: `${doc.number}.pdf`, data: pages });
   return sendOutside(ctx, { ...input, part2Notice: part2, route: 'fax', detail: number, note: [input.note, `Fax reference ${reference}`].filter(Boolean).join('\n') });
 }

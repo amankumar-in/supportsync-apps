@@ -31,11 +31,15 @@ export const SOURCES: Source[] = [
   { section: 'episode', object: 'service_delivery', day: `coalesce(t.delivered_on, ${made})` }, { section: 'episode', object: 'remediation_item', day: made }, { section: 'episode', object: 'flex_fund', day: `coalesce(t.requested_on, ${made})` },
   { section: 'appointment', object: 'calendar_event', day: 'agency_day($1, t.start_at)', where: `t.kind = 'appointment'`, scope: 'appointments', rolled: { title: 'Appointments', fields: [], by: 'start_at' } },
   { section: 'assessment', object: 'form_response', day: 't.administered_on', where: `t.status <> 'draft' and t.practice_mode is not true`, sensitive: true },
+  { section: 'assessment', object: 'identified_need', day: `coalesce(t.found_on, ${made})`, where: `t.status = 'accepted'`, sensitive: true },
+  { section: 'assessment', object: 'risk_level', day: 't.computed_on', rolled: { title: 'Risk levels', fields: ['computed_on', 'level', 'total'], by: 'computed_on' } },
   { section: 'care_plan', object: 'care_plan', day: 't.start_date', where: `t.status <> 'draft'` },
   { section: 'note', object: 'note', day: 't.service_date', where: "t.status in ('signed', 'amended')", sensitive: true },
   { section: 'health', object: 'diagnosis', day: 't.diagnosed_on', sensitive: true }, { section: 'health', object: 'medication', day: 't.start_date', sensitive: true }, { section: 'health', object: 'allergy', day: made },
   { section: 'health', object: 'health_history', day: `coalesce(t.happened_on, ${made})`, sensitive: true }, { section: 'health', object: 'medication_reconciliation', day: 't.performed_on' },
   { section: 'health', object: 'med_order', day: 'coalesce(agency_day($1, t.start_at), t.ordered_on)', until: 'agency_day($1, coalesce(t.stopped_at, t.end_at, now()))', where: `t.status not in ('unsigned', 'cancelled')`, sensitive: true },
+  { section: 'health', object: 'prescription', day: `coalesce(t.written_on, ${made})`, where: `t.status not in ('draft', 'pending')`, sensitive: true }, { section: 'health', object: 'rx_request', day: `coalesce(t.received_on, ${made})`, where: `t.status <> 'pending'`, sensitive: true },
+  { section: 'health', object: 'transition_decision', day: `coalesce(t.decided_on, ${made})` },
   { section: 'health', object: 'clinical_order', day: 't.ordered_on', where: `t.status <> 'unsigned'`, sensitive: true },
   { section: 'health', object: 'vital_sign', day: 'agency_day($1, t.taken_at)' }, { section: 'health', object: 'lab_result', day: 't.collected_on', sensitive: true }, { section: 'health', object: 'immunization', day: made },
   { section: 'health', object: 'transition_event', day: `coalesce(t.admit_date, ${made})` }, { section: 'health', object: 'transition_contact', day: `coalesce(t.happened_on, ${made})`, where: 't.entered_in_error is not true' }, { section: 'health', object: 'pregnancy', day: `coalesce(t.identified_on, ${made})` },
@@ -43,7 +47,7 @@ export const SOURCES: Source[] = [
   { section: 'placement', object: 'foster_request', day: made }, { section: 'placement', object: 'foster_placement', day: `coalesce(t.start_on, ${made})` }, { section: 'placement', object: 'foster_visit', day: 'agency_day($1, t.start_at)' }, { section: 'placement', object: 'foster_absence', day: `coalesce(t.from_on, ${made})` },
   { section: 'placement', object: 'foster_hearing', day: 'agency_day($1, t.at)' }, { section: 'placement', object: 'foster_requirement', day: `coalesce(t.done_on, ${made})` }, { section: 'placement', object: 'foster_sibling', day: made },
   { section: 'consent', object: 'consent', day: 't.signed_on' }, { section: 'consent', object: 'monthly_service_setup', day: `coalesce(t.consent_on, ${made})` },
-  { section: 'document', object: 'document', day: `coalesce(t.document_date, ${made})`, sensitive: true, where: `t.kind is distinct from 'record_copy' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
+  { section: 'document', object: 'document', day: `coalesce(t.document_date, ${made})`, sensitive: true, where: `t.kind is distinct from 'record_copy' and t.source is distinct from 'records_request' and not exists (select 1 from doc_link l where l.document_id = t.id and l.object in ('grievance','incident_report','privacy_incident','records_request'))` },
   // Notes and documents of the prior system, as they were signed there. A later version replaces an earlier one.
   { section: 'document', object: 'legacy_record', day: `coalesce(t.service_date, ${made})`, sensitive: 'restricted', where: 't.replaced_by_id is null' },
   { section: 'message', object: 'conversation', day: made, until: 'agency_day($1, coalesce(t.last_message_at, t.created_at))', sensitive: true },
@@ -59,7 +63,7 @@ export const SOURCES: Source[] = [
 export const NOT_RECORDS: Record<string, string> = {
   care_plan_goal: 'Printed inside its care plan', care_plan_intervention: 'Printed inside its care plan', med_dose: 'Printed inside its medication order',
   outside_record: 'The file received is one of the documents', plan_form: 'The finished form is one of the documents', signature_request: 'The signed document is one of the documents', document_send: 'Listed in the accounting of disclosures',
-  form_assignment: 'Asks for a form; the finished form is included', disclosure: 'Given as an accounting of disclosures', disclosure_refusal: 'Nothing was shared',
+  form_assignment: 'Asks for a form; the finished form is included', measure_assignment: 'Asks for a form; the finished form is included', reassessment_offer: 'Asks staff for an assessment; the finished one is included', rx_member_pharmacy: 'The pharmacy is on each prescription', disclosure: 'Given as an accounting of disclosures', disclosure_refusal: 'Nothing was shared',
   authorization_request: 'The plan’s decision is on the authorization', eligibility_check: 'What was found is on the coverage', coverage_change: 'What was decided is on the coverage', auth_flag: 'Billing work; the service is on the charge',
   remittance_line: 'Posted to the ledger', payment_batch_item: 'Posted to the ledger', overpayment_case: 'Between the agency and the health plan', work_item: 'Billing work', processor_transaction: 'The receipt is included', payment_method: 'Payment details kept by the processor',
   task: 'Staff work, not used to decide about the member', review_item: 'Supervision of staff work', sticky_note: 'A reminder between staff', recall: 'Scheduling work', waitlist_entry: 'Scheduling work', appointment_request: 'Scheduling work; the appointment is included', schedule_contact: 'Scheduling work', visit_feedback: 'The member’s rating of the agency',
@@ -72,6 +76,8 @@ export const SCOPE_OF: Record<Section, Scope> = { member: 'documents', episode: 
 /** Care that a minor in California can agree to alone. A parent or guardian has no right to those records, Health and Safety Code 123115(a)(1) and (3). Whether this member agreed alone is for a person to check. */
 export const MINOR_ALONE: DisclosureCategory[] = ['mental_health', 'sud_part2', 'sud_other', 'hiv', 'minor_consent_service', 'reproductive_health'];
 export const MINOR_REASON = 'A minor can agree to this care alone, and a parent or guardian then has no right to the record (Health and Safety Code 123115(a)(1) and (3))';
+/** Health and Safety Code 123110(a): a minor may ask only for records of care that a minor can agree to alone. */
+export const MINOR_SELF_REASON = 'The member is under 18 and can ask alone only for records of care that a minor can agree to (Health and Safety Code 123110(a))';
 export const PLACEMENT_REASON = 'Placement records can be part of a juvenile court file. Include them only with that authority on file';
 
 const YEARS = 30 * 366 * 86_400_000;

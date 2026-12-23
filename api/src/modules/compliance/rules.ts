@@ -33,7 +33,7 @@ export interface ComplianceSettings {
   confirmed: string[];
 }
 
-export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_days: 30, accounting_days: 60, amendment_days: 60, breach_days: 60, large_breach: 500 } as const;
+export const LAW = { inspect_business_days: 5, copies_days: 15, records_outer_days: 30, accounting_days: 60, amendment_days: 60, breach_days: 60, large_breach: 500, page_fee: 0.25 } as const;
 
 export const DEFAULTS: ComplianceSettings = {
   privacy_officer_id: null, backup_officer_id: null, ack_days: null, resolution_days: null, expedited_hours: null,
@@ -51,6 +51,7 @@ const LIMITS: Array<[keyof ComplianceSettings, number, string]> = [
 /** A legal limit can be shortened, not lengthened. Returns what is wrong, or null. */
 export function settingsProblem(s: ComplianceSettings): string | null {
   for (const [key, max, law] of LIMITS) { const v = Number(s[key]); if (!(v >= 1) || v > max) return `${law} is a legal limit. Enter a number from 1 to ${max}.`; }
+  if (s.fee_per_page !== null && s.fee_per_page > LAW.page_fee) return `A copy fee cannot be above $${LAW.page_fee.toFixed(2)} a page (Health and Safety Code 123110(j)(2)).`;
   if (s.fee_per_page !== null && s.fee_cap === null) return 'Enter the fee cap before a fee per page.';
   return null;
 }

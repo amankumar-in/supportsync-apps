@@ -108,6 +108,7 @@
 .pt-pre { white-space: pre-line; }
 .pt-back.ant-btn { padding: 0; justify-self: start; }
 .pt-wide { width: 100%; }
+.pt-answer { display: grid; gap: var(--ss-4); margin-top: var(--ss-8); }
 .pt-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .pt-words { white-space: pre-line; overflow-wrap: anywhere; }
 .pt-app .pt-link.ant-btn { height: auto; white-space: normal; text-align: left; }

@@ -30,7 +30,8 @@ export const complaintText = (contact: string, agency: string) =>
 
 // ---------- Grounds for withholding ----------
 export interface Ground { /** In the letter, in plain words. */ letter: string; law: string; /** The person may ask for a review by another licensed professional, 45 CFR 164.524(a)(4). */ review: boolean }
-/** The grounds of 45 CFR 164.524(a)(1) to (3) and Health and Safety Code 123115(a)(2). A person chooses one; the product does not judge whether it holds. */
+/** The grounds of 45 CFR 164.524(a)(1) to (3) and Health and Safety Code 123115(a)(2). A person chooses one; the product does not judge whether it holds. The wider ground of
+ *  123115(b), a risk of harmful consequences short of danger, is not offered: the federal rule gives the member more access, and the rule that gives more access applies (45 CFR 160.202, 160.203). */
 export const GROUNDS: Record<string, Ground> = {
   psychotherapy_notes: { letter: 'They are psychotherapy notes, which the law keeps separate from the rest of the record.', law: '45 CFR 164.524(a)(1)(i)', review: false },
   legal_proceeding: { letter: 'They were put together for a legal case or proceeding.', law: '45 CFR 164.524(a)(1)(ii)', review: false },
@@ -39,20 +40,30 @@ export const GROUNDS: Record<string, Ground> = {
   other_person: { letter: 'They name another person, and a licensed health care professional decided that seeing them is reasonably likely to cause that person substantial harm.', law: '45 CFR 164.524(a)(3)(ii)', review: true },
   representative_harm: { letter: 'A licensed health care professional decided that giving them to a representative is reasonably likely to cause someone substantial harm.', law: '45 CFR 164.524(a)(3)(iii)', review: true },
   minor_harm: { letter: 'We decided that giving them to a representative would harm the minor’s safety or well-being, or our work with the minor.', law: 'Health and Safety Code 123115(a)(2)', review: true },
-  mental_health_harm: { letter: 'They are mental health records, and a health care provider decided that seeing them carries a substantial risk of significant harm to you.', law: 'Health and Safety Code 123115(b)', review: true },
+  minor_self: { letter: 'You are under 18. For these records the law asks a parent, guardian or other representative to make the request.', law: 'Health and Safety Code 123110(a)', review: false },
   other_law: { letter: '[The reason, in plain words.]', law: '', review: false },
 };
+/** Why a whole request is refused, for a requester who is not the member. */
+export const REFUSALS: Record<string, string> = {
+  no_authority: 'We have nothing on file that lets us give you this person’s records. Send us a signed release, or the paper that shows your authority.',
+  not_covered: 'The signed release does not cover the records you asked for.',
+  not_ours: 'We do not have the records you asked for. [Who has them, if we know.]',
+  other: '[The reason, in plain words.]',
+};
+export async function refusalDraft(ctx: Ctx, r: RecordRow, name: string, why: string): Promise<string> {
+  return `Dear ${name},\n\nWe received your records request ${String(r.number)} on ${longDay(r.received_on)}. We cannot complete it.\n\n${REFUSALS[why]}\n\n## Questions and complaints\n${complaintText(await rightsContact(ctx), ctx.agency.name)}`;
+}
 export const FOR_REPRESENTATIVE = ['representative_harm', 'minor_harm'];
 
 const opening = (name: string, r: RecordRow) => `Dear ${name},\n\nWe received your records request ${String(r.number)} on ${longDay(r.received_on)}.`;
 /** The written denial of part of a request, 45 CFR 164.524(d)(2): the basis, the review rights when there are any, and how to complain. */
-export async function denialDraft(ctx: Ctx, r: RecordRow, name: string, grounds: string[]): Promise<string> {
+export async function denialDraft(ctx: Ctx, r: RecordRow, name: string, grounds: string[], o: { /** Mental health records are among them. */ mental?: boolean; /** Nothing at all can be given. */ all?: boolean } = {}): Promise<string> {
   const known = [...new Set(grounds)].map((g) => GROUNDS[g] ?? GROUNDS.other_law!); const review = known.some((g) => g.review);
   return [
-    `${opening(name, r)} We are giving you the records you asked for, except some that we did not include.`,
-    `## Why some records are not included\n${known.map((g) => `- ${g.letter}`).join('\n')}`,
+    `${opening(name, r)} ${o.all ? 'We cannot give you the records you asked for.' : 'We are giving you the records you asked for, except some that we did not include.'}`,
+    `## ${o.all ? 'Why' : 'Why some records are not included'}\n${known.map((g) => `- ${g.letter}`).join('\n')}`,
     review ? `## You can ask for a review\nAnother licensed health care professional, who did not take part in this decision, will look at the records and decide again. We will tell you the decision in writing. To ask for a review, call or write to us${r.portal_account_id ? ', or ask on the member website' : ''}.` : '',
-    grounds.includes('mental_health_harm') ? '## You can name a professional\nYou can also ask us to show or send these mental health records to a licensed physician, psychologist, marriage and family therapist, clinical social worker or professional clinical counselor that you name.' : '',
+    o.mental && grounds.includes('danger') && r.requester === 'member' ? '## You can name a professional\nYou can also ask us to show or send these mental health records to a licensed physician, psychologist, marriage and family therapist, clinical social worker or professional clinical counselor that you name.' : '',
     `## Questions and complaints\n${complaintText(await rightsContact(ctx), ctx.agency.name)}`,
   ].filter(Boolean).join('\n\n');
 }
@@ -95,8 +106,9 @@ export async function deliveryProblem(ctx: Ctx, r: RecordRow, delivery: string, 
 export async function sendLetter(ctx: Ctx, r: RecordRow, title: string, v: Record<string, unknown>): Promise<{ letters: LetterSent[]; id: string }> {
   const body = String(v.letter); if (/\[[^\]]+\]/.test(body)) throw badRequest('Replace the text in square brackets in the letter.');
   const delivery = String(v.letter_delivery); const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const at = memberReach(m, 'mail').address;
-  const problem = await deliveryProblem(ctx, r, delivery, delivery === 'mail' && at ? [at.street, at.unit, at.city, at.state, at.zip].filter(Boolean).join(', ') : null); if (problem) throw badRequest(problem);
-  if (delivery === 'mail' && r.requester === 'member' && !at) throw badRequest(memberReach(m, 'mail').addressWhy ?? 'There is no mailing address on file.');
+  const address = (v.letter_to as string | null | undefined) || (at ? [at.street, at.unit, at.city, at.state, at.zip].filter(Boolean).join(', ') : null);
+  const problem = await deliveryProblem(ctx, r, delivery, delivery === 'mail' ? address : null); if (problem) throw badRequest(problem);
+  if (delivery === 'mail' && r.requester === 'member' && !address) throw badRequest(memberReach(m, 'mail').addressWhy ?? 'There is no mailing address on file.');
   const id = await fileLetter(ctx, 'records_request', r, title, body);
   if (delivery === 'member_app') await onWebsite(ctx, r, id);
   return { id, letters: [...((r.letters as LetterSent[] | null) ?? []), { title, document_id: id, sent_on: String(v.letter_on), delivery, by_name: ctx.user.name, at: now().toISOString() }] };
@@ -107,5 +119,5 @@ export async function onWebsite(ctx: Ctx, r: RecordRow, documentId: string): Pro
   await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) select $1,$2,'document',$3,$4,$5,$6 where not exists (select 1 from portal_share where agency_id = $1 and member_id = $2 and kind = 'document' and ref_id = $3)`, [ctx.agency.id, r.member_id, documentId, ctx.user.id, ctx.user.name, now()]);
   await logEvent({ agencyId: ctx.agency.id, memberId: String(r.member_id), actorKind: 'staff', actorName: ctx.user.name, action: 'records_released', detail: { request: r.id } });
   // Every sending rule is checked there; a member who gets no messages still finds it on the website.
-  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, about: { object: 'records_request', id: r.id } } as Parameters<typeof sendToPerson>[0]);
+  await sendToPerson({ agencyId: ctx.agency.id, to: { memberId: String(r.member_id) }, channel: 'either', use: 'records_ready', userId: ctx.user.id, key: `records_ready:${documentId}`, about: { object: 'records_request', id: r.id } });
 }

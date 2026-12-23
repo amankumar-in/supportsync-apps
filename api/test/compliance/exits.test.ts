@@ -26,6 +26,7 @@ const WHY: Record<string, string> = {
   'modules/platform-console/health.ts': 'Tells Operators about the system', 'modules/platform-console/onboarding/projects.ts': 'Staff only', 'modules/platform-console/tenants/provision.ts': 'Staff only',
   'modules/planforms/methods.ts': 'Only says which way a plan takes; the send is in planforms/steps.ts',
   'modules/scheduling/guests.ts': NOTHING, 'modules/scheduling/classes.ts': NOTHING, 'modules/scheduling/notify.ts': NOTHING, 'modules/scheduling/requests.ts': NOTHING, 'modules/scheduling/jobs.ts': NOTHING, 'modules/scheduling/tables.ts': NOTHING, 'modules/scheduling/booking.ts': NOTHING, 'modules/scheduling/booking-verify.ts': NOTHING,
+  'modules/rx/network.ts': 'A prescription goes to the pharmacy for treatment and stands in the prescription’s own history; no network is connected',
   'modules/visits/share.ts': NOTHING, 'routes/portal.ts': NOTHING, 'modules/documents/esign.ts': 'A link to sign: the signer is the member, their helper or staff',
 };
 describe('what leaves the agency about a member', () => {

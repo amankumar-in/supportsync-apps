@@ -19,6 +19,11 @@ export function RecordsCard() {
     setBusy(true);
     try { await papi('/api/portal/records-requests', { json: { want, format: want === 'copies' ? format : null, for_benefits_claim: claim, note } }); void message.success(t.recordsSent); setNote(''); setClaim(false); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
+  const [disagreeing, setDisagreeing] = useState<string | null>(null); const [why, setWhy] = useState('');
+  const answer = async (r: RecordsRequest, words: string | null) => {
+    setBusy(true); try { await papi(`/api/portal/records-requests/${r.id}/disagree`, { json: { words } }); setDisagreeing(null); void message.success(t.statementSent); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
+  };
+  const along = (r: RecordsRequest) => modal.confirm({ title: t.sendAlong, content: t.sendAlongSure, okText: t.send, cancelText: t.cancel, onOk: () => answer(r, null) });
   const review = (r: RecordsRequest) => modal.confirm({ title: t.secondReview, content: t.secondReviewSure, okText: t.send, cancelText: t.cancel, onOk: () => papi(`/api/portal/records-requests/${r.id}/second-review`, { json: {} }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))) });
   const name = (r: RecordsRequest) => ({ inspect: t.look, copies: t.copies, accounting: t.recordsAccounting, amendment: t.recordsAmend } as Record<string, string>)[r.kind] ?? t.records;
   return (
@@ -42,6 +47,16 @@ export function RecordsCard() {
                 {r.second_review === 'asked' && <span className="pt-meta">{t.secondReviewAsked}</span>}
                 {r.second_review === 'decided' && <span className="pt-meta">{t.secondReviewDone}</span>}
                 {r.in_documents && <Link to="/my/documents">{t.inDocuments}</Link>}
+                {r.correction === 'accepted' && <span>{t.correctionMade}</span>}
+                {r.correction === 'answered' && <span className="pt-meta">{t.correctionGoesAlong}</span>}
+                {r.correction === 'can_disagree' && (disagreeing === r.id ? (
+                  <span className="pt-answer">
+                    <label className="pt-label" htmlFor="pt-disagree">{t.whyDisagree}</label>
+                    <Input.TextArea id="pt-disagree" rows={4} maxLength={5000} value={why} onChange={(e) => setWhy(e.target.value)} />
+                    <span className="pt-meta">{t.disagreeKept}</span>
+                    <span className="pt-row"><Button type="primary" loading={busy} disabled={why.trim().length < 3} onClick={() => void answer(r, why.trim())}>{t.sendStatement}</Button><Button onClick={() => setDisagreeing(null)}>{t.cancel}</Button></span>
+                  </span>
+                ) : <span className="pt-row"><Button onClick={() => { setWhy(''); setDisagreeing(r.id); }}>{t.iDisagree}</Button><Button type="link" onClick={() => along(r)}>{t.sendAlong}</Button></span>)}
                 {r.second_review === 'can_ask' && <span><Button onClick={() => review(r)}>{t.secondReview}</Button></span>}
               </span>
               <Tag variant="filled">{t.stages[r.stage] ?? r.stage}</Tag>

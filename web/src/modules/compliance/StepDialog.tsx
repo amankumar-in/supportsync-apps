@@ -21,6 +21,7 @@ function AskInput({ ask, record, ...p }: { ask: Ask; record?: Dialog['record']; 
   if (ask.file) return record ? <FileField object={record.object} record={record.id} value={p.value as ProofFile | undefined} onChange={(f) => p.onChange?.(f)} /> : null;
   const listed = ask.type === 'picklist' ? (picklist(ask.picklist!)?.options ?? []).filter((o) => o.active !== false && (!ask.choices || ask.choices.includes(o.value))).map((o) => ({ value: o.value, label: o.label })) : null;
   const options = ask.options ?? listed; if (!options) return <FieldInput {...(p as object)} field={ask} />;
+  if (ask.type === 'multipicklist') return <Select id={p.id} mode="multiple" className="ss-full" placeholder="Search" showSearch={{ optionFilterProp: 'label' }} options={options} value={(p.value as string[] | undefined) ?? []} onChange={(v) => p.onChange?.(v)} notFoundContent="Nothing to choose" />;
   if (asButtons(options)) return <Choose id={p.id} label={ask.label} options={options} value={p.value as string | undefined} onChange={p.onChange} />;
   return <Select id={p.id} className="ss-full" placeholder="Select" allowClear={!ask.required} showSearch={searchBox(options.length)} options={options} value={(p.value as string | undefined) ?? undefined} onChange={(v) => p.onChange?.(v ?? null)} notFoundContent="Nothing to choose" />;
 }
@@ -42,9 +43,13 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
   };
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
 
+  /** A letter starts from the text for the answer just given, unless somebody already changed it. */
+  const draft = (changed: Record<string, unknown>) => { for (const a of step.asks) if (a.drafts && a.drafts.by in changed) {
+    const written = String(form.getFieldValue(a.key) ?? ''); const next = a.drafts.text[String(changed[a.drafts.by])]; if (next !== undefined && (!written.trim() || Object.values(a.drafts.text).includes(written))) form.setFieldValue(a.key, next);
+  } };
   const body = (
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={Object.fromEntries(step.asks.filter((a) => a.initial !== undefined && a.initial !== null).map((a) => [a.key, a.initial]))}
-      onValuesChange={() => setDirty(true)} onFinish={(v) => void finish(v as Record<string, unknown>)}>
+      onValuesChange={(v) => { setDirty(true); draft(v as Record<string, unknown>); }} onFinish={(v) => void finish(v as Record<string, unknown>)}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       {step.warning && <Alert type="warning" showIcon title={step.warning} className="ss-gap-bottom" />}
       {shown.map((a) => (ai && a.type === 'textarea' && !a.options && !a.choices ? (
