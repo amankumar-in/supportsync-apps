@@ -68,7 +68,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json()).toMatchObject({ ok: true, kind: 'link', needs_date_of_birth: true, min_password: 12 });
     // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.
     for (let i = 0; i < 2; i++) expect((await call('POST', `/api/portal/invite/${token}/call-me`, { 'x-language': 'es' }, {})).json().message).toBe('Le llamaremos.');
-    const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member app'`, [memberId]);
+    const asked = await db.query<{ description: string }>(`select description from o_task where member_id = $1 and subject = 'Call the member about the member website'`, [memberId]);
     expect(asked).toHaveLength(1); expect(asked[0]!.description).toMatch(/Phone: .*555.*Spoken language: English.*Voicemail: Do not leave one/s);
     const body = { password: 'amber-Window-tree-1!', date_of_birth: '1988-08-08', accept_terms: true };
     expect((await call('POST', `/api/portal/invite/${token}`, {}, { ...body, accept_terms: false })).json().message).toMatch(/tick the box/);
@@ -427,7 +427,7 @@ describe.skipIf(!url)('member app journey', () => {
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Member app to-do is overdue: Your new phone number');
+    expect(tasks[0]!.subject).toBe('Member website to-do is overdue: Your new phone number');
     expect(tasks[0]!.description).toMatch(/Reason: overdue.*not a decline/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.

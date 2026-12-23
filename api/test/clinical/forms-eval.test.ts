@@ -34,6 +34,20 @@ describe('standard forms are valid definitions', () => {
   });
 });
 
+describe('the state’s questions on long-term services in the assessment', () => {
+  const page = ecmAssessment.pages.find((p) => p.key === 'ltss')!; const all = page.sections.flatMap((s) => s.fields); const base = { ltss_before: 'no' };
+  it('asks every one of them, and none when the member already answered them elsewhere', () => {
+    const ask = evaluateForm(ecmAssessment, base); for (const k of ['ltss_1', 'ltss_2', 'ltss_3', 'ltss_4', 'ltss_5', 'ltss_6a', 'ltss_6b', 'ltss_7', 'ltss_8a', 'ltss_8b', 'ltss_9', 'ltss_10']) { expect(ask.visible[k], k).toBe(true); expect(ask.errors.some((e) => e.field === k), k).toBe(true); }
+    expect(all.find((f) => f.key === 'ltss_1')!.rows).toHaveLength(17); expect(all.find((f) => f.key === 'ltss_2_home')!.rows).toHaveLength(11); expect(new Set(all.find((f) => f.key === 'ltss_1')!.rows!.map((r) => r.key)).size).toBe(17);
+    const before = evaluateForm(ecmAssessment, { ltss_before: 'yes' }); expect(before.visible.ltss_1).toBe(false); expect(before.errors.map((e) => e.field)).toEqual(expect.arrayContaining(['ltss_before_on', 'ltss_before_where']));
+  });
+  it('asks for a follow-up assessment when a Tier 1 answer points to a need, and not for a declined answer', () => {
+    const fired = (a: object) => evaluateForm(ecmAssessment, { ...base, ...a }).alerts.map((x) => x.key);
+    for (const a of [{ ltss_1: { walking: 'yes' } }, { ltss_2: 'no' }, { ltss_4: 'no' }, { ltss_7: 'yes' }]) expect(fired(a), JSON.stringify(a)).toContain('ltss'); expect(fired({ ltss_2: 'yes', ltss_7: 'declined', ltss_9: 'yes' })).not.toContain('ltss'); expect(fired({ ltss_6a: 'yes' })).toEqual(expect.arrayContaining(['ltss', 'safety']));
+  });
+  it('asks whether there is a need in oral health, one of the state’s care plan areas', () => { const e = evaluateForm(ecmAssessment, {}); expect(e.visible.oral_need).toBe(true); expect(e.errors.some((x) => x.field === 'oral_need')).toBe(true); });
+});
+
 describe('PHQ-9', () => {
   it.each([[0, 0, 'Minimal depression'], [1, 9, 'Mild depression'], [2, 18, 'Moderately severe depression'], [3, 27, 'Severe depression']])('all items %i gives %i (%s)', (value, total, band) => {
     const r = evaluateForm(phq9, fill(q(1, 9), value));
