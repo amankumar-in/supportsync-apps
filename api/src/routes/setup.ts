@@ -25,6 +25,7 @@ import { getRecord, invalidateAgencySetup, picklistOptions, resolveObject } from
 import { allPermissionKeys } from '../platform/permissions.js';
 import { refreshResults, stageListProblem } from '../platform/stages.js';
 import { allObjects, getObject, getPicklist, slug } from '../platform/registry.js';
+import '../modules/setup/history.js';
 // Loaded with the server, so its table is made at start.
 import * as closingModule from '../modules/casework/closing.js';
 
