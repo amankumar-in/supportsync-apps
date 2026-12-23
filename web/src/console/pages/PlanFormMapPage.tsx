@@ -10,6 +10,7 @@ import { PdfPages } from '../../modules/documents/PdfPages';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Fold, Folds, Head, Nothing, Notice, Page, Side, Status, type Situation } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { capi, errorText, useConsole, useOperator } from '../api';
 import { QueryState } from '../bits';
 import { useSave } from '../useSave';
@@ -35,7 +36,7 @@ function Workbench({ d }: { d: Detail }) {
   const f = d.form; const m = d.map; const me = useOperator().data; const may = (k: string) => me?.keys.includes(k) ?? false; const navigate = useNavigate(); const { save, busy, problem, clear } = useSave(); const list = useConsole<FormList>(['plan-forms'], '/api/console/plan-forms').data; const fields = useConsole<Fields>(['plan-form-fields'], '/api/console/plan-forms/fields', { staleTime: Infinity }).data;
   const file = useQuery({ queryKey: ['console', 'plan-form-file', f.sha256], enabled: d.has_file, staleTime: Infinity, queryFn: async () => { const r = await fetch(`${API_URL}/api/console/plan-forms/${f.id}/file`, { credentials: 'include' }); if (!r.ok) throw new Error('The file did not load.'); return r.arrayBuffer(); } });
   const [at, setAt] = useState<string | null>(null); const [only, setOnly] = useState<'open' | 'all'>('open'); const [ask, setAsk] = useState<'edit' | 'edition' | 'return' | 'retire' | null>(null); const [why, setWhy] = useState(''); const [zoom, setZoom] = useState(1); const [sent, setSent] = useState<string | null>(null);
-  const writes = m?.status === 'draft' && may('forms.map') && !f.built_in; const open = useMemo(() => f.boxes.filter((b) => !m?.decisions[keyOf(b)]), [f.boxes, m]); const shown = only === 'open' && writes ? open : f.boxes; const box = f.boxes.find((b) => keyOf(b) === at) ?? null; const label = (e: string | null | undefined) => fields?.elements.find((x) => x.id === e)?.label ?? null; const field = (path?: string | null) => { const x = fields?.fields.find((y) => y.path === path); return x ? `${x.group}: ${x.label}` : path ?? ''; };
+  const phone = useSize() === 'phone'; const writes = !phone && m?.status === 'draft' && may('forms.map') && !f.built_in; const open = useMemo(() => f.boxes.filter((b) => !m?.decisions[keyOf(b)]), [f.boxes, m]); const shown = only === 'open' && writes ? open : f.boxes; const box = f.boxes.find((b) => keyOf(b) === at) ?? null; const label = (e: string | null | undefined) => fields?.elements.find((x) => x.id === e)?.label ?? null; const field = (path?: string | null) => { const x = fields?.fields.find((y) => y.path === path); return x ? `${x.group}: ${x.label}` : path ?? ''; };
   const go = (b: Box | undefined) => { if (!b) return; setAt(keyOf(b)); window.setTimeout(() => { document.querySelector(`[data-map="${CSS.escape(keyOf(b))}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 30); };
   const act = async (path: string, body: unknown, done: string) => Boolean(await save(`/api/console/plan-forms/${f.id}/${path}`, 'POST', body, done));
   const decide = async (b: Box, body: Record<string, unknown>) => { if (await act('decide', { key: keyOf(b), ...body }, '')) { const i = f.boxes.indexOf(b); if (body.action !== 'clear') go([...f.boxes.slice(i + 1), ...f.boxes.slice(0, i)].find((x) => x !== b && !m?.decisions[keyOf(x)])); } };
@@ -55,8 +56,8 @@ function Workbench({ d }: { d: Detail }) {
     ...(!f.built_in && ['active', 'staged'].includes(f.status) && may('forms.map') ? [{ key: 'edit', label: 'Edit details', onClick: () => setAsk('edit') }] : []), ...(['active', 'staged'].includes(f.status) && may('forms.approve') ? [{ type: 'divider' as const }, { key: 'retire', danger: true, label: f.status === 'staged' ? 'Reject this edition' : 'Take out of use', onClick: () => { setWhy(''); setAsk('retire'); } }] : []),
   ];
   return (
-    <Page>
-      <Head tab="Plan form" back={{ to: '/console/plan-forms', label: 'Plan forms' }} title={f.title} status={<Status tone={state.tone}>{state.label}</Status>} about={[f.plan ?? 'State of California', f.number, f.language, `${f.pages} pages`, m && `Map version ${m.version}`].filter(Boolean).join(' · ')} actions={<>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}><Button icon={<Icon name="more" label="More actions" />} /></Dropdown>}{step}</>} />
+    <Page className="fm-page">
+      <Head tab="Plan form" back={{ to: '/console/plan-forms', label: 'Plan forms' }} title={f.title} status={<Status tone={state.tone}>{state.label}</Status>} about={[f.plan ?? 'State of California', f.number, f.language.replace('; ', ' and '), `${f.pages} pages`, m && `Map version ${m.version}`].filter(Boolean).join(' · ')} actions={<>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}><Button icon={<Icon name="more" label="More actions" />} /></Dropdown>}{step}</>} />
       <Notice of={situations} />
       <Columns document side={<>
         <Side title={box ? `Page ${box.page}` : 'Boxes'} extra={box ? <Button type="text" size="small" icon={<Icon name="close" label="Back to the list" />} onClick={() => setAt(null)} /> : writes ? <Segmented<'open' | 'all'> size="small" value={only} onChange={setOnly} options={[{ label: `Open ${open.length}`, value: 'open' }, { label: 'All', value: 'all' }]} /> : undefined}>

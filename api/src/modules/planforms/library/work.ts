@@ -14,7 +14,7 @@ import type { FormDef } from '../maps.js';
 import { fill, readBack } from '../pdf.js';
 import { fieldByPath } from './fields.js';
 import { asked, boxKey, compare, inventory, labelOf, type Box } from './inventory.js';
-import { BUILT_IN_MEMORY, conformance, elementById, NEVER, proposePlain, proposeReferral, type Proposal, type Remembered } from './matcher.js';
+import { BUILT_IN_MEMORY, conformance, elementById, NEVER, proposePlain, proposeReferral, whose, type Proposal, type Remembered } from './matcher.js';
 import { formOf, freshLibrary, log, logOf, mapsOf, template, templateBytes, templates, type Check, type Decision, type FormMap, type Template, type Use } from './store.js';
 
 export const KINDS = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Discontinuation', consent: 'Consent', authorization: 'Authorization request', reference: 'Reference' } as const;
@@ -39,7 +39,7 @@ const slug = (s: string) => s.toUpperCase().normalize('NFD').replace(/[^A-Z0-9]+
 
 async function memory(): Promise<Remembered[]> { return [...BUILT_IN_MEMORY, ...(await query<{ plan_id: string; element: string; label: string }>(`select plan_id, element, label from pf_memory`)).map((m): Remembered => [m.plan_id, m.element, m.label])]; }
 async function propose(t: Pick<Template, 'program' | 'kind' | 'plan_id'>, boxes: Box[]): Promise<Record<string, Proposal>> {
-  const open = boxes.filter((b) => b.type !== 'signature' && b.type !== 'button'); const words = asked(open); const out = t.program === 'ecm' && t.kind === 'referral' ? proposeReferral(words, await memory(), t.plan_id) : words.map((w) => proposePlain(w));
+  const open = boxes.filter((b) => b.type !== 'signature' && b.type !== 'button'); const words = asked(open); const people = open.map((b, i) => whose(words[i]!, b.name, b.section)); const out = t.program === 'ecm' && t.kind === 'referral' ? proposeReferral(words, await memory(), t.plan_id, people) : words.map((w, i) => proposePlain(w, people[i]));
   return Object.fromEntries(open.map((b, i) => [boxKey(b), out[i]!]));
 }
 /** Signature boxes and buttons need no decision: nobody can choose anything else for them. */
@@ -164,7 +164,7 @@ export async function retire(o: Operator, id: string, reason: string): Promise<v
 export async function list() {
   const all = await templates(); const maps = await query<{ template_id: string; version: number; status: string; decided: number }>(`select template_id, version, status, (select count(*)::int from jsonb_object_keys(decisions)) as decided from pf_map where status in ('draft', 'review', 'active')`); const checks = await query<{ template_id: string; kind: string; at: Date; summary: string }>(`select distinct on (template_id) template_id, kind, at, summary from pf_log where kind in ('unchanged', 'person_needed', 'found') order by template_id, id desc`); const day = today();
   return all.filter((t) => t.status !== 'rejected').map((t) => { const open = maps.find((m) => m.template_id === t.id && m.status !== 'active'); const active = maps.find((m) => m.template_id === t.id && m.status === 'active'); const { boxes: _b, ...rest } = t; const last = checks.find((c) => c.template_id === t.id); const visit = t.visited_on ?? t.retrieved_on; const next = visit ? addDays(visit, t.visit_days) : null;
-    return { ...rest, plan: t.plan_id ? planById(t.plan_id)?.shortName ?? t.plan_id : null, program_name: PROGRAMS.find((p) => p.recordType === t.program)?.name ?? programByKey(t.program)?.name ?? t.program, map: open ? { version: open.version, status: open.status, decided: open.decided } : active ? { version: active.version, status: active.status, decided: active.decided } : null, last_check: last ? { kind: last.kind, at: last.at, summary: last.summary } : null, visit_due: t.status === 'active' ? next : null, visit_late: t.status === 'active' && Boolean(next && next < day) }; });
+    return { ...rest, plan: t.plan_id ? planById(t.plan_id)?.shortName ?? t.plan_id : null, program_name: PROGRAMS.find((p) => p.recordType === t.program)?.name ?? programByKey(t.program)?.name ?? 'All programs', map: open ? { version: open.version, status: open.status, decided: open.decided } : active ? { version: active.version, status: active.status, decided: active.decided } : null, last_check: last ? { kind: last.kind, at: last.at, summary: last.summary } : null, visit_due: t.status === 'active' ? next : null, visit_late: t.status === 'active' && Boolean(next && next < day) }; });
 }
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 

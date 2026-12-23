@@ -27,7 +27,7 @@ describe.skipIf(!url || !existsSync(dir))('form library', () => {
 
   it('lists the shipped forms as editions in use, once', async () => { await store.syncBuiltIn(); const shipped = (await work.list()).filter((t) => t.built_in); expect(shipped).toHaveLength(14); expect(shipped.every((t) => t.status === 'active' && t.map?.status === 'active')).toBe(true); });
   it('reads a plan’s PDF and proposes, and uses nothing before a person decided', async () => {
-    id = (await work.addTemplate(ana, details(), blank, { how: 'person' })).id; const v = await work.detail(id); expect(v.form).toMatchObject({ status: 'staged', plan_id: 'P01' }); expect(v.form.boxes.length).toBeGreaterThan(60); expect(Object.values(v.map!.proposals).filter((p) => p.band === 'high').length).toBeGreaterThan(25); expect(v.core!.found).toBeGreaterThan(18); expect(v.core!.confirmed).toBe(false);
+    id = (await work.addTemplate(ana, details(), blank, { how: 'person' })).id; const v = await work.detail(id); expect(v.form).toMatchObject({ status: 'staged', plan_id: 'P01' }); expect(v.form.boxes.length).toBeGreaterThan(60); expect(Object.values(v.map!.proposals).filter((p) => p.band === 'high').length).toBeGreaterThan(22); expect(v.map!.proposals['Provider First Name']!.field ?? '').not.toMatch(/^member/); expect(v.core!.found).toBeGreaterThan(18); expect(v.core!.confirmed).toBe(false);
     expect((await forms.options(staff, { referralId: referral.id })).forms.filter((f) => !f.statewide)).toEqual([]);
     await expect(work.addTemplate(ana, details({ plan_id: 'P02' }), blank, { how: 'person' })).rejects.toThrow(/never used for another plan/); await expect(work.submit(ana, id)).rejects.toThrow(/Every box is decided once: not yet/);
   });

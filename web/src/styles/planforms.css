@@ -30,6 +30,8 @@ input.pf-input { white-space: nowrap; }
 
 .pf-box.is-assistant { border: 1.4px dotted var(--ant-color-warning); }
 
+/* The form is long: the next step stays beside it. */
+@media (min-width: 901px) { .pf-page .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-16)); max-height: calc(100vh - var(--ss-top) - var(--ss-32)); overflow: auto; } }
 /* The same boxes as a list. */
 .pf-list { display: grid; gap: var(--ss-24); }
 .pf-list h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-body); font-weight: 600; }

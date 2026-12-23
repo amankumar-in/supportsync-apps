@@ -6,7 +6,7 @@ import { getDocumentProxy } from 'unpdf';
 import { badRequest } from '../../../lib/errors.js';
 import { protectionOf } from '../pdf.js';
 
-export interface Box { page: number; name: string; type: 'text' | 'check' | 'choice' | 'signature' | 'button'; on?: string; x: number; y: number; w: number; h: number; left: string; right: string; above: string; max?: number; multiline?: boolean; options?: string[]; /** What the plan's blank already holds in this box. */ preset?: string }
+export interface Box { page: number; name: string; type: 'text' | 'check' | 'choice' | 'signature' | 'button'; on?: string; x: number; y: number; w: number; h: number; left: string; right: string; above: string; max?: number; multiline?: boolean; options?: string[]; /** What the plan's blank already holds in this box. */ preset?: string; /** The heading the box stands under. */ section?: string }
 export interface Inventory { sha256: string; pages: number; boxes: Box[]; flat: boolean; protected: boolean; fillable: boolean; text: string[]; title: string }
 
 export const isPdf = (bytes: Uint8Array) => Buffer.from(bytes.subarray(0, 5)).toString('latin1') === '%PDF-';
@@ -46,9 +46,17 @@ export async function inventory(bytes: Buffer): Promise<Inventory> {
       words.push(items.map((i) => ({ x: i.transform[4]!, y: i.transform[5]!, w: i.width, h: i.height || Math.abs(i.transform[3]!) || 9, s: i.str }))); text.push(tidy(items.map((i) => i.str).join(' ')));
     }
   } finally { await pdf.loadingTask.destroy(); }
+  const heads = headings(words); for (const b of boxes) { const s = heads.filter((x) => x.page < b.page || (x.page === b.page && x.y > b.y)).at(-1); if (s) b.section = s.text; }
   for (const b of boxes) Object.assign(b, labels(b, boxes.filter((o) => o !== b && o.page === b.page), words[b.page - 1] ?? []));
   boxes.sort((a, b) => a.page - b.page || (Math.abs(a.y + a.h / 2 - b.y - b.h / 2) < 6 ? a.x - b.x : b.y - a.y));
   return { sha256: sha256(bytes), pages: pages.length, boxes, flat: !boxes.length, protected: Boolean(protection), fillable: !protection || protection.fillingForms, text, title: tidy((text[0] ?? '').slice(0, 160)) };
+}
+/** The headings of the form in reading order: lines that say "Section 2" or "3.", or stand in capitals. */
+function headings(pages: Piece[][]): Array<{ page: number; y: number; text: string }> {
+  return pages.flatMap((words, i) => {
+    const lines: Piece[][] = []; for (const w of [...words].sort((a, b) => b.y - a.y || a.x - b.x)) { const l = lines.at(-1); if (l && Math.abs(l[0]!.y - w.y) < 3) l.push(w); else lines.push([w]); }
+    return lines.map((l) => ({ page: i + 1, y: l[0]!.y, text: tidy(l.sort((a, b) => a.x - b.x).map((w) => w.s).join(' ')) })).filter(({ text }) => { const letters = text.replace(/[^A-Za-z]/g, ''); return text.length < 120 && letters.length > 7 && (/^(section|part)\s+[\dA-Z]/i.test(text) || (/[A-Z]{4}/.test(text) && letters.replace(/[^A-Z]/g, '').length / letters.length > 0.7)); });
+  });
 }
 /** The printed words around a box, cut where another box begins: the words beyond it belong to that one. */
 function labels(b: Box, others: Box[], words: Piece[]): Pick<Box, 'left' | 'right' | 'above'> {

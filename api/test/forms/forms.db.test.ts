@@ -98,14 +98,18 @@ describe.skipIf(!url)('forms', () => {
     const a = await published(name); const b = await published(name);
     const packet = await act('admin', 'save_form_packet', { name: 'ZZTEST Intake', items: [{ kind: 'form', form_id: a }, { kind: 'form', form_id: b, required: false }], due_days: 3, reminder_days: 2 });
     expect(packet.s, JSON.stringify(packet.b)).toBe(200);
-    // No recorded agreement to email, so nothing is emailed.
-    expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' })).b.message).toMatch(/has not agreed to email/);
+    // No recorded agreement to email, and then a safety hold: nothing leaves, and the person is told why.
+    const queued = async () => (await db.query(`select 1 from outbox_message where agency_id = $1 and member_id = $2`, [agencyId, member.id])).length;
+    const unagreed = await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' });
+    expect(unagreed.s, JSON.stringify(unagreed.b)).toBe(200); expect(unagreed.b.problems[0]).toMatch(/^Not sent/); expect(await queued()).toBe(0);
     await db.query(`update o_member set ok_email = true, ok_text = true, safety_hold = true where id = $1`, [member.id]);
-    expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'text' })).b.message).toMatch(/safety hold/);
+    expect((await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'text' })).b.problems[0]).toMatch(/^Not sent/); expect(await queued()).toBe(0);
     await db.query(`update o_member set safety_hold = false where id = $1`, [member.id]);
     await db.query(`delete from o_form_assignment where agency_id = $1`, [agencyId]);
+    // The one send function also wants the address confirmed as this person's; it may wait for the morning.
+    await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1, 'email', 'zz@example.test', 'member', $2, now(), now())`, [agencyId, member.id]);
     const sent = await act('ana', 'assign_forms', { member_id: member.id, packet_id: packet.b.id, send: 'email' });
-    expect(sent.s, JSON.stringify(sent.b)).toBe(200);
+    expect(sent.s, JSON.stringify(sent.b)).toBe(200); expect(sent.b.problems).toEqual([]);
     const [mail] = await db.query<{ body: string; subject: string }>(`select subject, body from outbox_message where agency_id = $1 and kind = 'form_request'`, [agencyId]);
     expect(mail!.body).toContain('/form/'); expect(`${mail!.subject} ${mail!.body}`).not.toMatch(/Formperson|Intake/);
     const handed = await act('ana', 'create_assignment_link', { assignment_id: sent.b.assignment.id });

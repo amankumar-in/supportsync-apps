@@ -127,7 +127,7 @@ function OneForm({ formId, name, choose }: { formId: string; name?: string; choo
           {(d) => (d.total === 0 ? <Nothing title="No completed responses" /> : <>{d.questions.filter((x) => x.kind !== 'text').map((x) => (
             <Section key={x.key} title={x.label}>
               {x.kind === 'number' ? <p>{x.average === undefined ? 'Not answered' : `Average ${x.average} · lowest ${x.min} · highest ${x.max}`} · {x.answered} answered</p>
-                : <><Chart kind="bar" whole height={Math.max(120, (x.counts?.length ?? 1) * 36)} words={`${x.label}: ${(x.counts ?? []).map((c) => `${c.label} ${c.n}`).join(', ')}`} points={(x.counts ?? []).map((c) => ({ x: c.label, y: c.n, series: 'Responses' }))} /><p>{x.answered} answered</p></>}
+                : <><Chart kind="bar" whole height={Math.max(120, (x.counts?.length ?? 1) * 36)} words={(n) => `${n} ${n === 1 ? 'response' : 'responses'}`} short={(n) => String(n)} points={(x.counts ?? []).map((c) => ({ x: c.label, y: c.n, series: 'Responses' }))} /><p>{x.answered} answered</p></>}
             </Section>
           ))}</>)}
         </Loadable>

@@ -17,14 +17,13 @@ import { consentInForce } from '../clinical/consents.js';
 import { addMonths } from '../clinical/rules.js';
 import { startResponse } from '../clinical/forms.js';
 import { allForms, getForm as consentForm } from '../consents/forms.js';
-import { mayReach } from '../documents/reach.js';
+import { notSent, sendToPerson, type SendAnswer } from '../messaging/send.js';
 import { visitNeeds } from '../scheduling/visit-rules.js';
 import type { EventRow } from '../scheduling/events.js';
 import { settingsNow } from './governance.js';
 import { sendConsents } from '../consents/send.js';
-import { memberLink } from '../portal/links.js';
 import { publicBaseUrl } from '../scheduling/access.js';
-import { systemCtx } from '../workflow/store.js';
+import { isSystem, systemCtx } from '../workflow/store.js';
 import { holding } from '../platform-console/holdings.js';
 import { openLink } from './access.js';
 
@@ -132,7 +131,11 @@ export async function assign(ctx: Ctx, input: AssignInput): Promise<Assigned> {
   const name = input.name ?? (packet ? String(packet.name) : items[0]!.name);
   let assignment = await createRecord(ctx, 'form_assignment', sys({ name, member_id: input.memberId, episode_id: input.episodeId ?? null, packet_id: packet?.id ?? null, status: 'open', due_date: due, reminder_days: input.reminderDays ?? packet?.reminder_days ?? null, items, language, sent_how: SENT_WORDS[input.send], source_key: input.sourceKey ?? null }), { system: true });
   const link = input.send === 'none' || input.send === 'portal' ? null : await assignmentLink(ctx, assignment.id, input.send === 'kiosk' ? 0 : 14);
-  if (input.send === 'email' || input.send === 'text' || input.send === 'portal') await tellMember(ctx, member, assignment, input.send, link?.path ?? null);
+  if (input.send === 'email' || input.send === 'text' || input.send === 'portal') {
+    const answer = await tellMember(ctx, member.id, assignment.id, input.send === 'text' ? 'sms' : input.send === 'email' ? 'email' : 'either', link?.path ?? null);
+    // On the member website the forms are there with or without a notice.
+    if (!answer.sent && input.send !== 'portal') problems.push(notSent(answer));
+  }
   await refreshAssignments(ctx, input.memberId);
   assignment = await getRecord(ctx, 'form_assignment', assignment.id);
   return { assignment, link: link && (input.send === 'link' || input.send === 'kiosk') ? link : link ? { path: '', code: link.code } : null, problems };
@@ -152,20 +155,14 @@ export async function assignmentLink(ctx: Ctx, id: string, days = 14): Promise<{
   return { path: `/form/${token}`, code };
 }
 
-/** A neutral notice: that there are forms, and where. No name of a form and nothing about health. Whether it may go at all is decided in one place
- *  (documents/reach): the member's agreement to that channel, no STOP, and never under a safety hold. */
-async function tellMember(ctx: Ctx, member: RecordRow, assignment: RecordRow, how: 'email' | 'text' | 'portal', path: string | null): Promise<boolean> {
-  const reach = await mayReach(ctx.agency.id, { kind: 'member', member_id: member.id, contact_id: null, name: String(member.first_name ?? 'The member'), email: how === 'text' ? null : (member.email as string | null) ?? null, phone: how === 'email' ? null : (member.phone as string | null) ?? null });
-  if (!reach.channel || !reach.to) {
-    // On the member website the forms are there with or without a notice.
-    if (how === 'portal') return false;
-    throw fieldError('send', reach.hold ? 'This member has a safety hold, so nothing is sent. Choose Don’t send, or hand over this device.' : how === 'text' ? 'The member has no phone number, or has not agreed to texts.' : 'The member has no email address, or has not agreed to email.');
-  }
-  const es = assignment.language === 'es';
-  const url = path ? `${publicBaseUrl()}${path}` : memberLink({ slug: ctx.agency.slug! });
-  await query(`insert into outbox_message (agency_id, channel, "to", subject, body, status, related_object, related_id, member_id, kind, meta, created_at) values ($1,$2,$3,$4,$5,'queued','form_assignment',$6,$7,'form_request','{}',$8)`,
-    [ctx.agency.id, reach.channel, reach.to, es ? `Formularios de ${ctx.agency.name}` : `Forms from ${ctx.agency.name}`, es ? `${ctx.agency.name} le pide completar unos formularios: ${url}` : `${ctx.agency.name} asks you to complete some forms: ${url}`, assignment.id, member.id, now()]);
-  return true;
+/** A neutral notice: that there are forms, and where. No name of a form and nothing about health. Every rule about whether it may go (agreement to the
+ *  channel, STOP, safety hold, quiet hours) is the shared send's. Without a private link it only says that something waits on the member website. */
+async function tellMember(ctx: Ctx, memberId: string, assignmentId: string, channel: 'sms' | 'email' | 'either', path: string | null, key?: string): Promise<SendAnswer> {
+  const url = path ? `${publicBaseUrl()}${path}` : null;
+  return sendToPerson({
+    agencyId: ctx.agency.id, userId: isSystem(ctx) ? null : ctx.user.id, to: { memberId }, channel, about: { object: 'form_assignment', id: assignmentId }, key,
+    ...(url ? { use: 'form_request' as const, words: { en: `You have forms to complete: ${url}`, es: `Tiene formularios por completar: ${url}` }, subject: { en: 'Forms to complete', es: 'Formularios por completar' } } : { use: 'member_notice' as const, count: 1 }),
+  });
 }
 
 export async function cancelAssignment(ctx: Ctx, id: string): Promise<RecordRow> {
@@ -283,13 +280,13 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
     }
   }
   out.assigned = (await count()) - before;
-  const open = await query<{ id: string; number: string; member_id: string; episode_id: string | null; due_date: string | null; reminder_days: number | null; last: string; language: string; sent_how: string }>(`select id, number, member_id, episode_id, due_date::text as due_date, reminder_days, coalesce(reminded_on, agency_day($1, created_at))::text as last, language, sent_how from o_form_assignment where agency_id = $1 and status = 'open' and deleted_at is null`, [agencyId]);
+  const open = await query<{ id: string; number: string; member_id: string; episode_id: string | null; due_date: string | null; reminder_days: number | null; last: string; sent_how: string }>(`select id, number, member_id, episode_id, due_date::text as due_date, reminder_days, coalesce(reminded_on, agency_day($1, created_at))::text as last, sent_how from o_form_assignment where agency_id = $1 and status = 'open' and deleted_at is null`, [agencyId]);
   for (const a of open) {
     const member = await getRecord(ctx, 'member', a.member_id, { system: true });
-    const how = a.sent_how === SENT_WORDS.text ? 'text' : a.sent_how === SENT_WORDS.email || a.sent_how === SENT_WORDS.portal ? 'portal' : null;
+    const how = a.sent_how === SENT_WORDS.text || a.sent_how === SENT_WORDS.email || a.sent_how === SENT_WORDS.portal;
     if (how && a.reminder_days && addDays(a.last, a.reminder_days) <= today) {
       // A reminder points to the member website: the private link itself is not kept, only its hash.
-      await tellMember(ctx, member, a as unknown as RecordRow, how, null).then((sent) => { if (sent) out.reminded += 1; }, logFailure('Form reminder'));
+      await tellMember(ctx, a.member_id, a.id, 'either', null, `${a.id}:${today}`).then((r) => { if (r.sent) out.reminded += 1; }, logFailure('Form reminder'));
       await updateRecord(ctx, 'form_assignment', a.id, sys({ reminded_on: today }), { system: true, quiet: true });
     }
     if (a.due_date && a.due_date < today) {

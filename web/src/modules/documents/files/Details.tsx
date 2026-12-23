@@ -12,6 +12,7 @@ import { useMeta } from '../../../lib/meta';
 import { FieldInput, LookupInput } from '../../../platform/FieldInput';
 import { act, downloadDocument, errorText, formatBytes, getDetail, patchDocument, uploadFile, type ActivityRow, type Folder } from '../api';
 import { Icon } from '../../../ui/Icon';
+import { useSize } from '../../../ui/size';
 import { Facts, Notice, Nothing, Status } from '../../../ui/Page';
 import { Comments } from './Comments';
 import { SendDialog } from './Send';
@@ -54,6 +55,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   const d = q.data?.document;
   const lock = q.data?.lock ?? null;
   const me = useMeta().meta.user.id;
+  const phone = useSize() === 'phone';
   const heldByOther = Boolean(lock && lock.user_id !== me);
   const writer = q.data?.level === 'editor' || q.data?.level === 'manager';
   const editable = can('document.edit') && Boolean(d) && !d!.deleted_at && writer && !heldByOther;
@@ -205,11 +207,11 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   );
 
   return (
-    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title"><FileIcon doc={d} /> {d.name}</span> : 'Details'}
+    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
       extra={d && (
         <span className="dx-actions">
-          <Dropdown trigger={['click']} menu={{ items: tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-          <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>
+          <Dropdown trigger={['click']} menu={{ items: phone ? [{ key: 'download', label: 'Download', onClick: () => void download() }, ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
+          {!phone && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button type="primary" icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
       )}>
