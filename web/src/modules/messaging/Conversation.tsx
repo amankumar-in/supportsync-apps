@@ -24,7 +24,7 @@ import { ForwardPanel, MessageFiles } from './MessageParts';
 import { RichText } from './rich';
 import { Icon } from '../../ui/Icon';
 import { DetailsDrawer } from './Details';
-import { LinkDialog, MergeDialog, SnoozeDialog, TaskDialog } from './Dialogs';
+import { LinkDialog, MemberTodoDialog, MergeDialog, SnoozeDialog, TaskDialog } from './Dialogs';
 import { type Bootstrap, CHANNEL_LABELS, dayLabel, errorText, fullWhen, type Message, MESSAGE_STATUS, STATUS_LABELS, type ThreadDetail, useRefreshMessaging, useThread } from './data';
 
 export interface ConversationHandle { reply: () => void; note: () => void; assign: () => void; close: () => void; snooze: () => void; unread: () => void }
@@ -123,7 +123,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const { data: detail, isLoading, error, refetch } = useThread(id);
   const composer = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'details' | 'tags' | 'simulate' | 'time' | 'spam'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | null>(null);
+  const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'calltask' | 'todo' | 'details' | 'tags' | 'simulate' | 'time' | 'spam'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | 'referral' | 'episode' | null>(null);
   const [passOn, setPassOn] = useState<Message | null>(null); const [moving, setMoving] = useState<Message | null>(null); const [whole, setWhole] = useState(false);
   const [taskMessage, setTaskMessage] = useState<string | null>(null);
   const [assignOpen, setAssignOpen] = useState(false);
@@ -197,14 +197,19 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   };
   // A conversation with a member or helper is part of the member's record: it can be closed, never put away as spam or trash.
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
-  const linkNew = async (object: 'contact' | 'lead', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
+  const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
     { key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }, { key: 'print', label: 'Print', icon: <Icon name="print" /> },
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
-      { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },
+      { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'make', label: 'Create from this', children: [
+        { key: 'task', label: 'Task' }, { key: 'calltask', label: 'Call task' },
+        ...(t.member_id && can('member.edit') ? [{ key: 'todo', label: 'To-do for the member' }] : []),
+        ...(t.member_id && can('referral.create') ? [{ key: 'new:referral', label: 'Referral' }] : []), ...(t.member_id && can('episode.create') ? [{ key: 'new:episode', label: 'Episode' }] : []),
+        ...(!t.member_id && can('lead.create') ? [{ key: 'new:lead', label: 'Lead' }] : []),
+      ] },
       ...(detail.sensitive_because ? [] : [{ key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }]), ...sensitive.items,
       ...(ofMember ? [] : [{ type: 'divider' as const }, t.spam_at ? { key: 'notspam', label: 'Not spam' } : { key: 'spam', label: 'Mark as spam', icon: <Icon name="warning" /> }, t.trashed_at ? { key: 'restore', label: 'Take out of the trash' } : { key: 'trash', label: 'Move to trash', icon: <Icon name="trash" /> }]),
       ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
@@ -215,7 +220,9 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key === 'spam') { setBlockToo(true); setDialog('spam'); }
     else if (key === 'notspam') void patch({ spam: false }, 'Moved to the inbox'); else if (key === 'trash') void patch({ trash: true }, 'Moved to trash'); else if (key === 'restore') void patch({ trash: false }, 'Moved to the inbox');
     else if (key === 'print') { setWhole(true); void act('record_conversation_print', { thread_id: id }).then(() => setTimeout(() => window.print(), 60)).catch((e: unknown) => message.error(errorText(e))); }
-    else if (key === 'task') { setTaskMessage(null); setDialog('task'); }
+    else if (key === 'task' || key === 'calltask') { setTaskMessage(null); setDialog(key); }
+    else if (key === 'todo') setDialog('todo');
+    else if (key.startsWith('new:')) setAdding(key.slice(4) as 'referral' | 'episode' | 'lead');
     else if (key === 'tags') { setTagDraft(t.tags ?? []); setDialog('tags'); }
     else if (key === 'pending') void patch({ status: t.status === 'pending' ? 'open' : 'pending' });
     else if (key === 'sensitive') modal.confirm({ title: t.sensitive ? 'Clear sensitive mark?' : 'Mark this conversation as sensitive?', content: t.sensitive ? 'Previews will show in lists again and texts may carry operational wording.' : 'Previews are hidden in lists. Texts and email can only say “Please call us”.', okText: t.sensitive ? 'Clear mark' : 'Mark as sensitive', onOk: () => patch({ sensitive: !t.sensitive }) });
@@ -282,12 +289,13 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       {sensitive.dialog}<SnoozeDialog open={dialog === 'snooze'} onClose={() => setDialog(null)} onPick={(iso) => patch({ snoozedUntil: iso }, 'Snoozed')} />
       <MergeDialog open={dialog === 'merge'} onClose={() => setDialog(null)} target={t} onDone={() => void changed()} />
       <LinkDialog open={dialog === 'link'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
-      <TaskDialog open={dialog === 'task'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
+      <TaskDialog open={dialog === 'task' || dialog === 'calltask'} call={dialog === 'calltask'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
+      <MemberTodoDialog open={dialog === 'todo'} onClose={() => setDialog(null)} threadId={id} onDone={() => void changed()} />
       <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
       <Modal title="Mark as spam" width={480} open={dialog === 'spam'} onCancel={() => setDialog(null)} okText="Mark as spam" onOk={() => { setDialog(null); void patch({ spam: true, blockSender: blockToo }, 'Moved to spam'); }} destroyOnHidden>
         <Checkbox checked={blockToo} onChange={(e) => setBlockToo(e.target.checked)}>Block {sender?.phone ? formatPhone(sender.phone) : sender?.email ?? 'the sender'}. Later messages go to spam.</Checkbox>
       </Modal>
-      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={{ phone: unknown?.phone ?? undefined, email: unknown?.email ?? undefined }} onSaved={(r) => { const kind = adding; setAdding(null); void linkNew(kind, r.id); }} />}
+      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={adding === 'referral' || adding === 'episode' ? { member_id: t.member_id } : { phone: unknown?.phone ?? undefined, email: unknown?.email ?? undefined }} onSaved={(r) => { const kind = adding; setAdding(null); void linkNew(kind, r.id); }} />}
       <Modal title="Tags" open={dialog === 'tags'} onCancel={() => setDialog(null)} okText="Save" onOk={() => { setDialog(null); void patch({ tags: tagDraft }, 'Tags saved'); }} destroyOnHidden>
         <Select mode="tags" className="ss-full" value={tagDraft} onChange={setTagDraft} placeholder="Add tags" options={boot.tags.map((x) => ({ value: x, label: x }))} aria-label="Tags" autoFocus />
       </Modal>

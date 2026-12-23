@@ -85,26 +85,54 @@ export function LinkDialog({ open, onClose, threadId, onDone }: { open: boolean;
   );
 }
 
-export function TaskDialog({ open, onClose, thread, messageId, onDone }: { open: boolean; onClose: () => void; thread: Thread; messageId?: string | null; onDone: () => void }) {
+export function TaskDialog({ open, onClose, thread, messageId, call, onDone }: { open: boolean; onClose: () => void; thread: Thread; messageId?: string | null; call?: boolean; onDone: () => void }) {
   const { message } = App.useApp();
   const { meta } = useMeta();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ subject: `Follow up: ${thread.subject}`.slice(0, 200), assigneeId: meta.user.id, priority: thread.priority ?? 'normal', dueDate: dayjs().add(1, 'day').format('YYYY-MM-DD') }); } }, [open, thread, form, meta.user.id]);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ subject: `${call ? 'Call about' : 'Follow up'}: ${thread.subject}`.slice(0, 200), type: call ? 'call' : 'follow_up', assigneeId: meta.user.id, priority: thread.priority ?? 'normal', dueDate: dayjs().add(1, 'day').format('YYYY-MM-DD') }); } }, [open, thread, form, meta.user.id, call]);
   const save = async (v: Record<string, unknown>) => {
     setBusy(true);
     try { await api(`/api/messaging/threads/${thread.id}/task`, { json: { ...v, messageId: messageId ?? null } }); message.success('Task created'); onDone(); onClose(); }
     catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal title={messageId ? 'Create task from message' : 'Create task from conversation'} open={open} onCancel={onClose} okText="Create task" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+    <Modal title={call ? 'Create call task' : messageId ? 'Create task from message' : 'Create task from conversation'} open={open} onCancel={onClose} okText="Create task" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="subject" label="Task" rules={[{ required: true, message: 'Task is required.' }]}><Input maxLength={200} /></Form.Item>
         <Space size="middle" wrap className="msg-form-row">
+          <Form.Item name="type" label="Category" rules={[{ required: true }]}><PicklistInput picklist="task_type" /></Form.Item>
           <Form.Item name="assigneeId" label="Assigned to"><UserInput /></Form.Item>
           <Form.Item name="dueDate" label="Due"><DateInput /></Form.Item>
           <Form.Item name="priority" label="Priority"><PicklistInput picklist="priority" /></Form.Item>
         </Space>
+      </Form>
+    </Modal>
+  );
+}
+
+const ASKS = [{ value: 'upload', label: 'Send us a document' }, { value: 'answer', label: 'Answer a question' }, { value: 'confirm', label: 'Confirm something' }, { value: 'review', label: 'Read something' }];
+
+/** Something the member does on the member website, asked from the conversation where it came up. */
+export function MemberTodoDialog({ open, onClose, threadId, onDone }: { open: boolean; onClose: () => void; threadId: string; onDone: () => void }) {
+  const { message } = App.useApp();
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  const kind = Form.useWatch('kind', form);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ kind: 'upload' }); } }, [open, form]);
+  const save = async (v: Record<string, unknown>) => {
+    setBusy(true);
+    try { await api(`/api/messaging/threads/${threadId}/member-todo`, { json: v }); message.success('Added to the member’s to-dos'); onDone(); onClose(); }
+    catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Ask the member to do something" open={open} onCancel={onClose} okText="Add to their to-dos" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+      <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
+        <Form.Item name="kind" label="What they do" rules={[{ required: true }]}><Select options={ASKS} /></Form.Item>
+        <Form.Item name="title" label="Title the member sees" rules={[{ required: true, message: 'Title the member sees is required.' }]}><Input maxLength={160} /></Form.Item>
+        {kind === 'answer' || kind === 'confirm' ? <Form.Item name="question" label="Question" rules={[{ required: true, message: 'Question is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : null}
+        {kind === 'review' ? <Form.Item name="detail" label="What they read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
+        <Form.Item name="due_on" label="Due"><DateInput /></Form.Item>
       </Form>
     </Modal>
   );

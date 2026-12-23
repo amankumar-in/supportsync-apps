@@ -1014,19 +1014,31 @@ export async function mergeThreads(ctx: Ctx, targetId: string, sourceIds: string
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'merge', object: 'conversation', recordId: targetId, recordLabel: target.subject, summary: `Merged ${sources.length} conversation${sources.length === 1 ? '' : 's'} into this one`, ip: ctx.ip });
 }
 
-export async function convertToTask(ctx: Ctx, threadId: string, input: { messageId?: string | null; subject?: string; dueDate?: string | null; assigneeId?: string | null; priority?: string | null }) {
+export async function convertToTask(ctx: Ctx, threadId: string, input: { messageId?: string | null; subject?: string; type?: string | null; dueDate?: string | null; assigneeId?: string | null; priority?: string | null }) {
   const thread = await threadFor(ctx, threadId, 'edit');
   const message = input.messageId ? (await query<MessageRow>(`select * from msg_message where id = $1 and thread_id = $2`, [input.messageId, threadId]))[0] : null;
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from msg_thread_link where thread_id = $1`, [threadId]);
   const linkOf = (object: string) => links.find((l) => l.object === object)?.record_id ?? (thread.linked_object === object ? thread.linked_id : null);
   const task = await createRecord(ctx, 'task', {
-    subject: (input.subject?.trim() || `Follow up: ${thread.subject}`).slice(0, 200), type: 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
+    subject: (input.subject?.trim() || `Follow up: ${thread.subject}`).slice(0, 200), type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
     assignee_id: input.assigneeId ?? ctx.user.id, member_id: thread.member_id, lead_id: linkOf('lead'), organization_id: linkOf('organization'), contact_id: linkOf('contact'), referral_id: linkOf('referral'),
     description: `${message ? `From a message${message.author_name ? ` by ${message.author_name}` : ''}:\n${plainMentions(message.body).slice(0, 2000)}\n\n` : ''}Conversation: /inbox?c=${threadId}`,
   });
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, threadId, task.id, String(task.subject), ctx.user.id, now()]);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} created a task: ${String(task.subject)}.`, { id: ctx.user.id, name: ctx.user.name });
   return task;
+}
+
+/** A to-do for the member, made from what they wrote. It shows on the member website; the conversation says who asked for what. */
+export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: string; title: string; question?: string | null; detail?: string | null; due_on?: string | null }) {
+  const thread = await threadFor(ctx, threadId, 'edit');
+  if (!thread.member_id) throw badRequest('Link this conversation to a member first.');
+  await getRecord(ctx, 'member', thread.member_id);
+  if (!ctx.can('member.edit')) throw forbidden('Your role cannot ask a member for something.');
+  const { createTodo } = await import('../portal/service.js');
+  const made = await createTodo(ctx, thread.member_id, input);
+  await addEvent(ctx.agency.id, threadId, `${ctx.user.name} asked the member on the member website: ${input.title.trim()}.`, { id: ctx.user.id, name: ctx.user.name });
+  return made;
 }
 
 /** A text or email that did not arrive becomes a call: one task for each message, with what to know before dialing. */

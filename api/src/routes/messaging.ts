@@ -207,9 +207,16 @@ export async function messagingRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
+  app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/member-todo', async (request, reply) => {
+    const ctx = await requireMember(request);
+    const body = z.object({ kind: z.enum(['upload', 'answer', 'confirm', 'review']), title: z.string().min(1).max(160), question: z.string().max(1000).nullable().optional(), detail: z.string().max(2000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional() }).parse(request.body);
+    reply.code(201);
+    return svc.todoFromThread(ctx, request.params.id, body);
+  });
+
   app.post<{ Params: { id: string } }>('/api/messaging/threads/:id/task', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = z.object({ messageId: uuid.nullable().optional(), subject: z.string().max(200).optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), assigneeId: z.string().nullable().optional(), priority: z.string().nullable().optional() }).parse(request.body ?? {});
+    const body = z.object({ messageId: uuid.nullable().optional(), subject: z.string().max(200).optional(), type: z.string().max(40).optional(), dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), assigneeId: z.string().nullable().optional(), priority: z.string().nullable().optional() }).parse(request.body ?? {});
     const task = await svc.convertToTask(ctx, request.params.id, body);
     reply.code(201);
     return { id: task.id, subject: task.subject };
