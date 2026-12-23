@@ -15,7 +15,7 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { ruleFor, ruleNumber } from './rules.js';
-import { planService } from './services-list.js';
+import { DV, planService } from './services-list.js';
 
 registerDdl(
   `create table if not exists county_session (
@@ -27,7 +27,6 @@ type Q = HookContext['query'];
 const SYS = { system: true } as const; const iso = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 /** What a person must have checked against the original document. */
 export const TO_VERIFY = [{ key: 'service', label: 'Service' }, { key: 'people', label: 'People' }, { key: 'dates', label: 'Dates' }, { key: 'units', label: 'Units' }] as const;
-export const DV = ['dv_survivor', 'dv_accountability'];
 const LOCKED = ['service', 'people', 'start_date', 'end_date', 'units'];
 
 export async function checkCounty(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
@@ -136,13 +135,13 @@ defineAction({
 defineAction({
   name: 'confirm_safe_contact', title: 'Confirm safe contact', effect: 'change', permission: ['dv.roster', 'county_authorization.edit'], description: 'Records that staff checked with the participant how it is safe to reach them. A message to a participant of a domestic violence group goes out only within 30 days of this check.',
   input: z.object({ id, safe: z.boolean().describe('Whether the contact on file is safe to use.') }),
-  run: async (ctx, i) => { const r = await load(ctx, i.id); await updateRecord(ctx, 'county_authorization', r.id, { safe_contact_confirmed: i.safe, safe_contact_on: agencyToday(ctx) }, SYS); return { ok: true }; },
+  run: async (ctx, i) => { const r = await load(ctx, i.id); await updateRecord(ctx, 'county_authorization', r.id, { safe_contact_confirmed: i.safe, safe_contact_on: agencyToday(ctx) }, SYS); await closeTask(ctx, `county:${r.id}:safe_contact`); return { ok: true }; },
 });
 /** Which kind of group a member may be put in: survivor and accountability rosters are never mixed, and one is never used in place of the other (PROG-227). */
-export async function dvGroupProblem(q: Q, agencyId: string, memberIds: string[], service: string | null): Promise<string | null> {
+export async function dvGroupProblem(q: Q, agencyId: string, memberIds: string[], service: string | null, ask: 'both' | 'mixed' | 'missing' = 'both'): Promise<string | null> {
   if (!service || !DV.includes(service) || !memberIds.length) return null; const other = DV.find((x) => x !== service)!;
-  const [bad] = await q(`select 1 from o_county_authorization where agency_id = $1 and member_id = any($2::uuid[]) and service = $3 and status = 'active' and deleted_at is null limit 1`, [agencyId, memberIds, other]); if (bad) return `A participant is referred for ${planService(other)!.label}. The two groups are never mixed.`;
-  const have = await q<{ member_id: string }>(`select distinct member_id from o_county_authorization where agency_id = $1 and member_id = any($2::uuid[]) and service = $3 and status = 'active' and deleted_at is null`, [agencyId, memberIds, service]); return have.length < memberIds.length ? `Every participant needs an active county referral for ${planService(service)!.label}.` : null;
+  const [bad] = ask === 'missing' ? [] : await q(`select 1 from o_county_authorization where agency_id = $1 and member_id = any($2::uuid[]) and service = $3 and status = 'active' and deleted_at is null limit 1`, [agencyId, memberIds, other]); if (bad) return `A participant is referred for ${planService(other)!.label}. The two groups are never mixed.`; if (ask === 'mixed') return null;
+  const have = await q<{ member_id: string }>(`select distinct member_id from o_county_authorization where agency_id = $1 and member_id = any($2::uuid[]) and service = $3 and status = 'active' and deleted_at is null`, [agencyId, memberIds, service]); return have.length < new Set(memberIds).size ? `Every participant needs an active county referral for ${planService(service)!.label}.` : null;
 }
 /** Why a message about a domestic violence group may not go to a member now. */
 export async function dvContactProblem(q: Q, agencyId: string, memberId: string, today: string): Promise<string | null> {

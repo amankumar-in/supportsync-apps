@@ -17,6 +17,9 @@ import { askMembersForFeedback } from './feedback.js';
 import { runGuestMessagesFor } from './guests.js';
 import { refreshSubscription } from './interop.js';
 import { eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
+import { titleOutside } from './access.js';
+import { askSafeContact } from '../programs/groups.js';
+import { isDvService } from '../programs/services-list.js';
 import { outsideRules } from './outside-rules.js';
 import { runSnoozed } from './snooze.js';
 import { emptyOldTrash } from './trash.js';
@@ -67,6 +70,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
           const { systemCtxFor } = await import('../workflow/store.js');
           await createTask(systemCtxFor(agency), { subject: `Remind the member by phone: the appointment on ${formatWhen(instance.start, agency.timezone, row.all_day === true).text}`, description: 'The automatic reminder was not sent because no time inside the member’s allowed contact hours is left before the appointment.', assignee_id: row.staff_id ?? row.organizer_id ?? null, member_id: row.member_id, episode_id: row.episode_id, due_date: localDate(at, agency.timezone), type: 'call', priority: 'high', source: 'Calendar', source_key: `reminder_skipped:${row.id}:${occurrence}` }).catch(logFailure('Task for a reminder that did not go out'));
         }
+        if (!sent.queued && sent.reason === 'safe_contact') { const { systemCtxFor } = await import('../workflow/store.js'); await askSafeContact(systemCtxFor(agency), row.member_id!, row.staff_id ?? row.organizer_id ?? null); }
         if (sent.queued) { run.queued++; await audit({ agencyId: agency.id, userName: 'SupportSync', action: 'send', object: 'calendar_event', recordId: row.id, recordLabel: row.title, summary: `Reminder to the member by ${reminder.channel === 'sms' ? 'text' : 'email'}` }); } else { run.skipped++; await query(`update calendar_reminder_log set outcome = $5 where event_id = $1 and occurrence = $2 and reminder = $3 and recipient = $4`, [row.id, occurrence, tag, `member:${row.member_id}`, `skipped:${sent.reason}`]); }
         continue;
       }
@@ -75,7 +79,7 @@ export async function runRemindersFor(agency: AgencyRow, at: Date = now()): Prom
       for (const userId of staff) {
         if (!(await claim(agency.id, row.id, occurrence, tag, `user:${userId}`, 'handled'))) continue;
         if (reminder.channel === 'in_app') {
-          await notifyUsers(agency.id, [userId], { kind: 'reminder', title: `${row.title} · ${when.time === 'all day' ? when.date : when.time}`, body: reminder.minutes ? `Starts ${reminder.minutes >= 1440 ? when.text : `in ${count(reminder.minutes, 'minute')}`}` : 'Starting now', link: eventLink({ id: row.id, start_at: instance.start }, agency.timezone) });
+          await notifyUsers(agency.id, [userId], { kind: 'reminder', title: `${titleOutside(row)} · ${when.time === 'all day' ? when.date : when.time}`, body: reminder.minutes ? `Starts ${reminder.minutes >= 1440 ? when.text : `in ${count(reminder.minutes, 'minute')}`}` : 'Starting now', link: eventLink({ id: row.id, start_at: instance.start }, agency.timezone) });
           run.in_app++;
         } else {
           if (!emails.has(userId)) { const [u] = await query<{ name: string; email: string }>(`select u.name, u.email from "user" u join membership m on m.user_id = u.id and m.agency_id = $2 and m.status = 'active' where u.id = $1`, [userId, agency.id]); if (u) emails.set(userId, u); }
@@ -111,7 +115,7 @@ export async function runAgendaEmailsFor(agency: AgencyRow, at: Date = now()): P
     const todays = (await expandRows(agency.id, rows, from, to, agency.timezone)).instances.filter((i: Instance) => localDate(i.start, tz) === day || (i.start < from && i.end > from));
     if (!todays.length) continue;
     const types = new Map((await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1`, [agency.id])).map((t) => [t.id, t.name]));
-    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${i.row.kind === 'appointment' ? (i.row.appointment_type_id && types.get(i.row.appointment_type_id)) || 'Appointment' : i.row.title}`);
+    const lines = todays.map((i) => `${i.row.all_day ? 'All day' : formatWhen(i.start, tz).time}  ${isDvService(i.row.group_service) ? titleOutside(i.row) : i.row.kind === 'appointment' ? (i.row.appointment_type_id && types.get(i.row.appointment_type_id)) || 'Appointment' : i.row.title}`);
     await queueOutbox({ agencyId: agency.id, channel: 'email', to: person.email, subject: `Your day: ${formatWhen(from, tz, true).date}`, userId: person.user_id, kind: 'daily_agenda', at,
       body: `Hello ${person.name.split(' ')[0]},\n\nYou have ${todays.length === 1 ? '1 entry' : `${count(todays.length, 'entry', 'entries')}`} today:\n\n${lines.join('\n')}\n\nOpen your calendar: ${publicBaseUrl()}/calendar?date=${day}` });
     sent++;

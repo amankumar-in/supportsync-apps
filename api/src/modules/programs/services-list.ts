@@ -10,6 +10,9 @@ export const PLAN_SERVICES: PlanService[] = [
   { key: 'field_medicine', label: 'Field Medicine', program: 'street' }, { key: 'parenting_class', label: 'Parenting Classes', program: 'capts' }, { key: 'county_counseling', label: 'County-Referred Counseling', program: 'capts' }, { key: 'dv_survivor', label: 'Domestic Violence Survivor Group', program: 'capts' }, { key: 'dv_accountability', label: 'Domestic Violence Accountability Group', program: 'capts' },
   { key: 'bh_plan', label: 'Behavioral Health, Health Plan', program: 'bh' }, { key: 'bh_county', label: 'Behavioral Health, County', program: 'bh' }, { key: 'bh_ffs', label: 'Behavioral Health, Fee-for-Service', program: 'bh' },
 ];
+/** Domestic violence groups: a roster of its own, neutral words, and a safe-contact check before every message. */
+export const DV = ['dv_survivor', 'dv_accountability'];
+export const isDvService = (key: unknown): boolean => DV.includes(String(key ?? ''));
 export const planService = (key: unknown): PlanService | undefined => PLAN_SERVICES.find((s) => s.key === key);
 export const servicesOf = (programType: string | null | undefined): PlanService[] => PLAN_SERVICES.filter((s) => s.program === programType);
 /** Program types whose services an agency may give only under a contract for that service. */

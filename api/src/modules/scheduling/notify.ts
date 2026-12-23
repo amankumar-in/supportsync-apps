@@ -11,6 +11,9 @@ import { DEFAULT_TEMPLATES, DEFAULT_TEMPLATES_ES, neutralTitle, outsideDetailAll
 import type { EventRow } from './events.js';
 import { buildIcs, type IcsEvent } from './ics.js';
 import { queueOutbox } from './tables.js';
+import { dayIn } from '../../lib/agency-date.js';
+import { safeContactProblem } from '../programs/groups.js';
+import { isDvService } from '../programs/services-list.js';
 import { addDays, fromLocal, localDate, parseTime, toLocal } from './tz.js';
 
 registerNotificationEvent({ key: 'calendar.reminder', group: 'Calendar', label: 'A reminder I set is due', defaults: { push: true } });
@@ -73,7 +76,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   const seeGuests = row.guest_permissions?.see_guests !== false;
   let sent = 0;
   for (const person of people) {
-    const neutral = person.outside && neutralOutside;
+    const neutral = (person.outside && neutralOutside) || isDvService(row.group_service);
     const title = neutral ? neutralTitle(row) : row.title;
     // Outside guests get the title and time only; member names and notes stay inside the agency.
     const ics = buildIcs([toIcsEvent(row, agency.timezone, {
@@ -91,10 +94,10 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   return sent;
 }
 
-export interface MemberContact { id: string; first_name: string; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
+export interface MemberContact { id: string; first_name: string; last_name?: string | null; preferred_name: string | null; phone: string | null; email: string | null; ok_text: boolean | null; ok_email: boolean | null; written_language: string | null; reminder_channel?: string | null; reminders_exempt?: boolean | null; quiet_start: string | null; quiet_end: string | null; safety_hold: boolean | null; safety_flags?: string[] | null; confidential_address?: boolean | null; is_minor_consent?: boolean | null }
 
 export async function loadMemberContact(agencyId: string, memberId: string): Promise<MemberContact | null> {
-  const rows = await query<MemberContact>(`select id, first_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold, safety_flags, confidential_address, is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
+  const rows = await query<MemberContact>(`select id, first_name, last_name, preferred_name, phone, email, ok_text, ok_email, written_language, reminder_channel, reminders_exempt, quiet_start, quiet_end, safety_hold, safety_flags, confidential_address, is_minor_consent from o_member where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, memberId]);
   return rows[0] ?? null;
 }
 
@@ -120,7 +123,7 @@ export const callUsWords = (agencyName: string, lang: 'en' | 'es', channel: 'sms
   ? { subject: null, body: lang === 'es' ? `${agencyName}: Por favor llámenos. Responda STOP para no recibir más mensajes.` : sensitiveSms(agencyName) }
   : { subject: lang === 'es' ? 'Nueva notificación' : 'New notification', body: lang === 'es' ? `Por favor llame a ${agencyName}.` : `Please call ${agencyName}.` });
 
-type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete';
+type NotSent = 'exempt' | 'no_permission' | 'no_contact_details' | 'safety_hold' | 'quiet_hours' | 'member_not_found' | 'call_only' | 'template_incomplete' | 'safe_contact';
 export type MemberMessageResult = { queued: true; channel: 'sms' | 'email'; send_after: Date | null } | { queued: false; reason: NotSent };
 export type MemberMessagePurpose = 'reminder' | 'confirm' | 'created' | 'changed' | 'cancelled' | 'slot_offer' | 'slot_filled' | 'feedback' | RequestOutcome;
 export interface MemberMessageOptions {
@@ -138,6 +141,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const member = await loadMemberContact(agency.id, memberId);
   if (!member) return { ok: false, reason: 'member_not_found' };
   if (member.safety_hold) return { ok: false, reason: 'safety_hold' };
+  if (await safeContactProblem(agency.id, member.id, dayIn(agency.timezone, now()))) return { ok: false, reason: 'safe_contact' };
   // A member who asked for no reminders gets none, from the automatic run or a staff-run one.
   if ((purpose === 'reminder' || purpose === 'confirm') && member.reminders_exempt === true) return { ok: false, reason: 'exempt' };
   const canText = member.ok_text === true && Boolean(member.phone);
@@ -169,7 +173,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const settings = schedulingSettings(agency);
   const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
   const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
-  const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: locationText(row) ?? '' };
+  const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' };
   if (options.templateId) {
     const all = await query<MessageTemplateRow>(`select id, language, variant_of_id, active, approved, subject, body from o_message_template where agency_id = $1 and deleted_at is null and approved = true`, [agency.id]);
     const { template } = pickVariant(all, options.templateId, member.written_language);
