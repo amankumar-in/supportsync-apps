@@ -55,6 +55,7 @@ export async function fillAuthorization(ctx: HookContext, next: Row, existing: R
 export async function fillNote(ctx: HookContext, next: Row, existing: Row | null) {
   let episodeId = val(next, existing, 'episode_id');
   const memberId = val(next, existing, 'member_id');
+  if (!existing) { const { restrictCountyNote } = await import('../programs/county-notes.js'); await restrictCountyNote(ctx, next); }
   if (typeof episodeId !== 'string' && typeof memberId === 'string') {
     const open = await onlyOpenEpisode(ctx, memberId);
     if (open) { next.episode_id = open.id; episodeId = open.id; }

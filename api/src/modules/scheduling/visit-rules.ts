@@ -46,7 +46,7 @@ export async function visitOfNote(agencyId: string, noteId: string): Promise<{ e
   return event ? { event, entry: (event.roster ?? []).find((e) => e.note_id === noteId) ?? null } : null;
 }
 
-export const ABSENT = ['absent', 'excused'];
+export const ABSENT = ['absent', 'no_show', 'excused'];
 export const cameToSession = (e: Pick<RosterEntry, 'status' | 'attendance'>) => e.status === 'enrolled' && Boolean(e.attendance) && !ABSENT.includes(String(e.attendance));
 
 /** Why a group participant's charge waits: the agency asks for a signature or an identity check, and this person has neither. */

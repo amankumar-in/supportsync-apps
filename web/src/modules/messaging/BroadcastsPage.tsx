@@ -27,7 +27,7 @@ const AUDIENCE: Record<string, string> = { member: 'Members', contact: 'Contacts
 
 function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; /** A member group to start with. */ group?: string | null; /** A campaign to start with: its leads or contacts, and the broadcast counts for it. */ campaign?: string | null; onClose: () => void; onStarted: (id: string) => void }) {
   const { message } = App.useApp();
-  const { can, object: objectOf } = useMeta();
+  const { can } = useMeta();
   const { data: boot } = useBootstrap();
   const [step, setStep] = useState(0);
   const [audience, setAudience] = useState<'member' | 'contact' | 'lead'>('member');
@@ -43,8 +43,8 @@ function Wizard({ open, group, campaign, onClose, onStarted }: { open: boolean; 
   const [report, setReport] = useState<Report | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => { if (open) { setStep(0); setAudience('member'); setFilters(group ? [{ field: 'member_group', op: 'in', value: [group] }] : []); setQ(''); setTemplateId(undefined); setName(''); setReport(null); setWhen(null); setThrottle(30); setCampaignId(campaign ?? null); if (campaign && !group) { setAudience(can('lead.view') ? 'lead' : 'contact'); setFilters(ofCampaign(can('lead.view') ? 'lead' : 'contact', campaign)); } } }, [open, group, campaign]); // eslint-disable-line react-hooks/exhaustive-deps
-  /** The people of the campaign, for a list that can be filtered by it. */
-  function ofCampaign(list: string, id: string | null | undefined): Filter[] { return id && objectOf(list)?.fields.some((f) => f.key === 'campaign_id') ? [{ field: 'campaign_id', op: 'in', value: [id] }] : []; }
+  /** The people of the campaign. Members are in none. */
+  function ofCampaign(list: string, id: string | null | undefined): Filter[] { return id && list !== 'member' ? [{ field: 'campaign_member', op: 'in', value: [id] }] : []; }
   const templates = (boot?.templates ?? []).filter((t) => !t.variant_of_id && t.purpose === 'operational' && (t.channel === 'any' || t.channel === channel));
   const payload = () => ({ name: name || undefined, audience, channel, templateId, filters: filters.filter(filterIsComplete), match, q: q || undefined, throttlePerMinute: throttle, scheduledAt: when, campaignId });
   const check = async () => {

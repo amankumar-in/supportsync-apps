@@ -40,7 +40,7 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const address = { street: '12 Harbor Way', city: 'Lompoc', state: 'CA', zip: '93436' };
     const open = await make('member', { first_name: 'ZZTEST Omar', last_name: 'Openfield', date_of_birth: '1980-02-02', ...address });
     const hidden = await make('member', { first_name: 'ZZTEST Hana', last_name: 'Hiddenbrook', date_of_birth: '1981-03-03', ...address, confidential_address: true, confidential_reason: 'ZZTEST' });
-    const held = await make('member', { first_name: 'ZZTEST Ivo', last_name: 'Heldstone', date_of_birth: '1982-04-04', ...address, safety_hold: true });
+    const held = await make('member', { first_name: 'ZZTEST Ivo', last_name: 'Heldstone', date_of_birth: '1982-04-04', ...address, safety_hold: true, safety_hold_reason: 'ZZTEST' });
     const addressAfter = async (member: RecordRow) => { const l = await lead({ email: null, phone: null }); const r = await convert.convertLead(admin, l.id, { mode: 'member', existingMemberId: member.id, programId }); return (await get('referral', r.referralId!)).person_address; };
     expect(await addressAfter(open)).toContain('12 Harbor Way'); expect(await addressAfter(hidden)).toBeNull(); expect(await addressAfter(held)).toBeNull();
   });
