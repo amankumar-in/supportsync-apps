@@ -242,7 +242,7 @@ describe.skipIf(!url)('signature requests', () => {
       const out = await after.sendMany(ana, { template_id: t.id as string, member_ids: [a.id as string, b.id as string], people: [{ name: 'Lee Outside', email: 'lee@example.test' }] });
       expect(out).toMatchObject({ total: 3, sent: 2 }); expect(new Set(out.results.map((x) => x.request_id)).size).toBe(3); expect(out.results.find((x) => x.problem)!.problem).toContain('not agreed');
       const report = await after.signingReport(ana, {}); expect(report.total.sent).toBeGreaterThanOrEqual(3); expect(report.by_sender.map((x) => x.name)).toContain('Ana Ortiz');
-      expect(await after.signingReportCsv(ana, {})).toContain('"Request","Title"');
+      expect(await after.signingReportCsv(ana, {})).toContain('"Request","Name","Title"');
     });
     it('offers an open link only for a template that uses nothing from a record', async () => {
       const after = await import('../../src/modules/documents/sign-after.js');
