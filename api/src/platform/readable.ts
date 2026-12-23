@@ -70,7 +70,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
     if (ref) { const list = [v].flat().map((x) => names.get(ref)?.get(String(x)) ?? null); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
     if (f?.type === 'picklist') return option(v); if (f?.type === 'multipicklist') return [v].flat().map(option).join(', ');
-    if (f?.type === 'boolean') return v ? 'Yes' : 'No'; if (f?.type === 'phone') return phoneText(String(v)); if (f?.type === 'currency') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); if (f?.type === 'percent') return `${String(v)}%`;
+    if (f?.type === 'boolean') return v ? 'Yes' : 'No'; if (f?.type === 'phone') return phoneText(String(v)); if (f?.type === 'currency') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }); if (f?.type === 'percent') return `${String(v)}%`;
     if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v);
     const text = v instanceof Date ? v.toISOString() : String(v); if (/^\d{4}-\d{2}-\d{2}$/.test(text) || (f?.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(text))) return usDay(text.slice(0, 10));
     if (/^\d{4}-\d{2}-\d{2}T\d/.test(text)) { const at = new Date(text); return Number.isNaN(at.getTime()) ? text : day.format(at).replace(/, (\d{1,2}:)/, ' $1').replace(' at ', ' '); }
@@ -85,5 +85,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
     return { field: key, label, from: say(f, ref, from), to: say(f, ref, to) };
   }));
 }
+/** The same in one cell of a file, with every value in full. */
+export const cellWords = (lines: ChangeLine[]): string => lines.map((l) => `${l.label}: ${l.inside ? l.inside.join('; ') : `${l.from ?? 'empty'} to ${l.to ?? 'empty'}`}`).join('\n');
 /** The same for one line of a timeline: "Stage: Referral to Outreach, Care manager: ZZTEST Ana". */
 export const lineWords = (lines: ChangeLine[], most = 3): string => [...lines.slice(0, most).map((l) => (l.inside ? `${l.label} changed` : `${l.label}: ${l.from ? `${short(l.from, 60)} to ` : ''}${short(l.to ?? 'empty', 60)}`)), ...(lines.length > most ? [`${lines.length - most} more`] : [])].join(', ');

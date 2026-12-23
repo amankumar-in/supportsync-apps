@@ -5,12 +5,22 @@ A page stands here only when it and everything that opens on it follow `docs/des
 
 | Page | Finished | Opened (web, phone) | Notes |
 | --- | --- | --- | --- |
+| `/eligibility` (Check, Coverage changes, Many members, All checks) | 2026-12-23 | web 7, 4, 9, 12; phone 7, 4, 9, 11 | Answers for active, not active, not found, by hand, corrected; dark looked at for the check and one check. |
+| `/o/member/:id?tab=eligibility` | 2026-12-23 | web 20, phone 20 | Coverage only; the other panels on it belong to the member record |
+| `/o/payer/:id?tab=eligibility` | 2026-12-23 | web 9, phone 6 | |
+| `/authorizations` | 2026-12-23 | web 2, phone 2 | |
+| `/o/authorization/:id` | 2026-12-23 | web 5, phone 5 | Dark looked at |
+| `/eligibility/changes/:id` | 2026-12-23 | web 1, phone 1 | Dark looked at |
+| `/o/program/:id` (tabs Rules, Services, Capacity) | 2026-12-23 | 2026-12-23 | With the rule panel and its past, the service panel (new and existing), Set capacity for the program and a site |
 | `/care-plans/:id` (draft, approved, returned, reading along) | 2026-12-23 | 29 on web, 30 on phone, and 11 dialogs in both themes | Word selection, comments and accents also on an iPhone in the simulator. A real phone and a screen reader are not tried yet. |
 | `/care-plans/:id/thread` | 2026-12-23 | nothing opens on it | |
 | `/care-plans/library`, both tabs | 2026-12-23 | 14 and 5 on phone | |
 | Charges `/billing/charges` with its tabs, charge panel, correction, entry, step dialogs | 2026-12-23 | 16, 21 | tabs To approve, Ready, On hold, Missing, Filing deadline, On claim, Finished, Not billable, All |
 | Enter charges, Charge batches, Holds on groups, Staff service review, Billing rules (`/billing/charges?tab=…`) | 2026-12-23 | holds 6, rules 11 on web; the rest looked at by hand on web and phone | |
 | My billing fixes `/billing/fixes` | 2026-12-23 | nothing opens on it; looked at on web and phone | |
+| Claims `/billing/claims` with its tabs, filter, check results and rebilling panel | 2026-12-23 | looked at by hand on web, tablet and phone | |
+| Claim `/billing/claims/:id` with its tabs and dialogs | 2026-12-23 | paper and website claim walked to the payer's answer on web; tablet and phone looked at | the UB-04 section and the attachment dialogs not yet looked at |
+| Print claims `/billing/claims/print` | 2026-12-23 | looked at on web and phone | |
 | `/plan-forms/:id` (completed on the screen) | 2026-12-23 | 1 menu, 9 dialogs by a walk from draft to rejection | `e2e/open-all.mjs` opens only what the state offers; the dialogs were opened one by one |
 | `/plan-forms/for`, the list of plan forms on a case and a referral | 2026-12-23 | 1 menu, 1 folded list | |
 | `/console/plan-forms`, `/console/plan-forms/:id` | 2026-12-23 | 1 menu, 2 side panels, 2 dialogs | Boxes are decided on web and tablet; a phone only reads |

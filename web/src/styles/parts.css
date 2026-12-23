@@ -107,6 +107,7 @@
   .pg-lead-words { flex: 1 1 0; }
   .pg-lead-do { width: 100%; }
   .pg-lead-do > * { flex: 1; }
+  .pg-lead-do > .ant-btn-icon-only { flex: none; }
   .pg-lead-do > a > .ant-btn { width: 100%; }
   .pg-fold > button b { width: auto; }
   .pg-stages { gap: var(--ss-4); padding-bottom: 28px; position: relative; }

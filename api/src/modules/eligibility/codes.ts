@@ -38,7 +38,7 @@ export const serviceTypes: Record<string, string> = {
   MB: 'Medicare Part B', MC: 'Medicaid', MH: 'Mental health', NI: 'Neonatal intensive care', ON: 'Oncology', PT: 'Physical therapy', PU: 'Pulmonary', RN: 'Renal', RT: 'Residential psychiatric treatment',
   TC: 'Transitional care', TN: 'Transitional nursery care', UC: 'Urgent care',
 };
-export const serviceTypeLabel = (code: string) => serviceTypes[code] ?? `Service type ${code}`;
+export const serviceTypeLabel = (code: string) => serviceTypes[code] ?? `Unrecognized code ${code}`;
 
 /** EB04: kind of insurance. */
 export const insuranceTypes: Record<string, string> = {

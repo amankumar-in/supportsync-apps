@@ -169,6 +169,8 @@ export interface ObjectDef {
   hidden?: boolean;
   /** One record per real person or event: offering a copy would only make a duplicate. */
   noClone?: boolean;
+  /** Evidence: records are added, never edited or deleted. The screens leave those actions out, and the record's own hooks refuse them. */
+  addOnly?: boolean;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

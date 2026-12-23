@@ -49,17 +49,20 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   );
 }
 
-function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
-  const { can } = useMeta();
+/** `said`: this page shows filled fields only, without those its head already says. The others come with a button. */
+function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; said?: string[] }) {
+  const { can } = useMeta(); const [all, setAll] = useState(false);
   // A link the software made to a record this person's role cannot open is left out.
   const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
-  const sections = def.sections
+  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+  const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
-  // A section with nothing in it stands folded, so the page is not a list of dashes.
-  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+  const left = said ? whole.map((s) => ({ ...s, fields: s.fields.filter((f) => !said.includes(f.key)) })) : whole; const empty = said ? left.reduce((n, s) => n + s.fields.filter((f) => !filled(f)).length, 0) : 0;
+  // Elsewhere a section with nothing in it stands folded, so the page is not a list of dashes.
+  const sections = (said && !all ? left.map((s) => ({ ...s, fields: s.fields.filter(filled) })) : left).filter((s) => s.fields.length);
   return (
-    <Collapse
+    <><Collapse
       ghost className="ss-details"
       defaultActiveKey={sections.filter((s, i) => !s.collapsed && (i === 0 || s.fields.some(filled))).map((s) => s.key)}
       items={sections.map((section) => ({
@@ -78,7 +81,7 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
           />
         ),
       }))}
-    />
+    />{empty > 0 && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
   );
 }
 
@@ -197,10 +200,10 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
-                ...(canDelete ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
+                ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
               {!own && extra.actions}
@@ -218,12 +221,12 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>
-        {def.stageField && <StagePath def={def} record={record} canEdit={canEdit} />}
+        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
         <GroupedTabs
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details def={def} record={record} /> },
+            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly ? own.shown ?? [] : undefined} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),

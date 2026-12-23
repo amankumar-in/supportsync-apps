@@ -9,6 +9,7 @@ import { repairProgramRequirements } from './modules/casework/program-repair.js'
 import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clinical/careplans.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
+import { prepareCrm } from './modules/crm/start.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
 import { grantImportPermissions } from './modules/imports/permissions.js';
@@ -16,7 +17,6 @@ import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.j
 import { moveOldAppMessages } from './modules/messaging/member-app.js';
 import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
-import { prepareCrm } from './modules/crm/start.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer } from './modules/platform-console/server-operator.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';

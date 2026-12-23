@@ -62,7 +62,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
-    const typeName = new Map(types.map((t) => [t.id, t.name]));
+    const typeName = new Map(types.map((t) => [t.id, t.name])); const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
     const rules = await episodeRules(view);
     const all = instances
       .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status) && rules.see('appointments', i.row.episode_id))
@@ -82,7 +82,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
-          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - 10 * 60_000,
+          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
           can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
@@ -93,7 +93,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       if (!needed.has(type)) needed.set(type, Boolean(await visitConsentForm(view, type, view.lang === 'es' ? 'spanish' : 'english')));
       if (needed.get(type)) a.sign_first = type;
     }
-    return { available: true, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
+    return { available: true, join_minutes: joinMinutes, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
   });
 }
 

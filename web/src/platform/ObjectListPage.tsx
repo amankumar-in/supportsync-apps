@@ -111,7 +111,7 @@ function BulkEdit({ def, open, ids, onClose }: { def: ObjectDef; open: boolean; 
   );
 }
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate }: { /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone }: { /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta } = useMeta();
   const def = getObject(object)!;
   const navigate = useNavigate();
@@ -203,7 +203,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
   // Inside a record, the column that would name that record on every row says nothing.
   const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
-  const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns).filter((k) => !same.includes(k));
+  const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? def.listColumns).join() ? onPhone : columns).filter((k) => !same.includes(k));
   const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const tableColumns: ColumnsType<RecordRow> = shown.map((key, index) => {
@@ -241,8 +241,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   if (own && values && !embedded) tableColumns.splice(1, 0, { key: '__own', title: own.title, className: own.wide ? 'ls-wide' : 'ls-own', onCell: () => ({ 'data-label': own.title, className: own.wide ? 'ls-wide' : 'ls-own' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>, render: (_: unknown, record: RecordRow) => values(record.id) });
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly;
   tableColumns.push({
     key: '__actions', title: <span className="ss-sr-only">Actions</span>, width: 48, fixed: wide ? 'right' : undefined,
     onCell: () => ({ className: 'ss-cell-actions' }),

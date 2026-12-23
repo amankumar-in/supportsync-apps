@@ -1,10 +1,13 @@
 // Whether the agency may give a service itself. The catalog holds one line per service, health plan and county with the contract that names it. Without a line in
 // effect the service is a referral to somebody else: no case is enrolled, no authorization asked for and no charge billed (PROG-129, PROG-130, PROG-150, PROG-151).
 // What a plan prints in its own list is kept beside it and never counts as the agency's contract (PROG-017, PROG-131).
+import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { usDay } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
+import { defineAction } from '../../platform/actions.js';
+import { getRecord } from '../../platform/engine.js';
 import type { HookContext } from '../../platform/types.js';
 import { CONTRACTED, planService, servicesOf } from './services-list.js';
 
@@ -40,8 +43,14 @@ export async function serviceOfCase(q: Q, agencyId: string, episode: Record<stri
 
 /** The services of a program as its page shows them, a plan at a time. */
 export async function programServices(ctx: Ctx, programType: string | null) {
-  const keys = servicesOf(programType).map((s) => s.key); if (!keys.length) return { services: [], can_edit: false };
-  const rows = await query<ServiceLine & { payer: string; contract: string | null }>(`select ${COLUMNS}, p.name as payer, c.name as contract from o_program_service s join o_payer p on p.id = s.payer_id left join o_payer_contract c on c.id = s.contract_id where s.agency_id = $1 and s.deleted_at is null and s.service = any($2::text[]) order by p.name, array_position($2::text[], s.service)`, [ctx.agency.id, keys]);
+  const keys = servicesOf(programType).map((s) => s.key); if (!keys.length) return { services: [], can_edit: false, contracted: false, choices: [] };
+  const rows = await query<ServiceLine & { payer: string; contract: string | null; site: string | null; contract_evidence: string | null; approval_reference: string | null; subcontractor: string | null; notes: string | null }>(`select ${COLUMNS}, s.contract_evidence, s.approval_reference, s.subcontractor, s.notes, p.name as payer, c.name as contract, (select x.name from o_site x where x.id = s.site_id) as site from o_program_service s join o_payer p on p.id = s.payer_id left join o_payer_contract c on c.id = s.contract_id where s.agency_id = $1 and s.deleted_at is null and s.service = any($2::text[]) order by p.name, array_position($2::text[], s.service)`, [ctx.agency.id, keys]);
   const today = agencyToday(ctx);
-  return { can_edit: ctx.can('program_service.edit'), services: rows.map((r) => ({ ...r, label: planService(r.service)?.label ?? r.service, current: r.mode !== 'referral_only' && (!r.effective_from || r.effective_from <= today) && (!r.effective_to || r.effective_to >= today) })), choices: servicesOf(programType).map((s) => ({ value: s.key, label: s.label })) };
+  return { can_edit: ctx.can('program_service.edit'), contracted: CONTRACTED.includes(String(programType)), services: rows.map((r) => ({ ...r, label: planService(r.service)?.label ?? r.service, state: r.mode === 'referral_only' ? 'referral' : r.effective_from && r.effective_from > today ? 'later' : r.effective_to && r.effective_to < today ? 'ended' : 'current' })), choices: servicesOf(programType).map((s) => ({ value: s.key, label: s.label })) };
 }
+
+defineAction({
+  name: 'show_program_services', title: 'View contracted services', effect: 'read', permission: ['program_service.view'], description: 'The services of a program by health plan: whether the agency gives each one itself, under which contract, in which counties and for which days, and what the plan prints in its own list.',
+  input: z.object({ program_id: z.uuid('Program is required.').describe('The program.') }),
+  run: async (ctx, i) => { const program = await getRecord(ctx, 'program', i.program_id); return programServices(ctx, (program.type as string | null) ?? null); },
+});

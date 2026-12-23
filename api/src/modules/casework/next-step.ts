@@ -5,6 +5,7 @@ import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
 import { finalPlanAssessment, assessmentSource } from '../planforms/assessment.js';
 import { enrollmentNeeds, type GapKey } from './gates.js';
+import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
@@ -64,7 +65,10 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   if (stage === 'referral' || stage === 'outreach') {
     if (!episode.care_manager_id) return { key: 'care_manager', tone: 'warn', title: 'Assign a lead care manager', detail: 'Nobody leads this case yet.', link: ctx.can('episode.edit') ? `/o/episode/${id}?edit=1` : null, action: 'Assign' };
     const needs = await enrollmentNeeds(query, ctx.agency.id, episode, today);
-    if (!needs.length) return { key: 'enroll', tone: 'good', title: 'Ready to enroll', detail: 'Everything needed for enrollment is on file.', link: null, action: 'Confirm enrollment' };
+    if (!needs.length) {
+      const full = await capacityWarnings(query, ctx.agency.id, episode);
+      return { key: 'enroll', tone: full.length ? 'warn' : 'good', title: full.length ? 'Ready to enroll, over capacity' : 'Ready to enroll', detail: full.length ? full.join(' ') : 'Everything needed for enrollment is on file.', link: null, action: 'Confirm enrollment' };
+    }
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
     const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
     const detail = `${first.words[0]!.toUpperCase()}${first.words.slice(1)}.${needs.length > 1 ? ` ${needs.length - 1} more before enrollment.` : ''}`;
