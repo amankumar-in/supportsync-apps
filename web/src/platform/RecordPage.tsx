@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Collapse, Descriptions, Dropdown, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
+import { App, Badge, Button, Collapse, Descriptions, Empty, Result, Skeleton, Tabs, Tag, Tooltip, Typography } from 'antd';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -7,16 +7,16 @@ import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
-import { inPipeline } from '../lib/pipeline';
-import { useDeleteRecord, useRecord, useSaveRecord } from '../lib/records';
+import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Side, Stages } from '../ui/Page';
+import { Columns, Facts, Head, MoreActions, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ActivityTimeline } from './ActivityTimeline';
 import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
+import { StagePath } from './StagePath';
 import { RecordForm } from './RecordForm';
 
 interface HistoryEntry { id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
@@ -65,43 +65,6 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
         { title: 'From', dataIndex: 'from', render: (v: string) => <Typography.Text type="secondary">{v}</Typography.Text> },
         { title: 'To', dataIndex: 'to' },
       ]}
-    />
-  );
-}
-
-/** The stage shown as a path across the top; clicking a step moves the record there. */
-function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow; canEdit: boolean }) {
-  const { picklist } = useMeta();
-  const { message, modal } = App.useApp();
-  const save = useSaveRecord(def.key);
-  const field = def.fields.find((f) => f.key === def.stageField);
-  if (!field || field.readOnly) return null;
-  const options = (picklist(field.picklist)?.options ?? []).filter((o) => (o.active !== false && inPipeline(o, record.pipeline)) || o.value === record[field.key]);
-  const open = options.filter((o) => !o.closed);
-  const closed = options.filter((o) => o.closed);
-  const isClosed = closed.some((o) => o.value === record[field.key]);
-  const move = (value: string, label: string) => {
-    if (!canEdit || value === record[field.key]) return;
-    modal.confirm({
-      title: `Change ${field.label.toLowerCase()} to “${label}”?`, okText: 'Change',
-      onOk: async () => {
-        try { await save.mutateAsync({ id: record.id, values: { [field.key]: value, _version: record.updated_at } }); message.success(`${field.label} changed to ${label}`); }
-        catch (e) { message.error(e instanceof Error ? e.message : 'Could not change.'); }
-      },
-    });
-  };
-  const steps = isClosed ? [...open, closed.find((o) => o.value === record[field.key])!] : [...open, ...(closed.length ? [{ value: '__closed', label: closed.length === 1 ? closed[0]!.label : 'Closed' }] : [])];
-  const currentIndex = isClosed ? steps.length - 1 : Math.max(0, open.findIndex((o) => o.value === record[field.key]));
-  return (
-    <Stages
-      label={field.label} at={isClosed ? steps.length : currentIndex}
-      items={steps.map((step) => ({
-        key: step.value,
-        label: step.value === '__closed' && closed.length > 1 && canEdit
-          ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(o.value, o.label) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
-          : step.label,
-        onPick: canEdit && step.value !== '__closed' && step.value !== record[field.key] ? () => move(step.value, step.label) : undefined,
-      }))}
     />
   );
 }
@@ -295,7 +258,7 @@ type TabItem = { key: string; label: ReactNode; children: ReactNode };
  *  name a single tab (?tab=chart-notes) open the group that holds it. */
 function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
   const groups = layoutFor(object);
-  if (!groups) return <Tabs activeKey={tabKey ?? 'details'} onChange={(key) => onChange(key, null)} items={items} />;
+  if (!groups) return <Tabs activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items} />;
   const byKey = new Map(items.map((i) => [i.key, i]));
   const filled = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
   const holding = (key: string | null) => filled.find((g) => g.key === key) ?? filled.find((g) => g.items.some((i) => i.key === key));

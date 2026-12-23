@@ -18,7 +18,7 @@ list('yes_no_unsure', 'Yes / No / Unsure', [c('yes', 'Yes'), c('no', 'No'), c('u
 list('county_ca', 'County', ['Santa Barbara', 'San Luis Obispo', 'Ventura', 'Kern', 'Los Angeles', 'Riverside', 'San Bernardino', 'Orange', 'San Diego', 'Monterey', 'Fresno', 'Other']);
 
 // ----- CRM -----
-list('org_type', 'Organization type', ['Managed care plan', 'Hospital', 'Clinic or medical group', 'Behavioral health provider', 'County agency', 'Community-based organization', 'Housing provider', 'School or district', 'Skilled nursing facility', 'Shelter', 'Employer', 'Correctional facility', 'Probation or courts', 'Shelter', 'Food provider', 'Funder or foundation', 'Vendor', 'Other']);
+list('org_type', 'Organization type', ['Managed care plan', 'Hospital', 'Clinic or medical group', 'Behavioral health provider', 'County agency', 'Community-based organization', 'Housing provider', 'School or district', 'Skilled nursing facility', 'Employer', 'Correctional facility', 'Probation or courts', 'Shelter', 'Food provider', 'Funder or foundation', 'Vendor', 'Other']);
 list('org_relationship', 'Relationship', [c('prospect', 'Prospect'), c('referral_source', 'Referral source', 'green'), c('referral_partner', 'Referral partner', 'cyan'), c('payer', 'Payer', 'gold'), c('funder', 'Funder', 'blue'), c('vendor', 'Vendor'), c('former', 'Former partner', 'default')]);
 // Locked: worked out by the software. A small count is never shown as a number to people without care access.
 list('referral_volume', 'Referral volume', [c('none', 'None', 'default'), c('under_11', 'Fewer than 11', 'blue'), c('11_25', '11 to 25', 'cyan'), c('26_50', '26 to 50', 'green'), c('over_50', 'More than 50', 'green')], true);

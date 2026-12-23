@@ -12,7 +12,7 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-q-open span { color: var(--ant-color-text-secondary); }
 .crm-q-menu { max-height: 360px; overflow-y: auto; }
 .crm-share { display: flex; align-items: flex-start; gap: var(--ss-8); }
-.crm-public { box-sizing: border-box; width: 100%; max-width: 560px; min-height: 100vh; margin: 0 auto; padding: var(--ss-32) var(--ss-16); background: var(--ant-color-bg-container); }
+.crm-public { box-sizing: border-box; width: 100%; max-width: var(--ss-panel-wide); min-height: 100vh; margin: 0 auto; padding: var(--ss-32) var(--ss-16); background: var(--ant-color-bg-container); }
 .crm-public h1 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
 .crm-public p { margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .crm-public .crm-public-intro { color: inherit; white-space: pre-line; }
@@ -26,3 +26,6 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-scan label:focus-within { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 .crm-scan label.is-off { opacity: 0.5; cursor: default; }
 .crm-scan input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.crm-log { margin-top: var(--ss-16); }
+.crm-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+@media (max-width: 600px) { .crm-two { grid-template-columns: minmax(0, 1fr); } }

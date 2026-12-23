@@ -141,7 +141,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
             rules={field.required ? [{ required: true, message: `${field.label} is required.` }] : undefined}
             extra={record?._masked?.includes(field.key) ? 'Hidden for your role. Blank keeps the current value.' : undefined}
           >
-            <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.pipeline as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
+            <FieldInput field={field} pipeline={field.key === def.stageField ? (values?.[def.processField ?? ''] as string | undefined) : undefined} initialLabel={record?._labels?.[field.key] ?? defaultLabels?.[field.key]} />
           </Form.Item>
         </Col>
       ))}

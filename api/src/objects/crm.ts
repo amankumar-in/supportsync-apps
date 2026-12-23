@@ -44,6 +44,7 @@ defineObject({
     { object: 'opportunity', field: 'organization_id' },
     { object: 'referral', field: 'source_organization_id', label: 'Inbound referrals' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
+    { object: 'crm_request', field: 'organization_id', label: 'Requests' }, { object: 'crm_gift', field: 'organization_id', label: 'Gifts' },
     { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Outbound referrals' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -73,7 +74,7 @@ defineObject({
     { key: 'notes', label: 'Notes', columns: 1, fields: ['notes', 'tags'] },
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
-  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
+  related: [{ object: 'referral', field: 'source_contact_id', label: 'Inbound referrals' }, { object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
 });
 
@@ -129,7 +130,7 @@ defineObject({
     const me = p(ctx.user.id); const mine = `t.owner_id = ${me} or t.created_by = ${me}`;
     return [care ? null : `(t.type = 'partner' or ${mine})`, all ? null : `(t.queue_id is null or ${mine} or t.queue_id in ${myQueuesSql(p(ctx.agency.id), me)})`].filter(Boolean).join(' and ');
   },
-  related: [{ object: 'task', field: 'lead_id' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
+  related: [{ object: 'task', field: 'lead_id' }, { object: 'crm_request', field: 'lead_id', label: 'Requests' }, { object: 'calendar_event', field: 'lead_id', label: 'Appointments' }],
   listColumns: ['number', 'first_name', 'last_name', 'type', 'status', 'rating', 'phone', 'source', 'interests', 'next_follow_up', 'owner_id', 'created_at'],
   hooks: {
     // Every new lead gets a time by which someone should answer it. The agency sets how many hours; 0 turns it off.
@@ -182,7 +183,7 @@ defineObject({
     { key: 'next', label: 'Next step', columns: 2, fields: ['next_step', 'next_step_date', 'lost_reason', 'competitors'] },
     { key: 'notes', label: 'Details', columns: 1, fields: ['description', 'tags'] },
   ],
-  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
+  related: [{ object: 'task', field: 'opportunity_id' }, { object: 'crm_request', field: 'opportunity_id', label: 'Requests' }, { object: 'calendar_event', field: 'opportunity_id', label: 'Appointments' }],
   hooks: { beforeSave: (ctx, next, existing) => checkOpportunity(ctx, next, existing) },
   listColumns: ['name', 'organization_id', 'type', 'stage', 'amount', 'probability', 'close_date', 'next_step', 'owner_id'],
 });

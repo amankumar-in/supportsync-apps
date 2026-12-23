@@ -130,6 +130,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [sort, setSort] = useState<Sort[]>(activeView.config.sort ?? []);
   const [columns, setColumns] = useState<string[]>(activeView.config.columns ?? def.listColumns);
   const [layout, setLayout] = useState<'table' | 'board'>(activeView.config.layout === 'board' && def.stageField ? 'board' : 'table');
+  const [boardField, setBoardField] = useState<string>(activeView.config.boardField ?? def.stageField ?? '');
   const [page, setPage] = useState(Number((urlState && urlParams.get('page')) || 1));
   const [pageSize, setPageSize] = useState(activeView.config.pageSize ?? (embedded ? 10 : 25));
   const [selected, setSelected] = useState<string[]>([]);
@@ -151,6 +152,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     setSort(view.config.sort ?? []);
     setColumns(view.config.columns ?? def.listColumns);
     setLayout(view.config.layout === 'board' && def.stageField ? 'board' : 'table');
+    setBoardField(view.config.boardField ?? def.stageField ?? '');
     setPageSize(view.config.pageSize ?? (embedded ? 10 : 25));
     setSelected([]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,7 +180,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1 }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
-  const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize });
+  const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize, ...(layout === 'board' ? { boardField } : {}) });
 
   // When the first column is not the record's name (a member number, say), phone cards add the name as their title.
   const cardTitled = Boolean(!NAMES.some((p) => p.every((k) => columns.includes(k))) && columns[0] && def.nameField !== columns[0] && columns[0] !== 'member_id');
@@ -201,7 +203,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     return {
       key,
       dataIndex: key,
-      title: field.label,
+      // "Next follow-up" breaks between its words, not inside one.
+      title: field.label.replace(/-/g, '\u2011'),
       sorter: field.type !== 'json' && field.type !== 'multipicklist' && field.type !== 'tags' ? { multiple: index + 1 } : undefined,
       sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null,
       align: ['number', 'currency', 'percent'].includes(field.type) ? 'right' : undefined,
@@ -332,9 +335,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
+      {layout === 'table' && <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
         <Tooltip title="Choose columns"><Button icon={<Icon name="columns" />} aria-label="Choose columns" /></Tooltip>
-      </Popover>
+      </Popover>}
       {embedded && more}
       {embedded && create}
     </div>
@@ -368,7 +371,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : layout === 'board' && def.stageField ? (
-        <BoardView def={def} params={params} boardField={def.stageField} />
+        <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
       ) : (
         <DataTable<RecordRow>
           rowKey="id"
