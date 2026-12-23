@@ -1,4 +1,5 @@
 // Dialogs opened from the inbox: snooze, merge, link, make a task, and the shortcut list.
+import { RecordSelect } from '../calendar/shared';
 import { useQuery } from '@tanstack/react-query';
 import { App, Alert, Button, Form, Input, List, Modal, Select, Space, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
@@ -133,6 +134,33 @@ export function MemberTodoDialog({ open, onClose, threadId, onDone }: { open: bo
         {kind === 'answer' || kind === 'confirm' ? <Form.Item name="question" label="Question" rules={[{ required: true, message: 'Question is required.' }]}><Input.TextArea maxLength={1000} autoSize={{ minRows: 2 }} /></Form.Item> : null}
         {kind === 'review' ? <Form.Item name="detail" label="What they read" rules={[{ required: true, message: 'What they read is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3 }} /></Form.Item> : null}
         <Form.Item name="due_on" label="Due"><DateInput /></Form.Item>
+      </Form>
+    </Modal>
+  );
+}
+
+/** Staff talking among themselves, about a member or not. Nothing in it reaches anyone outside. */
+export function DiscussDialog({ open, onClose, member, onDone }: { open: boolean; onClose: () => void; member?: { id: string; name: string } | null; onDone: (threadId: string) => void }) {
+  const { message } = App.useApp();
+  const { meta } = useMeta();
+  const [form] = Form.useForm();
+  const [busy, setBusy] = useState(false);
+  useEffect(() => { if (open) { form.resetFields(); form.setFieldsValue({ memberId: member?.id ?? null, with: [] }); } }, [open, form, member?.id]);
+  const save = async (v: { memberId?: string | null; topic: string; with: string[]; note: string }) => {
+    setBusy(true);
+    const mentions = v.with.map((id) => `@[${meta.people.find((p) => p.id === id)?.name ?? 'Colleague'}](${id})`).join(' ');
+    try {
+      const made = await api<{ id: string }>('/api/messaging/threads', { json: { memberId: v.memberId ?? undefined, subject: v.topic, message: { channel: 'note', body: `${v.note.trim()}\n\n${mentions}` } } });
+      onDone(made.id); onClose();
+    } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
+  };
+  return (
+    <Modal title="Start a staff discussion" open={open} onCancel={onClose} okText="Start discussion" confirmLoading={busy} onOk={() => form.submit()} destroyOnHidden>
+      <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
+        <Form.Item name="memberId" label="About the member">{member ? <Select disabled options={[{ value: member.id, label: member.name }]} /> : <RecordSelect object="member" label="Member" placeholder="Search members" />}</Form.Item>
+        <Form.Item name="topic" label="Topic" rules={[{ required: true, message: 'Topic is required.' }]}><Input maxLength={200} /></Form.Item>
+        <Form.Item name="with" label="With" rules={[{ required: true, type: 'array', min: 1, message: 'With is required.' }]}><UserInput multiple /></Form.Item>
+        <Form.Item name="note" label="Note" rules={[{ required: true, whitespace: true, message: 'Note is required.' }]}><Input.TextArea maxLength={10000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>
       </Form>
     </Modal>
   );

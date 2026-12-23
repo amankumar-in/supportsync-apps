@@ -253,7 +253,7 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
   const [rows, total] = await Promise.all([
     query<ThreadRow & { unread: boolean; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
-      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
+      `select t.*, ${unreadExpr} as unread, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' or pp.kind is null then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
               exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
          from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id left join o_member mm on mm.id = t.member_id
          left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
@@ -337,7 +337,8 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const lastEmail = messages.findLast((m) => m.channel === 'email' && m.direction === 'in');
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
-  return { sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where id = $1`, [thread.member_id]) : [];
+  return { about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
@@ -362,7 +363,11 @@ export async function addEvent(agencyId: string, threadId: string, text: string,
 }
 
 async function touchThread(threadId: string, m: { direction: 'in' | 'out' | 'internal'; channel: string; body: string; at: Date; counts?: boolean }, q: typeof query = query): Promise<void> {
-  if (m.direction === 'internal') { await q(`update ${T} set updated_at = $2, message_count = coalesce(message_count, 0) + 1 where id = $1`, [threadId, m.at]); return; }
+  if (m.direction === 'internal') {
+    const onlyNotes = `coalesce(channel, 'note') = 'note'`;
+    await q(`update ${T} set updated_at = $2, message_count = coalesce(message_count, 0) + 1, last_message_at = case when ${onlyNotes} then $2 else last_message_at end, last_preview = case when ${onlyNotes} then $3 else last_preview end, channel = case when ${onlyNotes} then 'note' else channel end where id = $1`, [threadId, m.at, preview(m.body)]);
+    return;
+  }
   await q(`update ${T} set last_message_at = $2, last_preview = $3, channel = $4, message_count = coalesce(message_count, 0) + 1, updated_at = $2 where id = $1`, [threadId, m.at, preview(m.body), m.channel]);
 }
 
@@ -524,6 +529,7 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   // Opening the person's record through the engine applies the usual access rules to it.
   if (person) await getRecord(ctx, person.object, person.id);
   const memberId = input.memberId ?? person?.memberId ?? (input.linked?.object === 'member' ? input.linked.id : null);
+  if (!person && memberId) await getRecord(ctx, 'member', memberId);
   const linked = input.linked ?? (person && person.object !== 'member' ? { object: person.object, id: person.id } : null);
   const linkedName = linked ? await linkName(ctx, linked.object, linked.id) : null;
   const subject = input.subject?.trim() || (person ? `Conversation with ${person.name}` : input.person?.address ? `Conversation with ${input.person.address}` : 'New conversation');

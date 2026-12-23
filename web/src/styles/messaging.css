@@ -76,7 +76,7 @@
 .msg-row-check { padding: 12px 0 0 10px; align-self: flex-start; }
 .msg-row-button { flex: 1; min-width: 0; display: grid; gap: 2px; border: 0; background: none; padding: 10px 12px; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .msg-row-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
-.msg-row-who { display: inline-flex; align-items: center; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-row-who { display: inline-flex; align-items: center; gap: var(--ant-margin-xxs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-row-unread .msg-row-who, .msg-row-unread .msg-row-subject { font-weight: 650; }
 .msg-row-time { color: var(--ant-color-text-tertiary); font-size: 12px; white-space: nowrap; }
 .msg-row-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

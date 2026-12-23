@@ -236,7 +236,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         {onBack && <Back label="Messages" onBack={onBack} />}
         <div className="msg-conv-title">
           <div className="msg-conv-who">
-            {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact'}</span>}
+            {detail.person ? <Link to={recordPath(detail.person.object, detail.person.id)}>{detail.person.name}</Link> : !t.external_address && t.member_id ? <span>Staff discussion about <Link to={recordPath('member', t.member_id)}>{detail.about_member ?? 'a member'}</Link><MemberFacts id={t.member_id} /></span> : <span>{t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact'}</span>}
             {detail.person?.kind === 'helper' && detail.person.memberName ? <span> · Helper for {detail.person.memberId ? <Link to={recordPath('member', detail.person.memberId)}>{detail.person.memberName}</Link> : detail.person.memberName}</span> : null}
             {detail.person?.object === 'member' && <MemberFacts id={detail.person.id} />}
           </div>
