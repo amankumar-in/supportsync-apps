@@ -28,6 +28,8 @@ import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../mo
 import { checkedHours } from '../modules/messaging/hours.js';
 import * as svc from '../modules/messaging/service.js';
 import { keepFile, refusedFile, sendUpload } from '../modules/messaging/files.js';
+import type { Ctx } from '../lib/context.js';
+import { recordSetupChange } from '../platform/setup-history.js';
 import { DEFAULT_SETTINGS, type MessagingSettings, messagingSettings, UNDO_CHOICES, saveMessagingSettings, saveUserSetting, userSetting } from '../modules/messaging/settings.js';
 
 const uuid = z.string().uuid();
@@ -284,33 +286,38 @@ export async function messagingRoutes(app: FastifyInstance) {
     assertCan(ctx, 'conversation.view');
     return { rules: await query(`select id, name, position, active, "when", "then", matched_count, last_matched_at from msg_rule where agency_id = $1 order by position, created_at`, [ctx.agency.id]) };
   });
-  const ruleSchema = z.object({
-    name: z.string().min(1).max(120), active: z.boolean().default(true), position: z.number().int().min(0).max(1000).default(10),
-    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }).default({}),
-    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }).default({}),
-  });
+  const ruleFields = {
+    name: z.string().trim().min(1, 'Name is required.').max(120), active: z.boolean(), position: z.number().int().min(0).max(1000),
+    when: z.object({ channels: z.array(z.string()).optional(), categories: z.array(z.string()).optional(), languages: z.array(z.string()).optional(), keywords: z.array(z.string().max(60)).max(20).optional(), hasMember: z.boolean().nullable().optional(), unmatched: z.boolean().nullable().optional() }),
+    then: z.object({ assign: z.enum(['care_manager', 'user', 'queue']).nullable().optional(), userId: z.string().nullable().optional(), queueId: uuid.nullable().optional(), priority: z.string().nullable().optional(), tags: z.array(z.string().max(40)).max(10).optional() }),
+  };
+  // A change names only what it changes. Defaults belong to a new rule: in a change they would wipe the conditions that were not sent.
+  const ruleChange = z.object(ruleFields).partial(); const newRule = z.object({ ...ruleFields, active: ruleFields.active.default(true), position: ruleFields.position.default(10), when: ruleFields.when.default({}), then: ruleFields.then.default({}) });
+  const ruleHistory = (ctx: Ctx, id: string, name: string, before: Record<string, unknown> | null, after: Record<string, unknown> | null) => recordSetupChange(ctx, { kind: 'inbox_rule', item: id, label: `Inbox rule: ${name}`, before, after });
   app.post('/api/messaging/rules', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = ruleSchema.parse(request.body);
-    const [row] = await query(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, body.name, body.position, body.active, JSON.stringify(body.when), JSON.stringify(body.then), ctx.user.id, now()]);
-    reply.code(201);
+    const body = newRule.parse(request.body);
+    const [row] = await query<{ id: string }>(`insert into msg_rule (agency_id, name, position, active, "when", "then", created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, body.name, body.position, body.active, JSON.stringify(body.when), JSON.stringify(body.then), ctx.user.id, now()]);
+    await ruleHistory(ctx, row!.id, body.name, null, body); reply.code(201);
     return row;
   });
   app.patch<{ Params: { id: string } }>('/api/messaging/rules/:id', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    const body = ruleSchema.partial().parse(request.body);
+    const body = ruleChange.parse(request.body);
     const [current] = await query<{ name: string; position: number; active: boolean; when: object; then: object }>(`select name, position, active, "when", "then" from msg_rule where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     if (!current) throw notFound('Rule');
     await query(`update msg_rule set name = $3, position = $4, active = $5, "when" = $6, "then" = $7 where id = $1 and agency_id = $2`,
       [request.params.id, ctx.agency.id, body.name ?? current.name, body.position ?? current.position, body.active ?? current.active, JSON.stringify(body.when ?? current.when), JSON.stringify(body.then ?? current.then)]);
+    await ruleHistory(ctx, request.params.id, body.name ?? current.name, { ...current }, { ...current, ...body });
     return { ok: true };
   });
   app.delete<{ Params: { id: string } }>('/api/messaging/rules/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    await query(`delete from msg_rule where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
+    const [gone] = await query<{ name: string; position: number; active: boolean; when: object; then: object }>(`delete from msg_rule where id = $1 and agency_id = $2 returning name, position, active, "when", "then"`, [request.params.id, ctx.agency.id]); if (!gone) throw notFound('Rule');
+    await ruleHistory(ctx, request.params.id, gone.name, { ...gone }, null);
     return reply.code(204).send();
   });
 
@@ -336,11 +343,11 @@ export async function messagingRoutes(app: FastifyInstance) {
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
       capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
-      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
+      smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), emailNotice: z.string().max(1000).nullable().optional(), officeHours: z.record(z.string(), z.object({ from: z.string(), to: z.string() }).nullable()).nullable().optional().describe('Open from and to for each day (sun to sat), as HH:mm.'), defaultLanguage: z.string().max(40).optional(), broadcastTo: z.array(z.enum(['member', 'lead'])).optional().describe('Broadcasts may also go to members and leads.'), textDetails: z.enum(['agreed', 'all']).optional().describe('agreed: a text tells the day, time or place only to members who agreed after the warning. all: to everybody, a decision of the agency’s counsel.'), startRestores: z.boolean().optional().describe('START from a number that opted out turns texts on again without a new agreement. Not confirmed.'),
     }).parse(request.body);
     if (body.smsNumber) { const n = normalizeAddress('sms', body.smsNumber); if (!n) throw badRequest('Enter the agency’s texting number as a 10-digit US number.'); body.smsNumber = n; }
     if (body.officeHours !== undefined) body.officeHours = checkedHours(body.officeHours);
-    await saveMessagingSettings(ctx.agency.id, body as Partial<MessagingSettings>);
+    await saveMessagingSettings(ctx, body as Partial<MessagingSettings>);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed communication settings: ${Object.keys(body).join(', ')}`, ip: ctx.ip });
     return { ok: true };
   });

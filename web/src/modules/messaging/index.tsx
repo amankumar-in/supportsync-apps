@@ -17,7 +17,7 @@ registerModule({
     { path: 'messages/templates/:id', element: lazy(() => import('./TemplatePage').then((m) => ({ default: m.TemplatePage }))) },
     { path: 'messages/broadcasts', element: lazy(() => import('./BroadcastsPage').then((m) => ({ default: m.BroadcastsPage }))) },
     { path: 'notifications', element: lazy(() => import('./NotificationsPage').then((m) => ({ default: m.NotificationsPage }))) },
-    { path: 'setup/messaging', element: lazy(() => import('./SetupPage').then((m) => ({ default: m.MessagingSetupPage }))) },
+    { path: 'setup/messaging', element: lazy(() => import('./setup/SetupPage').then((m) => ({ default: m.MessagingSetupPage }))) },
   ],
   nav: [
     { key: 'msg-inbox', label: 'Inbox', path: '/inbox', group: 'messaging', permission: 'conversation.view', order: 1 },

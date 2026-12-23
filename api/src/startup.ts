@@ -19,6 +19,7 @@ import { syncCatalog } from './modules/platform-console/catalog-sync.js';
 import { ensureFirstOperator } from './modules/platform-console/first-operator.js';
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer } from './modules/platform-console/server-operator.js';
+import { clearAutoClose } from './modules/messaging/settings.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
 import { moveRuleTemplates } from './modules/workflow/messages.js';
@@ -44,6 +45,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
   { key: 'reminder_words', failed: 'Reminder wording could not be moved to message templates', run: moveReminderWords },
+  { key: 'auto_close', failed: 'Closing conversations by themselves could not be turned off', run: clearAutoClose },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },
   { key: 'remittance_dates', failed: 'Remittance dates could not be repaired', run: repairRemittanceDates },

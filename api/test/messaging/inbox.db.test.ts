@@ -29,7 +29,7 @@ describe.skipIf(!url)('the inbox', () => {
   const mail = (from: string, more: object = {}) => svc.receiveInbound(agencyId, { channel: 'email', from, body: 'Hello', subject: 'Question', ...more }); const list = async (more: object) => (await post('/api/messaging/threads/query', more)).body.threads.map((t: any) => t.id);
   const member = async (more: object = {}) => { n += 1; const m = await make('member', { first_name: 'ZZTEST', last_name: `Inbox ${n}`, date_of_birth: '1980-02-02', email: `m${n}@${slug}.test`, ok_email: true, status: 'active', ...more }); await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, m.email, m.id]); return m; };
   // Another hour is another sign-in: a session ends after a time without use.
-  const at = async (iso: string) => { clock.setClockOffset(new Date(iso).getTime() - Date.now()); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${slug}.test`, password } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; };
+  let here = ''; const at = async (iso: string) => { here = iso; clock.setClockOffset(new Date(iso).getTime() - Date.now()); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `avery@${slug}.test`, password } }); headers = { cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '), 'x-agency-id': agencyId }; };
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -42,7 +42,8 @@ describe.skipIf(!url)('the inbox', () => {
     app = await buildApp(); await at('2026-12-23T18:00:00Z');
     queue = (await get('/api/messaging/bootstrap')).queues[0].id;
   }, 180_000);
-  beforeEach(() => at('2026-12-23T18:00:00Z'));
+  // Signing in again only when a test moved the clock: too many sign-ins in a row are refused.
+  beforeEach(async () => { if (here !== '2026-12-23T18:00:00Z') await at('2026-12-23T18:00:00Z'); });
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await db?.pool.end(); });
 
   it('sends spam and blocked senders out of the way, and brings them back', async () => {
@@ -54,6 +55,18 @@ describe.skipIf(!url)('the inbox', () => {
     await patch(`/api/messaging/threads/${id}`, { trash: true }); expect(await list({ view: 'trash' })).toEqual([id]); expect(await list({ view: 'all' })).not.toContain(id);
     // A new message about it starts afresh; an answer to it takes it out of the trash.
     expect((await mail(from)).threadId).not.toBe(id); await mail(from, { threadId: id }); expect(await list({ view: 'all' })).toContain(id);
+  });
+  it('keeps the conditions of an assignment rule when it is only turned off', async () => {
+    const rule = await post('/api/messaging/rules', { name: 'ZZTEST Spanish', when: { languages: ['spanish'] }, then: { assign: 'care_manager', tags: ['es'] } }); expect(rule.code).toBe(201);
+    expect((await patch(`/api/messaging/rules/${rule.body.id}`, { active: false })).code).toBe(200); expect((await get('/api/messaging/rules')).rules.find((r: any) => r.id === rule.body.id)).toMatchObject({ active: false, when: { languages: ['spanish'] }, then: { assign: 'care_manager', tags: ['es'] } });
+    const lines = await db.query<{ number: number }>(`select number from setup_change where agency_id = $1 and kind = 'inbox_rule' and item = $2`, [agencyId, rule.body.id]); expect(lines).toHaveLength(2);
+    expect((await app.inject({ method: 'DELETE', url: `/api/messaging/rules/${rule.body.id}`, headers })).statusCode).toBe(204);
+  });
+  it('writes changed settings into the setup history, and stops closing conversations by themselves', async () => {
+    const lines = () => db.query<any>(`select before, after, note, user_name from setup_change where agency_id = $1 and kind = 'messaging' order by number desc`, [agencyId]);
+    expect((await patch('/api/messaging/settings', { capPerDay: 2, requireVerified: true })).code).toBe(200); expect((await lines())[0]).toMatchObject({ before: { capPerDay: 1 }, after: { capPerDay: 2 } }); await patch('/api/messaging/settings', { capPerDay: 1 });
+    await db.query(`update agency set settings = jsonb_set(settings, '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"autoCloseDays": 14}'::jsonb) where id = $1`, [agencyId]); const { clearAutoClose } = await import('../../src/modules/messaging/settings.js');
+    await clearAutoClose(); await clearAutoClose(); const all = (await lines()).filter((l) => 'autoCloseDays' in l.after); expect(all).toHaveLength(1); expect(all[0]).toMatchObject({ before: { autoCloseDays: 14 }, after: { autoCloseDays: null } }); expect(all[0].note).toMatch(/14 days/);
   });
   it('never treats a member as spam', async () => {
     const m = await member(); const { threadId } = await mail(m.email); const r = await patch(`/api/messaging/threads/${threadId}`, { spam: true }); expect(r.code).toBe(400); expect(r.body.message).toMatch(/belongs to a member’s record/);

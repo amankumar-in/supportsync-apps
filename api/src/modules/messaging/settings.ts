@@ -2,7 +2,9 @@
 import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import type { AgencyRow } from '../../lib/context.js';
+import type { AgencyRow, Ctx } from '../../lib/context.js';
+import { count } from '../../lib/words.js';
+import { recordSetupChange, sameState } from '../../platform/setup-history.js';
 import type { RichDoc } from './rich-text.js';
 import type { OfficeHours } from './hours.js';
 import type { OutOfOffice } from './rules.js';
@@ -29,6 +31,7 @@ export interface MessagingSettings {
   inboundEmail: string | null;
   /** Stands under every email from staff, for example a confidentiality notice. The agency's own words. */
   emailNotice: string | null;
+  /** Out of use: cleared at the start (clearAutoClose), and no screen sets it. */
   autoCloseDays: number | null;
   /** When the office is open, for reply targets and the after-hours reply. A team inbox may have its own. None: always open. */
   officeHours: OfficeHours | null;
@@ -52,7 +55,20 @@ export function messagingSettings(agency: Pick<AgencyRow, 'name' | 'phone' | 'se
   return { ...merged, secureLink: merged.secureLink || (agency.slug ? memberLink({ slug: agency.slug }, '/messages') : null), displayName: (merged.displayName || agency.name).trim() };
 }
 
-export async function saveMessagingSettings(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {
+/** Saves some settings and writes the old and the new values of those into the setup history. */
+export async function saveMessagingSettings(ctx: Ctx, patch: Partial<MessagingSettings>): Promise<void> {
+  const before = messagingSettings((await loadAgency(ctx.agency.id)) ?? ctx.agency); await write(ctx.agency.id, patch);
+  const keys = Object.keys(patch).filter((k) => !sameState(before[k as keyof MessagingSettings], patch[k as keyof MessagingSettings])) as Array<keyof MessagingSettings>; if (!keys.length) return;
+  await recordSetupChange(ctx, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: Object.fromEntries(keys.map((k) => [k, before[k]])), after: Object.fromEntries(keys.map((k) => [k, patch[k]])) });
+}
+/** Once: conversations no longer close by themselves. Where an agency had set a number of days it is cleared, with a line in the setup history that says so. */
+export async function clearAutoClose(): Promise<void> {
+  for (const a of await query<{ id: string; days: string }>(`select id, settings->'messaging'->>'autoCloseDays' as days from agency where settings->'messaging'->>'autoCloseDays' is not null`)) {
+    await write(a.id, { autoCloseDays: null });
+    await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { autoCloseDays: Number(a.days) }, after: { autoCloseDays: null }, note: `Conversations no longer close by themselves. They used to close after ${count(Number(a.days), 'day')} without an answer.` });
+  }
+}
+async function write(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(patch), now()]);
 }
 
