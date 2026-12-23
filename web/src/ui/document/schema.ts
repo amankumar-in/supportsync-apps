@@ -1,0 +1,55 @@
+/* What a document can hold: headings, text, lists, tables, and marks for suggestions and comments. The editor, the read view and
+   the signed copy all use this one list, so a document looks the same wherever it is shown. */
+import { Extension, Mark, mergeAttributes, type AnyExtension, type Extensions } from '@tiptap/core';
+import Blockquote from '@tiptap/extension-blockquote';
+import Document from '@tiptap/extension-document';
+import { BulletList, ListItem, OrderedList } from '@tiptap/extension-list';
+import { Table, TableCell, TableHeader, TableRow } from '@tiptap/extension-table';
+import StarterKit from '@tiptap/starter-kit';
+import { deletion, insertion, modification, suggestChanges } from '@handlewithcare/prosemirror-suggest-changes';
+import { asSuggestion, isOwn, isSuggesting } from './suggest';
+import type { MarkSpec } from '@tiptap/pm/model';
+
+/** A suggestion's id names its record (who proposed it, why, from which source), so the text carries no more than the id. */
+const suggestion = (name: string, spec: MarkSpec, tag: string) => Mark.create({
+  name, inclusive: false, excludes: String(spec.excludes),
+  addAttributes() {
+    const attrs = Object.fromEntries(Object.keys(spec.attrs ?? {}).map((key) => [key, { default: null, rendered: false }]));
+    return attrs;
+  },
+  parseHTML() { return [{ tag: `${tag}[data-suggestion]`, getAttrs: (node) => { try { return JSON.parse((node as HTMLElement).dataset.suggestion!) as Record<string, unknown>; } catch { return false; } } }]; },
+  renderHTML({ mark, HTMLAttributes }) { return [tag, mergeAttributes(HTMLAttributes, { class: `dc-${name}`, 'data-suggestion': JSON.stringify(mark.attrs) }), 0]; },
+});
+
+export const SuggestionMarks: AnyExtension[] = [suggestion('insertion', insertion, 'ins'), suggestion('deletion', deletion, 'del'), suggestion('modification', modification, 'span')];
+
+/** Nodes whose blocks can be suggested whole (a new row, a removed item, a paragraph that becomes a heading) must allow the marks. */
+const holds = <T extends { extend: (config: { marks: string }) => AnyExtension }>(node: T): AnyExtension => node.extend({ marks: 'insertion modification deletion' });
+
+/** While suggesting, every change a person makes becomes a suggestion with its own id. */
+export const Suggesting = Extension.create<{ newId: () => string; onRefused: () => void }>({
+  name: 'suggesting',
+  addOptions() { return { newId: () => crypto.randomUUID(), onRefused: () => undefined }; },
+  addProseMirrorPlugins() { return [suggestChanges()]; },
+  dispatchTransaction({ transaction, next }) {
+    const { state } = this.editor;
+    if (!transaction.docChanged || !isSuggesting(state) || isOwn(transaction)) { next(transaction); return; }
+    // A change that cannot be suggested is refused rather than made silently.
+    let made; try { made = asSuggestion(transaction, state, this.options.newId()); } catch { this.options.onRefused(); return; }
+    next(made);
+  },
+});
+
+/** A comment is a mark with an id; its words live in the record, never in the document. */
+export const CommentMark = Mark.create({
+  name: 'comment', inclusive: false, excludes: '',
+  addAttributes() { return { id: { default: null, parseHTML: (el) => el.getAttribute('data-comment'), renderHTML: (a) => ({ 'data-comment': a.id as string }) } }; },
+  parseHTML() { return [{ tag: 'mark[data-comment]' }]; },
+  renderHTML({ HTMLAttributes }) { return ['mark', mergeAttributes(HTMLAttributes, { class: 'dc-comment' }), 0]; },
+});
+
+export const documentExtensions = (own: Extensions = []): Extensions => [
+  StarterKit.configure({ document: false, blockquote: false, bulletList: false, orderedList: false, listItem: false, heading: { levels: [2, 3] }, codeBlock: false, code: false, link: { openOnClick: false, protocols: ['https', 'mailto', 'tel'] }, trailingNode: false }),
+  ...[Document, Blockquote, BulletList, OrderedList, ListItem, Table.configure({ resizable: false }), TableRow, TableHeader, TableCell].map((n) => holds(n as never)),
+  ...SuggestionMarks, CommentMark, Suggesting, ...own,
+];
