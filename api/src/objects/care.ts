@@ -931,6 +931,8 @@ defineObject({
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
     taskCoverField,
+    /** For finding work that carries a file (TASK-114): worked out, never typed. */
+    { key: 'has_files', label: 'Has files', type: 'boolean', readOnly: true, sql: (a: string) => `exists (select 1 from doc_link l join o_document d on d.id = l.document_id and d.deleted_at is null where l.agency_id = ${a}.agency_id and l.object = 'task' and l.record_id = ${a}.id)` },
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },

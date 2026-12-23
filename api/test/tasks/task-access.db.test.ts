@@ -263,5 +263,13 @@ describe.skipIf(!url)('task access and links', () => {
     await engine.updateRecord(admin, 'task', b.id, { status: 'done' });
     expect((await service.subtaskCounts(admin))[task.id]).toEqual([1, 2]);
   });
-});
 
+  it('finds tasks by whether they carry a file (TASK-114)', async () => {
+    const withFile = await engine.createRecord(admin, 'task', { subject: 'Zztest carries a file', assignee_id: ana.user.id });
+    const without = await engine.createRecord(admin, 'task', { subject: 'Zztest carries nothing', assignee_id: ana.user.id });
+    const file = await engine.createRecord(admin, 'document', { name: 'ZZTEST note.txt' }, { system: true, skipHooks: true });
+    await db.query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,'task',$3,$4,$5)`, [admin.agency.id, file.id, withFile.id, admin.user.id, clock.now()]);
+    const found = async (value: boolean) => (await engine.listRecords(admin, 'task', { filters: [{ field: 'has_files', op: 'eq', value }, { field: 'subject', op: 'contains', value: 'carries' }] })).records.map((r) => r.id);
+    expect(await found(true)).toEqual([withFile.id]); expect(await found(false)).toEqual([without.id]);
+  });
+});

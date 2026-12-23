@@ -149,6 +149,7 @@ export function TasksPage() {
               <button type="button" className={`tk-view${view === 'workload' || view === 'person' ? ' is-on' : ''}`} onClick={() => go({ view: 'workload' })} aria-current={view === 'workload' ? 'page' : undefined}><span>Workload</span></button>
             </div>
           )}
+          <Link className="tk-view tk-view-minor" to="/o/task"><span>Search all tasks</span></Link>
           <button type="button" className={`tk-view tk-view-minor${view === 'deleted' ? ' is-on' : ''}`} onClick={() => go({ view: 'deleted' })} aria-current={view === 'deleted' ? 'page' : undefined}><span>Recently deleted</span></button>
         </nav>
         <section className="tk-content">
