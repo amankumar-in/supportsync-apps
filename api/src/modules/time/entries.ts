@@ -135,27 +135,27 @@ export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolea
   if (c.action !== 'add' && (!old || old.user_id !== ctx.user.id)) throw notFound('Time entry');
   if (!c.reason.trim()) throw badRequest('Reason is required.');
   if (c.action !== 'void') await check(ctx, { user_id: c.user_id, entry: old, day: c.day, kind: c.kind ?? 'work', start_at: c.start_at ?? old?.start_at ?? '', end_at: c.end_at ?? old?.end_at ?? '' });
-  if (c.entry_id && (await query(`select 1 from time_request where agency_id = $1 and entry_id = $2 and status = 'pending'`, [ctx.agency.id, c.entry_id])).length) throw conflict('A correction to this entry is already waiting for an approver.');
-  if (c.action === 'add' && (await query(`select 1 from time_request where agency_id = $1 and user_id = $2 and status = 'pending' and action = 'add' and start_at < $4 and end_at > $3`, [ctx.agency.id, c.user_id, c.start_at, c.end_at])).length) throw conflict('You have already asked for time at these hours. It is waiting for an approver.');
+  if (c.entry_id && (await query(`select 1 from time_request where agency_id = $1 and entry_id = $2 and status = 'pending'`, [ctx.agency.id, c.entry_id])).length) throw conflict('A change to these hours is already waiting for an approver.');
+  if (c.action === 'add' && (await query(`select 1 from time_request where agency_id = $1 and user_id = $2 and status = 'pending' and action = 'add' and start_at < $4 and end_at > $3`, [ctx.agency.id, c.user_id, c.start_at, c.end_at])).length) throw conflict('These hours are already waiting for an approver.');
   const [r] = await query<{ id: string }>(`insert into time_request (agency_id, user_id, entry_id, action, day, kind, start_at, end_at, reason, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
     [ctx.agency.id, c.user_id, c.entry_id ?? null, c.action, c.day, c.kind ?? old?.kind ?? 'work', c.start_at ?? old?.start_at ?? null, c.end_at ?? old?.end_at ?? null, c.reason.trim(), now()]);
   const who = await approverFor(ctx.agency.id, c.user_id);
-  if (who) await createTask(ctx, { subject: 'Decide a time card correction', assignee_id: who, due_date: dayIn(ctx.agency.timezone), source: 'Time cards', source_key: `time_request:${r!.id}:decide` });
+  if (who) await createTask(ctx, { subject: 'Approve hours on a time card', assignee_id: who, due_date: dayIn(ctx.agency.timezone), source: 'Time cards', source_key: `time_request:${r!.id}:decide` });
   return { applied: false };
 }
 export async function decideRequest(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }): Promise<void> {
   const [r] = await query<Record<string, unknown>>(`select *, day::text as day from time_request where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
-  if (!r) throw notFound('Correction'); if (r.status !== 'pending') throw conflict('This correction has been decided.');
+  if (!r) throw notFound('Request'); if (r.status !== 'pending') throw conflict('This was already decided.');
   if (!(await mayApprove(ctx, String(r.user_id)))) throw forbidden('This person’s supervisor or a time card manager decides this.');
   if (!input.approve && !input.note?.trim()) throw badRequest('Comments is required.');
   if (input.approve) await apply(ctx, { action: r.action as Change['action'], entry_id: r.entry_id as string | null, user_id: String(r.user_id), day: String(r.day), kind: r.kind as 'work' | 'meal', start_at: r.start_at ? new Date(r.start_at as string).toISOString() : null, end_at: r.end_at ? new Date(r.end_at as string).toISOString() : null, reason: `${String(r.reason)} (requested by the staff member)` }, 'staff');
   await query(`update time_request set status = $3, decided_by = $4, decided_by_name = $5, decided_at = $6, note = $7 where agency_id = $1 and id = $2`, [ctx.agency.id, id, input.approve ? 'approved' : 'declined', ctx.user.id, ctx.user.name, now(), input.note?.trim() || null]);
   await closeTask(ctx, `time_request:${id}:decide`);
-  await notify(ctx, String(r.user_id), input.approve ? 'Your time correction was approved' : 'Your time correction was denied', input.note?.trim() || 'Open your time card to see it.', `/workforce/time?period=${periodOf(await timeSettings(ctx.agency.id), String(r.day)).start}`);
+  await notify(ctx, String(r.user_id), input.approve ? 'Your hours were approved' : 'Your hours were denied', input.note?.trim() || 'Open your time card to see it.', `/workforce/time?period=${periodOf(await timeSettings(ctx.agency.id), String(r.day)).start}`);
 }
 export async function withdrawRequest(ctx: Ctx, id: string): Promise<void> {
   const rows = await query(`update time_request set status = 'withdrawn', decided_at = $4 where agency_id = $1 and id = $2 and user_id = $3 and status = 'pending' returning id`, [ctx.agency.id, id, ctx.user.id, now()]);
-  if (!rows.length) throw notFound('Correction'); await closeTask(ctx, `time_request:${id}:decide`);
+  if (!rows.length) throw notFound('Request'); await closeTask(ctx, `time_request:${id}:decide`);
 }
 /** An entry's earlier values and comments, newest last. */
 export async function historyOf(ctx: Ctx, entryIds: string[]) {

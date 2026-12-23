@@ -640,6 +640,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const off = await actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-24', end_date: '2027-03-24', time_off_type: 'sick' }); expect(off.event).toMatchObject({ approval_status: 'pending' });
     expect((await queries.freeBusy(anaNow, { from: new Date(at(24, 0)), to: new Date(at(25, 0)), staffIds: [ana.user.id], resourceIds: [] })).staff[ana.user.id]!.out_of_office).toHaveLength(1);
     const task = async () => (await db.query<{ subject: string; status: string }>(`select subject, status from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ana.agency.id, `time_off:${off.event!.id}:visits`]))[0];
+    // Why somebody is off is for them, their supervisor and staff managers: colleagues read only that they are off, whichever way they ask.
+    const { getRecord, listRecords } = await import('../../src/platform/engine.js'); const id = String(off.event!.id); await db.query(`update o_calendar set shares = $3::jsonb where agency_id = $1 and id = $2`, [ana.agency.id, off.event!.calendar_id, JSON.stringify([{ user_id: ben.user.id, level: 'details' }])]);
+    const seen = async (who: Ctx) => (await range(who, at(24, 0), at(25, 0), { calendarIds: [String(off.event!.calendar_id)] })).events.find((e) => e.id === id) as Record<string, unknown> | undefined;
+    expect((await seen(anaNow))!.time_off_type).toBe('sick'); const forBen = await seen(ben); expect(forBen).toBeTruthy(); expect(JSON.stringify(forBen)).not.toMatch(/sick/i);
+    const wide = { ...ben, role: { ...ben.role, record_access: 'all' as const } }; expect((await getRecord(wide, 'calendar_event', id)).time_off_type).toBeNull(); expect((await getRecord(admin, 'calendar_event', id)).time_off_type).toBe('sick');
+    await expect(listRecords(ben, 'calendar_event', { filters: [{ field: 'time_off_type', op: 'eq', value: 'sick' }] })).rejects.toThrow(/cannot filter/); expect((await listRecords(ben, 'time_off_request', {})).total).toBe(0);
     expect(await task()).toMatchObject({ status: 'open', subject: expect.stringMatching(/^Reschedule an appointment: .+ is off$/) });
     await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await task()).toMatchObject({ status: 'done' });
   });

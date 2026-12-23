@@ -107,7 +107,7 @@ export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
 const approverName = async (ctx: Ctx, userId: string) => { const id = await approverFor(ctx.agency.id, userId); return id ? (await query<{ name: string }>(`select name from "user" where id = $1`, [id]))[0]?.name ?? null : null; };
 function submitProblem(card: Card, today: string): string | null {
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) return 'Clock out before you submit this time card.';
-  if (card.requests) return 'A correction is waiting for an approver.';
+  if (card.requests) return 'Some hours are waiting for an approver.';
   if (today < card.period.start) return 'This pay period has not started.';
   return null;
 }
@@ -146,7 +146,7 @@ export async function approveCard(ctx: Ctx, userId: string, day: string, note?: 
   if (!(await mayApprove(ctx, userId))) throw forbidden('This person’s supervisor or a time card manager approves this.');
   const card = await one(ctx, userId, day); if (card.status === 'approved') throw conflict('This time card is already approved.');
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) throw badRequest('This person is still clocked in, or a clock-out is missing.');
-  if (card.requests) throw badRequest('Decide the waiting corrections first.');
+  if (card.requests) throw badRequest('Approve or deny the waiting hours first.');
   if (card.undecided) throw badRequest('Decide each meal period finding first.');
   if (card.status !== 'submitted') { if (agencyToday(ctx) <= card.period.end) throw badRequest('This pay period has not ended and the card was not submitted.'); if (!note?.trim()) throw badRequest('The staff member did not submit this card. Enter a reason to approve it.'); }
   await save(ctx, card, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), return_note: null }, 'approve', 'Approved the time card', note?.trim() || undefined);

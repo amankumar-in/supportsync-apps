@@ -270,7 +270,7 @@ defineObject({
     text('conflict_override_reason', 'Conflict override reason', { maxLength: 500 }), user('conflict_override_by', 'Conflict overridden by', { readOnly: true }),
     text('confirm_token', 'Confirmation token', { readOnly: true, maxLength: 100 }), pick('confirmation_status', 'Confirmation status', 'appointment_confirmation', { default: 'not_requested' }),
     datetime('confirmation_requested_at', 'Confirmation requested', { readOnly: true }), datetime('confirmed_at', 'Confirmation date', { readOnly: true }), text('confirmed_via', 'Confirmation method', { readOnly: true }),
-    pick('time_off_type', 'Time off type', 'time_off_type'), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
+    pick('time_off_type', 'Time off type', 'time_off_type', { privateOf: 'staff_id' }), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
     bool('auto_decline', 'Auto-decline invitations'), text('out_of_office_message', 'Out-of-office message', { maxLength: 500 }),
     // An agency's own status sits on top of one of the fixed ones, which drive the steps.
     text('agency_status', 'Agency status', { readOnly: true, maxLength: 60 }),

@@ -3,7 +3,6 @@
 import { Skeleton, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
-import { usePick } from './helpers';
 import { StaffPageFrame, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Notice } from '../../../ui/Page';
@@ -22,7 +21,6 @@ function Figure({ value, label, to, alert }: { value: number | null | undefined;
 export function StaffHomePage() {
   const home = useWorkforce<Home>('home');
   const h = home.data;
-  const pick = usePick();
   return (
     <StaffPageFrame title="Staff overview">
       {home.error ? <Notice of={[{ tone: 'bad', title: 'Could not load the overview', why: (home.error as Error).message }]} /> : !h ? <Skeleton active paragraph={{ rows: 6 }} /> : (
@@ -56,7 +54,6 @@ export function StaffHomePage() {
             <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming} locale={{ emptyText: 'No upcoming time off' }}
               columns={[
                 { title: 'Staff member', key: 'who', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person ?? r.name ?? ''}</Link> },
-                { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
                 { title: 'Start date', key: 's', render: (_, r) => formatDate(r.start_date) },
                 { title: 'End date', key: 'e', render: (_, r) => formatDate(r.end_date) },
               ]} />

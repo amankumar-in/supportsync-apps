@@ -35,7 +35,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
   const change = can.edit || can.request;
   const notes = (d: Day) => [
     ...(d.missing_out ? [<Status key="m" tone="bad">Missing clock-out</Status>] : []), ...d.meals.map((m) => <Status key={m.meal} tone={d.decision ? 'none' : 'warn'}>{mealText(m)}</Status>), ...(d.meals.length && d.decision?.premium ? [<Status key="p" tone="none">Premium owed</Status>] : []),
-    ...view.requests.filter((r) => r.day === d.day && r.status === 'pending').map((r) => <Status key={r.id} tone="info">Correction requested</Status>),
+    ...view.requests.filter((r) => r.day === d.day && r.status === 'pending').map((r) => <Status key={r.id} tone="info">Waiting for approval</Status>),
   ];
   return (
     <div className="tm-stack">
@@ -115,26 +115,26 @@ function DayPanel({ view, day, onClose }: { view: CardView; day: Day; onClose: (
   const { can, card, history } = view; const pick = usePick(); const act = useActions(); const [edit, setEdit] = useState<{ entry: Entry | null } | null>(null); const [voiding, setVoiding] = useState<Entry | null>(null); const [commenting, setCommenting] = useState<Entry | null>(null); const [meal, setMeal] = useState(false);
   const change = can.edit || can.request; const voided = view.voided.filter((e) => e.day === day.day); const ids = new Set([...day.entries, ...voided].map((e) => e.id)); const requests = view.requests.filter((r) => r.day === day.day);
   const events = [
-    ...history.changes.filter((c) => ids.has(c.entry_id)).map((c) => ({ at: c.at, by: c.by_name, title: c.action === 'add' ? 'Added' : c.action === 'void' ? 'Voided' : 'Changed', text: c.action === 'change' ? `${span(c.before!)} to ${span(c.after!)}` : span((c.after ?? c.before)!), note: c.reason })),
+    ...history.changes.filter((c) => ids.has(c.entry_id)).map((c) => ({ at: c.at, by: c.by_name, title: c.action === 'add' ? 'Added' : c.action === 'void' ? 'Removed' : 'Changed', text: c.action === 'change' ? `${span(c.before!)} to ${span(c.after!)}` : span((c.after ?? c.before)!), note: c.reason })),
     ...history.comments.filter((c) => ids.has(c.entry_id)).map((c) => ({ at: c.at, by: c.by_name, title: 'Comment', text: c.text, note: null as string | null })),
-    ...requests.filter((r) => r.status === 'declined').map((r) => ({ at: '', by: r.decided_by_name ?? '', title: 'Correction denied', text: r.reason, note: r.note })),
+    ...requests.filter((r) => r.status === 'declined').map((r) => ({ at: '', by: r.decided_by_name ?? '', title: 'Denied', text: r.reason, note: r.note })),
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
-    <Drawer open size={960} onClose={onClose} title={dayjs(day.day).format('dddd, MMMM D, YYYY')} extra={change && day.day <= view.today ? <Button onClick={() => setEdit({ entry: null })}>{can.edit ? 'Add time' : 'Request time'}</Button> : null}>
+    <Drawer open size={960} onClose={onClose} title={dayjs(day.day).format('dddd, MMMM D, YYYY')} extra={change && day.day <= view.today ? <Button onClick={() => setEdit({ entry: null })}>Add hours</Button> : null}>
       <div className="tm-stack">
         <Notice of={[
-          ...requests.filter((r) => r.status === 'pending').map((r) => ({ tone: 'warn' as const, title: `Correction waiting for ${view.mine ? view.approver ?? 'an approver' : 'a decision'}`, why: `${r.action === 'void' ? 'Void an entry' : `${r.action === 'add' ? 'Add' : 'Change to'} ${span(r)}`}. ${r.reason}`, action: view.mine ? <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${r.id}/withdraw`, { json: {} }), 'Request withdrawn')}>Withdraw</Button> : <span className="tm-actions"><DecideCorrection id={r.id} /></span> })),
+          ...requests.filter((r) => r.status === 'pending').map((r) => ({ tone: 'warn' as const, title: view.mine ? `Hours waiting for ${view.approver ?? 'an approver'}` : 'Hours waiting for approval', why: `${r.action === 'void' ? 'Remove hours' : `${r.action === 'add' ? 'Add' : 'Change to'} ${span(r)}`}. ${r.reason}`, action: view.mine ? <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${r.id}/withdraw`, { json: {} }), 'Request withdrawn')}>Withdraw</Button> : <span className="tm-actions"><DecideCorrection id={r.id} /></span> })),
           day.meals.length > 0 && { tone: day.decision ? 'info' : 'warn', title: day.meals.map(mealText).join(', '), why: day.decision ? `${day.decision.premium ? 'Premium owed' : 'Premium not owed'}, decided by ${day.decision.by_name}${day.decision.note ? `. ${day.decision.note}` : ''}` : undefined, action: can.decide ? <Button size="small" onClick={() => setMeal(true)}>{day.decision ? 'Change' : 'Decide premium'}</Button> : undefined },
         ]} />
         <DataTable<Entry> rowKey="id" size="middle" pagination={false} dataSource={[...day.entries, ...voided]} opens={{ run: (e) => setEdit({ entry: e }), when: (e) => change && e.status === 'closed' }} cards={['Length', 'Source']} rowClassName={(e) => (e.status === 'void' ? 'tm-void' : '')} locale={{ emptyText: view.visits[day.day] ? `No hours. ${visitsText(view.visits[day.day]!)}` : 'No hours' }}
           columns={[
-            { title: 'Time', key: 't', render: (_, e) => <strong>{span(e)}{e.kind === 'meal' ? ', meal period' : ''}</strong> }, { title: 'Length', key: 'l', align: 'right', render: (_, e) => (e.end_at ? hm((Date.parse(e.end_at) - Date.parse(e.start_at)) / 60_000) : '') }, { title: 'Source', key: 's', render: (_, e) => (e.status === 'void' ? 'Voided' : pick('time_source', e.source)) },
-            { title: <span className="ss-sr-only">Actions</span>, key: 'a', align: 'right', render: (_, e) => (e.status === 'void' ? null : <span onClick={(x) => x.stopPropagation()}><MoreActions label={`Actions for ${span(e)}`} items={[...(change && e.status === 'closed' ? [{ key: 'e', label: can.edit ? 'Edit' : 'Request a correction', onClick: () => setEdit({ entry: e }) }] : []), { key: 'c', label: 'Add comment', onClick: () => setCommenting(e) }, ...(change ? [{ key: 'v', label: can.edit ? 'Void' : 'Request to void', danger: true, onClick: () => setVoiding(e) }] : [])]} /></span>) },
+            { title: 'Time', key: 't', render: (_, e) => <strong>{span(e)}{e.kind === 'meal' ? ', meal period' : ''}</strong> }, { title: 'Length', key: 'l', align: 'right', render: (_, e) => (e.end_at ? hm((Date.parse(e.end_at) - Date.parse(e.start_at)) / 60_000) : '') }, { title: 'Source', key: 's', render: (_, e) => (e.status === 'void' ? 'Removed' : pick('time_source', e.source)) },
+            { title: <span className="ss-sr-only">Actions</span>, key: 'a', align: 'right', render: (_, e) => (e.status === 'void' ? null : <span onClick={(x) => x.stopPropagation()}><MoreActions label={`Actions for ${span(e)}`} items={[...(change && e.status === 'closed' ? [{ key: 'e', label: 'Change hours', onClick: () => setEdit({ entry: e }) }] : []), { key: 'c', label: 'Add comment', onClick: () => setCommenting(e) }, ...(change ? [{ key: 'v', label: 'Remove hours', danger: true, onClick: () => setVoiding(e) }] : [])]} /></span>) },
           ]} />
         {events.length > 0 && <Folds><Fold title="History" open summary={`${events.length} ${events.length === 1 ? 'change or comment' : 'changes and comments'}`}><Timeline items={events.map((e, i) => ({ key: i, color: 'gray', content: <div><strong>{e.title}</strong> {e.text}<div className="tm-muted">{[e.note, e.by, e.at && formatDateTime(e.at)].filter(Boolean).join(' · ')}</div></div> }))} /></Fold></Folds>}
       </div>
       {edit && <EntryDialog view={view} day={day} entry={edit.entry} onClose={() => setEdit(null)} />}
-      {voiding && <Reason title={can.edit ? 'Void this entry?' : 'Request to void this entry'} text={`${span(voiding)}. It stays in the history and no longer counts.`} ok={can.edit ? 'Void' : 'Send request'} danger={can.edit} label="Reason" onClose={() => setVoiding(null)} send={(reason) => api('/api/time/entries', { json: { action: 'void', entry_id: voiding.id, user_id: card.user_id, day: day.day, reason } })} />}
+      {voiding && <Reason title="Remove these hours?" text={`${span(voiding)}. It stays in the history and no longer counts.`} ok="Remove hours" danger={can.edit} label="Reason" onClose={() => setVoiding(null)} send={(reason) => api('/api/time/entries', { json: { action: 'void', entry_id: voiding.id, user_id: card.user_id, day: day.day, reason } })} />}
       {commenting && <Reason title="Add comment" ok="Add" label="Comment" onClose={() => setCommenting(null)} send={(text) => api(`/api/time/entries/${commenting.id}/comments`, { json: { text } })} />}
       {meal && <MealDialog day={day} userId={card.user_id} onClose={() => setMeal(false)} />}
     </Drawer>
@@ -154,8 +154,8 @@ export function DecideCorrection({ id }: { id: string }) {
   const act = useActions(); const [deny, setDeny] = useState(false);
   return (
     <>
-      <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${id}/decide`, { json: { approve: true } }), 'Correction approved')}>Approve</Button><Button size="small" danger onClick={() => setDeny(true)}>Deny</Button>
-      {deny && <Reason title="Deny this correction?" ok="Deny" danger label="Comments" onClose={() => setDeny(false)} send={(note) => api(`/api/time/requests/${id}/decide`, { json: { approve: false, note } })} />}
+      <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${id}/decide`, { json: { approve: true } }), 'Hours approved')}>Approve</Button><Button size="small" danger onClick={() => setDeny(true)}>Deny</Button>
+      {deny && <Reason title="Deny these hours?" ok="Deny" danger label="Comments" onClose={() => setDeny(false)} send={(note) => api(`/api/time/requests/${id}/decide`, { json: { approve: false, note } })} />}
     </>
   );
 }
@@ -183,11 +183,11 @@ function EntryDialog({ view, day, entry, visits, onClose }: { view: CardView; da
     const same = (a: Dayjs, b?: Dayjs) => b?.format('HH:mm') === a.format('HH:mm'); const from = entry && same(v.start, was.start) ? entry.start_at : at(day.day, v.start.format('HH:mm'), tz); const to = entry?.end_at && same(v.end, was.end) && same(v.start, was.start) ? entry.end_at : at(next ? addDay(day.day) : day.day, v.end.format('HH:mm'), tz);
     try {
       const r = await api<{ applied: boolean }>('/api/time/entries', { json: { action: entry ? 'change' : 'add', entry_id: entry?.id, user_id: view.card.user_id, day: day.day, start_at: from, end_at: to, reason: v.reason } });
-      void act.message.success(r.applied ? 'Time saved' : `Correction sent to ${view.approver ?? 'an approver'}`); onClose();
+      void act.message.success(r.applied ? 'Hours saved' : `Hours sent to ${view.approver ?? 'an approver'}`); onClose();
     } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Modal open title={entry ? (direct ? 'Edit time' : 'Request a correction') : direct ? 'Add time' : 'Request time'} okText={direct ? 'Save' : 'Send request'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
+    <Modal open title={entry ? 'Change hours' : 'Add hours'} okText={direct ? 'Save' : 'Send for approval'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ start: was.start, end: was.end, reason: visits ? `Hours for ${visits.count === 1 ? 'a visit' : `${visits.count} visits`}, not clocked` : undefined }} onFinish={(v) => void save(v as never)}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <div className="cp-two">

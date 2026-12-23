@@ -51,7 +51,7 @@ function General({ s }: { s: Settings }) {
         <Form.Item name="period" required label="Pay period"><Select options={[{ value: 'weekly', label: 'Every week' }, { value: 'biweekly', label: 'Every 2 weeks' }, { value: 'semimonthly', label: '1st to 15th and 16th to month end' }, { value: 'monthly', label: 'Every month' }]} /></Form.Item>
         {counted && <Form.Item name="period_start" label="Start date of any pay period" dependencies={['on']} rules={[({ getFieldValue }) => ({ required: Boolean(getFieldValue('on')), message: 'Pay period start date is required.' })]}><DateInput /></Form.Item>}
         <Form.Item name="week_start" required label="Workweek starts on"><Select options={WEEK.map((d, i) => ({ value: i, label: d }))} /></Form.Item>
-        <Form.Item name="max_hours" required label="A clock-out is missing after"><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
+        <Form.Item name="max_hours" required label="Longest shift" extra="After that, clocking out asks when the shift ended."><InputNumber min={8} max={24} suffix="hours" className="ss-full" /></Form.Item>
         <Form.Item name="late_minutes" label="A start is late after"><InputNumber min={0} max={240} suffix="minutes" className="ss-full" /></Form.Item>
         <Form.Item name="day_hours" required label="Hours in a day of time off"><InputNumber min={1} max={24} step={0.5} suffix="hours" className="ss-full" /></Form.Item>
       </div>

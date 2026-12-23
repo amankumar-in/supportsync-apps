@@ -309,7 +309,8 @@ the member is one list: a confirmed medication order updates its line, and stopp
 
 The time clock and expenses are also switches (`feature.time_clock`, `feature.expenses`), and the clock is turned on per person. It is one button; signing in or out says nothing about hours.
 Approved hours nobody split by funding source become staff time "Not assigned" under the agency's own funds. Time off is one record: the `out_of_office` entry says when, its
-`time_off_request` holds the reason and the decision (`workforce/time-off.ts` keeps them in line). Open cases per person are counted only by `caseCounts` in `workforce/caseloads.ts`, led and backup apart. Clocked time
+`time_off_request` holds the reason and the decision (`workforce/time-off.ts` keeps them in line). Why somebody is off (`privateOf` on the field) is read by them, their
+supervisor and who manages staff, HR or pay; everyone else reads that they are off. Open cases per person are counted only by `caseCounts` in `workforce/caseloads.ts`, led and backup apart. Clocked time
 keeps exact seconds and is never rounded. An overtime, meal period or mileage rule says "Not confirmed" until the agency confirms its source.
 A changed clock entry keeps the old times and the reason. A repeating appointment is expanded with `loadRows` and `expandRows`
 (`modules/scheduling/events.ts`) wherever its single visits matter; reading the table alone sees only the first one.

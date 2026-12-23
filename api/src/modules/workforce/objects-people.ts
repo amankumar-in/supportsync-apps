@@ -470,7 +470,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Time off', columns: 3, fields: ['number', 'user_id', 'type', 'start_date', 'end_date', 'hours', 'reason', 'status', 'decided_by', 'decided_at', 'decision_note', 'calendar_event_id'] }],
   listColumns: ['number', 'user_id', 'type', 'start_date', 'end_date', 'status', 'decided_by'],
   defaultSort: { field: 'start_date', dir: 'desc' },
-  rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('scheduling.manage_others') ? null : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select user_id from staff_account where agency_id = ${param(ctx.agency.id)} and supervisor_user_id = ${param(ctx.user.id)}))`),
+  rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') || ctx.can('time.manage') ? null : `(t.user_id = ${param(ctx.user.id)} or t.user_id in (select user_id from staff_account where agency_id = ${param(ctx.agency.id)} and supervisor_user_id = ${param(ctx.user.id)}))`),
   hooks: {
     beforeSave: (_ctx, next, existing) => {
       const own = takeInternal(next);

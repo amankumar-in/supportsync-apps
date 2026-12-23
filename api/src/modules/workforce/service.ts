@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, readsStaffPrivate, updateRecord } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
@@ -653,9 +653,11 @@ export async function timeOffOverview(ctx: Ctx) {
   const rows = await query<Record<string, unknown>>(
     `select r.*, u.name as person, d.name as decided_by_name, m.supervisor_user_id from o_time_off_request r join "user" u on u.id = r.user_id left join "user" d on d.id = r.decided_by left join staff_account m on m.agency_id = r.agency_id and m.user_id = r.user_id
       where r.agency_id = $1 and r.deleted_at is null and r.end_date >= $2 order by r.start_date asc`, [ctx.agency.id, addDays(today, -180)]);
+  // Why somebody is off is for them, for whoever decides, and for staff managers, HR and payroll. Everyone else reads the dates.
+  const why = (r: Record<string, unknown>) => readsStaffPrivate(ctx) || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id || (all && r.status === 'pending');
   const shape = (r: Record<string, unknown>) => ({
-    id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: r.type, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: r.reason ?? null,
-    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: r.decision_note ?? null, on_calendar: Boolean(r.calendar_event_id), event_id: (r.calendar_event_id as string | null) ?? null, days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
+    id: String(r.id), number: r.number, user_id: String(r.user_id), person: r.person, type: why(r) ? r.type : null, start_date: dayOf(r.start_date)!, end_date: dayOf(r.end_date)!, hours: r.hours == null ? null : Number(r.hours), reason: why(r) ? r.reason ?? null : null,
+    status: String(r.status ?? 'pending'), decided_by: r.decided_by_name ?? null, decision_note: why(r) ? r.decision_note ?? null : null, on_calendar: Boolean(r.calendar_event_id), event_id: (r.calendar_event_id as string | null) ?? null, days: daysBetween(dayOf(r.start_date)!, dayOf(r.end_date)!) + 1,
     can_decide: r.status === 'pending' && r.user_id !== ctx.user.id && (all || r.supervisor_user_id === ctx.user.id),
   });
   const visible = rows.filter((r) => all || r.user_id === ctx.user.id || r.supervisor_user_id === ctx.user.id).map(shape);

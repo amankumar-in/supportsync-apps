@@ -11,8 +11,7 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
-import {
-  aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
+import { readsStaffPrivate, aggregate, agencyObjects, agencyPicklists, createRecord, deleteRecord, getRecord, listRecords, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, type ListOptions,
 } from './engine.js';
 import { permissionCatalog } from './permissions.js';
@@ -46,6 +45,7 @@ const activityListeners: ActivityListener[] = [];
 export const onActivityLogged = (listener: ActivityListener) => { activityListeners.push(listener); };
 
 const ownScreenFields = (ctx: Ctx, key: string) => (ctx.can('phi.sensitive') ? [] : (getObject(key)?.fields ?? []).filter((f) => f.ownScreen).map((f) => f.key));
+const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
 /** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
 function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
   const hidden = ownScreenFields(ctx, key); if (!hidden.length) return rows;
@@ -196,7 +196,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const entries = await recordHistory(ctx, request.params.object, request.params.id); const hidden = ownScreenFields(ctx, request.params.object);
+    const entries = await recordHistory(ctx, request.params.object, request.params.id); const hidden = [...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object)];
     return { entries: hidden.length ? entries.map((e) => { const changes = { ...((e as { changes?: Record<string, unknown> | null }).changes ?? {}) }; for (const k of hidden) delete changes[k]; return { ...e, changes }; }) : entries };
   });
 

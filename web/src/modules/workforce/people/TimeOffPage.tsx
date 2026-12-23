@@ -19,7 +19,7 @@ import { toneOf } from '../../../ui/tone';
 import { Choose } from '../../../ui/Choose';
 import { Count, Notice, Status } from '../../../ui/Page';
 
-interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: number }
+interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: number }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
 
 const STATUS_COLOR: Record<string, string | undefined> = { pending: 'gold', approved: 'green', declined: 'red', cancelled: undefined };
@@ -137,7 +137,6 @@ function Decide({ rows }: { rows: Request[] }) {
 }
 
 function TeamCalendar({ overview }: { overview: Overview }) {
-  const pick = usePick();
   const [weeks, setWeeks] = useState(6);
   const days = useMemo(() => {
     const out: Array<{ day: string; people: Request[] }> = [];
@@ -158,7 +157,7 @@ function TeamCalendar({ overview }: { overview: Overview }) {
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
               <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Status key={p.id} tone="none">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
+              <span className="wf-agenda-people">{d.people.map((p) => <Status key={p.id} tone="none">{p.person}{p.hours != null ? `, ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
             </li>
           ))}
         </ul>
