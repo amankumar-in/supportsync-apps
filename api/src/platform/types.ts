@@ -86,8 +86,6 @@ export interface HookContext {
   userName: string;
   /** True when a system process (an import, a migration, the case engine) saves, not a person's screen. */
   system?: boolean;
-  /** Records being brought back or in from an older system (WriteOptions.quiet). */
-  quiet?: boolean;
   /** Run SQL inside the same transaction as the save. */
   query: <T = Record<string, unknown>>(text: string, params?: unknown[]) => Promise<T[]>;
 }

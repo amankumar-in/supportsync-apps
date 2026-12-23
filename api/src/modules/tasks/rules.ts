@@ -21,9 +21,8 @@ export async function checkTaskLinks(ctx: HookContext, next: Record<string, unkn
       at = row?.[field] ?? null;
     }
   }
-  // The software's own tasks come with the people its rules chose. Tasks brought back or in by an import keep who had
-  // them: the care team they are checked against may not be loaded yet.
-  if (ctx.system || ctx.quiet) return;
+  // The software's own tasks come with the people its rules chose.
+  if (ctx.system) return;
 
   if (changed('start_date') || changed('due_date')) {
     const start = day(value('start_date')); const due = day(value('due_date'));
