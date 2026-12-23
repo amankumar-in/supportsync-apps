@@ -46,12 +46,17 @@ export async function loadDemoRecords(ctx: Ctx, ids: Record<string, string>): Pr
   await make('contact', { first_name: 'Morgan', last_name: 'Relations', job_title: 'Provider relations representative', role: 'provider_relations', organization_id: cencalOrg.id, email: 'morgan.relations@example.test' });
 
   const ecm = await program({ name: 'Enhanced Care Management', code: 'ECM', type: 'ecm', status: 'active', capacity: 150, caseload_target: 35, manager_id: ids.supervisor });
-  if (!own.length) await program({ name: 'Community Supports: Housing Navigation', code: 'CS-HN', type: 'cs', status: 'active', capacity: 60, manager_id: ids.supervisor });
+  const housing = own.length ? null : await program({ name: 'Community Supports: Housing Navigation', code: 'CS-HN', type: 'cs', status: 'active', capacity: 60, reserved_slots: 5, manager_id: ids.supervisor });
   const site = await make('site', { name: 'Santa Maria Office', city: 'Santa Maria', state: 'CA', zip: '93454', county: 'santa_barbara', place_of_service: '11', status: 'active' });
   const cencal = await payer({ name: 'CenCal Health', short_name: 'CenCal', type: 'medi_cal_mcp', status: 'active', organization_id: cencalOrg.id, payer_id: '95386', eligibility_payer_id: '95386', edi_receiver_id: '953865941', claim_route: 'edi_837p', counties: ['santa_barbara', 'san_luis_obispo'], requires_auth_ecm: true, notes: 'Identifiers from CenCal’s public companion guide and the Stedi payer list. Confirm against the agency’s signed contract before real use.' });
   await payer({ name: 'Medicare Part B (Noridian JE)', short_name: 'Medicare', type: 'medicare_b', status: 'active', claim_route: 'edi_837p', timely_filing_days: 365 });
   const provider = await make('billing_provider', { legal_name: 'Harbor Community Care Services (fictional)', npi: '1234567893', taxonomy: '251B00000X', city: 'Santa Maria', state: 'CA', zip: '93454-0001', is_default: true });
   const contract = await make('payer_contract', { name: 'CenCal ECM (demo terms, not confirmed)', payer_id: cencal.id, program_id: ecm.id, billing_provider_id: provider.id, effective_from: yearStart, unit_rule: 'per_15_any', filing_rule: 'months_after_service_month', filing_months: 6, reduction_tiers: [{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }], auth_required: true, claim_form: '837p', terms_confirmed: false, default_diagnosis: 'Z71.89' });
+  // Community Supports are given only under a contract that names the service, so the demo program gets one.
+  if (housing) {
+    const terms = await make('payer_contract', { name: 'CenCal Community Supports (demo terms, not confirmed)', payer_id: cencal.id, program_id: housing.id, billing_provider_id: provider.id, effective_from: yearStart, status: 'active' });
+    await make('program_service', { service: 'housing_navigation', payer_id: cencal.id, mode: 'direct', counties: ['santa_barbara'], contract_id: terms.id, contract_evidence: 'Demo contract, exhibit A (fictional)', effective_from: yearStart });
+  }
   const rates: Array<[string, string, string | null, string, string, boolean, boolean, number]> = [
     ['G9008', 'U1', null, 'ECM in person, clinical staff', 'clinical', false, false, 0], ['G9008', 'U1', 'GQ', 'ECM phone or telehealth, clinical staff', 'clinical', true, false, 0],
     ['G9008', 'U8', null, 'Outreach attempt in person, clinical staff', 'clinical', false, true, 0], ['G9008', 'U8', 'GQ', 'Outreach attempt by phone, clinical staff', 'clinical', true, true, 0],
