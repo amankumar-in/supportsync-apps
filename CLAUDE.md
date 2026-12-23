@@ -246,6 +246,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
   signed assessment or by a person. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
+- **Ready-made reports**: one question is one report. Another cut of the same records is a view of it: a line in `FAMILIES` (`modules/reports/library-views.ts`), not a second entry in the library. What a role needs every day is in `USUAL` (`usual.ts`).
+  A report counts money on charges, not claims: a corrected or second-payer claim holds the same charge again (`OPEN_WITH_PAYER`, `ANSWERED` in `library-parts.ts`). A new report about money, notes or visits gets a line in `test/reports/money-notes.db.test.ts`.
+  A person's own view keeps only the filter bar (`views.ts`) and always counts like its report.
 - **Required reports** (`modules/reports/required.ts`): what the agency must send to a plan, the state or the federal government, by period, with counted figures, text whose
   numbers are figures, approval by a second person and proof of sending. A new set of figures is one entry in `required-figures.ts`. Say "required" and "due".
 - **Words the product writes** (task subjects, notifications): names, never ids or stored codes. `plainWords` stops a slip in the tests. A signature, approval or review always has a

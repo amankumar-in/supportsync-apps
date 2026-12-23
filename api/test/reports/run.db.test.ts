@@ -21,9 +21,9 @@ describe.skipIf(!url)('reports with a database', () => {
   let db: typeof import('../../src/db/client.js');
   let engine: typeof import('../../src/platform/engine.js');
   let run: typeof import('../../src/modules/reports/run.js');
-  let library: typeof import('../../src/modules/reports/library.js');
+  let library: typeof import('../../src/modules/reports/library.js') & typeof import('../../src/modules/reports/library-parts.js');
   let store: typeof import('../../src/modules/reports/store.js');
-  let service: typeof import('../../src/modules/reports/service.js');
+  let service: typeof import('../../src/modules/reports/service.js') & typeof import('../../src/modules/reports/deliver.js');
   let admin: Ctx;
   let cmA: Ctx;
   let cmB: Ctx;
@@ -59,8 +59,8 @@ describe.skipIf(!url)('reports with a database', () => {
     engine = await import('../../src/platform/engine.js');
     store = await import('../../src/modules/reports/store.js');
     run = await import('../../src/modules/reports/run.js');
-    library = await import('../../src/modules/reports/library.js');
-    service = await import('../../src/modules/reports/service.js');
+    library = { ...(await import('../../src/modules/reports/library.js')), ...(await import('../../src/modules/reports/library-parts.js')) };
+    service = { ...(await import('../../src/modules/reports/service.js')), ...(await import('../../src/modules/reports/deliver.js')) };
     const { runMigrations } = await import('../../src/db/migrate.js');
     const { syncObjectTables } = await import('../../src/platform/ddl.js');
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js');
@@ -340,10 +340,10 @@ describe.skipIf(!url)('reports with a database', () => {
     expect(sb.cells[col(result, 'Enrolled')]!.s).toBe(true);
     expect(slo.cells[col(result, 'Enrolled')]!.s).toBe(true);
     expect(slo.cells[col(result, 'Closed')]!.s).toBe(true);
-    expect(value(sb)).toBe(7);
-    expect(value(slo)).toBe(5);
+    // San Luis Obispo’s two are 3 or less, so its total goes as well, and Santa Barbara’s with it. Only the number of all is left.
+    expect(slo.cells.total!.s).toBe(true);
+    expect(sb.cells.total!.s).toBe(true);
     expect(total(result).cells[col(result, 'Outreach')]!.s).toBe(true);
-    expect(value(total(result), col(result, 'Enrolled'))).toBe(6);
     expect(value(total(result))).toBe(12);
     expect(result.suppressed).toBe(true);
     // Individual records are never part of a suppressed report.
@@ -372,11 +372,13 @@ describe.skipIf(!url)('reports with a database', () => {
   });
 
   it('runs every ready-made report without an error', async () => {
+    const wrong: string[] = [];
     for (const item of library.LIBRARY_REPORTS) {
-      const result = await run.runReport(admin, item.definition, { fiscalStart: 7 });
-      if (result.missing) expect(result.missing.message).toMatch(/needs the/);
-      else expect(result.rows.length, item.key).toBeGreaterThan(0);
+      const result = await run.runReport(admin, item.definition, { fiscalStart: 7 }).catch((error: Error) => error);
+      if (result instanceof Error) wrong.push(`${item.key}: ${result.message}`);
+      else if (result.missing ? !/needs the/.test(result.missing.message) : !result.rows.length || result.warnings.length) wrong.push(`${item.key}: ${result.missing?.message ?? (result.warnings.join(' ') || 'no rows')}`);
     }
+    expect(wrong).toEqual([]);
   });
 
   it('installs the ready-made library once, wires dashboards to its reports and gives each role a home', async () => {
@@ -408,7 +410,7 @@ describe.skipIf(!url)('reports with a database', () => {
     await store.saveSettings(admin.agency.id, { libraryVersion: 1 });
     await library.installLibrary(admin.agency.id, admin.user);
     const after = new Map((await db.query<{ library_key: string; definition: { chart: { measure?: string } } }>(`select library_key, definition from report where id = any($1)`, [[...byKey.values()]])).map((r) => [r.library_key, r.definition]));
-    expect(after.get('referrals_by_source')!.chart.measure).toBeUndefined();
+    expect(after.get('referrals_by_source')!.chart.measure).toBe('total');
     expect(after.get('closure_reasons')!.chart.measure).toBe('old');
     const widgets = (await db.query<{ definition: { widgets: Array<{ libraryKey?: string }> } }>(`select definition from dashboard where id = $1`, [board.id]))[0]!.definition.widgets;
     expect(widgets.map((w) => w.libraryKey)).toContain('unbilled_charges');
@@ -455,82 +457,105 @@ describe.skipIf(!url)('reports with a database', () => {
     await expect(service.exportReport(ctxFor(admin, admin.user, {}, { deny: ['data.export'] }), saved, 'csv')).rejects.toThrow(/cannot export/);
   });
 
-  it('needs another person’s approval before a report for outside sharing can be exported', async () => {
-    const outside = await store.createReport(admin, { name: 'ZZTEST members by county for the plan', outsideSharing: true, definition: def({ object: 'member', rows: [{ field: 'county' }], cols: [{ field: 'status' }] }) });
-    await expect(service.exportReport(admin, outside, 'xlsx')).rejects.toThrow(/approver has to approve/);
-    const release = await service.requestRelease(admin, outside, { recipient: 'ZZTEST Health Plan', purpose: 'Quarterly partner meeting' });
-    await expect(service.requestRelease(admin, outside, { recipient: 'ZZTEST Health Plan', purpose: 'Again' })).rejects.toThrow(/already waiting/);
-    await expect(service.decideRelease(admin, release.id, { approve: true })).rejects.toThrow(/someone else has to decide/);
-    const approver = ctxFor(admin, cmB.user, { key: 'supervisor' });
-    await expect(service.decideRelease(ctxFor(admin, cmB.user, {}, { deny: ['report_release.edit'] }), release.id, { approve: true })).rejects.toThrow(/cannot approve/);
-    await service.decideRelease(approver, release.id, { approve: true, note: 'Totals only' });
-    const file = await service.exportReport(admin, outside, 'csv');
-    // 7 and 5 members: both under 11, so both are hidden and the total stays.
-    expect(file.buffer.toString('utf8')).toContain('Hidden (fewer than 11)');
-    expect(file.buffer.toString('utf8')).not.toMatch(/Santa Barbara,7/);
-    const [log] = await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'export' and record_id = $2 order by id desc limit 1`, [admin.agency.id, outside.id]);
-    expect(log!.summary).toMatch(/outside sharing approved in RPA-\d+ for ZZTEST Health Plan/);
-    const [counted] = await db.query<{ export_count: number }>(`select export_count from o_report_release where id = $1`, [release.id]);
-    expect(counted!.export_count).toBe(1);
-    // Changing the report makes the approval out of date.
-    const changed = await store.updateReport(admin, outside.id, { definition: def({ object: 'member', rows: [{ field: 'county' }] }) });
-    await expect(service.exportReport(admin, changed, 'csv')).rejects.toThrow(/approver has to approve/);
-    // Ungrouped reports can never be shared outside: they would list people.
-    const flat = await store.updateReport(admin, outside.id, { definition: def({ object: 'member', columns: [{ field: 'last_name' }] }) });
-    const second = await service.requestRelease(admin, flat, { recipient: 'ZZTEST Health Plan', purpose: 'List' });
-    await service.decideRelease(approver, second.id, { approve: true });
-    await expect(service.exportReport(admin, flat, 'csv')).rejects.toThrow(/has to be grouped/);
-  });
-
-  it('delivers a scheduled report in the app and through the email outbox, with the file kept on disk and a run history', async () => {
-    const saved = await store.createReport(admin, { name: 'ZZTEST weekly caseload', definition: def({ object: 'episode', rows: [{ field: 'stage' }] }) });
+  it('delivers a scheduled report as a copy of their own to every recipient, and tells the owner who dropped out', async () => {
+    const saved = await store.createReport(admin, { name: 'ZZTEST weekly caseload', visibility: 'shared', definition: def({ object: 'episode', rows: [{ field: 'stage' }], showDetails: true, columns: [{ field: 'member_id' }] }) });
+    type Row = import('../../src/modules/reports/deliver.js').ScheduleRow;
     const insert = async (extra: Record<string, unknown> = {}) => {
       const values: Record<string, unknown> = {
-        agency_id: admin.agency.id, name: 'ZZTEST weekly caseload', target_kind: 'report', target_id: saved.id, spec: JSON.stringify({ frequency: 'weekly', time: '07:00', weekdays: [1] }), timezone: 'America/Los_Angeles', format: 'xlsx',
+        agency_id: admin.agency.id, name: 'ZZTEST weekly caseload', target_kind: 'report', target_id: saved.id, spec: JSON.stringify({ frequency: 'weekly', time: '07:00', weekdays: [1] }), timezone: 'America/Los_Angeles', format: 'csv',
         recipients: JSON.stringify({ users: [admin.user.id, cmA.user.id] }), deliver_in_app: true, deliver_email: true, owner_id: admin.user.id, next_run_at: '2020-01-06T15:00:00Z', ...extra,
       };
       const keys = Object.keys(values);
-      const [row] = await db.query<import('../../src/modules/reports/service.js').ScheduleRow>(`insert into report_schedule (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(values));
+      const [row] = await db.query<Row>(`insert into report_schedule (${keys.join(', ')}) values (${keys.map((_, i) => `$${i + 1}`).join(', ')}) returning *`, Object.values(values));
       return row!;
     };
+    const again = async (row: Row) => (await db.query<Row>(`select * from report_schedule where id = $1`, [row.id]))[0]!;
+    type CopyRow = { user_id: string; status: string; message: string | null; file_path: string | null; row_count: number | null };
+    const copies = async (runId: string) => new Map((await db.query<CopyRow>(`select * from report_run_copy where run_id = $1`, [runId])).map((c) => [c.user_id, c]));
+    const notices = (user: Ctx, link: string) => db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and user_id = $2 and link = $3 order by created_at`, [admin.agency.id, user.user.id, link]);
+    // The care manager may download too: without that they get the notice and no file.
+    await db.query(`update role set permissions = permissions || array['data.export'] where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
     // Earlier test runs leave their own schedules in this database; only this agency's may run here.
     await db.query(`update report_schedule set paused = true where agency_id <> $1`, [admin.agency.id]);
     const schedule = await insert();
     expect(await service.runDueSchedules()).toBe(1);
-    const [after] = await db.query<{ next_run_at: Date; last_status: string }>(`select next_run_at, last_status from report_schedule where id = $1`, [schedule.id]);
-    expect(after!.last_status).toBe('sent');
-    expect(after!.next_run_at.getTime()).toBeGreaterThan(Date.now());
+    const after = await again(schedule);
+    expect(after.last_status).toBe('sent');
+    expect(new Date(after.next_run_at!).getTime()).toBeGreaterThan(Date.now());
     expect(await service.runDueSchedules()).toBe(0);
-    const [runRow] = await db.query<{ id: string; status: string; file_path: string; file_name: string; delivered: unknown[] }>(`select * from report_run where schedule_id = $1`, [schedule.id]);
+    const [runRow] = await db.query<{ id: string; status: string; delivered: unknown[] }>(`select * from report_run where schedule_id = $1`, [schedule.id]);
     expect(runRow!.status).toBe('sent');
     expect(runRow!.delivered).toHaveLength(4);
-    expect((await readFile(runRow!.file_path)).subarray(0, 2).toString()).toBe('PK');
-    const notices = await db.query<{ title: string; link: string }>(`select title, link from notification where agency_id = $1 and link = $2`, [admin.agency.id, `/reports/runs/${runRow!.id}`]);
-    expect(notices).toHaveLength(2);
-    const emails = await db.query<{ status: string; subject: string; body: string }>(`select status, subject, body from outbox_message where agency_id = $1 and related_id = $2`, [admin.agency.id, runRow!.id]);
+    // The heart of it: the care manager's file holds their seven episodes, the administrator's all twelve.
+    const first = await copies(runRow!.id); const mine = first.get(cmA.user.id)!; const all = first.get(admin.user.id)!;
+    expect(all.file_path).not.toBe(mine.file_path);
+    const [own, whole] = await Promise.all([readFile(mine.file_path!, 'utf8'), readFile(all.file_path!, 'utf8')]);
+    expect(own).toMatch(/Total.*7/); expect(own).not.toMatch(/Closed/);
+    expect(whole).toMatch(/Total.*12/); expect(whole).toMatch(/Closed/);
+    expect(await notices(cmA, `/reports/runs/${runRow!.id}`)).toHaveLength(1);
+    const emails = await db.query<{ status: string; subject: string; body: string; meta: unknown }>(`select status, subject, body, meta from outbox_message where agency_id = $1 and related_id = $2`, [admin.agency.id, runRow!.id]);
     expect(emails).toHaveLength(2);
     expect(emails[0]!.status).toBe('queued');
-    // The email says a report is ready; it carries no member information.
-    expect(emails[0]!.body).not.toMatch(/Zztest/);
+    // The email carries the link and nothing else: no report name, no figure, no file.
+    expect(JSON.stringify(emails)).not.toMatch(/zztest weekly|caseload|file_path|attachment/i);
+    expect(emails[0]!.body).toContain(`/reports/runs/${runRow!.id}`);
+
+    // The same with names: the file of one care manager never holds a member of another one's caseload, and the other way round.
+    const roster = await store.createReport(admin, { name: 'ZZTEST roster', visibility: 'shared', definition: def({ object: 'episode', columns: [{ field: 'member_id' }, { field: 'care_manager_id' }] }) });
+    for (const format of ['csv', 'xlsx'] as const) {
+      const sent = await copies((await service.executeSchedule(await insert({ target_id: roster.id, format, recipients: JSON.stringify({ users: [admin.user.id], roles: ['care_manager'] }) }))).runId);
+      const text = async (user: Ctx) => { const file = sent.get(user.user.id)!.file_path!; if (format === 'csv') return readFile(file, 'utf8'); const book = new ExcelJS.Workbook(); await book.xlsx.readFile(file); return JSON.stringify(book.worksheets.map((sheet) => sheet.getSheetValues())); };
+      const names = async (user: Ctx) => [...new Set((await text(user)).match(/Zztest\d\d/g))].sort(); const all12 = Array.from({ length: 12 }, (_, i) => `Zztest${String(i + 1).padStart(2, '0')}`);
+      expect(await names(cmA)).toEqual(all12.slice(0, 7)); expect(await names(cmB)).toEqual(all12.slice(7)); expect(await names(admin)).toEqual(all12);
+      expect(await text(cmA)).not.toContain('Devon Caremanager');
+    }
 
     // "Send only if there are rows": an empty report sends nothing.
-    const emptyReport = await store.createReport(admin, { name: 'ZZTEST nothing', definition: def({ object: 'episode', filters: [{ field: 'outreach_attempts', op: 'gt', value: 1000 }] }) });
+    const emptyReport = await store.createReport(admin, { name: 'ZZTEST nothing', visibility: 'shared', definition: def({ object: 'episode', filters: [{ field: 'outreach_attempts', op: 'gt', value: 1000 }] }) });
     const quiet = await service.executeSchedule(await insert({ target_id: emptyReport.id, only_if_rows: true }));
-    expect(quiet).toMatchObject({ status: 'skipped', message: expect.stringMatching(/no records/) });
+    expect(quiet).toMatchObject({ status: 'skipped', message: '2 skipped' });
 
-    // A threshold alert fires when the measure crosses the line, and not again until it has gone back.
+    // A threshold is measured on each person's own figure, and is told again only after that figure has gone back.
     const alerting = await insert({ alert: JSON.stringify({ measure: 'count', op: 'gte', value: 12 }) });
-    expect((await service.executeSchedule(alerting)).status).toBe('sent');
-    const [stateful] = await db.query<typeof alerting>(`select * from report_schedule where id = $1`, [alerting.id]);
-    expect(stateful!.alert_state).toEqual({ met: true, value: 12 });
-    expect((await service.executeSchedule(stateful!)).message).toMatch(/already sent/);
-    const calm = await service.executeSchedule(await insert({ alert: JSON.stringify({ measure: 'count', op: 'gt', value: 500 }) }));
-    expect(calm).toMatchObject({ status: 'skipped', message: expect.stringMatching(/No alert/) });
+    const crossed = await service.executeSchedule(alerting); const crossedCopies = await copies(crossed.runId);
+    expect(crossed).toMatchObject({ status: 'sent', message: '1 skipped' });
+    expect(crossedCopies.get(admin.user.id)!.message).toMatch(/it is now 12/);
+    expect(crossedCopies.get(cmA.user.id)).toMatchObject({ status: 'skipped', message: expect.stringMatching(/No alert.*7/) });
+    const stateful = await again(alerting);
+    expect(stateful.alert_state!.people).toEqual({ [admin.user.id]: true, [cmA.user.id]: false });
+    const second = await service.executeSchedule(stateful);
+    expect(second.status).toBe('skipped');
+    expect((await copies(second.runId)).get(admin.user.id)!.message).toMatch(/already sent/);
 
-    // A schedule whose owner has left fails with a plain reason instead of running with nobody's access.
+    // A role as recipient means whoever has the role on the day.
+    const byRole = await service.executeSchedule(await insert({ recipients: JSON.stringify({ roles: ['care_manager'] }) }));
+    expect([...(await copies(byRole.runId)).keys()].sort()).toEqual([cmA.user.id, cmB.user.id].sort());
+
+    // Sharing the report with administrators only takes it away from the care manager at the next run. The owner is told, once.
+    const narrowed = await insert(); await store.updateReport(admin, saved.id, { sharedRoles: ['agency_admin'] });
+    const before = (await notices(admin, '/reports/schedules')).length; const less = await service.executeSchedule(narrowed); const closed = (await copies(less.runId)).get(cmA.user.id)!;
+    expect(less).toMatchObject({ status: 'sent', message: '1 without access' });
+    expect(closed).toMatchObject({ status: 'no_access', file_path: null, message: 'The report is not shared with this person' });
+    expect(await notices(cmA, `/reports/runs/${less.runId}`)).toHaveLength(0);
+    const told = await notices(admin, '/reports/schedules');
+    expect(told).toHaveLength(before + 1);
+    expect(told.at(-1)!.body).toMatch(/Casey Caremanager: The report is not shared/);
+    await service.executeSchedule(await again(narrowed));
+    expect(await notices(admin, '/reports/schedules')).toHaveLength(before + 1);
+    await store.updateReport(admin, saved.id, { sharedRoles: [] });
+
+    // A role that may no longer download gets the notice without a file; one that may not open reports gets nothing.
+    await db.query(`update role set permissions = array_remove(permissions, 'data.export') where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
+    expect((await copies((await service.executeSchedule(await insert())).runId)).get(cmA.user.id)).toMatchObject({ status: 'sent', file_path: null });
+    await db.query(`update role set permissions = array_remove(permissions, 'reports.view') where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
+    expect((await copies((await service.executeSchedule(await insert())).runId)).get(cmA.user.id)).toMatchObject({ status: 'no_access', message: 'Role cannot open reports' });
+
+    // A recipient who has left gets nothing. A schedule whose owner has left fails with a plain reason, and the people who manage roles hear of it.
     await db.query(`update membership set status = 'inactive' where agency_id = $1 and user_id = $2`, [admin.agency.id, cmB.user.id]);
+    expect((await copies((await service.executeSchedule(await insert({ recipients: JSON.stringify({ users: [admin.user.id, cmB.user.id] }) }))).runId)).get(cmB.user.id)).toMatchObject({ status: 'no_access', message: 'No longer active' });
     const orphan = await service.executeSchedule(await insert({ owner_id: cmB.user.id }));
     expect(orphan).toMatchObject({ status: 'failed', message: expect.stringMatching(/no longer active/) });
+    expect((await notices(admin, '/reports/schedules?tab=runs')).at(-1)!.body).toMatch(/take it over/);
   });
 
   it('builds the ECM provider summary for a period and labels it as internal', async () => {

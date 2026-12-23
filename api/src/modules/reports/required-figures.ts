@@ -17,7 +17,8 @@ const CASES = `from o_episode e join o_program g on g.id = e.program_id and g.ty
 const OPENED = `least(coalesce(e.assigned_on, agency_day(e.agency_id, e.created_at)), e.enrolled_on)`;
 /** Assigned for outreach: the case was open before enrollment on some day of the period. */
 const ASSIGNED = `${OPENED} <= $3::date and (e.enrolled_on is null or e.enrolled_on >= $2::date) and (e.closed_on is null or e.closed_on >= $2::date)`;
-const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and a.corrects_id is null and a.method <> 'mass' and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
+/** An attempt that counts, as in outreachMade (programs/outreach.ts): a corrected one once, as it was corrected. */
+const TRY = (more = '') => `from o_outreach_attempt a join o_episode e on e.id = a.episode_id join o_program g on g.id = e.program_id and g.type = 'ecm' join o_member m on m.id = a.member_id and m.deleted_at is null where a.agency_id = $1 and a.deleted_at is null and not exists (select 1 from o_outreach_attempt x where x.corrects_id = a.id and x.deleted_at is null) and coalesce(a.not_billable_reason, '') <> 'no_contact_consent' and a.method <> 'mass' and agency_day(a.agency_id, a.attempted_at) between $2::date and $3::date and ($4::uuid is null or e.payer_id = $4) and (e.enrolled_on is null or e.enrolled_on >= agency_day(a.agency_id, a.attempted_at)) and ${ASSIGNED}${more}`;
 const REACHED = ` and a.outcome in ('reached', 'reached_helper', 'booked', 'declined')`;
 
 export const FIGURES: Record<string, Set_> = {
