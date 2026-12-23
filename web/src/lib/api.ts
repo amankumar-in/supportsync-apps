@@ -18,6 +18,7 @@ export class ApiError extends Error {
     public readonly fields: Array<{ path: string; message: string }> = [],
   ) {
     super(message);
+    this.name = 'ApiError'; // A refusal by the server is an answer, not a broken screen (lib/crash.ts).
   }
 }
 

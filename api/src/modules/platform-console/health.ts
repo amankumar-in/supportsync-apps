@@ -5,6 +5,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { query } from '../../db/client.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
+import { env } from '../../env.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, verifyConsoleAudit, type Operator } from './access.js';
@@ -66,12 +67,32 @@ export async function dailyChecks(): Promise<void> {
   const big = await query<{ t: string; bytes: string; rows: string }>(`select c.relname as t, pg_total_relation_size(c.oid) as bytes, greatest(c.reltuples, 0)::bigint as rows from pg_class c join pg_namespace n on n.oid = c.relnamespace where n.nspname = 'public' and c.relkind = 'r' order by 2 desc limit 40`); await check('table_sizes', null, true, big.length, JSON.stringify(big.map((b) => [b.t, Number(b.bytes), Number(b.rows)]))); await query(`delete from pc_traffic where hour < $1`, [minutes(90 * 24 * 60)]); await query(`delete from pc_server_error where at < $1`, [minutes(30 * 24 * 60)]);
 }
 
+/** Writes a small file and reads it back, as every upload does. */
+export async function checkFiles(): Promise<void> {
+  const text = now().toISOString(); let why: string | null = null;
+  try { const { mkdir, readFile, writeFile } = await import('node:fs/promises'); const path = await import('node:path'); await mkdir(env.UPLOAD_DIR, { recursive: true }); const f = path.join(env.UPLOAD_DIR, `.health-${process.pid}`); await writeFile(f, text); if (await readFile(f, 'utf8') !== text) why = 'different'; } catch (e) { why = String((e as { code?: string }).code ?? 'failed'); }
+  await check('files', null, !why, null, why);
+}
+
+/** What the public status page may say about one part. An alert about one agency's own connection is not the service's: it counts when it is about the whole platform or two agencies.
+ *  "working" needs a measurement of its own in the time given; without one the page says that it was not checked. */
+export type Measured = 'working' | 'trouble' | 'unknown';
+const PART_ALERTS: Record<string, RegExp> = { app: /^(server_errors|browser_errors|queue:(reports|exports|imports|migrations))$/, member_website: /^server_errors$/, messages: /^(queue:messages|link:(email|sms))$/, connections: /^link:(eligibility|claims|plan_files)$/, files: /^check:files$/, assistant: /^link:assistant$/ };
+export async function measured(): Promise<Record<string, Measured>> {
+  const open = await query<{ key: string; all: boolean; n: number }>(`select key, bool_or(agency_id is null) as all, count(distinct agency_id)::int as n from pc_alert where state <> 'closed' group by key`);
+  const [t] = await query<{ alive: boolean; files: boolean; messages: boolean; connections: boolean; assistant: boolean }>(`select exists (select 1 from pc_beat where seen_at > $1) as alive, exists (select 1 from pc_check where name = 'files' and ok and at > $2) as files,
+    exists (select 1 from outbox_message where status in ('sent', 'delivered') and sent_at > $3 and coalesce(provider_id, '') not like 'SIM-%') as messages, exists (select 1 from o_claim_submission where deleted_at is null and transport not in ('simulator', 'manual') and status in ('transmitted', 'received', 'accepted') and sent_at > $3) as connections,
+    exists (select 1 from assistant_run where status = 'done' and ended_at > $3) as assistant`, [minutes(5), minutes(15), minutes(24 * 60)]);
+  const seen: Record<string, boolean> = { app: t!.alive, member_website: t!.alive, files: t!.files, messages: t!.messages, connections: t!.connections, assistant: t!.assistant };
+  return Object.fromEntries(Object.entries(PART_ALERTS).map(([part, keys]) => [part, open.some((a) => keys.test(a.key) && (a.all || a.n >= 2)) ? 'trouble' : seen[part] ? 'working' : 'unknown']));
+}
+
 // ---------- Alerts ----------
 
 interface Found { key: string; agency: string | null; severity: 1 | 2 | 3; title: string; n: number }
 async function findings(): Promise<Found[]> {
   const out: Found[] = []; for (const q of await queues()) if (q.late) out.push({ key: `queue:${q.key}`, agency: q.agency_id, severity: 2, title: `${q.name} are waiting too long`, n: q.late }); for (const l of await links()) { if (l.failed >= 5) out.push({ key: `link:${l.key}`, agency: l.agency_id, severity: 2, title: `${l.name}: failures in the last day`, n: l.failed }); }
-  for (const c of await query<{ name: string; agency_id: string | null; n: number | null }>(`select name, agency_id, n from pc_check where not ok`)) out.push({ key: `check:${c.name}`, agency: c.agency_id, severity: 1, title: { audit_chain: 'The console audit trail does not add up', signature_chain: 'Signature events do not add up', golive_chain: 'Go-live records do not add up' }[c.name] ?? c.name, n: c.n ?? 1 });
+  for (const c of await query<{ name: string; agency_id: string | null; n: number | null }>(`select name, agency_id, n from pc_check where not ok`)) out.push({ key: `check:${c.name}`, agency: c.agency_id, severity: 1, title: { audit_chain: 'The console audit trail does not add up', signature_chain: 'Signature events do not add up', golive_chain: 'Go-live records do not add up', files: 'Files cannot be written and read back' }[c.name] ?? c.name, n: c.n ?? 1 });
   const [e] = await query<{ n: number }>(`select count(*)::int as n from pc_server_error where at > $1`, [minutes(15)]); if (e!.n >= 5) out.push({ key: 'server_errors', agency: null, severity: 1, title: 'Server errors in the last 15 minutes', n: e!.n }); const [c] = await query<{ n: number }>(`select count(*)::int as n from client_error where at > $1`, [minutes(60)]); if (c!.n >= 10) out.push({ key: 'browser_errors', agency: null, severity: 2, title: 'Screens that failed in the last hour', n: c!.n });
   const [old] = await query<{ at: Date | null }>(`select max(at) as at from pc_check where name = 'audit_chain'`); if (old?.at && old.at < minutes(36 * 60)) out.push({ key: 'daily_checks', agency: null, severity: 2, title: 'The daily checks did not run', n: 1 }); return out;
 }
@@ -105,4 +126,4 @@ export async function agencyHealth(agencyId: string | null) {
 export async function beat(): Promise<void> { const at = Date.now(); await new Promise((r) => setTimeout(r, 0)); const lag = Date.now() - at; await query(`insert into pc_beat (process, started_at, seen_at, release, memory_mb, lag_ms) values ($1,$2,$3,$4,$5,$6) on conflict (process) do update set seen_at = excluded.seen_at, memory_mb = excluded.memory_mb, lag_ms = excluded.lag_ms`, [process_, started, now(), (process.env.SOURCE_COMMIT ?? process.env.COOLIFY_COMMIT ?? '').slice(0, 9) || null, Math.round(process.memoryUsage().rss / 1048576), lag]); }
 let timer: NodeJS.Timeout | null = null; let last = '';
 /** Every minute: traffic is written down and the server says it is there. Every five: alerts. Once a day: the checks. */
-export function startHealthJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; let n = 0; const tick = async () => { try { await flushTraffic(); await beat(); const today = dayIn(DEFAULT_ZONE); if (last !== today) { await dailyChecks(); last = today; } if (n++ % 5 === 0) await evaluateAlerts(); } catch (e) { log.error({ error: (e as Error).message }, 'Health check failed'); } }; timer = setInterval(() => void tick(), 60_000); timer.unref(); }
+export function startHealthJobs(log: { error: (o: object, m: string) => void }): void { if (timer) return; let n = 0; const tick = async () => { try { await flushTraffic(); await beat(); const today = dayIn(DEFAULT_ZONE); if (last !== today) { await dailyChecks(); last = today; } if (n++ % 5 === 0) { await checkFiles(); await evaluateAlerts(); } } catch (e) { log.error({ error: (e as Error).message }, 'Health check failed'); } }; timer = setInterval(() => void tick(), 60_000); timer.unref(); }

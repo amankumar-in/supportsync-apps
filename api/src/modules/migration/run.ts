@@ -105,11 +105,12 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const { ctx, p } = w; const { sheet, file } = u; const object = sheet.object; const target = TARGETS[object]!; const n = i + 1; const hold = (reason: Reason, detail: string, more?: Parameters<typeof item>[7]) => item(w, u, n, object, ext, reason, detail, more);
   if (['legacy_claim', 'legacy_open_item'].includes(object) && !(p.billing.legacy_on && p.billing.approved_by)) return out('skipped', { reason: 'billing_off', detail: 'The billing approver has not approved the import of billing history.' });
   for (const [k, item_] of w.items) if (k.startsWith(`${object}|${ext}|`) && item_.decision?.do === 'skip') return out('skipped', { reason: 'decided', detail: item_.decision.reason ?? 'Left out by a person.' });
+  // Work about a person waits until it is settled who the person is; a person this migration already imported is settled, whatever else is asked about them. The same ID can still lead to somebody from an import before, and the visit would stand with one person while the review asks who it is.
+  for (const key of target.parents) { const map = sheet.columns.find((c) => c.field === key); const field = u.fields.find((f) => f.key === key); if (!map || field?.type !== 'lookup') continue; const text = cellOf(map, read.cell); const state = text ? w.seen.get(`${field.ref}|${text}`) : undefined; if (state && !['created', 'updated', 'unchanged'].includes(state) && !(await query(`select 1 from mig_record where project_id = $1 and object = $2 and external_id = $3`, [p.id, field.ref, text])).length) return out('held', { reason: 'parent', detail: `${field.label} ${text} was not imported yet.` }); }
   const { data, issues } = await u.reader.read(read.cell);
   for (const x of issues) {
     const map = sheet.columns.find((c) => c.field === x.field)!; const field = u.fields.find((f) => f.key === x.field)!; const text = cellOf(map, read.cell);
     if (field.type === 'lookup' && target.parents.includes(field.key)) {
-      const state = w.seen.get(`${field.ref}|${text}`); if (state && state !== 'created' && state !== 'updated' && state !== 'unchanged') return out('held', { reason: 'parent', detail: `${field.label} ${text} was not imported yet.` });
       return hold(object === 'legacy_record' ? 'orphan' : 'inaccessible', `${field.label} ${text || '(empty)'} is not in the export.`);
     }
     if (object === 'legacy_record' && field.key === 'sensitivity') { if (decided(w, object, ext, 'restriction')?.do === 'release') continue; return hold('restriction', `The label “${text}” is not matched to a sensitivity.`, { restricted: true, critical: true }); }
@@ -124,7 +125,9 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
     return change(w, u, n, ext, made, data, current, rowHash, dates, extra, hold);
   }
   let link: string | null = null; const said = decided(w, object, ext, 'identity');
-  if (target.identity) {
+  // Known by its ID: kept when an earlier import was rolled back, because people had worked on it. It is the same record, never a second one.
+  const known = said?.do ? null : await knownById(w, object, ext); if (known) link = known;
+  if (target.identity && !link) {
     if (said?.do === 'link' && said.id) link = said.id; else if (said?.do !== 'create') {
       link = await strong(w, object, data); if (!link) { const { findDuplicates } = await import('../../routes/crm.js'); const found = (await findDuplicates(ctx, object, data)).filter((c) => c.reasons.some((r) => (object === 'organization' ? /name|NPI|tax/i : /^same (medi|medicare|social)|name/i).test(r))).slice(0, 5); if (found.length) return hold('identity', [...new Set(found.flatMap((c) => c.reasons))].join(', '), { critical: object === 'member', candidates: found.map((c) => ({ id: c.id, name: c.name, reasons: c.reasons })) }); }
     }
@@ -132,8 +135,8 @@ async function step(w: W, u: Unit, i: number, ext: string, read: { cell: (c: str
   const reason = why(w, file, n);
   if (link) {
     // A record that is already here keeps what it says. The export only fills what is empty.
-    const current = await raw(object, link, p.agency_id); if (!current) throw badRequest('The record chosen for this row no longer exists.'); const fill = Object.fromEntries(Object.entries(data).filter(([k]) => empty(valueOf(current, k)))); const before = pick(current, Object.keys(fill)); if (Object.keys(fill).length) await updateRecord(ctx, object, link, { ...fill, ...MARK }, { system: true, quiet: true, incomplete: true, reason });
-    await remember(w, u, n, ext, link, 'linked', data, rowHash, dates, []); return out('updated', { record_id: link, before, detail: 'Linked to an existing record' });
+    const current = await raw(object, link, p.agency_id); if (!current) throw badRequest('The record chosen for this row no longer exists.'); const fill = Object.fromEntries(Object.entries(object.startsWith('legacy_') ? {} : data).filter(([k]) => empty(valueOf(current, k)))); const before = pick(current, Object.keys(fill)); if (Object.keys(fill).length) await updateRecord(ctx, object, link, { ...fill, ...MARK }, { system: true, quiet: true, incomplete: true, reason });
+    await remember(w, u, n, ext, link, 'linked', data, rowHash, dates, []); return out('updated', { record_id: link, before, detail: known ? 'Already here under the same ID' : 'Linked to an existing record' });
   }
   const missing = u.all.filter((f) => f.required && !f.readOnly && f.type !== 'autonumber' && empty(data[f.key])).map((f) => f.key);
   // What nobody wrote down stays empty: a default of today's forms is not a fact of the old record.
@@ -149,6 +152,10 @@ const raw = async (object: string, id: string, agencyId: string) => (await query
 const valueOf = (r: Record<string, unknown>, k: string) => (k in r ? r[k] : (r.custom as Record<string, unknown> | null)?.[k]); const pick = (r: Record<string, unknown>, keys: string[]) => Object.fromEntries(keys.map((k) => [k, valueOf(r, k) ?? null]));
 
 /** The only way two people are joined without a person: every field of the key the project set agrees with exactly one member. */
+async function knownById(w: W, object: string, ext: string): Promise<string | null> {
+  const [x] = await query<{ record_key: string }>(`select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and external_id = $4`, [w.p.agency_id, object, systemOf(w.p), ext]); if (!x) return null;
+  const id = await keptRecord(w.p.agency_id, object, x.record_key); return (await raw(object, id, w.p.agency_id)) ? id : null;
+}
 async function strong(w: W, object: string, data: Record<string, unknown>): Promise<string | null> {
   const keys = object === 'member' ? w.p.settings.strong_key : []; if (!keys.length || keys.some((k) => empty(data[k])) || !keys.some((k) => ['cin', 'mbi', 'ssn', 'plan_member_id'].includes(k))) return null;
   const rows = await query<{ id: string }>(`select id from o_member t where agency_id = $1 and deleted_at is null and ${keys.map((k, i) => `upper(t."${k}"::text) = upper($${i + 2})`).join(' and ')} and not exists (select 1 from mig_record r where r.project_id = $${keys.length + 2} and r.record_id = t.id) limit 2`, [w.p.agency_id, ...keys.map((k) => String(data[k])), w.p.id]); return rows.length === 1 ? rows[0]!.id : null;
