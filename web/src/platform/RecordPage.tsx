@@ -5,7 +5,7 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
@@ -41,6 +41,11 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
     if (field.type === 'user') return personName(value);
     if (field.type === 'boolean') return value ? 'Yes' : 'No';
     if (field.type === 'lookup') return 'Record';
+    if (field.type === 'date') return formatDate(value);
+    if (field.type === 'datetime') return formatDateTime(value);
+    // Lists that a screen keeps for itself, such as the steps taken: how many, not what is stored.
+    if (typeof value === 'object' && (!Array.isArray(value) || value.some((v) => typeof v === 'object'))) return Array.isArray(value) ? (value.length === 1 ? '1 entry' : `${value.length} entries`) : 'Details';
+    if (Array.isArray(value) && field.listOf) return value.length === 1 ? '1 record' : `${value.length} records`;
     return Array.isArray(value) ? value.join(', ') : String(value);
   };
   const actionLabel: Record<string, string> = { create: 'Created', update: 'Updated', delete: 'Deleted', restore: 'Restored', activity: 'Timeline entry', export: 'Exported' };
@@ -74,7 +79,7 @@ function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; sai
   const { can } = useMeta(); const [all, setAll] = useState(false);
   // A link the software made to a record this person's role cannot open is left out.
   const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
-  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
+  const filled = (f: FieldDef) => { const v = def.kept && record[f.key] === false ? null : record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
   const whole = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
@@ -101,7 +106,7 @@ function Details({ def, record, said }: { def: ObjectDef; record: RecordRow; sai
           />
         ),
       }))}
-    />{empty > 0 && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
+    />{empty > 0 && !def.kept && <Button type="text" onClick={() => setAll(!all)}>{all ? 'Hide empty fields' : `Show ${empty} empty ${empty === 1 ? 'field' : 'fields'}`}</Button>}</>
   );
 }
 
@@ -162,8 +167,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     );
   }
 
-  const canEdit = can(`${object}.edit`);
-  const canDelete = can(`${object}.delete`);
+  const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
@@ -205,7 +210,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   });
 
   // Any record about a person, a partner or money can hold files, the way Salesforce records have Files.
-  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden;
+  const filesTab = can('document.view') && ['care', 'crm', 'billing', 'clinical'].includes(def.group ?? '') && !['document', 'member'].includes(object) && !(def.related ?? []).some((rel) => rel.object === 'document') && !def.hidden && !def.addOnly;
 
   // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
@@ -213,14 +218,14 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     <div className="ss-page ss-record">
       <Head
         back={{ to: listPath(def), label: def.plural }} title={record._name || 'Untitled'} photo={own?.photo} status={own?.status}
-        about={own?.about ?? (number && number !== record._name ? `${def.label} ${number}` : def.label)}
+        about={own?.about ?? (number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
-                ...(can(`${object}.create`) && !def?.noClone && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
+                ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }] : []),
                 { key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) },
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
@@ -246,7 +251,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           object={object} tabKey={tabKey} subKey={searchParams.get('sub')}
           onChange={(tab, sub) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
-            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly ? own.shown ?? [] : undefined} /> },
+            { key: 'details', label: 'Details', children: <Details key={id} def={def} record={record} said={own?.filledOnly || def.kept ? own?.shown ?? [] : undefined} /> },
             ...(extra.tabs ?? []),
             ...relatedTabs,
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),

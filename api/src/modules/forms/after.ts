@@ -1,5 +1,6 @@
 // What happens once a form is in: the signature it asks for goes to the one e-signature engine, the people the form names are told, and a named
 // approver gets it in their queue. Nothing here signs: a member's or staff signature is always that person's own act.
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -8,7 +9,7 @@ import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, buildPrintPayload, evaluateForm, isSignature, testCondition, tr, type FormDefinition, type FormEvaluation, type Lang, isEmpty } from '../clinical/forms-eval.js';
 import { createTask, openReview, sysUpdate, todayOf } from '../clinical/common.js';
-import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
+import { createRequest, sendRequest, startInPerson, suggestSigners, type SignerInput } from '../documents/esign.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { systemCtx } from '../workflow/store.js';
 import { rulesOf } from './rules.js';

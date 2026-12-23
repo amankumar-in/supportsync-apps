@@ -169,21 +169,21 @@ defineAction({
 });
 
 // ----- The compliance list: reassessments and plan reviews, each with where its date comes from -----
-export interface ComplianceItem { kind: 'reassessment' | 'plan_review'; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string }
+export interface ComplianceItem { kind: 'reassessment' | 'plan_review'; id: string; member_id: string; member: string; title: string; due: string; overdue: boolean; source: string; /** The care manager of the case. */ owner_id: string | null }
 export async function complianceList(ctx: Ctx, withinDays = 30): Promise<ComplianceItem[]> {
   const horizon = addDays(todayOf(ctx), withinDays);
   const rows: ComplianceItem[] = [];
   if (ctx.can('form_response.view')) rows.push(...await query<ComplianceItem>(
     `select 'reassessment' as kind, r.id, r.member_id, concat_ws(', ', m.last_name, m.first_name) as member, r.form_name as title, to_char(r.next_due, 'YYYY-MM-DD') as due,
-            coalesce(t.source_label, 'Agency setting. Not confirmed.') as source
-       from o_form_response r join o_member m on m.id = r.member_id left join o_assessment_template t on t.agency_id = r.agency_id and t.program_id = r.program_id and t.form_id = r.form_id and t.active and t.deleted_at is null
+            coalesce(t.source_label, 'Agency setting. Not confirmed.') as source, e.care_manager_id as owner_id
+       from o_form_response r join o_member m on m.id = r.member_id left join o_episode e on e.id = r.episode_id and e.agency_id = r.agency_id left join o_assessment_template t on t.agency_id = r.agency_id and t.program_id = r.program_id and t.form_id = r.form_id and t.active and t.deleted_at is null
       where r.agency_id = $1 and r.deleted_at is null and r.next_due is not null and r.next_due <= $2::date and r.status <> 'draft' and m.deleted_at is null
         and not exists (select 1 from o_form_response n where n.agency_id = r.agency_id and n.member_id = r.member_id and n.form_id = r.form_id and n.deleted_at is null and n.status <> 'draft' and n.completed_at > r.completed_at)
         ${ctx.can('phi.sensitive') ? '' : 'and r.sensitive is not true'} order by r.next_due limit 300`, [ctx.agency.id, horizon]));
   if (ctx.can('care_plan.view')) rows.push(...await query<ComplianceItem>(
     `select 'plan_review' as kind, p.id, p.member_id, concat_ws(', ', m.last_name, m.first_name) as member, 'Care plan ' || p.number as title, to_char(p.review_due, 'YYYY-MM-DD') as due,
-            'Agency review cycle. Not confirmed.' as source
-       from o_care_plan p join o_member m on m.id = p.member_id where p.agency_id = $1 and p.deleted_at is null and p.status = 'active' and p.review_due is not null and p.review_due <= $2::date and m.deleted_at is null order by p.review_due limit 300`, [ctx.agency.id, horizon]));
+            'Agency review cycle. Not confirmed.' as source, e.care_manager_id as owner_id
+       from o_care_plan p join o_member m on m.id = p.member_id left join o_episode e on e.id = p.episode_id and e.agency_id = p.agency_id where p.agency_id = $1 and p.deleted_at is null and p.status = 'active' and p.review_due is not null and p.review_due <= $2::date and m.deleted_at is null order by p.review_due limit 300`, [ctx.agency.id, horizon]));
   // Only the members this person may open.
   const seen = await visibleIds(ctx, 'member', rows.map((r) => r.member_id));
   const today = todayOf(ctx);

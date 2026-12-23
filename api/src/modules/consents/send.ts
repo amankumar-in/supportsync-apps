@@ -1,6 +1,7 @@
 // Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
 // that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
 // they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { agreementFromConsent } from '../messaging/agreements.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -13,7 +14,7 @@ import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/com
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { addMonths, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
-import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
+import { createRequest, sendRequest, startInPerson, suggestSigners, type RequestRow, type SignerInput, type SignerRow } from '../documents/esign.js';
 import { buildMergeData, fieldNames } from '../documents/merge.js';
 import { renderTemplate } from '../documents/template.js';
 import { agreementOf } from './agreement.js';

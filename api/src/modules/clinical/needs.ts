@@ -10,15 +10,29 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, sys, sysCreate, sysUpdate, todayOf, settingsOf } from './common.js';
+import { allFields, tr, type FormDefinition, type FormField } from './forms-eval.js';
 import { codeOn } from './icd10.js';
 import { addDays, hashOf } from './rules.js';
 
 export const NEED_DOMAINS = ['food', 'housing', 'transportation', 'utilities', 'safety', 'finance', 'employment', 'education'] as const;
-/** Codes a person may choose from for a need of each domain. None is chosen for them; safety has none in this range that fits without a clinical finding. */
+// Where the suggestions come from, read on Dec 23, 2026:
+// - The state's priority list: All Plan Letter 21-009 (revised Feb 3, 2022), Collecting Social Determinants of Health Data, 25 codes of the Z55 to Z65 range.
+//   The state's site refused an automated read, so the table was read from health plans' own reprints (Feb 2022 and Aug 2026), which agree. No later letter
+//   that replaces it was found. Two of its codes are no longer complete codes (Z59.1, Z59.7); the codes under them in the national code set stand for them.
+// - The domains: the social risk domains of the Gravity Project (HL7 SDOH Clinical Care guide 3.1.0 draft, 2026), which names food, homelessness,
+//   housing instability, inadequate housing, transportation, utility, financial insecurity, material hardship, unemployment, education and health literacy.
+// Not confirmed: which code belongs under which of our domains. The letter does not group its codes, and the Gravity code lists were not read; the grouping
+// follows the wording of each code. Priority codes about family, isolation, abuse history and incarceration fit no need domain here and are not offered.
+export const NEED_CODE_SOURCE = 'State priority codes: All Plan Letter 21-009, revised Feb 3, 2022. Grouping by domain: not confirmed.';
+/** Codes a person may choose from for a need of each domain, the state's priority codes first. None is chosen for them; safety has none in this range that fits without a clinical finding. */
 export const NEED_CODES: Record<string, string[]> = {
-  food: ['Z59.41', 'Z59.48'], housing: ['Z59.00', 'Z59.01', 'Z59.02', 'Z59.10', 'Z59.811', 'Z59.812', 'Z59.819'], transportation: ['Z59.82'], utilities: ['Z59.861', 'Z59.12'],
-  safety: [], finance: ['Z59.6', 'Z59.869', 'Z59.87'], employment: ['Z56.0', 'Z56.9'], education: ['Z55.0', 'Z55.5', 'Z55.6', 'Z55.9'],
+  food: ['Z59.41', 'Z59.48'], housing: ['Z59.00', 'Z59.01', 'Z59.02', 'Z59.10', 'Z59.11', 'Z59.19', 'Z59.3', 'Z59.811', 'Z59.812', 'Z59.819', 'Z59.89'],
+  transportation: ['Z59.82'], utilities: ['Z58.6', 'Z59.12', 'Z59.861'], safety: [], finance: ['Z59.71', 'Z59.72', 'Z59.6', 'Z59.869', 'Z59.87'],
+  employment: ['Z56.0', 'Z56.9'], education: ['Z55.0', 'Z55.5', 'Z55.6', 'Z55.9'],
 };
+const PRIORITY = ['Z55.0', 'Z58.6', 'Z59.00', 'Z59.01', 'Z59.02', 'Z59.1', 'Z59.3', 'Z59.41', 'Z59.48', 'Z59.7', 'Z59.811', 'Z59.812', 'Z59.819', 'Z59.89', 'Z60.2', 'Z60.4', 'Z62.819', 'Z63.0', 'Z63.4', 'Z63.5', 'Z63.6', 'Z63.72', 'Z65.1', 'Z65.2', 'Z65.8'];
+/** On the state's priority list, or a complete code under one that is no longer complete. */
+export const isPriorityCode = (code: string) => PRIORITY.includes(code) || /^Z59\.(1|7)\d$/.test(code);
 
 const openEpisode = async (ctx: Ctx, memberId: string) => (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]))[0]?.id ?? null;
 
@@ -72,11 +86,11 @@ defineAction({
   },
 });
 
-/** The codes that may be offered for a domain, with the description of the code set. */
-export async function needCodes(ctx: Ctx): Promise<Record<string, Array<{ code: string; description: string }>>> {
+/** The codes that may be offered for a domain, with the description of the code set and whether the state lists it as a priority. */
+export async function needCodes(ctx: Ctx): Promise<Record<string, Array<{ code: string; description: string; priority: boolean }>>> {
   assertCan(ctx, 'identified_need.view');
-  const out: Record<string, Array<{ code: string; description: string }>> = {};
-  for (const [domain, codes] of Object.entries(NEED_CODES)) out[domain] = (await Promise.all(codes.map((code) => codeOn(code, todayOf(ctx))))).flatMap((c) => (c?.billable ? [{ code: c.code, description: c.description }] : []));
+  const out: Record<string, Array<{ code: string; description: string; priority: boolean }>> = {};
+  for (const [domain, codes] of Object.entries(NEED_CODES)) out[domain] = (await Promise.all(codes.map((code) => codeOn(code, todayOf(ctx))))).flatMap((c) => (c?.billable ? [{ code: c.code, description: c.description, priority: isPriorityCode(c.code) }] : [])).sort((a, b) => Number(b.priority) - Number(a.priority));
   return out;
 }
 
@@ -106,6 +120,35 @@ defineAction({
 export interface RiskInput { label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }
 export interface RiskFormula { inputs: RiskInput[]; levels: Array<{ label: string; min: number }> }
 export interface RiskValue { level: string; total: number; inputs: Array<{ label: string; value: number; points: number }>; formula: string }
+
+/** What screening setup chooses from, by name: the roles, the tools, the questions of each published form that have a fixed set of answers, and the flags those forms raise.
+ *  A formula keeps the flag, or `form.question=answer`, as before; this only lets a person pick them. */
+export async function screeningChoices(ctx: Ctx) {
+  assertCan(ctx, 'setup.customize');
+  const roles = await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
+  const published = await query<{ key: string; name: string; category: string; definition: FormDefinition | null }>(
+    `select f.key, f.name, f.category, (select v.definition from o_form_version v where v.agency_id = f.agency_id and v.form_id = f.id and v.deleted_at is null order by v.version desc limit 1) as definition
+       from o_form_definition f where f.agency_id = $1 and f.deleted_at is null and f.status = 'published' and f.category <> 'note_template' order by f.name`, [ctx.agency.id]);
+  const answersOf = (f: FormField): Array<{ value: string; label: string }> => {
+    if (f.type === 'yes_no') return [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
+    if (f.type === 'single_choice' || f.type === 'dropdown') return (f.options ?? []).map((o) => ({ value: String(o.value), label: tr(o.label, 'en') }));
+    const s = f.type === 'scale' ? f.scale ?? { min: 0, max: 10 } : null;
+    return s && !(s.step && s.step !== 1) && s.max - s.min <= 20 ? Array.from({ length: s.max - s.min + 1 }, (_, i) => ({ value: String(s.min + i), label: String(s.min + i) })) : [];
+  };
+  const flags = new Map<string, { flag: string; label: string; forms: string[] }>();
+  const forms = published.flatMap((f) => {
+    if (!f.definition?.pages) return [];
+    for (const a of f.definition.alerts ?? []) {
+      if (!a.flag) continue;
+      const held = flags.get(a.flag) ?? { flag: a.flag, label: tr(a.message, 'en'), forms: [] };
+      if (!held.forms.includes(f.name)) held.forms.push(f.name);
+      flags.set(a.flag, held);
+    }
+    const questions = allFields(f.definition).flatMap((q) => { const options = /^[a-z0-9_]+$/.test(q.key) ? answersOf(q) : []; return options.length ? [{ key: q.key, label: `${q.number ? `${q.number}. ` : ''}${tr(q.label, 'en')}`, options }] : []; });
+    return questions.length ? [{ key: f.key, name: f.name, questions }] : [];
+  });
+  return { roles, instruments: published.filter((f) => f.category === 'instrument' || f.category === 'assessment').map(({ key, name }) => ({ key, name })), forms, flags: [...flags.values()] };
+}
 
 export const formulaWords = (f: RiskFormula) => `Points = ${f.inputs.map((i) => `${i.label} (${i.kind === 'ed_visits' || i.kind === 'admissions' ? `${i.points} each in 12 months` : i.points})`).join(' + ')}. ${[...f.levels].sort((a, b) => a.min - b.min).map((l) => `${l.label} from ${l.min}`).join(', ')}.`;
 
