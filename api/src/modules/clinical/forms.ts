@@ -8,7 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, picklistOptions, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, missingTranslations, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
@@ -20,7 +20,7 @@ import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
 import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments } from './standard-forms.js';
-import { assertMaySee, closeReview, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
+import { assertMaySee, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments];
@@ -64,6 +64,12 @@ async function newEditions(ctx: Ctx): Promise<void> {
     const problems = checkDefinition(def); if (problems.length) throw new Error(`Standard form ${key} is not valid: ${problems.join(' ')}`);
     await sysUpdate(ctx, 'form_definition', form.id, { draft: def, source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null }); await publishVersion(ctx, form, def, 'New edition of the standard form');
   }
+}
+
+/** An instrument is switched on only with a license on record: public domain, free with credit, a government or agency form, or a permission a person recorded. */
+function assertLicensed(form: RecordRow): void {
+  if (form.category !== 'instrument' || form.license_confirmed_at) return;
+  if (!['public_domain', 'free_with_attribution', 'government_form', 'agency_owned'].includes(String(form.license_status ?? ''))) throw badRequest('No license is recorded for this instrument. Record the license or permission first.');
 }
 
 async function publishVersion(ctx: Ctx, form: RecordRow, def: FormDefinition, changeNote: string | null): Promise<RecordRow> {
@@ -116,6 +122,7 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
   if (input.copyFromId) {
     const source = await getRecord(ctx, 'form_definition', input.copyFromId);
     const sourceDef = source.draft as FormDefinition;
+    if (source.license_status === 'not_recorded') throw badRequest('No license is recorded for this instrument. It cannot be copied.');
     if (source.license_status === 'permission_needed') throw badRequest('This form’s owner requires permission for each use. It cannot be copied.');
     // A copy is the agency's own form: the wording is no longer locked, and it says so.
     def = { ...structuredClone(sourceDef), key: input.key, title: input.name, settings: { ...sourceDef.settings, lockedContent: false }, license: { status: 'agency_owned', attribution: sourceDef.license?.attribution ? `Adapted from: ${sourceDef.license.attribution}` : undefined } };
@@ -143,6 +150,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
   const form = await getRecord(ctx, 'form_definition', id);
   const def = form.draft as FormDefinition | null;
   if (!def) throw badRequest('This form has no content yet.');
+  assertLicensed(form);
   const problems = checkDefinition(def);
   if (problems.length) throw badRequest(`Fix these before publishing: ${problems.join(' ')}`);
   if (!allFields(def).length) throw badRequest('Add at least one question before publishing.');
@@ -159,6 +167,7 @@ export async function retireForm(ctx: Ctx, id: string, retire: boolean) {
   assertCan(ctx, 'setup.customize');
   const form = await getRecord(ctx, 'form_definition', id);
   if (!retire && !form.published_version) throw badRequest('This form was never published.');
+  if (!retire) assertLicensed(form);
   await sysUpdate(ctx, 'form_definition', id, { status: retire ? 'retired' : 'published' });
   return getForm(ctx, id);
 }
@@ -248,14 +257,14 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
   const { link_token_hash: _hash, ...rest } = response;
   const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) };
   return {
-    response: shown, definition: def, evaluation,
+    response: shown, definition: def, evaluation, crisisProtocol: evaluation?.stop?.outcome === 'crisis' ? settingsOf(ctx).crisisProtocol.trim() || null : null,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
   };
 }
 
 /** The product's own comprehensive assessment. Where a plan's form is the assessment, this one is not offered. */
 const COMPREHENSIVE_KEYS = new Set(['ecm_comprehensive_assessment']);
-export interface StartResponseInput { formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
+export interface StartResponseInput { formId?: string; formKey?: string; memberId: string; episodeId?: string | null; language?: string; fillSource?: string; givenBy?: string | null; dueDate?: string | null; noteId?: string | null; priorResponseId?: string | null; sensitive?: boolean }
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   assertCan(ctx, 'form_response.create');
   const formRecord = input.formId ? await getRecord(ctx, 'form_definition', input.formId) : await getFormByKey(ctx, String(input.formKey ?? ''));
@@ -281,7 +290,7 @@ export async function startResponse(ctx: Ctx, input: StartResponseInput) {
   const answers = resolvePrefill(def, facts, todayOf(ctx));
   const response = await createRecord(ctx, 'form_response', sys({
     form_id: formRecord.id, form_version_id: published.versionId, version: published.version, form_key: def.key, form_name: tr(def.title), category: formRecord.category,
-    member_id: input.memberId, episode_id: input.episodeId ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff',
+    member_id: input.memberId, episode_id: input.episodeId ?? null, program_id: (facts.episode as Record<string, unknown>).program_id ?? null, language, fill_source: input.fillSource ?? 'staff', given_by_method: input.givenBy ?? null,
     due_date: input.dueDate ?? null, answers, note_id: input.noteId ?? null, prior_response_id: input.priorResponseId ?? null, is_reassessment: Boolean(input.priorResponseId),
     practice_mode: practiceSetting ? settings[practiceSetting] !== true : false, sensitive: input.sensitive ?? false, status: 'draft', history: [],
   }), { system: true });
@@ -311,6 +320,14 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...givenOn(ctx, def, next) }), { system: true, version: options.version });
   return presentResponse(ctx, saved, def, evaluateResponse(ctx, def, next, facts, response.language));
 }
+/** How a screening or assessment was given: in person, by telephone or video, by the member online, or offline in the field. Recorded while the form is open. */
+export async function setDelivery(ctx: Ctx, id: string, givenBy: string) {
+  assertCan(ctx, 'form_response.edit');
+  const { response } = await loadResponse(ctx, id);
+  if (response.status !== 'draft') throw badRequest('This form is completed and locked.');
+  return updateRecord(ctx, 'form_response', id, sys({ given_by_method: givenBy }), { system: true });
+}
+
 /** A form that asks for the day of the assessment was given on that day, not on the day it was typed or signed. */
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
 /** People who cannot see sensitive answers send back masked text; their copy must not overwrite the real answers. */
@@ -330,25 +347,38 @@ function resultFields(def: FormDefinition, evaluation: FormEvaluation) {
   };
 }
 
+/** A flagged answer by the tool's own rules: one its rule sends to the supervisor, or rates high or critical. */
+const flagged = (severity: string, notifySupervisor?: boolean) => Boolean(notifySupervisor) || severity === 'high' || severity === 'critical';
+/** The first active person with the role the agency named for a tool: on the case team when one of them has it, else the longest on staff. */
+async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Promise<string | null> {
+  const [row] = await query<{ user_id: string }>(
+    `select m.user_id from staff_account m join role r on r.id = m.role_id left join o_episode e on e.id = $3 and e.agency_id = m.agency_id
+      where m.agency_id = $1 and m.status = 'active' and r.key = $2
+      order by (m.user_id = e.care_manager_id or m.user_id = e.supervisor_id) desc nulls last, m.created_at limit 1`, [ctx.agency.id, roleKey, episodeId]);
+  return row?.user_id ?? null;
+}
+
 async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string) {
   const practice = response.practice_mode === true;
   const episodeId = response.episode_id as string | null;
   const items = [
-    ...evaluation.alerts.filter((a) => a.task).map((a) => ({ key: a.key, task: a.task!, severity: a.severity, notify: a.notifySupervisor })),
-    ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, notify: false }] : []),
+    ...evaluation.alerts.filter((a) => a.task).map((a) => ({ key: a.key, task: a.task!, severity: a.severity, urgent: flagged(a.severity, a.notifySupervisor) })),
+    ...(evaluation.stop?.task ? [{ key: `stop_${evaluation.stop.key}`, task: evaluation.stop.task, severity: evaluation.stop.severity, urgent: flagged(evaluation.stop.severity ?? 'none') }] : []),
   ];
   const tasks: RecordRow[] = [];
+  const role = settingsOf(ctx).flagTaskRoles[String(response.form_key)];
+  const named = role ? await inRole(ctx, role, episodeId) : null;
   for (const item of items) {
     // In practice mode no referral task is created. Safety follow-ups are still raised: a person said something that needs a response.
     if (practice && item.severity !== 'critical') continue;
-    const assignee = await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
+    const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     tasks.push(await createTask(ctx, {
-      subject: tr(item.task.subject), priority: item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
+      subject: tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
       description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, source: 'Form result', source_key: `form_response:${response.id}:${item.key}`,
     }));
   }
-  if (evaluation.alerts.some((a) => a.notifySupervisor) || evaluation.stop?.severity === 'critical') {
+  if (items.some((i) => i.urgent && (!practice || i.severity === 'critical'))) {
     await notify(ctx, await supervisorOf(ctx, authorId, episodeId), 'A completed form needs your attention', 'A screening or assessment raised a flag. Open your work list to see it.', '/forms/responses');
   }
   return tasks;
@@ -389,13 +419,15 @@ function unansweredOf(response: RecordRow, def: FormDefinition, evaluation: Form
   return list;
 }
 
-export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = []) {
+export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, unanswered: Unanswered[] = [], givenBy?: string) {
   assertCan(ctx, 'form_response.edit');
   if (answers) await saveResponse(ctx, id, answers);
+  if (givenBy) await setDelivery(ctx, id, givenBy);
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is already completed.');
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   assertComplete(evaluation);
+  if (String(response.form_key).startsWith('dhcs_8765_') && !response.given_by_method) throw badRequest('How it was given is required: in person, telephone, or video.');
   const open = unansweredOf(response, def, evaluation, unanswered);
   const at = now().toISOString();
   const verified = response.fill_source !== 'member';
@@ -536,23 +568,66 @@ export async function scoreHistory(ctx: Ctx, memberId: string, formKey: string) 
 }
 
 // ----- DHCS 8765 score override (APL 25-010) -----
-export async function overrideScreening(ctx: Ctx, id: string, input: { practitionerType: string; reason: 'HIGHER' | 'LOWER'; rationale: string }) {
+/** The license that lets this person override a screening: a verified, unexpired professional license of a type the state lists, on their staff record. */
+export async function overrideLicense(ctx: Ctx): Promise<{ type: string; standing: string } | null> {
+  const [row] = await query<{ license_type: string; license_standing: string | null }>(
+    `select license_type, license_standing from o_staff_credential
+      where agency_id = $1 and user_id = $2 and deleted_at is null and type = 'professional_license' and verification_status = 'verified' and (expiry_date is null or expiry_date >= $3::date)
+        and license_type is not null and license_type <> 'other' order by expiry_date desc nulls first limit 1`, [ctx.agency.id, ctx.user.id, todayOf(ctx)]);
+  if (!row) return null;
+  const label = (await picklistOptions(ctx.agency.id, 'wf_override_license')).find((o) => o.value === row.license_type)?.label ?? row.license_type;
+  const standing = (await picklistOptions(ctx.agency.id, 'wf_license_standing')).find((o) => o.value === row.license_standing)?.label ?? 'Licensed';
+  return { type: label, standing };
+}
+
+export async function overrideScreening(ctx: Ctx, id: string, input: { reason: 'HIGHER' | 'LOWER'; rationale: string }) {
   assertCan(ctx, 'notes.sign');
   const { response } = await loadResponse(ctx, id);
   if (!String(response.form_key).startsWith('dhcs_8765_')) throw badRequest('Only the DHCS screening tools have a score override.');
   if (response.status === 'draft') throw badRequest('Complete the screening first.');
   if (response.total_score === null || response.total_score === undefined) throw badRequest('This screening stopped early and has no score to override.');
-  if (!(dhcsOverride.practitionerTypes as readonly string[]).includes(input.practitionerType)) throw badRequest('A score can be overridden only by one of the practitioner types the state lists.');
-  if (!ctx.membership.credentials) throw badRequest('Your credentials are not on your staff record. Ask an administrator to add them before overriding a score.');
+  const license = await overrideLicense(ctx);
+  if (!license) throw badRequest('A score can be overridden only by one of the license types the state lists. Your staff record has no verified, unexpired license of those types.');
   if (input.rationale.trim().length < 10) throw badRequest('Write the rationale for the override.');
   const reason = dhcsOverride.reasons[input.reason];
   if (!reason) throw badRequest('Choose one of the two reasons.');
   if (reason.result === response.outcome) throw badRequest('That reason does not change the referral.');
   const signer = signerOf(ctx);
-  const override = { at: now().toISOString(), by: signer.id, by_name: signer.name, credentials: signer.credentials, practitioner_type: input.practitionerType, reason: input.reason, reason_text: reason.text, rationale: input.rationale.trim(), original_score: response.total_score, original_outcome: response.outcome, outcome: reason.result };
+  const override = { at: now().toISOString(), by: signer.id, by_name: signer.name, credentials: signer.credentials, practitioner_type: license.type, standing: license.standing, reason: input.reason, reason_text: reason.text, rationale: input.rationale.trim(), original_score: response.total_score, original_outcome: response.outcome, outcome: reason.result };
   const saved = await sysUpdate(ctx, 'form_response', id, { override }, 'Screening score override');
   await openReview(ctx, { type: 'screening_override', object: 'form_response', record_id: id, summary: `Score override on ${response.form_name} ${response.number}`, member_id: String(response.member_id), episode_id: response.episode_id as string | null }).catch(ifMissing(null));
+  const attached = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and screening_response_id = $2 and deleted_at is null`, [ctx.agency.id, id]);
+  if (attached.length) for (const r of attached) await sysUpdate(ctx, 'referral_out', r.id, { screening_summary: screeningSummary(saved) }, 'Screening score override');
+  else await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
   return { response: saved, effectiveOutcome: reason.result };
+}
+
+const OUTCOME_WORDS: Record<string, string> = { refer_mcp: 'refer to the health plan', refer_mhp: 'refer to the county mental health plan' };
+/** What travels with the referral: the score and its result as they were, and any override beside them. */
+function screeningSummary(response: RecordRow): string {
+  const o = response.override as { outcome: string; original_score: number; original_outcome: string; by_name: string; practitioner_type: string; reason_text: string; rationale: string } | null;
+  const base = `${String(response.form_name)} ${String(response.number)}: score ${String(response.total_score ?? 'none')}, ${OUTCOME_WORDS[String(response.outcome)] ?? String(response.outcome ?? 'no result')}.`;
+  return o ? `${base} Overridden to ${OUTCOME_WORDS[o.outcome] ?? o.outcome} by ${o.by_name}, ${o.practitioner_type}. ${o.reason_text} Rationale: ${o.rationale}` : base;
+}
+
+/** Puts a completed screening, with any override, on the member's outgoing referral. */
+export async function attachToReferral(ctx: Ctx, id: string, referralId: string) {
+  assertCan(ctx, 'referral_out.edit');
+  const { response } = await loadResponse(ctx, id);
+  if (!String(response.form_key).startsWith('dhcs_8765_') || response.status === 'draft') throw badRequest('Choose a completed screening.');
+  const referral = await getRecord(ctx, 'referral_out', referralId);
+  if (referral.member_id !== response.member_id) throw badRequest('That referral is for another member.');
+  const saved = await sysUpdate(ctx, 'referral_out', referralId, { screening_response_id: id, screening_summary: screeningSummary(response) }, 'Screening attached');
+  await closeTask(ctx, `form_response:${id}:override_referral`);
+  return saved;
+}
+
+/** A substance use answer is not scored: staff offer an assessment referral once and record the answer. Declining changes nothing else. */
+export async function recordSudOffer(ctx: Ctx, id: string, state: 'offered' | 'accepted' | 'declined') {
+  assertCan(ctx, 'form_response.edit');
+  const { response } = await loadResponse(ctx, id);
+  if (!((response.alerts ?? []) as Array<{ flag?: string }>).some((a) => a.flag === 'substance_use_referral_offer')) throw badRequest('This screening has no substance use answer to act on.');
+  return sysUpdate(ctx, 'form_response', id, { sud_offer: { state, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name } }, `Substance use referral ${state}`);
 }
 
 // ----- PDF-ready payload -----
@@ -640,7 +715,7 @@ export async function publicSave(token: string, answers: Answers, submit: boolea
   }
   const result = resultFields(def, evaluation);
   await query(
-    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', verified = false,
+    `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', given_by_method = 'member_online', verified = false,
             scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $12, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
     [row.id, row.agency_id, JSON.stringify(merged), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, result.stop_reason],

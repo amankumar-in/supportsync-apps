@@ -87,7 +87,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(byKey.dast10).toMatchObject({ status: 'draft', wording_pending: true, license_status: 'permission_needed' });
       expect(byKey.epds).toMatchObject({ status: 'draft', wording_pending: true });
       expect((await error(() => forms.startResponse(manager, { formKey: 'dast10', memberId: member.id }))).message).toMatch(/wording is not loaded/);
-      expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/wording of this form is not loaded/);
+      expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/No license is recorded|wording of this form is not loaded/);
+      expect(byKey.pcl5).toMatchObject({ status: 'draft', license_status: 'not_recorded' });
+      expect((await error(() => forms.publishForm(admin, String(byKey.pcl5!.id)))).message).toMatch(/No license is recorded/);
     });
 
     it('brings a new edition to an agency that never changed the form, and leaves a changed one alone', async () => {
@@ -178,22 +180,35 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_c_youth', memberId: member.id }))).message).toBe('This form is for members age 20 and younger.');
       const started = await forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(started.response.practice_mode).toBe(true); expect(started.watermark).toBe('NOT FOR REFERRAL');
-      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
+      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/How it was given/);
+      const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' }, [], 'telephone');
+      expect(done.response).toMatchObject({ given_by_method: 'telephone', completed_by: manager.user.id });
+      expect((await forms.recordSudOffer(manager, started.response.id, 'declined')).sud_offer).toMatchObject({ state: 'declined', by: manager.user.id });
       expect(done.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' });
       expect(done.tasks).toHaveLength(0); // practice mode: no referral task
       expect((await forms.printResponse(manager, started.response.id)).watermark).toBe('NOT FOR REFERRAL');
-      const input = { practitionerType: 'Licensed Clinical Social Worker', reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
-      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/credentials are not on your staff record/);
-      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, { ...input, practitionerType: 'Care Manager' }))).message).toMatch(/practitioner types the state lists/);
+      const input = { reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
+      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/license types the state lists/);
+      // Typed credentials are not enough: the license is a verified item on the staff record.
+      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/license types the state lists/);
+      const license = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: supervisor.user.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'registered' }, { system: true });
+      await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
       const over = await forms.overrideScreening(supervisor, started.response.id, input);
       expect(over.effectiveOutcome).toBe('refer_mhp');
       expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
-      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW' });
+      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
+      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(1);
+      const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
+      const attached = await forms.attachToReferral(supervisor, started.response.id, referral.id);
+      expect(String(attached.screening_summary)).toMatch(/score 2.*Overridden to refer to the county mental health plan/);
+      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(0);
 
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
-      const stopped = await forms.completeResponse(designated, real.response.id, { q1: 'yes' });
+      const protocol = { ...designated, agency: { ...designated.agency, settings: { clinical: { screeningDesignated: true, crisisProtocol: 'ZZTEST call the on-call clinician' } } } };
+      const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' }, [], 'video');
+      expect(stopped.crisisProtocol).toBe('ZZTEST call the on-call clinician');
       expect(stopped.response).toMatchObject({ outcome: 'crisis', total_score: null });
       expect(stopped.response.stop_reason).toMatch(/Emergency or crisis/);
     });

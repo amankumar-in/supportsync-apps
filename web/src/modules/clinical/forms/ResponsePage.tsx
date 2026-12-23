@@ -2,12 +2,13 @@
 // complete it, sign it, send it to the member, verify what a member sent, amend it after signing,
 // submit it for review, and reassess. Nothing is sent or signed without a person pressing a button.
 import { CheckCircleOutlined, EditOutlined, ExclamationCircleOutlined, FileDoneOutlined, HistoryOutlined, LinkOutlined, PrinterOutlined, ReloadOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Checkbox, Descriptions, Divider, Dropdown, Input, List, Modal, Progress, Radio, Segmented, Select, Space, Steps, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { listRecords } from '../../../lib/records';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
 import { ASSISTANT_MARK, useAssistantAnswers } from '../../assistant/filled';
 import { Phrases } from '../notes/phrases';
@@ -18,6 +19,7 @@ import { openQuestions, unansweredWords, type Unanswered } from '../forms-eval';
 import { OpenQuestions } from './OpenQuestions';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 
+const DELIVERY = [{ value: 'in_person', label: 'In person' }, { value: 'telephone', label: 'Telephone' }, { value: 'video', label: 'Video' }, { value: 'member_online', label: 'Member online' }, { value: 'offline_field', label: 'Offline in the field' }];
 const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
 
 export function ResponsePage() {
@@ -82,6 +84,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     timer.current = window.setTimeout(() => void flush(), 900);
   };
   useEffect(() => () => { window.clearTimeout(timer.current); void flush(); }, [flush]);
+  // Answers typed without a connection stay on the page and are saved when it returns.
+  useEffect(() => { const back = () => void flush(); window.addEventListener('online', back); return () => window.removeEventListener('online', back); }, [flush]);
   useEffect(() => {
     const warn = (e: BeforeUnloadEvent) => { if (pending.current) e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
@@ -217,22 +221,24 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
           )}
         </div>
         <aside className="cl-response-side">
-          {evaluation?.stop && <Alert type="error" showIcon icon={<WarningOutlined />} title="Stopped early" description={evaluation.stop.message} />}
+          {evaluation?.stop && <Alert type="error" showIcon icon={<WarningOutlined />} title="Stopped early" description={<>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <><br /><strong>Crisis protocol: </strong><span className="cl-prewrap">{view.crisisProtocol ?? 'No agency crisis protocol is recorded.'}</span></>}</>} />}
           {(evaluation?.alerts.length ?? 0) > 0 && (
             <Card size="small" title={<span><ExclamationCircleOutlined /> Alerts</span>}>
               <List size="small" dataSource={evaluation!.alerts} renderItem={(a) => <List.Item><Space orientation="vertical" size={2}><SeverityTag severity={a.severity} /><span>{a.message}</span>{a.task && <Typography.Text type="secondary" className="cl-muted">Creates a follow-up task on completion</Typography.Text>}</Space></List.Item>} />
             </Card>
           )}
-          {scores.length > 0 && (
+          {scores.length > 0 && !evaluation?.stop && (
             <Card size="small" title="Scores">
               {scores.map((s) => <div key={s.key} className="cl-score-row"><Typography.Text type="secondary">{s.label}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={s.key} lang={lang} large={scores.length === 1} /></div>)}
             </Card>
           )}
+          {r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer') && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
           <Trend memberId={r.member_id} formKey={r.form_key} current={r.id} />
-          {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} override={r.override} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
+          {r.form_key?.startsWith('dhcs_8765') && r.status !== 'draft' && <ScreeningOverride responseId={r.id} memberId={r.member_id} override={r.override} onDone={(next) => { setView((old) => ({ ...old, response: { ...old.response, ...next } })); refresh(); }} />}
           <Card size="small" title="Form details">
             <Descriptions size="small" column={1} items={[
               { key: 'by', label: 'Completed by', children: r.fill_source === 'member' ? 'Member' : r.fill_source === 'staff_assisted' ? 'Staff with member' : 'Staff' },
+              ...(r.category === 'note_template' ? [] : [{ key: 'how', label: 'How it was given', children: editable ? <Select size="small" className="ss-full" placeholder="Select" aria-label="How it was given" value={(r as { given_by_method?: string | null }).given_by_method ?? undefined} options={DELIVERY} onChange={(givenBy) => void act('delivery', async () => { await cPost(`/responses/${r.id}/delivery`, { givenBy }); return cGet<ResponseView>(`/responses/${r.id}`); })} /> : DELIVERY.find((d) => d.value === (r as { given_by_method?: string | null }).given_by_method)?.label ?? 'Not recorded' }]),
               { key: 'lang', label: 'Language', children: r.language === 'es' ? 'Spanish' : 'English' },
               ...(r.due_date ? [{ key: 'due', label: 'Due', children: formatDate(r.due_date) }] : []),
               ...(r.prior_response_id ? [{ key: 'prior', label: 'Prior response', children: <a onClick={() => navigate(`/forms/responses/${r.prior_response_id}`)}>Open</a> }] : []),
@@ -309,29 +315,61 @@ function MemberLinkDialog({ responseId, onClose }: { responseId: string; onClose
   );
 }
 
-/** DHCS adult and youth screening: a practitioner may override the tool's result, with a reason. */
-function ScreeningOverride({ responseId, override, onDone }: { responseId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
+/** DHCS adult and youth screening: a practitioner of a license type the state lists may override the result, with a reason. */
+function ScreeningOverride({ responseId, memberId, override, onDone }: { responseId: string; memberId: string; override: Record<string, unknown> | null; onDone: (patch: Record<string, unknown>) => void }) {
   const ref = useClinicalReference();
+  const { can } = useMeta();
   const { message } = App.useApp();
   const [open, setOpen] = useState(false);
-  const [type, setType] = useState<string>();
+  const [attach, setAttach] = useState(false);
   const [reason, setReason] = useState<'HIGHER' | 'LOWER'>();
   const [rationale, setRationale] = useState('');
+  const [referralId, setReferralId] = useState<string>();
+  const license = useClinical<{ license: { type: string; standing: string } | null }>(['override-license'], can('notes.sign') ? '/override-license' : null);
+  const referrals = useQuery({ queryKey: ['records', 'referral_out', 'member', memberId], queryFn: () => listRecords('referral_out', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 }), enabled: attach });
   const o = ref.data?.screeningOverride;
   return (
     <Card size="small" title="Clinical override">
-      {override ? <Typography.Text>Overridden to {String(override.reason).toLowerCase()} · {String(override.practitioner_type ?? '')} · {String(override.rationale ?? '')}</Typography.Text> : <Typography.Text type="secondary">No override</Typography.Text>}
-      {!override && <Button className="ss-gap-top" size="small" onClick={() => setOpen(true)}>Override result</Button>}
-      <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !type || !reason || rationale.trim().length < 5 }} onCancel={() => setOpen(false)} destroyOnHidden
-        onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { practitionerType: type, reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>
+      {override ? <Typography.Text>{override.outcome === 'refer_mhp' ? 'Refer to the county mental health plan' : 'Refer to the health plan'} · {String(override.by_name ?? '')}, {String(override.practitioner_type ?? '')} · {String(override.rationale ?? '')}</Typography.Text> : <Typography.Text type="secondary">No override</Typography.Text>}
+      <Space wrap className="ss-gap-top">
+        {!override && license.data?.license && <Button size="small" onClick={() => setOpen(true)}>Override result</Button>}
+        {can('referral_out.edit') && <Button size="small" onClick={() => setAttach(true)}>Attach to referral</Button>}
+      </Space>
+      {!override && license.data && !license.data.license && <Typography.Paragraph type="secondary" className="cl-muted">Your staff record has no verified license of a type that can override.</Typography.Paragraph>}
+      <Modal open={open} title="Override screening result" okText="Save override" okButtonProps={{ disabled: !reason || rationale.trim().length < 10 }} onCancel={() => setOpen(false)} destroyOnHidden
+        onOk={async () => { try { const r = await cPost<{ response: Record<string, unknown> }>(`/responses/${responseId}/override`, { reason, rationale }); onDone(r.response); setOpen(false); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">
-          <Select placeholder="Practitioner type" value={type} onChange={setType} options={(o?.practitionerTypes ?? []).map((t) => ({ value: t, label: t }))} aria-label="Practitioner type" />
+          <Typography.Text type="secondary">{license.data?.license ? `${license.data.license.type} · ${license.data.license.standing}` : ''}</Typography.Text>
           <Radio.Group value={reason} onChange={(e) => setReason(e.target.value)} className="cl-stack-radio">
             {Object.entries(o?.reasons ?? {}).map(([k, v]) => <Radio key={k} value={k}>{v.text}</Radio>)}
           </Radio.Group>
           <Input.TextArea placeholder="Rationale" value={rationale} onChange={(e) => setRationale(e.target.value)} autoSize={{ minRows: 3, maxRows: 6 }} maxLength={2000} aria-label="Rationale" />
         </Space>
       </Modal>
+      <Modal open={attach} title="Attach to referral" okText="Attach to referral" okButtonProps={{ disabled: !referralId }} onCancel={() => setAttach(false)} destroyOnHidden
+        onOk={async () => { try { await cPost(`/responses/${responseId}/attach-referral`, { referralId }); setAttach(false); void message.success('Attached'); } catch (e) { void message.error(errorText(e)); } }}>
+        <Select className="ss-full" placeholder="Select referral" aria-label="Outgoing referral" value={referralId} onChange={setReferralId} loading={referrals.isLoading} notFoundContent="No outgoing referrals"
+          options={(referrals.data?.records ?? []).map((x) => ({ value: String(x.id), label: `${String(x.number)} · ${String(x.organization_name ?? (x._labels as Record<string, string> | undefined)?.organization_id ?? 'Referral')}` }))} />
+      </Modal>
+    </Card>
+  );
+}
+
+type SudState = { state: 'offered' | 'accepted' | 'declined'; at: string; by_name: string };
+const SUD_WORDS = { offered: 'Offered', accepted: 'Accepted', declined: 'Declined' } as const;
+/** A substance use answer is not scored: the assessment referral is offered once and the answer recorded. */
+function SudOffer({ responseId, offer, onDone }: { responseId: string; offer: SudState | null; onDone: (patch: Record<string, unknown>) => void }) {
+  const { message } = App.useApp();
+  const { can } = useMeta();
+  const set = async (state: string) => { try { onDone(await cPost<Record<string, unknown>>(`/responses/${responseId}/substance-referral`, { state })); } catch (e) { void message.error(errorText(e)); } };
+  return (
+    <Card size="small" title="Substance use assessment referral">
+      {offer ? <Typography.Text>{SUD_WORDS[offer.state]} · {offer.by_name} · {formatDateTime(offer.at)}</Typography.Text> : <Typography.Text type="secondary">Offer the referral and record the answer</Typography.Text>}
+      {can('form_response.edit') && (!offer || offer.state === 'offered') && <Space wrap className="ss-gap-top">
+        {!offer && <Button size="small" onClick={() => void set('offered')}>Offered</Button>}
+        <Button size="small" onClick={() => void set('accepted')}>Accepted</Button>
+        <Button size="small" onClick={() => void set('declined')}>Declined</Button>
+      </Space>}
     </Card>
   );
 }

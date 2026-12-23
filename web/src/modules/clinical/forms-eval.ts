@@ -133,7 +133,7 @@ export interface WritebackMap {
 }
 
 export interface FormLicense {
-  status: 'public_domain' | 'free_with_attribution' | 'permission_needed' | 'government_form' | 'agency_owned';
+  status: 'public_domain' | 'free_with_attribution' | 'permission_needed' | 'government_form' | 'agency_owned' | 'not_recorded';
   holder?: string; attribution?: string; terms?: string;
   /** A person must confirm the terms before the form is used with members. */
   confirmBeforeUse?: boolean;
