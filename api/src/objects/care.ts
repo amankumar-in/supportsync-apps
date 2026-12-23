@@ -279,7 +279,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('first_name', 'First name', { required: true }), text('last_name', 'Last name', { required: true }),
     pick('relationship', 'Relationship', 'relationship'), phone('phone', 'Phone'), email('email', 'Email'), pick('language', 'Language', 'language'),
-    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
+    bool('is_emergency', 'Emergency contact'), bool('is_guardian', 'Legal guardian'), bool('lives_with', 'Lives with member'), bool('is_guarantor', 'Guarantor', { help: 'Responsible for the member’s bills. Statements are addressed to this person. A Medi-Cal member has no bills.' }), bool('is_primary_guarantor', 'Primary guarantor', { visibleWhen: { field: 'is_guarantor', in: ['true'] } }), bool('is_next_of_kin', 'Next of kin'), bool('is_primary_contact', 'Primary family contact'), ref('linked_member_id', 'Their own member record', 'member'), ...address(),
     bool('may_discuss', 'May we talk with them about care?', { help: 'Needs a signed permission on file.' }), bool('may_schedule', 'May make appointments'), bool('may_receive_messages', 'May receive messages'), bool('may_sign', 'May sign'),
     text('authority_basis', 'Authority basis', { }), pick('authority_covers', 'What the document covers', 'authority_covers', { help: 'For a power of attorney: read it in the document.' }), date('authority_verified_on', 'Authority checked on', { readOnly: true }), user('authority_verified_by', 'Checked by', { readOnly: true }),
     ref('authority_document_id', 'Document of the authority', 'document'), date('authority_document_on', 'Document date'),
@@ -291,13 +291,15 @@ defineObject({
   sections: [
     // What is needed to add somebody stands first; the rest is folded.
     { key: 'main', label: 'Person', columns: 2, fields: ['member_id', 'first_name', 'last_name', 'relationship', 'phone', 'may_discuss'] },
-    { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'linked_member_id'] },
+    { key: 'more', label: 'More about them', columns: 2, collapsed: true, fields: ['email', 'language', 'is_emergency', 'is_primary_contact', 'is_next_of_kin', 'lives_with', 'is_guarantor', 'is_primary_guarantor', 'linked_member_id'] },
     { key: 'address', label: 'Address', columns: 3, collapsed: true, fields: addressKeys() },
     { key: 'authority', label: 'Authority', columns: 2, collapsed: true, fields: ['is_guardian', 'may_schedule', 'may_receive_messages', 'may_sign', 'authority_basis', 'authority_covers', 'authority_verified_on', 'authority_verified_by', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'revoked_on', 'notes'] },
   ],
   hooks: {
     // A check of authority is about one paper with its dates: when any of them changes, nobody has checked it (check_authority sets it again).
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // One primary guarantor for each member (MEMB-047): naming another takes the flag off the earlier one.
+      if (next.is_primary_guarantor) await ctx.query(`update o_member_contact set is_primary_guarantor = false where agency_id = $1 and member_id = $2 and is_primary_guarantor and id is distinct from $3`, [ctx.agencyId, next.member_id ?? existing?.member_id, existing?.id ?? null]);
       if (!existing || next.authority_verified_on !== existing.authority_verified_on && next.authority_verified_on) return;
       const day = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v ?? '')).slice(0, 10);
       const changed = ['authority_basis', 'authority_covers', 'authority_document_id', 'authority_document_on', 'valid_from', 'valid_until', 'may_sign', 'is_guardian'].some((k) => k in next && day(next[k]) !== day(existing[k]));
@@ -556,7 +558,7 @@ defineObject({
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
   ],
   exportNeeds: { permission: 'episode.export_rows', when: 'true', message: 'Your role exports counts of the caseload, not its members. Use Export counts.' },
-  listColumns: ['member_id', 'stage', 'engagement_status', 'last_signed_contact', 'next_task', 'authorization_ends', 'member_language', 'member_flags', 'contact_overdue_days', 'care_manager_id', 'number', 'program_id'],
+  listColumns: ['member_id', 'stage', 'engagement_status', 'attempts_by_method', 'last_signed_contact', 'next_task', 'authorization_ends', 'member_language', 'member_flags', 'contact_overdue_days', 'care_manager_id', 'number', 'program_id'],
   related: [
     { object: 'outreach_attempt', field: 'episode_id', label: 'Outreach' }, { object: 'authorization', field: 'episode_id' }, { object: 'note', field: 'episode_id' }, { object: 'task', field: 'episode_id' },
     { object: 'care_plan', field: 'episode_id' }, { object: 'form_response', field: 'episode_id', label: 'Assessments and forms' }, { object: 'plan_form', field: 'episode_id', label: 'Plan forms' }, { object: 'consent', field: 'episode_id' },

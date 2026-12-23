@@ -51,13 +51,17 @@ function PersonNode({ p }: { p: Person }) {
 
 const Branch = ({ title, children }: { title: string; children: React.ReactNode }) => <div className="rm-branch"><h3>{title}</h3><ul>{children}</ul></div>;
 
+/** A member who answers for their own bills: their name, numbers and address, filled in to be checked and saved (MEMB-047). */
+const ownDetails = (m: RecordRow) => ({ member_id: m.id, is_guarantor: true, is_primary_guarantor: true,
+  ...Object.fromEntries(['first_name', 'last_name', 'phone', 'email', 'street', 'unit', 'city', 'state', 'zip'].filter((k) => m[k]).map((k) => [k, m[k]])) });
+
 export function RelationshipsTab({ member }: { member: RecordRow }) {
   const { can } = useMeta();
   const client = useQueryClient();
   const { message } = App.useApp();
   const navigate = useNavigate();
   const q = useRelationships(member.id);
-  const [adding, setAdding] = useState<null | 'person' | 'member' | 'household'>(null);
+  const [adding, setAdding] = useState<null | 'person' | 'member' | 'household' | 'self'>(null);
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm();
   if (q.isPending) return <Skeleton active />;
@@ -77,7 +81,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
     } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   const more = [
-    ...(can('member_contact.create') ? [{ key: 'member', label: 'Add a member as family' }] : []),
+    ...(can('member_contact.create') ? [{ key: 'member', label: 'Add a member as family' }, { key: 'self', label: 'Add the member as guarantor' }] : []),
     ...(can('member.create') && can('member_contact.create') ? [{ key: 'household', label: 'Add household member' }] : []),
   ];
   const relationship = (label: string) => <Form.Item name="relationship" label={label} rules={[{ required: true, message: `${label} is required.` }]}><PicklistInput picklist="relationship" /></Form.Item>;
@@ -117,7 +121,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
           </div>
         </div>
       )}
-      {adding === 'person' && <RecordForm object="member_contact" open defaults={{ member_id: member.id }} title="Add family or helper" onClose={close} onSaved={() => { close(); void client.invalidateQueries({ queryKey: ['relationships', member.id] }); }} />}
+      {(adding === 'person' || adding === 'self') && <RecordForm object="member_contact" open defaults={adding === 'self' ? ownDetails(member) : { member_id: member.id }} title={adding === 'self' ? 'Add the member as guarantor' : 'Add family or helper'} onClose={close} onSaved={() => { close(); void client.invalidateQueries({ queryKey: ['relationships', member.id] }); }} />}
       <Modal open={adding === 'member'} title="Add a member as family" okText="Add" confirmLoading={busy} onCancel={close} onOk={() => void run('add_member_as_helper')} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false}>
           <Form.Item name="other_id" label="Their member record" rules={[{ required: true, message: 'Their member record is required.' }]}><LookupInput object="member" placeholder="Search members" /></Form.Item>
