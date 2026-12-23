@@ -1,5 +1,5 @@
 // The agency's rules for texts and email. Precedent: the compliance settings of a business texting console (quiet hours, limits, consent, opt-out), one form with one Save.
-import { Button, Checkbox, Form, Input, InputNumber } from 'antd';
+import { Alert, Button, Checkbox, Form, Input, InputNumber } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { ApiError } from '../../../lib/api';
@@ -14,6 +14,8 @@ type Values = Omit<Settings, 'quietStart' | 'quietEnd' | 'officeHours'> & { quie
 const time = (t: string | null) => (t ? dayjs(`2000-01-01T${t.padStart(5, '0')}`) : null);
 const Time = ({ label, ...rest }: { label: string; value?: Dayjs | null; onChange?: (d: Dayjs | null) => void }) => <TimePicker {...rest} aria-label={label} use12Hours format="h:mm A" minuteStep={15} needConfirm={false} />;
 
+/** A name that says what kind of care is given tells that to whoever sees the phone (COMM-148). */
+const namesService = (name: unknown) => /recovery|mental|behavio|housing|homeless|substance|addiction|rehab|counsel|psych|detox|sober|hiv|shelter/i.test(String(name ?? ''));
 export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSaved: () => Promise<unknown>; said: (text: string) => void }) {
   const [form] = Form.useForm<Values>(); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const s = data.settings;
   const start = { ...s, quietStart: time(s.quietStart), quietEnd: time(s.quietEnd) }; const unsure = !s.capsConfirmed && <Status tone="warn">Not confirmed</Status>;
@@ -28,6 +30,7 @@ export function SendingRules({ data, onSaved, said }: { data: SettingsData; onSa
     <Form form={form} layout="vertical" requiredMark="optional" disabled={!data.canManage} initialValues={start} onValuesChange={() => setDirty(true)} onFinish={(v) => void save(v)} scrollToFirstError className="msg-setup-form">
       <Notice of={[problem && { tone: 'bad', title: problem }, data.discreetMembers > 0 && !s.discreetName && { tone: 'warn', title: 'Add a name for discreet notifications', why: `${data.discreetMembers} ${data.discreetMembers === 1 ? 'member gets' : 'members get'} no texts until then, because every text has to say who sends it.` }]} />
       <Section title="Sender">
+        {namesService(Form.useWatch('displayName', form)) && <Alert type="warning" showIcon className="ss-gap-bottom" title="This name may tell what kind of care you give. Use a general name." />}
         <Form.Item name="displayName" label="Agency name in texts" extra="The agency’s general name, never a service or program." rules={[{ required: true, whitespace: true, message: 'Agency name in texts is required.' }]}><Input maxLength={40} /></Form.Item>
         <Form.Item name="inboundEmail" label="Email address" rules={[{ type: 'email', message: 'Enter an email address such as care@example.org.' }]}><Input maxLength={120} placeholder="care@example.org" /></Form.Item>
         <div className="msg-pair"><Form.Item name="helpPhone" label="Phone number for help"><Input maxLength={30} inputMode="tel" placeholder="(805) 555-0100" /></Form.Item><Form.Item name="secureLink" label="Link to secure messages" extra="Empty: your member website." rules={[{ type: 'url', message: 'Enter a link that starts with https://.' }]}><Input maxLength={300} placeholder="https://" /></Form.Item></div>

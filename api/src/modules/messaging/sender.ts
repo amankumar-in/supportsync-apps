@@ -63,7 +63,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   const recipientId = typeof row.meta.recipient_id === 'string' ? row.meta.recipient_id : null;
   if (recipientId) {
     await query(`update msg_broadcast_recipient set status = $2, sent_at = case when $3 then $4 else sent_at end, reasons = case when $5::text is null then reasons else jsonb_build_array($5::text) end where id = $1`,
-      [recipientId, good ? 'sent' : status === 'blocked' ? 'skipped' : 'failed', good, at, good ? null : fields.error ?? null]);
+      [recipientId, status === 'delivered' ? 'delivered' : good ? 'sent' : status === 'blocked' ? 'skipped' : 'failed', good, at, good ? null : fields.error ?? null]);
     if (typeof row.meta.broadcast_id === 'string') await recount(row.meta.broadcast_id);
   }
 }

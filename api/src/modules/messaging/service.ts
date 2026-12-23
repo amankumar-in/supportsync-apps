@@ -854,7 +854,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
        values ($1,$2,'out',$3,'staff',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23) returning *`,
       [ctx.agency.id, threadId, input.channel, ctx.user.id, ctx.user.name, participant!.id, built.address, made ? subject : built.outside?.subject ?? subject, body, made ? null : built.outside?.body ?? null, status, purpose,
         built.decision.urgentOverride ? input.urgentReason : null, JSON.stringify(reasons), JSON.stringify(files), templateId,
-        JSON.stringify({ ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
+        JSON.stringify({ checks: built.decision.checks.map((c) => ({ code: c.code, passed: c.passed, effect: c.effect })), ...(made ? { secure: { ends: made.expires, withdrawn: false } } : {}), shared_phone: built.sharedWith > 0, held_for_quiet_hours: built.decision.outcome === 'hold', language_fallback: usedFallbackLanguage, ...(outsideChannel && !blocked ? { before, undo_until: undoUntil } : {}), ...(files.length && input.filesChecked ? { files_checked_by: ctx.user.id } : {}) }), sendAt, status === 'sent' ? at : null, at,
         JSON.stringify(cc.copies), JSON.stringify(bcc.copies), doc ? JSON.stringify(doc) : null]);
     if (outsideChannel && !blocked) {
       const [outbox] = await q<{ id: string }>(

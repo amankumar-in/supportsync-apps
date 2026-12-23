@@ -132,8 +132,8 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
 
 export async function recount(broadcastId: string): Promise<void> {
   await query(
-    `update o_broadcast b set sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
-       from (select count(*) filter (where status in ('sent','queued'))::int as sent, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+    `update o_broadcast b set delivered_count = s.delivered, sent_count = s.sent, skipped_count = s.skipped, failed_count = s.failed
+       from (select count(*) filter (where status in ('sent','queued','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
 }
 
 /** Called by the background loop. Sends the next few messages of every running broadcast, at each broadcast's own pace. */

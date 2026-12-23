@@ -1,5 +1,5 @@
 // Writing a message template or its version in another language: one panel, the words with named fields, and a count of how many texts it takes.
-import { App, Button, Drawer, Form, Input, Select } from 'antd';
+import { Alert, App, Button, Drawer, Form, Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
@@ -52,6 +52,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
         {toDo && <Form.Item name="subject" label="Title" extra="It can show on a lock screen: no diagnosis or service name." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} /></Form.Item>}
         {(channel === 'email' || channel === 'any') && <Form.Item name="subject" label="Subject" extra="It can show on a lock screen: no diagnosis or service name." rules={channel === 'email' ? [{ required: true, whitespace: true, message: 'Subject is required.' }] : []}><Input maxLength={200} /></Form.Item>}
         {(channel === 'email' || channel === 'secure' || channel === 'any') && filesField && <Form.Item name="document_ids" label="Files (optional)" extra="Added to the message when the template is used."><FieldInput field={filesField} /></Form.Item>}
+        {/\b(discount|sale|special offer|free gift|promo|coupon|refer a friend|limited time|sign up today|buy now)\b/i.test(`${v.subject ?? ''} ${v.body ?? ''}`) && <Alert type="warning" showIcon className="ss-gap-bottom" title="This reads like advertising. Messages to members are about their care only." />}
         <Form.Item name="body" label={label} rules={[{ required: true, whitespace: true, message: `${label} is required.` }]} extra={!toDo && channel !== 'email' && channel !== 'secure' && size.length > 0 ? `${size.length} ${size.length === 1 ? 'character' : 'characters'}, ${size.wide ? 'accented letters or symbols shorten each part, ' : ''}${size.segments} ${size.segments === 1 ? 'text' : 'texts'}, without the agency name and the way to opt out.${size.wide ? ' Letters such as á or í halve how much fits in one text.' : ''}` : undefined}>
           {toDo ? <Input.TextArea autoSize={{ minRows: 4, maxRows: 14 }} maxLength={4000} /> : <WordsEditor groups={groups} label={label} />}
         </Form.Item>
