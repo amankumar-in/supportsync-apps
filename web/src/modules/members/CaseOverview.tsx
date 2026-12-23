@@ -125,6 +125,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           {!service && !outreach && <p>No authorization on file.</p>}
         </Fold>
         )}
+        {(ep.key_dates?.length ?? 0) > 0 && (
+          <Fold title="Key dates" summary={`${ep.key_dates!.at(-1)!.label} ${formatDate(ep.key_dates!.at(-1)!.on)}`}>
+            <Facts items={ep.key_dates!.map((d) => [d.label, formatDate(d.on)])} />
+          </Fold>
+        )}
         <Fold title="Consent" summary={`${ascmi ? `ASCMI ${label('consent_status', ascmi.status).toLowerCase()}` : 'No ASCMI consent on file'}, ${d.consent.releases} ${d.consent.releases === 1 ? 'release' : 'releases'} of information`}>
           {ascmi && <p>ASCMI <Status tone={['active', 'expiring'].includes(ascmi.status) ? 'good' : ascmi.status === 'declined' ? 'warn' : 'none'}>{label('consent_status', ascmi.status)}</Status>{ascmi.signed_on ? ` Signed ${formatDate(ascmi.signed_on)}` : ''}{ascmi.expires_on ? `, expires ${formatDate(ascmi.expires_on)}` : ''}</p>}
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>

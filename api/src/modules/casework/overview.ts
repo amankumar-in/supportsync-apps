@@ -100,6 +100,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     episode: episode ? {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
+      key_dates: await keyDates(ctx.agency.id, episode),
       enrolled_on: day(episode.enrolled_on), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
@@ -115,4 +116,15 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     team: team.map((t) => ({ id: String(t.id), name: t.user_id ? null : t.name, user_id: t.user_id ?? null, role: t.role ?? null, organization: t.organization_name ?? null, phone: t.phone ?? null })),
     holds, today, program: episode ? await caseProgram(ctx, episode) : null, amendments: episode && stage === 'closed' ? await amendmentsOf(ctx.agency.id, String(episode.id)) : [],
   };
+}
+
+/** The program's dates in the order they happen (MEMB-147). One that has not happened is left out. */
+async function keyDates(agencyId: string, episode: Record<string, unknown>): Promise<Array<{ label: string; on: string }>> {
+  const [r] = await query<{ received: string | null; first_attempt: string | null; authorization_end: string | null }>(
+    `select (select agency_day($1, received_at)::text from o_referral where agency_id = $1 and id = $2) as received,
+            (select min(agency_day($1, attempted_at))::text from o_outreach_attempt where agency_id = $1 and episode_id = $3 and deleted_at is null) as first_attempt,
+            (select max(end_date)::text from o_authorization where agency_id = $1 and episode_id = $3 and deleted_at is null and status in ('approved', 'partial')) as authorization_end`,
+    [agencyId, episode.referral_id ?? null, episode.id]);
+  return ([['Referral received', r?.received], ['Assigned', day(episode.assigned_on)], ['First attempt', r?.first_attempt], ['Enrolled', day(episode.enrolled_on)], ['Benefit started', day(episode.benefit_start)],
+    ['Authorization ends', r?.authorization_end], ['Closing started', day(episode.closing_started_on)], ['Closed', day(episode.closed_on)]] as Array<[string, string | null | undefined]>).flatMap(([label, on]) => (on ? [{ label, on }] : []));
 }
