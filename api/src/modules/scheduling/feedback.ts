@@ -13,7 +13,7 @@ import { messageMember } from './notify.js';
 
 export const feedbackUrl = (row: { confirm_token: string | null }) => `${publicBaseUrl()}/feedback/${row.confirm_token}`;
 async function visitOf(token: string): Promise<{ row: EventRow; agency: AgencyRow }> {
-  const [row] = /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null and kind = 'appointment' and status = 'completed'`, [token]) : [];
+  const [row] = /^[A-Za-z0-9_-]{20,100}$/.test(token) ? await query<EventRow>(`select * from ${TABLE} where confirm_token = $1 and deleted_at is null and kind = 'appointment' and (status = 'completed' or (status = 'in_session' and session_state = 'ended'))`, [token]) : [];
   const [agency] = row ? await query<AgencyRow>(`select * from agency where id = $1`, [row.agency_id]) : [];
   if (!row || !agency || now().getTime() - row.end_at.getTime() > 30 * 86_400_000) throw notFound('Feedback page');
   return { row, agency };

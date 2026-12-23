@@ -3,6 +3,7 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
+import { usDay } from '../../lib/words.js';
 import type { Ctx } from '../../lib/context.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -42,8 +43,13 @@ export async function programRules(ctx: Ctx, programId: string, payerId: string 
   const program = await getRecord(ctx, 'program', programId); const today = agencyToday(ctx); const rules = await rulesOn(query, ctx.agency.id, programId, payerId, today);
   const later = await query<Row>(`select ${COLUMNS} from o_program_rule r where r.agency_id = $1 and r.program_id = $2 and r.deleted_at is null and r.payer_id is not distinct from $3::uuid and r.effective_from > $4::date order by r.effective_from`, [ctx.agency.id, programId, payerId, today]);
   const entries = rulesForType(program.type as string);
+  // The plans to choose from, those with open cases in this program first, and how many rules each has of its own.
+  const plans = await query<{ id: string; name: string; cases: number; own: number }>(
+    `select p.id, p.name, (select count(*)::int from o_episode e where e.agency_id = p.agency_id and e.program_id = $2 and e.payer_id = p.id and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed') as cases,
+            (select count(distinct r.rule_key)::int from o_program_rule r where r.agency_id = p.agency_id and r.program_id = $2 and r.payer_id = p.id and r.deleted_at is null and (r.effective_to is null or r.effective_to >= $3::date)) as own
+       from o_payer p where p.agency_id = $1 and p.deleted_at is null and coalesce(p.status, 'active') = 'active' and p.type <> 'self_pay' order by cases desc, own desc, p.name`, [ctx.agency.id, programId, today]);
   return {
-    program: { id: program.id, name: program.name, type: program.type }, today, can_edit: ctx.can('program_rule.edit'),
+    program: { id: program.id, name: program.name, type: program.type }, plans, today, can_edit: ctx.can('program_rule.edit'),
     rules: rules.map((r) => { const e = ruleEntry(r.key)!; return { ...r, group: e.group, type: e.type, unit: e.unit ?? null, choices: e.choices ?? null, min: e.min ?? null, max: e.max ?? null, next: later.filter((l) => l.rule_key === r.key).map((l) => ({ id: l.id, value: ruleText(e, l.value), from: l.effective_from }))[0] ?? null }; }),
     open: entries.length ? rules.filter((r) => !r.confirmed).length : 0,
   };
@@ -66,9 +72,33 @@ defineAction({
     const today = agencyToday(ctx); const from = i.effective_from ?? today;
     const [at] = await query<Row>(`select ${COLUMNS} from o_program_rule r where r.agency_id = $1 and r.program_id = $2 and r.payer_id is not distinct from $3::uuid and r.rule_key = $4 and r.deleted_at is null and (r.effective_to is null or r.effective_to >= $5::date) and (r.effective_from is null or r.effective_from <= $5::date)`, [ctx.agency.id, i.program_id, i.payer_id ?? null, i.rule_key, from]);
     const values = { value: i.value ?? null, status: i.confirmed ? 'confirmed' : 'not_confirmed', source_document: i.source_document ?? null, source_edition: i.source_edition ?? null, source_page: i.source_page ?? null, notes: i.notes ?? null };
-    // The same day is a correction. A later day keeps the old value on file up to the day before, so that work done under it can still be explained.
-    if (at && (at.effective_from === from || (!at.effective_from && !i.effective_from && at.value === (i.value ?? null)))) return { id: (await updateRecord(ctx, 'program_rule', at.id, values)).id };
+    // The same value with a new source or confirmation, or a new value from the day the old one began, is a correction. A later day keeps the old value on file up to the day before, so that work done under it can still be explained.
+    if (at && (at.effective_from === from || (!i.effective_from && at.value === (i.value ?? null)))) return { id: (await updateRecord(ctx, 'program_rule', at.id, values)).id };
     if (at) { const before = new Date(`${from}T12:00:00Z`); before.setUTCDate(before.getUTCDate() - 1); await updateRecord(ctx, 'program_rule', at.id, { effective_to: before.toISOString().slice(0, 10) }, { reason: 'A new value follows' }); }
     return { id: (await createRecord(ctx, 'program_rule', { program_id: i.program_id, payer_id: i.payer_id ?? null, rule_key: i.rule_key, effective_from: from, effective_to: at?.effective_to ?? null, ...values })).id };
   },
+});
+
+/** Every value one rule has had for a plan (or for every plan): what it was, for which days, from which document, and who changed it when. A correction of a value keeps the old one here. */
+async function ruleHistory(ctx: Ctx, programId: string, payerId: string | null, key: string) {
+  const entry = ruleEntry(key); if (!entry) throw fieldError('rule_key', 'Rule is required.'); await getRecord(ctx, 'program', programId);
+  const rows = await query<Row & { notes: string | null }>(`select ${COLUMNS}, r.notes from o_program_rule r where r.agency_id = $1 and r.program_id = $2 and r.payer_id is not distinct from $3::uuid and r.rule_key = $4 and r.deleted_at is null order by r.effective_from desc nulls last, r.created_at desc`, [ctx.agency.id, programId, payerId, key]);
+  const changes = await query<{ at: Date; by: string | null; record_id: string; action: string; changes: Record<string, { from: unknown; to: unknown }> | null; now: string | null }>(
+    `select a.at, a.user_name as by, a.record_id, a.action, a.changes, r.value as now from audit_log a join o_program_rule r on r.id::text = a.record_id::text
+      where a.agency_id = $1 and a.object = 'program_rule' and a.action in ('create', 'update', 'delete') and r.agency_id = $1 and r.program_id = $2 and r.payer_id is not distinct from $3::uuid and r.rule_key = $4 order by a.at desc, a.id desc limit 100`, [ctx.agency.id, programId, payerId, key]);
+  // The entry for a new record holds no values: what it began with is what the first later change replaced, or the value it still has.
+  const began = (c: (typeof changes)[number]) => { const first = [...changes].reverse().find((x) => x.record_id === c.record_id && x.changes?.value); return first ? first.changes!.value!.from : c.now; };
+  return {
+    values: rows.map((r) => ({ id: r.id, raw: r.value, value: ruleText(entry, r.value), confirmed: r.status === 'confirmed', source_document: r.source_document, source_edition: r.source_edition, source_page: r.source_page, from: r.effective_from, to: r.effective_to, notes: r.notes })),
+    changes: changes.flatMap((c) => {
+      const was = (k: string) => c.changes?.[k]; const say = (v: unknown) => ruleText(entry, v === null || v === undefined ? null : String(v)); const value = was('value'); const status = was('status');
+      const what = c.action === 'delete' ? 'Removed' : c.action === 'create' ? `Set to ${say(began(c))}` : [value && `Changed from ${say(value.from)} to ${say(value.to)}`, status && (status.to === 'confirmed' ? 'Confirmed' : 'No longer confirmed'), was('effective_to') && (was('effective_to')!.to ? `Ends on ${usDay(String(was('effective_to')!.to).slice(0, 10))}` : 'End date removed'), !value && !status && !was('effective_to') && 'Source or notes changed'].filter(Boolean).join('. ');
+      return what ? [{ at: c.at, by: c.by, what }] : [];
+    }),
+  };
+}
+defineAction({
+  name: 'show_program_rule_history', title: 'View rule history', effect: 'read', permission: ['program_rule.view'], description: 'Every value one rule of a program has had for a health plan, with its dates and source, and who changed it.',
+  input: z.object({ program_id: z.uuid('Program is required.').describe('The program.'), payer_id: z.uuid().nullish().describe('The health plan. Leave out for the value that holds for every plan.'), rule_key: z.string().min(1).describe('The rule, from show_program_rules.') }),
+  run: (ctx, i) => ruleHistory(ctx, i.program_id, i.payer_id ?? null, i.rule_key),
 });

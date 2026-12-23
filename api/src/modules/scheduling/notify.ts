@@ -54,6 +54,8 @@ export function toIcsEvent(row: EventRow, agencyTz: string, options: { minimal?:
 }
 
 const stripHtml = (value: string | null | undefined) => (value ? value.replace(/<br\s*\/?>(?=.)/gi, '\n').replace(/<\/p>/gi, '\n').replace(/<[^>]+>/g, '').replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').trim() || null : null);
+/** Where a member opens a video visit: the agency's own link, else ours. A random value only. */
+export const videoLink = (row: { location_type: string | null; telehealth_url?: unknown; telehealth_room?: unknown }): string | null => (row.location_type !== 'telehealth' ? null : row.telehealth_url ? String(row.telehealth_url) : row.telehealth_room ? `${publicBaseUrl()}/visit/${String(row.telehealth_room)}` : null);
 const locationText = (row: EventRow) => (row.location_type === 'telehealth' ? 'Video visit' : row.location_type === 'phone' ? 'Phone call' : (row.address as string | null) ?? null);
 
 /** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
@@ -174,16 +176,17 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   const settings = schedulingSettings(agency);
   const templates = { ...(lang === 'es' ? DEFAULT_TEMPLATES_ES : DEFAULT_TEMPLATES), ...settings.reminder_templates[lang] };
   const link = options.link ?? `${publicBaseUrl()}/appointment/${row.confirm_token}`;
+  const join = videoLink(row); const video = join && ['reminder', 'confirm', 'created', 'changed'].includes(purpose) ? (lang === 'es' ? `Para entrar a la visita por video: ${join}` : `To join the video visit: ${join}`) : null;
   const fields = { first_name: member.preferred_name || member.first_name, date: when.date, time: when.time, agency: agency.name, link, staff: options.staffName ?? '', location: isDvService(row.group_service) ? '' : locationText(row) ?? '' };
   if (options.templateId) {
     const all = await query<MessageTemplateRow>(`select id, language, variant_of_id, active, approved, subject, body from o_message_template where agency_id = $1 and deleted_at is null and approved = true`, [agency.id]);
     const { template } = pickVariant(all, options.templateId, member.written_language);
     if (!template) return { ok: false, reason: 'template_incomplete' };
     const person = { first_name: member.first_name, preferred_name: member.preferred_name || member.first_name };
-    const data = { person, member: person, agency: { name: agency.name, phone: agency.phone ?? '' }, me: {}, link: { appointment: link }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '' } };
+    const data = { person, member: person, agency: { name: agency.name, phone: agency.phone ?? '' }, me: {}, link: { appointment: link, video: join ?? '' }, appointment: { date: when.date, time: when.time, staff: options.staffName ?? '' } };
     const text = fillTemplate(template.body, data); const subject = fillTemplate(template.subject ?? '', data);
     if (text.missing.length || subject.missing.length) return { ok: false, reason: 'template_incomplete' };
-    const made = composeOutside(channel, 'operational', text.text, { agencyName: agency.name, subject: subject.text || null });
+    const made = composeOutside(channel, 'operational', video && !text.text.includes(join!) ? `${text.text}${channel === 'sms' ? ' ' : '\n\n'}${video}` : text.text, { agencyName: agency.name, subject: subject.text || null });
     return { ok: true, channel, to, language: messageLanguage(template.language), send_after: sendAfter, ...made };
   }
   if (purpose === 'feedback') {
@@ -232,6 +235,8 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     body = purpose === 'reminder' || purpose === 'confirm' ? renderTemplate(templates.email_body, fields)
       : `${w.hello}\n\n${purpose === 'cancelled' ? w.mailCancelled : purpose === 'slot_filled' ? w.mailFilled : purpose === 'slot_offer' ? w.mailOffer : w.mailOther(lead ?? '')}\n\n${w.thanks}`;
   }
+  // The member's own link into a video visit stands in every message that tells its time.
+  if (video && !body.includes(join!)) body = channel === 'sms' ? `${body} ${video}` : body.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`);
   return { ok: true, channel, to, subject, body, language: lang, send_after: sendAfter };
 }
 interface MessageTemplateRow { id: string; language: string | null; variant_of_id: string | null; active: boolean | null; approved: boolean; subject: string | null; body: string }

@@ -80,7 +80,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       member_id: member.id, person_first_name: 'Nora', person_last_name: `Zztestvega${n}`, person_dob: '1975-04-04', person_cin: cin, source_organization_id: org.id,
       referrer_name: 'Casey Planner', referrer_phone: '8055550140', referrer_email: 'casey@example.invalid', reason: 'Fictional: frequent emergency visits.', ...extra.referral,
     }, { system: true });
-    if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'complete', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
+    if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'active', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
     return { member, referral, org, cin };
   };
   const requiredEntries = async (id: string) => {
@@ -137,7 +137,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(control(v, /Date of Referral/).text).toBe('01/10/2027');
     expect(control(v, /Referring Individual Name/).text).toBe('Casey Planner');
 
-    await engine.createRecord(intake, 'eligibility_check', { member_id: unverified.member.id, payer_id: cencal.id, service_date: '2027-01-12', status: 'complete', active: true, run_at: '2027-01-12T17:00:00Z', method: 'manual' }, { system: true });
+    await engine.createRecord(intake, 'eligibility_check', { member_id: unverified.member.id, payer_id: cencal.id, service_date: '2027-01-12', status: 'active', active: true, run_at: '2027-01-12T17:00:00Z', method: 'manual' }, { system: true });
     v = await forms.view(intake, draft.id);
     expect(v.identity.ok).toBe(true);
     expect(control(v, /Member First Name/).text).toBe('Nora');

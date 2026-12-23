@@ -1,11 +1,12 @@
 // Rebilling many claims in one action. Each row says what to do with its claim, the payer's number for the original,
 // and how the new claim will go. Rows stand alone: one that cannot be done is shown with its reason and the others go on.
 // Nothing is sent from here: the new claims are drafts to check, approve and send.
-import { Alert, Button, Input, Modal, Select, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Form, Input, Select } from 'antd';
 import { useMemo, useState } from 'react';
-import { Link } from 'react-router';
 import { billingPost, useBillingRefresh } from './data';
-import { count, errorText, label, Money, paths, PickTag } from './shared';
+import { Status } from '../../ui/Page';
+import { WAY_LABEL } from './claimShared';
+import { count, errorText, FormError, label, Money, paths } from './shared';
 import type { Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
 
@@ -27,78 +28,46 @@ function allowed(claim: Claim): Kind[] {
   if (SENT.includes(claim.status)) return [...(claim.primary_claim_id ? [] : ['corrected' as Kind]), ...(['adjudicated', 'closed'].includes(claim.status) ? ['next_payer' as Kind] : []), 'void'];
   return [];
 }
+export const rebillable = (claim: Claim) => allowed(claim).length > 0;
 
-export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | null; onClose: () => void; onDone?: () => void }) {
-  const refresh = useBillingRefresh();
-  const list = useMemo(() => claims ?? [], [claims]);
-  const [rows, setRows] = useState<Record<string, RowState>>({});
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Result[] | null>(null);
+const WAYS: Array<{ value: SendBy; label: string }> = [{ value: 'usual', label: 'The payer’s usual way' }, { value: 'edi_837p', label: WAY_LABEL.edi_837p! }, { value: 'portal', label: WAY_LABEL.portal! }, { value: 'paper', label: WAY_LABEL.paper! }];
+
+export function RebillModal({ claims, onClose, onDone }: { claims: Claim[] | null; onClose: () => void; onDone?: () => void }) { return claims ? <Rebill claims={claims} onClose={onClose} onDone={onDone} /> : null; }
+function Rebill({ claims, onClose, onDone }: { claims: Claim[]; onClose: () => void; onDone?: () => void }) {
+  const refresh = useBillingRefresh(); const { modal } = App.useApp();
+  // The list behind reloads while this is open; the claims to rebill stay the ones that were chosen.
+  const list = useMemo(() => claims, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const doable = list.filter(rebillable); const [rows, setRows] = useState<Record<string, RowState>>({}); const [reason, setReason] = useState(''); const [busy, setBusy] = useState(false); const [tried, setTried] = useState(false); const [error, setError] = useState<string | null>(null); const [results, setResults] = useState<Result[] | null>(null);
   const state = (c: Claim): RowState => rows[c.id] ?? { type: allowed(c)[0] ?? null, payerClaimNumber: c.payer_claim_number ?? '', sendBy: 'usual' };
   const set = (c: Claim, patch: Partial<RowState>) => setRows((all) => ({ ...all, [c.id]: { ...state(c), ...patch } }));
-  const doable = list.filter((c) => state(c).type);
-  const missingNumber = doable.filter((c) => state(c).type === 'corrected' && !state(c).payerClaimNumber.trim());
-  const close = () => { setRows({}); setReason(''); setResults(null); setError(null); onClose(); };
+  const needsNumber = (c: Claim) => state(c).type === 'corrected' && !state(c).payerClaimNumber.trim(); const noReason = reason.trim().length < 3;
+  const close = () => { if (!results && (reason || Object.keys(rows).length)) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else { if (results) onDone?.(); onClose(); } };
   const run = async () => {
-    setBusy(true); setError(null);
+    setTried(true); if (noReason || doable.some(needsNumber)) return; setBusy(true); setError(null);
     try {
       const out = await billingPost<{ results: Result[] }>('/claims/rebill', { reason: reason.trim(), rows: doable.map((c) => { const s = state(c); return { claimId: c.id, type: s.type, payerClaimNumber: s.payerClaimNumber.trim() || null, sendBy: s.sendBy === 'usual' ? null : s.sendBy }; }) });
-      setResults(out.results); refresh(); onDone?.();
-    } catch (e) { setError(errorText(e)); }
-    finally { setBusy(false); }
+      setResults(out.results); refresh();
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
-
   return (
-    <Modal
-      open={Boolean(claims)} onCancel={close} width={1040} destroyOnHidden title={results ? 'Rebill results' : `Rebill ${count(list.length, 'claim')}`}
-      footer={results
-        ? [<Button key="done" type="primary" onClick={close}>Done</Button>]
-        : [<Button key="cancel" onClick={close}>Cancel</Button>, <Button key="run" type="primary" loading={busy} disabled={!doable.length || reason.trim().length < 3 || missingNumber.length > 0} onClick={() => void run()}>Rebill {count(doable.length, 'claim')}</Button>]}
-    >
+    <Drawer open size={960} onClose={close} title={results ? `${count(results.filter((r) => r.ok).length, 'claim')} rebilled` : `Rebill ${count(doable.length, 'claim')}`}
+      footer={<div className="bl-dialog-foot"><span />{results ? <Button onClick={close}>Close</Button> : <><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!doable.length} onClick={() => void run()}>Rebill {count(doable.length, 'claim')}</Button></>}</div>}>
       {results ? (
-        <DataTable opens={null}
-          size="small" rowKey="claimId" dataSource={results} pagination={false} scroll={{ x: 'max-content' }}
-          columns={[
-            { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.claimId)}>{r.number}</Link> },
-            { title: 'Result', render: (_, r) => (r.ok ? <Tag color="green" variant="filled">Done</Tag> : <Tag color="red" variant="filled">Not done</Tag>) },
-            { title: 'Message', dataIndex: 'message', render: (text: string) => <span className="bl-rep-wrap">{text}</span> },
-            { title: 'Next', render: (_, r) => (r.ok && r.newClaimId ? <Link to={paths.claim(r.newClaimId)}>Open {r.newNumber}</Link> : null) },
-          ]}
-        />
+        <DataTable<Result> rowKey="claimId" dataSource={results} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.newClaimId ?? r.claimId) }} cards={['Result', 'What happened']}
+          columns={[{ title: 'Claim', render: (_, r) => <b>{r.number}</b> }, { title: 'Result', render: (_, r) => (r.ok ? (r.newNumber ? `New claim ${r.newNumber}` : 'Done') : <Status tone="bad">Not done</Status>) }, { title: 'What happened', render: (_, r) => <span className="bl-needs">{r.message}</span> }]} />
       ) : (
-        <div className="bl-rebill">
-          <DataTable opens={null}
-            size="small" rowKey="id" dataSource={list} pagination={false} scroll={{ x: 'max-content', y: 360 }}
+        <Form layout="vertical" component="div">
+          <DataTable<Claim> rowKey="id" dataSource={list} pagination={false} scroll={{ x: 'max-content' }} opens={null} cards={['Charged', 'Step', 'Payer claim number', 'Goes by']}
             columns={[
-              { title: 'Claim', render: (_, c) => <div><Link to={paths.claim(c.id)}>{c.number}</Link><div className="bl-hint">{label(c, 'member_id', '')}</div></div> },
-              { title: 'Status', render: (_, c) => <PickTag list="claim_status" value={c.status} /> },
-              { title: 'Bill to', render: (_, c) => (state(c).type === 'next_payer' ? 'Secondary payer' : label(c, 'payer_id', '—')) },
-              { title: 'Billed', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
-              {
-                title: 'Action', render: (_, c) => (allowed(c).length
-                  ? <Select aria-label={`Action for ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />
-                  : <span className="bl-hint">Can’t be rebilled</span>),
-              },
-              {
-                title: 'Payer claim number', render: (_, c) => (['corrected', 'void'].includes(String(state(c).type))
-                  ? <Input aria-label={`Payer claim number for ${c.number}`} className="bl-rebill-number" value={state(c).payerClaimNumber} status={state(c).type === 'corrected' && !state(c).payerClaimNumber.trim() ? 'error' : undefined} onChange={(e) => set(c, { payerClaimNumber: e.target.value })} maxLength={50} />
-                  : <span className="ss-empty">—</span>),
-              },
-              {
-                title: 'Submission method', render: (_, c) => (state(c).type && state(c).type !== 'resend'
-                  ? <Select aria-label={`Submission method for ${c.number}`} className="bl-rebill-send" value={state(c).sendBy} onChange={(v) => set(c, { sendBy: v })} options={[{ value: 'usual', label: 'Default' }, { value: 'edi_837p', label: 'Electronic' }, { value: 'paper', label: 'Paper' }, { value: 'portal', label: 'Portal' }]} />
-                  : <span className="ss-empty">—</span>),
-              },
-            ]}
-          />
-          {missingNumber.length > 0 && <Alert type="warning" showIcon title="Payer claim number is required for replacement claims" description={`Enter it for ${missingNumber.map((c) => c.number).join(', ')}`} />}
-          <label htmlFor="bl-rebill-reason"><Typography.Text strong>Reason</Typography.Text></label>
-          <Input.TextArea id="bl-rebill-reason" rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
-          {error && <Alert type="error" showIcon title={error} />}
-        </div>
+              { title: 'Claim', render: (_, c) => <><b className="ss-keep">{c.number}</b><span className="bl-under">{label(c, 'member_id', '')}</span></> }, { title: 'Charged', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
+              { title: 'Step', render: (_, c) => (!rebillable(c) ? <span className="ss-quiet">Can’t be rebilled</span> : allowed(c).length === 1 ? KINDS.find((k) => k.value === allowed(c)[0])?.label : <Select aria-label={`Step for ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />) },
+              { title: 'Payer claim number', render: (_, c) => (['corrected', 'void'].includes(String(state(c).type)) ? <Form.Item className="bl-cell-item" validateStatus={tried && needsNumber(c) ? 'error' : undefined} help={tried && needsNumber(c) ? 'A replacement needs it.' : undefined}><Input aria-label={`Payer claim number for ${c.number}`} value={state(c).payerClaimNumber} onChange={(e) => set(c, { payerClaimNumber: e.target.value })} maxLength={50} /></Form.Item> : null) },
+              { title: 'Goes by', render: (_, c) => (!rebillable(c) ? null : state(c).type === 'resend' ? 'As before' : <Select aria-label={`How ${c.number} goes`} className="bl-rebill-kind" value={state(c).sendBy} onChange={(v) => set(c, { sendBy: v })} options={WAYS} />) },
+            ]} />
+          <Form.Item className="ss-gap-top" label="Reason" htmlFor="bl-rebill-reason" required validateStatus={tried && noReason ? 'error' : undefined} help={tried && noReason ? 'Reason is required.' : undefined}><Input.TextArea id="bl-rebill-reason" autoSize={{ minRows: 2 }} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Form.Item>
+          <FormError>{error}</FormError>
+        </Form>
       )}
-    </Modal>
+    </Drawer>
   );
 }
