@@ -26,6 +26,9 @@ describe.skipIf(!url)('one person writes a draft at a time', () => {
     expect((await hold(ana, 'window-ana-2')).mine).toBe(false);
     expect((await hold(ben, B, true)).mine).toBe(true); expect(await hold(ana, A)).toMatchObject({ mine: false, holder: { name: 'ZZTEST Ben Cole' } });
     await expect(pen.requirePen(ana, 'note', note.id, A)).rejects.toThrow('ZZTEST Ben Cole is writing this now. Your last changes are not saved.'); await expect(pen.requirePen(ben, 'note', note.id, B)).resolves.toBeUndefined();
+    // The take-over is in the note's history with both names, and the author cannot sign while Ben writes.
+    const log = await db.query<{ user_name: string; summary: string }>(`select user_name, summary from audit_log where object = 'note' and record_id = $1 and summary like 'Took over%'`, [note.id]); expect(log).toEqual([{ user_name: 'ZZTEST Ben Cole', summary: 'Took over writing from ZZTEST Ana Rios' }]);
+    const author = note.author_id === ben.user.id ? ben : ana; const other = author === ana ? ben : ana; await hold(other, 'window-other', true); await expect(notes.signNote(author, note.id)).rejects.toThrow('is writing this now. Take over writing first, then sign.'); await hold(ben, B, true);
   });
   it('falls free when the holder goes quiet or leaves', async () => {
     const real = Date.now(); clock.setClockOffset((pen.PEN_SECONDS + 1) * 1000); expect((await hold(ana, A)).mine).toBe(true); clock.setClockOffset(0); void real;
