@@ -98,4 +98,13 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     expect((await svc.threadDetail(admin, thread.id)).care_warning).toContain('May discuss care: no');
     expect((await svc.composeOptions(admin, { object: 'member_contact', id: sister.id })) as { care_warning?: string }).toMatchObject({ care_warning: expect.stringContaining('no') });
   });
+
+  it('gives figures about member messages, as counts only, to those who read member messages', async () => {
+    const svc = await import('../../src/modules/messaging/service.js'); const { messageFigures } = await import('../../src/modules/messaging/figures.js'); const admin = await ctxOf('agency_admin');
+    await svc.markRead(admin, threadId);
+    const figures = await messageFigures(admin, 30);
+    expect(figures.opened).toBeLessThanOrEqual(figures.received);
+    expect(figures.opt_outs).toBeGreaterThanOrEqual(0);
+    await expect(messageFigures(await ctxOf('billing_specialist'), 30)).rejects.toThrow('cannot see figures');
+  });
 });

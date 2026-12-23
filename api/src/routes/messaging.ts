@@ -1,5 +1,6 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
+import { messageFigures } from '../modules/messaging/figures.js';
 import { discreetMembers } from '../modules/messaging/discreet.js';
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
 import '../modules/messaging/agreement-actions.js';
@@ -82,6 +83,12 @@ export async function messagingRoutes(app: FastifyInstance) {
       counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')],
       broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, me: { signature: mine.signature, signatureDoc: mine.signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
+  });
+
+  app.get('/api/messaging/figures', async (request) => {
+    const ctx = await requireMember(request);
+    const { days } = z.object({ days: z.coerce.number().int().min(1).max(366).default(30) }).parse(request.query);
+    return messageFigures(ctx, days);
   });
 
   app.get('/api/messaging/counts', async (request) => {

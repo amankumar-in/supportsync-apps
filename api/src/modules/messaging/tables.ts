@@ -31,6 +31,8 @@ registerDdl(
      scheduled_at timestamptz, sent_at timestamptz, delivered_at timestamptz, created_at timestamptz not null, deleted_at timestamptz)`,
   // When the person opened a secure message in the member app.
   `alter table msg_message add column if not exists read_at timestamptz`,
+  // When the first staff member opened a message that came in.
+  `alter table msg_message add column if not exists staff_opened_at timestamptz`,
   // Copies: [{name, address, object?, id?, userId?}]. `doc` and `quoted` hold formatted words as known parts (rich-text.ts), never HTML.
   ...[`cc jsonb not null default '[]'`, `bcc jsonb not null default '[]'`, 'doc jsonb', 'quoted jsonb'].map((column) => `alter table msg_message add column if not exists ${column}`),
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,

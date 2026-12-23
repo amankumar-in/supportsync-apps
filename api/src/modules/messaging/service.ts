@@ -345,6 +345,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
   await threadFor(ctx, threadId);
   const at = now();
+  if (read) await query(`update msg_message set staff_opened_at = $3 where thread_id = $1 and agency_id = $2 and direction = 'in' and staff_opened_at is null`, [threadId, ctx.agency.id, at]);
   const existing = await query<{ id: string }>(`select id from msg_participant where thread_id = $1 and user_id = $2 limit 1`, [threadId, ctx.user.id]);
   if (existing[0]) await query(`update msg_participant set last_read_at = $2, mentioned_at = case when $3 then null else mentioned_at end where thread_id = $1 and user_id = $4`, [threadId, read ? at : null, false, ctx.user.id]);
   else await query(`insert into msg_participant (agency_id, thread_id, kind, user_id, name, follower, last_read_at, created_at) values ($1,$2,'staff',$3,$4,false,$5,$6)`, [ctx.agency.id, threadId, ctx.user.id, ctx.user.name, read ? at : null, at]);

@@ -3,6 +3,7 @@ import { route, skip } from '../catalog.js';
 
 route('GET /api/messaging/bootstrap', 'get_inbox_setup', 'Get inbox queues and templates', 'read', 'Returns inbox counts, queues, message templates, tags, settings and which channels are connected.');
 route('GET /api/messaging/counts', 'get_unread_message_counts', 'Count unread conversations', 'read', 'Returns inbox view counts and unread staff chat.');
+route('GET /api/messaging/figures', 'get_message_figures', 'Read message figures', 'read', 'Times to open, texts sent and blocked, and opt-outs, as counts.', { fields: { days: 'how many days back' } });
 route('POST /api/messaging/threads/query', 'list_conversations', 'List or search conversations', 'read', 'Lists inbox conversations by view, filters or search words. Changes nothing.', { fields: { memberId: 'id of the member', queueId: 'id of the queue', assigneeId: 'user id' } });
 route('POST /api/messaging/threads', 'start_conversation', 'Start a conversation', 'final', 'Creates a conversation and, when message is given, sends it subject to the sending rules.', { contacts: true, fields: { person: 'who to write to: object and id, or address', memberId: 'member it is about', message: 'first message: channel secure, sms, email or note, and body' } });
 route('POST /api/messaging/compose/options', 'get_contact_channels', 'Check how a person can be reached', 'read', 'Says which channels can reach a person now, and why not.', { fields: { person: 'object and id of the person' } });
