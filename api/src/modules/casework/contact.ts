@@ -7,6 +7,8 @@ import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { fieldError } from '../../platform/actions.js';
+import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -55,7 +57,7 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   if (state.needs.length) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}.`);
   if (!note.trim()) throw badRequest('Say what was tried and why more attempts would not help.');
   const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
-    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' order by attempted_at`, [ctx.agency.id, episode.id]);
+    `select attempted_at, method, outcome, contact_used from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null and method <> 'mass' and coalesce(not_billable_reason, '') <> 'no_contact_consent' order by attempted_at`, [ctx.agency.id, episode.id]);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
     summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}`.slice(0, 480),
@@ -72,7 +74,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   const helpers = ctx.can('member_contact.view') ? await query<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null }>(
     `select id, first_name, last_name, relationship, phone, may_discuss, language from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and revoked_on is null order by is_emergency desc nulls last, created_at`, [ctx.agency.id, memberId]) : [];
   const attempts = ctx.can('outreach_attempt.view') ? await query<{ id: string; attempted_at: Date; method: string; outcome: string; staff_id: string | null; duration_minutes: number | null; comment: string | null; next_attempt_on: string | null; contact_used: string | null; source: string | null }>(
-    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source from o_outreach_attempt
+    `select id, attempted_at, method, outcome, staff_id, duration_minutes, comment, to_char(next_attempt_on, 'YYYY-MM-DD') as next_attempt_on, contact_used, source, consent_exception from o_outreach_attempt
       where agency_id = $1 and member_id = $2 and deleted_at is null order by attempted_at desc limit 25`, [ctx.agency.id, memberId]) : [];
   const next = attempts.find((a) => a.next_attempt_on)?.next_attempt_on ?? null;
   const cautions: string[] = [];
@@ -97,6 +99,8 @@ export async function contactContext(ctx: Ctx, memberId: string) {
 export interface ContactInput {
   method: string; outcome: string; attemptedAt?: string | null; minutes?: number | null; contactUsed?: string | null; comment?: string | null; nextAttemptOn?: string | null; placeOfService?: string | null;
   source?: string; messageId?: string | null; staffId?: string | null;
+  /** Why a contact was made a way the member had not agreed to. */
+  consentException?: string | null;
   /** When the member was reached before enrollment: did they agree to take part? */
   agreed?: 'yes' | 'not_yet' | null;
 }
@@ -110,14 +114,14 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   if (input.outcome === 'declined' && !input.comment?.trim()) throw badRequest('Write the reason the member gave for declining.');
-  // What the Inbox sent has passed the sending rules already; a person logging by hand is held to the member's answers.
-  if (!options.system && input.method === 'text' && member.ok_text !== true) throw badRequest('The member has not agreed to texting. Record their answer on the member first.');
-  if (!options.system && input.method === 'email' && member.ok_email !== true) throw badRequest('The member has not agreed to email. Record their answer on the member first.');
-  if (input.outcome === 'left_message' && input.method === 'phone' && member.ok_voicemail !== true && !options.system) throw badRequest('The member has not agreed to voicemail. If a message was left anyway, say so in the comment and choose “No answer”, then tell your supervisor.');
+  // What the Inbox sent has passed the sending rules already. A contact made by hand against the member's answers is recorded with its reason (MEMB-187).
+  const gap = options.system ? null : consentGap(member, input.method, input.outcome);
+  if (gap && !input.consentException?.trim()) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
   const { episode, referralId } = await openCase(ctx.agency.id, memberId);
   const attempt = await createRecord(ctx, 'outreach_attempt', {
     member_id: memberId, episode_id: episode?.id ?? null, referral_id: referralId, attempted_at: at.toISOString(), method: input.method, outcome: input.outcome,
     duration_minutes: input.minutes ?? null, contact_used: input.contactUsed?.trim() || null, comment: input.comment?.trim() || null, next_attempt_on: input.nextAttemptOn ?? null,
+    consent_exception: gap ? input.consentException!.trim() : null,
     place_of_service: input.placeOfService ?? null, staff_id: input.staffId ?? ctx.user.id, source: input.source ?? 'quick_capture', message_id: input.messageId ?? null,
   }, { system: true });
   const stage = String(episode?.stage ?? '');

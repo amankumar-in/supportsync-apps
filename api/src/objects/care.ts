@@ -2,6 +2,7 @@
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
 import { fieldError } from '../platform/actions.js';
+import { consentGap, NO_CONSENT } from '../modules/members/contact-use.js';
 import { mustBeFictional } from '../modules/platform-console/tenant-info.js';
 import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
@@ -484,12 +485,22 @@ defineObject({
     pick('place_of_service', 'Place of service', 'place_of_service'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments'), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
+    area('consent_exception', 'Why it was made without consent'),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
-    beforeSave: (ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).
+      if (!existing && next.method !== 'mass') {
+        const [m] = await ctx.query<Record<string, unknown>>('select ok_text, ok_email, ok_voicemail, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
+        const gap = m ? consentGap(m, next.method, next.outcome) : null;
+        const why = String(next.consent_exception ?? '').trim();
+        if (gap && !why && !ctx.system) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
+        if (!gap) next.consent_exception = null;
+        else if (why && !gap.counts) { next.billable = false; next.not_billable_reason = NO_CONSENT; }
+      }
       // Meeting in person can be at the office, a home, a shelter or the street: a person says where, because the charge needs the place and it is never guessed.
       if (!existing && !ctx.system && next.method === 'in_person' && !next.place_of_service) throw badRequest('Choose the place where you met the member. The charge for an in-person contact needs it.');
       if (!existing && next.outcome === 'declined' && !String(next.comment ?? '').trim()) throw badRequest('Write the reason the member gave for declining, in the comments.');
