@@ -138,6 +138,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - Each staff account holds one seat (`usage.ts`); a released seat keeps the person out (`no_seat`). Limits are soft: they are shown and told, and stop nothing. A meter is counted from the records and names
   nobody; a new one is a line in `METERS` and in `count`. Amounts are only what an Operator entered from the signed order (`billing-records.ts`).
 - The menu asks for the module of an area too (`areaOf` in `web/src/modules/registry`). A duty that must stay reachable has its own key in `/api/meta` (`duty.required_reports`).
+- Setup travels between agencies only as a pack (`packs/`): compared first, installed, and taken back item by item. What every agency gets from SupportSync is named by the section's `standard` and not carried.
+  A test copy (`tenants/copies.ts`) is a practice agency with that setup. An agency is closed step by step (`tenants/closing.ts`); closing deletes nothing. A new way in or out of an agency is added to `CUT` there.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next

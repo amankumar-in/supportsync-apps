@@ -1,9 +1,9 @@
 // A new agency in one form: who it is, what was sold, its first administrator and the health plans it starts with.
 import { CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Card, Checkbox, Col, Form, Input, Radio, Result, Row, Select, Space, Typography } from 'antd';
+import { Alert, App, Button, Card, Checkbox, Col, Form, Input, Radio, Result, Row, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { useConsole, useOptions, type ConsoleOptions } from '../api';
+import { useConsole, useOperator, useOptions, type ConsoleOptions } from '../api';
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { TenantRequest } from './RequestsPage';
@@ -11,7 +11,7 @@ import { DayInput } from '../DayInput';
 
 const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
 const ZONES = ['America/Los_Angeles', 'America/Phoenix', 'America/Denver', 'America/Chicago', 'America/New_York', 'Pacific/Honolulu'].map((z) => ({ value: z, label: z.replace('_', ' ') }));
-interface Made { id: string; name: string; inviteUrl: string | null; onboardingUrl: string | null }
+interface Made { id: string; name: string; inviteUrl: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
 const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export function CopyLink({ label, url }: { label: string; url: string }) {
@@ -29,6 +29,7 @@ export function NewAgencyPage() {
     return (
       <div className="ss-page">
         <Result status="success" title={`${made.name} is ready`} extra={<Space><Link to={`/console/agencies/${made.id}`}><Button type="primary">Open agency</Button></Link><Link to="/console/agencies"><Button>All agencies</Button></Link></Space>}>
+          {made.setup && made.setup.skipped.length > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title="Not copied from the pack" description={made.setup.skipped.map((s) => <div key={s.section + s.label}>{s.label}: {s.reason}</div>)} />}
           {made.inviteUrl && <CopyLink label="Administrator invitation" url={made.inviteUrl} />}
           {made.onboardingUrl && <CopyLink label="Onboarding link for the client" url={made.onboardingUrl} />}
         </Result>
@@ -44,6 +45,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
   const [form] = Form.useForm();
   const [slugTouched, setSlugTouched] = useState(false);
   const { save, busy, problem } = useSave();
+  const packs = useConsole<{ packs: Array<{ id: string; name: string; latest: number | null }> }>(['packs'], '/api/console/packs', { enabled: useOperator().data?.keys.includes('packs.manage') ?? false }).data?.packs ?? [];
   const kind = Form.useWatch('kind', form) as string | undefined;
   const production = kind === 'production';
   const temporary = kind === 'demo' || kind === 'trial';
@@ -79,6 +81,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
       <Card size="small" title="Package" className="ss-gap-bottom">
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="packageKey" label="Package" rules={need('Package is required.')}><Select options={options.packages.filter((p) => p.active).map((p) => ({ value: p.key, label: p.name }))} /></Form.Item></Col>
+          {packs.length > 0 && <Col xs={24} md={12}><Form.Item name="setupPackId" label="Start with the setup of"><Select allowClear placeholder="Standard setup" options={packs.filter((p) => p.latest).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item></Col>}
           <Col xs={12} md={6}><Form.Item name="packageFrom" label="Starts"><DayInput /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="packageTo" label="Ends"><DayInput /></Form.Item></Col>
           {production && <Col xs={24} md={12}><Form.Item name="orderReference" label="Signed order reference" rules={need('Signed order reference is required.')}><Input maxLength={200} /></Form.Item></Col>}

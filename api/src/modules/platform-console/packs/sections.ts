@@ -10,6 +10,7 @@ import { createRecord, deleteRecord, updateRecord } from '../../../platform/engi
 import { allPermissionKeys } from '../../../platform/permissions.js';
 import { getObject, getPicklist, slug } from '../../../platform/registry.js';
 import { createForm, saveFormDraft } from '../../clinical/forms.js';
+import { installLibrary } from '../../reports/library.js';
 import { createReport, deleteReport, updateReport } from '../../reports/store.js';
 import { checkRule, forgetRules, saveRule } from '../../workflow/automation.js';
 import { checkBody, createDefinition, getVersion, publishDraft, saveDraft, updateDefinition } from '../../workflow/definitions.js';
@@ -65,6 +66,8 @@ export interface Handler {
   /** What the section holds, in one plain sentence, for the export and install screens. */
   about: string;
   read(env: Env): Promise<{ items: PackItem[]; leftOut: LeftOut[] }>;
+  /** Keys of what every agency gets from SupportSync and nobody changed here. It is not carried in a pack. */
+  standard?(env: Env): Promise<Set<string>>;
   check(item: PackItem, existing: PackItem | null, env: Env, pack: PackContent): ItemCheck;
   apply(env: Env, item: PackItem): Promise<void>;
   /** Puts back what was there before (or removes the item when there was nothing). */
@@ -427,8 +430,10 @@ const sharedReports = (agencyId: string) => query<ReportLite>(`select id, kind, 
 
 const reports: Handler = {
   key: 'reports', about: 'Reports shared with the agency (the definition only: what to count and how to group it). Private reports, results, schedules and folders are never copied.',
+  async standard(env) { return new Set((await query<{ library_key: string }>(`select library_key from report where agency_id = $1 and deleted_at is null and library_key is not null and version = 1`, [env.agencyId])).map((r) => r.library_key)); },
   async read(env) {
-    const rows = await sharedReports(env.agencyId);
+    // The standard reports come first, so that a pack never adds a second one beside them.
+    await installLibrary(env.agencyId, null); const rows = await sharedReports(env.agencyId);
     return sift('reports', rows.map((r) => ({ key: reportKey(r), label: r.name, data: { kind: r.kind, name: r.name, ...(r.description ? { description: r.description } : {}), definition: r.definition ?? {}, sharedRoles: [...(r.shared_roles ?? [])].sort() } })));
   },
   check(item, _existing, env, pack) {

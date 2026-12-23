@@ -18,6 +18,7 @@ import { CellTable } from './ReadinessPage';
 import { STATUS } from '../status';
 import { PackageTab, type Entitlements } from './AgencyPackage';
 import { UsageTab } from './AgencyUsage';
+import { ClosingTab, SetupTab } from './AgencyLife';
 import { SendingTab } from './AgencySending';
 import { DayInput } from '../DayInput';
 
@@ -34,6 +35,7 @@ export function AgencyPage() {
   const [params, setParams] = useSearchParams();
   const query = useConsole<Detail>(['agency', id], `/api/console/agencies/${id}`);
   const keys = useOperator().data?.keys ?? [];
+  const all = useConsole<{ agencies: Array<{ id: string; name: string; status: string }> }>(['agencies'], '/api/console/agencies').data?.agencies ?? [];
   return (
     <div className="ss-page">
       <QueryState query={query}>
@@ -50,6 +52,8 @@ export function AgencyPage() {
               { key: 'package', label: 'Package', children: <PackageTab id={d.agency.id} held={d.entitlements} manage={keys.includes('entitlements.edit')} /> },
               { key: 'usage', label: 'Usage and order', children: <UsageTab id={id} manage={keys.includes('entitlements.edit')} /> },
               { key: 'sending', label: 'Sending', children: <SendingTab id={id} manage={keys.includes('production.switch')} /> },
+              ...(keys.includes('packs.manage') && keys.includes('tenants.manage') ? [{ key: 'setup', label: 'Setup', children: <SetupTab id={id} name={d.agency.name} agencies={all} /> }] : []),
+              ...(keys.includes('tenants.manage') ? [{ key: 'closing', label: 'Closing', children: <ClosingTab id={id} name={d.agency.name} status={d.agency.status} /> }] : []),
               ...(keys.includes('audit.view') ? [{ key: 'history', label: 'History', children: <AuditTable agencyId={id} /> }] : []),
             ]} />
           </>
