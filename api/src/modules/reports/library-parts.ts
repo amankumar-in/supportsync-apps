@@ -35,12 +35,8 @@ export const ranges = (id: string, label: string, source: string, edges: number[
 export const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
 export const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });
 
-/**
- * An outreach attempt that counts, the same everywhere (outreachMade in programs/outreach.ts): a corrected attempt once, as it was corrected; no mass mailing;
- * nothing that was done without the member's consent to be contacted.
- */
-export const CORRECTED: RelatedSpec = { id: 'corrected', label: 'Corrected by a later entry', object: 'outreach_attempt', via: 'corrects_id', fn: 'count' };
-export const ATTEMPT_COUNTS: ReportFilter[] = [f('method', 'ne', 'mass'), f('not_billable_reason', 'ne', 'no_contact_consent'), f('rel:corrected', 'without')];
+/** An outreach attempt that counts: attemptCountsSql in programs/outreach.ts, read through the worked-out field of sources.ts. */
+export const ATTEMPT_COUNTS: ReportFilter[] = [f('counts', 'eq', true)];
 /** Somebody was spoken to: the member, a helper, or a member who said no. */
 export const REACHED_OUTCOMES = ['reached', 'reached_helper', 'booked', 'declined'];
 export const RECEIVED = f('direction', 'ne', 'out');

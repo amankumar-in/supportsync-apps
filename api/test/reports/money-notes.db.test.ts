@@ -125,8 +125,8 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     expect(totals(await report('plan_forms_by_status')).count).toBe(4); expect(totals(await report('plan_forms_waiting')).count).toBe(2);
     for (const [status, due] of [['completed', '2026-12-01'], ['assigned', '2026-12-01'], ['assigned', '2099-01-01'], ['no_longer_required', '2026-12-01']]) await make('training_assignment', { user_id: b.chwId, course_title: 'ZZTEST Privacy', status, due_date: due, assigned_on: '2026-11-01' });
     expect(totals(await report('training_status'))).toMatchObject({ all: 3, done: 1, late: 1 }); expect(totals(await report('training_on_time')).count).toBe(1);
-    const campaign = await make('campaign', { name: 'ZZTEST Fair', status: 'active', actual_cost: 200 }); for (const [status, from] of [['converted', campaign.id], ['new', campaign.id], ['converted', null]]) await make('lead', { name: 'ZZTEST Lead', status, campaign_id: from, source: 'phone_call' });
-    expect(totals(await report('leads_by_source'))).toMatchObject({ leads: 3, converted: 2 }); expect(Object.values(lines(await report('source_roi_by_campaign')))).toEqual([expect.objectContaining({ leads: 2, converted: 1, cost_per: 200 })]);
+    const campaign = await make('campaign', { name: 'ZZTEST Fair', status: 'active' }); for (const [status, from] of [['converted', campaign.id], ['new', campaign.id], ['converted', null]]) await make('lead', { name: 'ZZTEST Lead', status, campaign_id: from, source: 'phone_call' });
+    expect(totals(await report('leads_by_source'))).toMatchObject({ leads: 3, converted: 2 }); const campaigns = await report('source_roi_by_campaign'); expect(Object.values(lines(campaigns))).toEqual([{ leads: 2, converted: 1, conversion: 50 }]); expect(totals(campaigns)).toMatchObject({ leads: 2, converted: 1 });
   });
 
   it('filters only by values that exist, so that no report counts by a word nobody uses', async () => {

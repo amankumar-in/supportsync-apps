@@ -41,7 +41,7 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
     const one = await make('member', { first_name: 'ZZTEST', last_name: 'Seen', status: 'active' }); const two = await make('member', { first_name: 'ZZTEST', last_name: 'Unseen', status: 'active' });
     const a = await make('episode', { member_id: one.id, program_id: ecm.id, stage: 'enrolled', care_manager_id: manager.user.id }); const b = await make('episode', { member_id: two.id, program_id: ecm.id, stage: 'enrolled', care_manager_id: manager.user.id }); const today = agencyToday(admin);
     for (const [e, m, more] of [[a, one, {}], [a, one, { contact_method: 'phone' }], [a, one, { status: 'draft' }], [a, one, { status: 'entered_in_error' }], [b, two, { type: 'administrative' }]] as any) await make('note', { member_id: m.id, episode_id: e.id, program_id: ecm.id, type: 'care_coordination', status: 'signed', contact_method: 'in_person', service_date: today, author_id: manager.user.id, ...more });
-    const list = await read('service_intensity'); const at = list.r.details!.columns.findIndex((c) => c.field === 'rel:this_month'); const of = (name: string) => list.names.find((v) => String(v[0]).includes(name))![at];
+    const list = await read('service_intensity'); const at = list.r.details!.columns.findIndex((c) => c.field === 'contacts_this_month'); const of = (name: string) => list.names.find((v) => String(v[0]).includes(name))![at];
     expect(of('Seen')).toBe(2); expect(Number(of('Unseen') ?? 0)).toBe(0); const none = (await read('members_without_contact')).names.map((v) => String(v[0])).join(' '); expect(none).toContain('Unseen'); expect(none).not.toMatch(/ZZTEST Seen|Seen, ZZTEST/);
   });
 
@@ -53,7 +53,8 @@ describe.skipIf(!url)('figures of the ready-made reports', () => {
   });
 
   it('open referrals stand in the right age, and one without a status for 31 days is late', async () => {
-    for (const [n, status] of [[-5, 'new'], [-45, 'in_review'], [-75, 'waiting'], [-120, 'waiting']] as const) await make('referral', { direction: 'in', status, program_id: ecm.id, received_at: day(n), origin: 'provider', person_first_name: 'ZZTEST', person_last_name: `Old${-n}`, loop_status: 'pending', loop_status_date: n === -120 ? day(-3).slice(0, 10) : null });
+    const payer = await make('payer', { name: 'ZZTEST Loop Plan' });
+    for (const [n, status] of [[-5, 'new'], [-45, 'in_review'], [-75, 'waiting'], [-120, 'waiting']] as const) await make('referral', { direction: 'in', status, program_id: ecm.id, received_at: day(n), origin: 'provider', person_first_name: 'ZZTEST', person_last_name: `Old${-n}`, payer_id: payer.id, loop_status: 'pending', loop_status_date: n === -120 ? day(-3).slice(0, 10) : null });
     await make('referral', { direction: 'out', status: 'new', program_id: ecm.id, received_at: day(-120), person_first_name: 'ZZTEST', person_last_name: 'SentAway' });
     const ages = await read('open_referrals_by_age'); expect(ages.names.map((v) => v[1]).join(' ')).not.toContain('SentAway'); expect(ages.rows.find((x) => x[0] === 'Over 90 days')![1]).toBeGreaterThanOrEqual(1);
     const quiet = await read('referrals_without_update'); const at = quiet.r.details!.columns.findIndex((c) => c.field === 'calc:quiet'); const of = (name: string) => Number(quiet.names.find((v) => v[1] === name)![at]); expect(of('Old45')).toBeGreaterThan(31); expect(of('Old120')).toBeLessThanOrEqual(4);

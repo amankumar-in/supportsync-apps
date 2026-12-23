@@ -15,6 +15,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask, closeTask, supervisorOf, sysCreate, sysUpdate } from '../clinical/common.js';
+import { takesOverSql } from './standing.js';
 import { notify, systemCtx } from '../workflow/store.js';
 
 const day = (v: unknown): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
@@ -67,7 +68,8 @@ export async function authUse(ctx: Ctx, id: string) {
   const sameKind = others.filter((o) => ['approved', 'partial'].includes(o.status) && (o.type === 'outreach') === (a.type === 'outreach')); const isApproved = ['approved', 'partial'].includes(String(a.status));
   const overlaps = isApproved ? sameKind.filter((o) => (o.service_code ?? null) === (a.service_code ?? null) && (o.start ?? '0000') <= (end ?? '9999') && (start ?? '0000') <= (o.end ?? '9999')) : [];
   const [payer] = await query<{ name: string }>(`select name from o_payer where id = $1 and agency_id = $2`, [a.payer_id, ctx.agency.id]);
-  const state = authState({ status: String(a.status), start, end, approved, used, renewalSent: others.some((o) => ['submitted', 'pended'].includes(o.status) && o.type !== 'outreach'), renewed: sameKind.some((o) => (o.end ?? '9999') > (end ?? '9999')) }, today, { percent: s.unitPercent, days: s.alertDays[0]! });
+  const [next] = await query<{ sent: boolean; approved: boolean }>(`select ${takesOverSql('a', ['submitted', 'pended'])} as sent, ${takesOverSql('a')} as approved from o_authorization a where a.id = $1 and a.agency_id = $2`, [id, ctx.agency.id]);
+  const state = authState({ status: String(a.status), start, end, approved, used, renewalSent: next?.sent ?? false, renewed: next?.approved ?? false }, today, { percent: s.unitPercent, days: s.alertDays[0]! });
   return {
     id, state, units: { approved, used, booked, left: approved === null ? null : Math.max(0, approved - used - (booked ?? 0)), type: a.unit_type ?? null }, days_left: end ? Math.round((Date.parse(end) - Date.parse(today)) / 86_400_000) : null, runs_out: runsOut(approved, used, start, today),
     overlaps: overlaps.map((o) => ({ id: o.id, number: o.number })), number_warning: a.plan_reference ? numberWarning(payer?.name ?? '', String(a.type ?? ''), String(a.plan_reference)) : null, coverage_ended_on: day(a.coverage_ended_on),
@@ -136,8 +138,8 @@ export async function authWorklist(ctx: Ctx, options: { mine?: boolean } = {}) {
   const { records } = await listRecords(ctx, 'authorization', { sort: [{ field: 'end_date', dir: 'asc' }], pageSize: 2000 });
   const extra = new Map((await query<{ id: string; owner: string | null; name: string | null; renewal: boolean; renewed: boolean; closed: boolean }>(
     `select a.id, coalesce(e.care_manager_id, a.owner_id) as owner, u.name, coalesce(e.stage, '') = 'closed' as closed,
-            exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.id <> a.id and n.deleted_at is null and n.status in ('submitted', 'pended') and coalesce(n.type, '') <> 'outreach') as renewal,
-            exists (select 1 from o_authorization n where n.agency_id = a.agency_id and n.member_id = a.member_id and n.payer_id = a.payer_id and n.id <> a.id and n.deleted_at is null and n.status in ('approved', 'partial') and coalesce(n.type, '') <> 'outreach' and n.end_date > a.end_date) as renewed
+            ${takesOverSql('a', ['submitted', 'pended'])} as renewal,
+            ${takesOverSql('a')} as renewed
        from o_authorization a left join o_episode e on e.id = a.episode_id left join "user" u on u.id = coalesce(e.care_manager_id, a.owner_id) where a.agency_id = $1 and a.deleted_at is null`, [ctx.agency.id])).map((r) => [r.id, r]));
   const rows = (records as Row[]).map((a) => {
     const x = extra.get(a.id); const approved = num(a.units_authorized); const used = Number(a.units_used ?? 0); const end = day(a.end_date);

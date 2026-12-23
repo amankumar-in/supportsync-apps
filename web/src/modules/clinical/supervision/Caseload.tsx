@@ -13,7 +13,7 @@ import { AssignDialog } from '../../members/AssignDialog';
 
 interface CaseRow {
   episode_id: string; number: string; stage: string; member_id: string; first_name: string | null; last_name: string | null; assessment_due: string | null; assessment_done: string | null;
-  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; benefit_end: string | null; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
+  care_plan_due: string | null; care_plan_done: string | null; next_contact_due: string | null; last_contact_on: string | null; authorization_ends: string | null; authorizations_ending: number; no_contact_this_month: boolean; days_since_contact: number | null; consent_expiring: boolean;
 }
 interface Manager {
   care_manager_id: string | null; care_manager_name: string; total: number; backup: number; stages: Record<string, number>; assessments_overdue: number; care_plans_overdue: number; no_contact_this_month: number; contact_overdue: number; no_due_date: number;
@@ -50,7 +50,7 @@ function matches(row: CaseRow, metric: CaseMetric, today: string): boolean {
     case 'no_contact_this_month': return row.no_contact_this_month;
     case 'contact_overdue': return Boolean(row.next_contact_due && row.next_contact_due.slice(0, 10) < today);
     case 'consents_expiring': return row.consent_expiring;
-    case 'authorizations_ending': { const end = row.benefit_end?.slice(0, 10); return Boolean(end && end >= today && end <= new Date(Date.parse(today) + 30 * 86_400_000).toISOString().slice(0, 10)); }
+    case 'authorizations_ending': return row.authorizations_ending > 0;
     default: return false;
   }
 }
@@ -93,7 +93,7 @@ export function Caseload() {
     { title: 'Next contact', dataIndex: 'next_contact_due', render: (v: string | null) => (v ? <span className={v.slice(0, 10) < today ? 'cls-bad' : undefined}>{formatDate(v)}</span> : <span className="ss-empty">—</span>) },
     { title: 'Assessment', key: 'assessment', render: (_, c) => (c.assessment_done ? `Done ${formatDate(c.assessment_done)}` : c.assessment_due ? <span className={c.assessment_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.assessment_due)}</span> : noDate(c, 'assessment')) },
     { title: 'Care plan', key: 'care_plan', render: (_, c) => (c.care_plan_done ? `Done ${formatDate(c.care_plan_done)}` : c.care_plan_due ? <span className={c.care_plan_due.slice(0, 10) < today ? 'cls-bad' : undefined}>Due {formatDate(c.care_plan_due)}</span> : noDate(c, 'care_plan')) },
-    { title: 'Authorization ends', dataIndex: 'benefit_end', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
+    { title: 'Authorization ends', dataIndex: 'authorization_ends', render: (v: string | null) => (v ? formatDate(v) : <span className="ss-empty">—</span>) },
     ...(can('episode.edit') ? [{ title: '', key: 'assign', fixed: 'right' as const, render: (_: unknown, c: CaseRow) => <Button size="small" onClick={() => setAssigning(c)}>Reassign</Button> }] : []),
   ];
 

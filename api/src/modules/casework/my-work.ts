@@ -7,6 +7,7 @@
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
+import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
@@ -54,11 +55,11 @@ export async function myWork(ctx: Ctx) {
         order by p.responded_at limit 50`, [A, me]),
     query<Record<string, unknown>>(
       // Whom to try first: those whose next attempt is due, then those longest without contact. Each says how to reach them (MEMB-189).
-      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(e.last_contact_on, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on
+      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(case when e.stage = 'enrolled' then ${lastContactSql('e')} else e.last_contact_on end, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on
          from o_episode e join o_member m on m.id = e.member_id
          left join lateral (select to_char(a.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on from o_outreach_attempt a where a.agency_id = e.agency_id and a.member_id = e.member_id and a.deleted_at is null and a.next_attempt_on is not null order by a.attempted_at desc limit 1) n on true
-        where e.id in (${caseload}) and e.stage in ('outreach','enrolled') and (e.last_contact_on is null or e.last_contact_on < $3::date) and m.date_of_death is null
-        order by (n.next_attempt_on <= $4) desc nulls last, e.last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
+        where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (${noContactSql('e', '$3::date')})) and m.date_of_death is null
+        order by (n.next_attempt_on <= $4) desc nulls last, last_contact_on nulls first limit 100`, [A, me, monthStart, today]),
     query<Record<string, unknown>>(
       `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, m.first_name, m.last_name
          from o_consent c join o_member m on m.id = c.member_id
@@ -68,8 +69,7 @@ export async function myWork(ctx: Ctx) {
     query<Record<string, unknown>>(
       `select a.id, a.number, a.type, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.member_id, a.episode_id, m.first_name, m.last_name
          from o_authorization a join o_member m on m.id = a.member_id
-        where a.agency_id = $1 and a.deleted_at is null and a.status in ('approved','partial') and coalesce(a.type, 'initial') <> 'outreach'
-          and a.end_date between $3::date and $4::date and (a.episode_id in (${caseload}) or a.member_id in (select e.member_id from o_episode e where e.id in (${caseload})))
+        where a.agency_id = $1 and ${authEndingSql('a', '$3::date', '$4::date')} and exists (select 1 from o_episode e where ${caseOfAuthSql('a', 'e')} and e.id in (${caseload}))
         order by a.end_date limit 50`, [A, me, today, addDays(today, AUTH_DAYS)]),
     query<Record<string, unknown>>(
       `select ev.id, ev.title, ev.start_at, ev.end_at, ev.member_id, ev.kind, ev.status, m.first_name, m.last_name

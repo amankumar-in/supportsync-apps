@@ -1,7 +1,11 @@
 // What a report can read besides record types: the audit trail (precedent: Salesforce "Setup Audit Trail" and "Record Access" reports). It is read through a view with
 // the columns that every record type has, so filters, groups, exports, schedules and sealed figures work on it like on anything else. Nobody can write to it here.
 import { query } from '../../db/client.js';
+import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { authInEffectSql, caseOfAuthSql, contactsSql, lastContactSql, memberContactSql, takesOverSql, unitsLeftSql } from '../casework/standing.js';
+import { coverageGoesOnSql, coverageInUseSql, recheckDaysSql } from '../eligibility/in-use.js';
+import { attemptCountsSql } from '../programs/outreach.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, objectsFor, type ResolvedObject } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, PicklistOption } from '../../platform/types.js';
@@ -28,9 +32,36 @@ export const mayRead = (ctx: Ctx, key: string): boolean => ctx.can(SOURCES.get(k
 const resolved = (def: ObjectDef): ResolvedObject => ({ ...def, base: def, fieldMap: new Map(def.fields.map((f) => [f.key, f])), locked: true } as ResolvedObject);
 const READY = [...SOURCES.values()].map((s) => resolved(s.def));
 
+/**
+ * What a report can read of a record that is worked out and not stored. Each is the definition that the rest of the app uses (casework/standing.ts), so a report and the supervisor's figures agree.
+ * They count every record of the case, also a note that this person may not open: a number or a day, never its content.
+ */
+function facts(at: Date): Record<string, FieldDef[]> {
+  const today = (a: string) => `agency_day(${a}.agency_id, '${at.toISOString()}'::timestamptz)`; const month = (a: string, back: number) => `(date_trunc('month', ${today(a)}) - interval '${back} months')::date`;
+  const fact = (key: string, label: string, type: FieldDef['type'], sql: (a: string) => string) => field(key, label, type, { sql: (a: string) => `(${sql(a)})` });
+  return {
+    episode: [
+      fact('last_signed_contact', 'Last signed contact', 'date', lastContactSql), fact('contacts_this_month', 'Contacts this month', 'number', (a) => contactsSql(a, month(a, 0), today(a))),
+      fact('contacts_last_month', 'Contacts last month', 'number', (a) => contactsSql(a, month(a, 1), `(${month(a, 0)} - 1)`)),
+    ],
+    note: [fact('member_contact', 'Signed contact with the member', 'boolean', memberContactSql)],
+    authorization: [fact('renewed', 'Renewed', 'boolean', (a) => takesOverSql(a)), fact('case_open', 'Case is open', 'boolean', (a) => `exists (select 1 from o_episode oc where ${caseOfAuthSql(a, 'oc')})`),
+      fact('in_effect', 'In effect today', 'boolean', (a) => authInEffectSql(a, today(a))), fact('units_left', 'Units left', 'number', unitsLeftSql),
+    ],
+    outreach_attempt: [fact('counts', 'Counts as an attempt', 'boolean', attemptCountsSql)],
+    coverage: [
+      fact('in_use', 'Coverage to keep verified', 'boolean', (a) => coverageInUseSql(a, today(a))), fact('verified_in_time', 'Verification up to date', 'boolean', (a) => `coalesce(${a}.last_verified_on >= ${today(a)} - ${recheckDaysSql(`${a}.agency_id`)}, false)`),
+      fact('goes_on', 'Continues with the same payer', 'boolean', coverageGoesOnSql),
+    ],
+  };
+}
+const withFacts = (o: ResolvedObject, more: FieldDef[] | undefined): ResolvedObject => {
+  if (!more) return o; const own = more.filter((f) => !o.fieldMap.has(f.key)); const fields = [...o.fields, ...own]; return { ...o, fields, fieldMap: new Map([...o.fieldMap, ...own.map((f) => [f.key, f] as const)]) };
+};
+
 /** The record types and sources a report may read: for a person, with the fields that the role sees. The system's own work names the agency. */
 export async function loadObjects(of: Ctx | string): Promise<Map<string, ResolvedObject>> {
-  return new Map([...(await (typeof of === 'string' ? agencyObjects(of) : objectsFor(of))), ...READY].map((o) => [o.key, o]));
+  const worked = facts(now()); return new Map([...(await (typeof of === 'string' ? agencyObjects(of) : objectsFor(of))), ...READY].map((o) => [o.key, withFacts(o, worked[o.key])]));
 }
 
 const LABELS: Record<string, string> = { view: 'Viewed', create: 'Created', update: 'Changed', delete: 'Deleted', restore: 'Restored', export: 'Exported', print: 'Printed', download: 'Downloaded', disclose: 'Disclosed', disclosure: 'Disclosed', search: 'Searched', setup: 'Setup changed', emergency_access: 'Emergency access', after_hours_access: 'Access after hours', import: 'Imported', merge: 'Merged', unmerge: 'Merge undone', approve: 'Approved', refused: 'Refused', message: 'Message sent', assistant: 'Assistant used', read: 'Read', send: 'Sent', share: 'Shared', document_share: 'Document shared', records_released: 'Records released', security: 'Security changed', security_event: 'Security event' };
@@ -43,8 +74,9 @@ export async function reportPicklists(agencyId: string, objects?: Map<string, Re
   lists.set('audit_action', [...new Set([...Object.keys(LABELS), ...actions])].map((value) => ({ value, label: words(value) }))); lists.set('audit_object', kinds.map((value) => ({ value, label: types.get(value)?.label ?? words(value) })));
   return lists;
 }
-/** For the report builder: the sources this person may read, with the choices of their lists. */
+/** For the report builder: the sources this person may read, with the choices of their lists, and what reports work out for a record type. */
 export async function sourcesFor(ctx: Ctx) {
-  const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); if (!mine.length) return { objects: [], picklists: {} };
-  const lists = await reportPicklists(ctx.agency.id); return { objects: mine.map(([, s]) => s.def), picklists: Object.fromEntries(['audit_action', 'audit_object'].map((k) => [k, lists.get(k) ?? []])) };
+  const mine = [...SOURCES].filter(([key]) => mayRead(ctx, key)); const worked = Object.fromEntries(Object.entries(facts(now())).filter(([key]) => ctx.can(`${key}.view`)).map(([key, list]) => [key, list.map(({ key: k, label, type, readOnly }) => ({ key: k, label, type, readOnly }))]));
+  if (!mine.length) return { objects: [], picklists: {}, facts: worked };
+  const lists = await reportPicklists(ctx.agency.id); return { objects: mine.map(([, s]) => s.def), picklists: Object.fromEntries(['audit_action', 'audit_object'].map((k) => [k, lists.get(k) ?? []])), facts: worked };
 }

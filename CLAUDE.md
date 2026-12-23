@@ -218,9 +218,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   Open changes that put a date in doubt hold its charges.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
   because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
+- **An outreach attempt that counts** is `attemptCountsSql` (`modules/programs/outreach.ts`); coverage to keep verified is `coverageInUseSql` (`modules/eligibility/in-use.ts`). Reports read both as worked-out fields.
+- **Where a case stands** (`modules/casework/standing.ts`): what counts as a signed contact with the member, “no contact this month” and an authorization that is ending or renewed. Home, supervision, My work, the case page and the reports
+  (as worked-out fields, `facts` in `reports/sources.ts`) all ask there; a new screen does too.
 - **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
+  What counts as a contact with the member, and which ECM cases make one row, is `exchange/contacts.ts`, for the file and for its comparison with billing.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.
