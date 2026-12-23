@@ -1,29 +1,35 @@
 // Entering a result and reviewing it. Precedent: Epic Results Review (values with flags, then a comment and what the patient sees).
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Space } from 'antd';
+import { App, Button, Drawer, Form, Input } from 'antd';
 import { useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { api } from '../../lib/api';
 import { agencyToday } from '../../lib/format';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
+import { Notice } from '../../ui/Page';
+import { problem } from './parts';
 import { labelOf, type Item, type OrderDetail } from './types';
 
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
+const useDiscard = (dirty: boolean, onClose: () => void) => { const { modal } = App.useApp(); return () => (dirty ? void modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose()); };
+
 export function ResultDrawer({ detail: d, onClose }: { detail: OrderDetail; onClose: () => void }) {
-  const r = d.record; const { modal, message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [problem, setProblem] = useState<string | null>(null); const again = ['final', 'corrected', 'completed'].includes(String(r.status)); const poc = r.type === 'point_of_care'; const status = Form.useWatch('status', form) as string | undefined;
+  const r = d.record; const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [failed, setFailed] = useState<string | null>(null); const again = ['final', 'corrected', 'completed'].includes(String(r.status)); const poc = r.type === 'point_of_care'; const imaging = r.type === 'imaging';
   const now = d.results.filter((x) => !x.replaced_by_id); const lines = again ? now.map((x) => ({ test_name: x.test_name, value: x.value, unit: x.unit, reference_range: x.reference_range, flag: x.flag })) : ((r.items as Item[] | null) ?? []).map((i) => ({ test_name: i.name, loinc_code: i.loinc_code, unit: i.unit, reference_range: i.reference_range }));
-  const save = async (v: Record<string, unknown>) => { setBusy(true); setProblem(null); try { await api(`/api/orders/${r.id}/results`, { json: v }); void message.success('Result saved'); onClose(); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Please try again.'); } finally { setBusy(false); } };
-  const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
-  const choices = again ? ['corrected'] : r.status === 'partial' ? ['partial', 'final', 'corrected'] : ['partial', 'final']; const words: Record<string, string> = { partial: 'Partial result', final: 'Final result', corrected: 'Corrected result' };
+  const save = async (v: Record<string, unknown>) => { setBusy(true); setFailed(null); try { await api(`/api/orders/${r.id}/results`, { json: v }); void message.success('Result saved'); onClose(); } catch (e) { setFailed(problem(e)); document.querySelector('.md-drawer .ant-drawer-body')?.scrollTo({ top: 0 }); } finally { setBusy(false); } };
+  const close = useDiscard(dirty, onClose);
+  const choices = again ? ['corrected'] : r.status === 'partial' ? ['partial', 'final', 'corrected'] : ['partial', 'final']; const words: Record<string, string> = { partial: 'Partial', final: 'Final', corrected: 'Corrected' };
   return (
-    <Drawer open size={860} className="ss-form-drawer" title={again ? 'Enter corrected result' : 'Enter result'} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save result</Button></Space>}>
-      <Form form={form} layout="vertical" requiredMark="optional" onValuesChange={() => setDirty(true)} onFinish={(v) => void save({ ...v, status: status ?? choices.at(-1) } as Record<string, unknown>)} initialValues={{ lines, status: again ? 'corrected' : 'final', resulted_on: agencyToday(), lab_name: r.performer_name ?? undefined }}>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}{r.type !== 'imaging' && <Alert type="info" showIcon className="ss-gap-bottom" title="Copy the values and flags exactly as the lab reported them." />}
-        <Form.List name="lines">{(rows, { add, remove }) => <>{rows.map((x) => <div key={x.key} className="rx-result">
-          <Form.Item name={[x.name, 'loinc_code']} hidden><Input /></Form.Item><Form.Item name={[x.name, 'test_name']} label="Test" rules={need('Test')}><Input maxLength={200} /></Form.Item><Form.Item name={[x.name, 'value']} label="Result" rules={need('Result')}>{r.type === 'imaging' ? <Input.TextArea autoSize={{ minRows: 3 }} maxLength={2000} /> : <Input maxLength={2000} />}</Form.Item>
-          {r.type !== 'imaging' && <><Form.Item name={[x.name, 'unit']} label="Unit"><Input maxLength={40} /></Form.Item><Form.Item name={[x.name, 'reference_range']} label="Reference range"><Input maxLength={80} /></Form.Item></>}<Form.Item name={[x.name, 'flag']} label="Flag" rules={need('Flag')}><PicklistInput picklist="lab_flag" /></Form.Item>{rows.length > 1 && <Button type="text" aria-label="Remove test" icon={<DeleteOutlined />} onClick={() => remove(x.name)} />}
-        </div>)}<Button icon={<PlusOutlined />} onClick={() => add({})}>Add test</Button></>}</Form.List>
-        <div className="cp-two ss-gap-top">
-          <Form.Item name="status" required label="Status"><Radio.Group options={choices.map((value) => ({ value, label: words[value]! }))} /></Form.Item><Form.Item name="resulted_on" label="Result date" rules={need('Result date')}><DateInput /></Form.Item><Form.Item name="collected_on" label="Collection date"><DateInput /></Form.Item>
+    <Drawer open size={960} rootClassName="md-drawer" className="ss-form-drawer" title={again ? 'Enter corrected result' : 'Enter result'} onClose={close} footer={<div className="md-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save result</Button></div>}>
+      <Form form={form} layout="vertical" scrollToFirstError onValuesChange={() => setDirty(true)} onFinish={(v) => void save(v as Record<string, unknown>)} initialValues={{ lines, status: again ? 'corrected' : 'final', resulted_on: agencyToday(), lab_name: r.performer_name ?? undefined }}>
+        <Notice of={[failed && { tone: 'bad', title: failed }]} />
+        {!imaging && <p className="md-quiet">Copy values and flags exactly as the lab reported them.</p>}
+        <Form.List name="lines">{(rows, { add, remove }) => <>{rows.map((x) => <div key={x.key} className={imaging ? 'md-result is-words' : 'md-result'}>
+          <Form.Item name={[x.name, 'loinc_code']} hidden><Input /></Form.Item><Form.Item name={[x.name, 'test_name']} label="Test" rules={need('Test')}><Input maxLength={200} /></Form.Item><Form.Item name={[x.name, 'value']} label="Result" rules={need('Result')}>{imaging ? <Input.TextArea autoSize={{ minRows: 3 }} maxLength={2000} /> : <Input maxLength={2000} />}</Form.Item>
+          {!imaging && <><Form.Item name={[x.name, 'unit']} label="Unit"><Input maxLength={40} /></Form.Item><Form.Item name={[x.name, 'reference_range']} label="Reference range"><Input maxLength={80} /></Form.Item></>}<Form.Item name={[x.name, 'flag']} label="Flag" rules={need('Flag')}><PicklistInput picklist="lab_flag" /></Form.Item>{rows.length > 1 && <Button type="text" className="md-remove" aria-label="Remove test" icon={<Icon name="close" />} onClick={() => remove(x.name)} />}
+        </div>)}<Button icon={<Icon name="plus" />} onClick={() => add({})}>Add test</Button></>}</Form.List>
+        <div className="md-two md-gap">
+          <Form.Item name="status" label="Status" rules={need('Status')}><Choose label="Status" options={choices.map((value) => ({ value, label: words[value]! }))} /></Form.Item><Form.Item name="resulted_on" label="Result date" rules={need('Result date')}><DateInput /></Form.Item><Form.Item name="collected_on" label="Collection date"><DateInput /></Form.Item>
           {poc ? <><Form.Item name="lot_number" label="Test kit lot" rules={need('Test kit lot')}><Input maxLength={60} /></Form.Item><Form.Item name="kit_expires_on" label="Test kit expiration date" rules={need('Test kit expiration date')}><DateInput /></Form.Item></> : <Form.Item name="lab_name" label="Lab"><Input maxLength={160} /></Form.Item>}
         </div>
         <Form.Item name="notes" label="Notes"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
@@ -33,15 +39,20 @@ export function ResultDrawer({ detail: d, onClose }: { detail: OrderDetail; onCl
 }
 
 export function ReviewDrawer({ detail: d, onClose }: { detail: OrderDetail; onClose: () => void }) {
-  const r = d.record; const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const v = (Form.useWatch([], form) ?? {}) as Record<string, unknown>; const by = d.outside && !d.signs;
-  const save = async (x: Record<string, unknown>) => { setBusy(true); setProblem(null); try { await api(`/api/orders/${r.id}/review`, { json: { ...x, release: x.release === true } }); void message.success('Result reviewed'); onClose(); } catch (e) { setProblem(e instanceof ApiError ? e.message : 'Could not save. Please try again.'); } finally { setBusy(false); } };
+  const r = d.record; const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [failed, setFailed] = useState<string | null>(null); const v = (Form.useWatch([], form) ?? {}) as Record<string, unknown>; const by = d.outside && !d.signs;
+  const waiting = d.results.filter((x) => !x.replaced_by_id && x.review === 'needed'); const restricted = waiting.some((x) => x.sensitive);
+  const save = async (x: Record<string, unknown>) => { setBusy(true); setFailed(null); try { await api(`/api/orders/${r.id}/review`, { json: { ...x, release: x.release === 'yes' } }); void message.success('Result reviewed'); onClose(); } catch (e) { setFailed(problem(e)); document.querySelector('.md-drawer .ant-drawer-body')?.scrollTo({ top: 0 }); } finally { setBusy(false); } };
+  const close = useDiscard(dirty, onClose);
   return (
-    <Drawer open size={560} className="ss-form-drawer" title={by ? 'Record provider review' : 'Review result'} onClose={onClose} footer={<Space className="cp-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{by ? 'Save review' : 'Mark as reviewed'}</Button></Space>}>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ release: true, outside_provider: by ? r.ordering_name : undefined, follow_up_by: r.responsible_id }} onFinish={(x) => void save(x as Record<string, unknown>)}>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+    <Drawer open size={640} rootClassName="md-drawer" className="ss-form-drawer" title={by ? 'Record provider review' : 'Review result'} onClose={close} footer={<div className="md-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>{by ? 'Save review' : 'Mark as reviewed'}</Button></div>}>
+      <Form form={form} layout="vertical" scrollToFirstError onValuesChange={() => setDirty(true)} initialValues={{ release: restricted ? undefined : 'yes', outside_provider: by ? r.ordering_name : undefined, follow_up_by: r.responsible_id }} onFinish={(x) => void save(x as Record<string, unknown>)}>
+        <Notice of={[failed && { tone: 'bad', title: failed }]} />
+        <ul className="md-values">{waiting.map((x) => <li key={x.id}><b>{x.test_name}</b><span className={x.flag === 'critical' ? 'md-bad' : undefined}>{[x.value, x.unit].filter(Boolean).join(' ')}{x.flag !== 'normal' && x.flag !== 'unknown' ? ` · ${x.flag.charAt(0).toUpperCase()}${x.flag.slice(1)}` : ''}</span>{x.reference_range && <small>Reference range {x.reference_range}</small>}</li>)}</ul>
         {by && <Form.Item name="outside_provider" label="Reviewed by" rules={need('Reviewed by')}><Input maxLength={160} /></Form.Item>}<Form.Item name="comment" label="Comment for staff"><Input.TextArea autoSize={{ minRows: 3 }} maxLength={2000} /></Form.Item>
-        <Form.Item name="release" valuePropName="checked"><Checkbox>Share with the member</Checkbox></Form.Item>{v.release !== false ? <Form.Item name="member_comment" label={`Message to ${labelOf(r, 'member_id') || 'the member'}`}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item> : <Form.Item name="withheld_reason" label="Reason for not sharing" rules={need('Reason for not sharing')}><Input maxLength={500} /></Form.Item>}
-        <Form.Item name="follow_up" label="Follow-up task"><Input maxLength={200} placeholder="Call the member about the result" /></Form.Item>{Boolean(v.follow_up) && <div className="cp-two"><Form.Item name="follow_up_by" label="Assigned to" rules={need('Assigned to')}><UserInput /></Form.Item><Form.Item name="follow_up_due" label="Due"><DateInput /></Form.Item></div>}
+        <Form.Item name="release" label="Share with the member" rules={need('Share with the member')} extra={restricted ? 'This result is restricted, so it is shared only when you choose Yes.' : undefined}><Choose label="Share with the member" options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} /></Form.Item>
+        {v.release === 'yes' && <Form.Item name="member_comment" label={`Message to ${labelOf(r, 'member_id') || 'the member'}`}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
+        {v.release === 'no' && <Form.Item name="withheld_reason" label="Reason for not sharing" rules={need('Reason for not sharing')}><Input maxLength={500} /></Form.Item>}
+        <Form.Item name="follow_up" label="Follow-up task"><Input maxLength={200} placeholder="Call the member about the result" /></Form.Item>{Boolean(v.follow_up) && <div className="md-two"><Form.Item name="follow_up_by" label="Assigned to" rules={need('Assigned to')}><UserInput /></Form.Item><Form.Item name="follow_up_due" label="Due"><DateInput /></Form.Item></div>}
       </Form>
     </Drawer>
   );

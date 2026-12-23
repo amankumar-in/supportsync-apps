@@ -11,7 +11,7 @@ export function useTrail() { const { pathname, search } = useLocation(); useEffe
 export const useMarked = () => useSyncExternalStore((l) => { listeners.add(l); return () => listeners.delete(l); }, () => marked);
 
 export interface WayBack { to: string; label: string }
-const PLACES: Array<[RegExp, string]> = [[/^\/$/, 'Home'], [/^\/o\/member\/[^/]+$/, 'Member'], [/^\/forms$/, 'Assessments'], [/^\/forms\/responses$/, 'Form responses'], [/^\/notes$/, 'Notes'], [/^\/notes\/groups\/[^/]+$/, 'Group session'], [/^\/care-plans$/, 'Care plans'], [/^\/tasks$/, 'Tasks'], [/^\/calendar(\/|$)/, 'Calendar'], [/^\/approvals$/, 'Approvals'], [/^\/supervision$/, 'Supervision']];
+const PLACES: Array<[RegExp, string]> = [[/^\/$/, 'Home'], [/^\/o\/member\/[^/]+$/, 'Member'], [/^\/forms$/, 'Assessments'], [/^\/forms\/responses$/, 'Form responses'], [/^\/notes$/, 'Notes'], [/^\/notes\/groups\/[^/]+$/, 'Group session'], [/^\/care-plans$/, 'Care plans'], [/^\/tasks$/, 'Tasks'], [/^\/calendar(\/|$)/, 'Calendar'], [/^\/approvals$/, 'Approvals'], [/^\/supervision$/, 'Supervision'], [/^\/orders$/, 'Orders and results'], [/^\/medications$/, 'Medications']];
 const placeOf = (address: string | null): WayBack | null => { const path = address?.split('?')[0]; const known = path && PLACES.find(([is]) => is.test(path)); return known ? { to: address!, label: known[1] } : null; };
 const KEY = 'supportsync.from';
 

@@ -388,7 +388,7 @@ describe.skipIf(!url)('reports with a database', () => {
     expect(home!.name).toBe('Care manager home');
     expect(home!.definition.widgets.filter((w) => w.libraryKey).every((w) => Boolean(w.reportId))).toBe(true);
     const fallback = await store.homeDashboard(ctxFor(admin, cmA.user, { key: 'some_custom_role' }));
-    expect(fallback!.name).toBe('Agency overview');
+    expect(fallback).toBeNull(); // a role without a dashboard of its own works from what waits for it (home/waiting.ts)
     // A deleted ready-made report stays deleted until someone restores it.
     const reports = await store.listReports(admin);
     const funnel = reports.find((r) => r.library_key === 'lead_funnel')!;

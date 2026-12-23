@@ -201,6 +201,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
 - **Eligibility checks are evidence** (`eligibility_check`, `addOnly`): added, never edited or deleted. A wrong check by hand gets a correction beside it (`corrects_id`), and only the correction counts. Coverage, eligibility and
   authorizations are never written from a chat. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
+- **Results**: a result that arrives electronically is filed with its order only when the member is certain and the order number is that member's (`health-exchange/file-results.ts`);
+  every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
   Open changes that put a date in doubt hold its charges.
