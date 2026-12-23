@@ -6,6 +6,7 @@ import { crmRoutes, touchLastContact } from './crm.js';
 import { setupRoutes } from './setup.js';
 import { installCasework } from '../modules/casework/engine.js';
 import { installContactLog } from '../modules/casework/contact.js';
+import '../modules/casework/conference.js';
 import '../modules/programs/index.js';
 import { installFollowUps } from '../modules/crm/follow-ups.js';
 import { installPartners } from '../modules/crm/partners.js';

@@ -15,6 +15,7 @@ import { BenefitCard } from '../benefits/BenefitCard';
 import { act } from '../cards/data';
 import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
+import { ConferenceDialog } from './ConferenceDialog';
 import { PlanFormsCard } from '../planforms/PlanFormsCard';
 import { CaseWork } from '../programs/case/CaseWork';
 import { CareGaps } from '../quality/CareGaps';
@@ -49,7 +50,8 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
+  const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
+  const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
   const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
@@ -105,7 +107,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         </Section>
       )}
       <CaseWork episodeId={ep.id} />
-      <Section title="Recent contacts">
+      <Section title="Recent contacts" extra={can('note.create') && can('task.create') && ep.stage !== 'closed' && <Button type="link" size="small" onClick={() => setConferring(true)}>Record case conference</Button>}>
         {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
           <ul className="dy-list">{d.contacts.map((c) => {
             const how = c.method ? label(c.kind === 'note' ? 'contact_method' : 'outreach_method', c.method) : '';
@@ -113,6 +115,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           })}</ul>
         )}
       </Section>
+      {conferring && <ConferenceDialog episodeId={ep.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       <CareGaps memberId={String(member.id)} />
       <Folds>
         {(!can('authorization.view') || (!service && !outreach)) && (

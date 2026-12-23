@@ -171,6 +171,11 @@ describe.skipIf(!url)('case engine', () => {
     expect(story.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['member', 'coverage', 'referral', 'episode', 'authorization', 'note']));
     expect(story.entries.find((e) => e.object === 'note')!.summary).toMatch(/Note created|→/);
     expect([...story.entries].sort((a, b) => b.at.localeCompare(a.at)).map((e) => e.id)).toEqual(story.entries.map((e) => e.id));
+    // A case conference keeps what was decided and gives each action item to its owner.
+    await import('../../src/modules/casework/conference.js');
+    const made = (await (await import('../../src/platform/actions.js')).runAction(admin, 'record_case_conference', { episode_id: episode.id, held_on: '2027-03-10', attendees: 'ZZTEST nurse and care manager', decisions: 'Ask for a new wheelchair', actions: [{ what: 'Call the equipment supplier', owner_id: admin.user.id, due_date: '2027-03-17' }] })) as { note_id: string; tasks: number };
+    expect(await engine.getRecord(admin, 'note', made.note_id)).toMatchObject({ type: 'case_conference', billable: false });
+    expect((await db.query(`select 1 from o_task where source_key = $1`, [`conference:${made.note_id}:0`])).length).toBe(1);
     // One case, one person, one word, one day: each narrows the list.
     const ofCase = await memberTimeline(admin, member.id, { episodeId: episode.id });
     expect(ofCase.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['episode', 'authorization', 'note']));
