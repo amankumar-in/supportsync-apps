@@ -27,9 +27,6 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, object text not null, master_id uuid not null, duplicate_id uuid not null,
      master_before jsonb not null, repointed jsonb not null, merged_by text, merged_at timestamptz not null, undone_at timestamptz, undone_by text)`,
   `create index if not exists merge_log_idx on merge_log (agency_id, object, master_id)`,
-  `create table if not exists lead_form (
-     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, token text not null unique,
-     config jsonb not null default '{}', active boolean not null default true, submissions integer not null default 0, created_by text, created_at timestamptz not null)`,
 );
 
 /** Which fields identify the same real-world thing, per record type. */
