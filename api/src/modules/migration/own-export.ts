@@ -9,13 +9,14 @@ import { tableOf } from '../../platform/ddl.js';
 import { nameExpr, picklistOptions, resolveObject } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
 import type { FieldDef } from '../../platform/types.js';
+import { loadLink, loadMessage, loadParticipant, MESSAGE_HEADS, type MessageLoad } from '../messaging/transfer.js';
 import type { FileRow } from './tables.js';
 
 export const OWN_EXPORT = 'own';
 const HEAD = ['File,What it holds,Rows', 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
 /** Which record type a file of our export holds: its key, "activity", or null for a file that is not of ours. */
 export function ownKind(name: string, headers: string[]): string | null {
-  const key = name.split('/').at(-1)!.replace(/\.csv$/i, ''); if (HEAD.includes(headers.join())) return 'index'; if (key === 'activity' && headers[0] === 'Entry ID') return 'activity'; return headers[0] === 'Record ID' && headers.includes('Created by ID') && getObject(key) ? key : null;
+  const key = name.split('/').at(-1)!.replace(/\.csv$/i, ''); if (HEAD.includes(headers.join())) return 'index'; if (key === 'activity' && headers[0] === 'Entry ID') return 'activity'; for (const k of ['people', 'messages', 'links'] as const) if (headers.join() === MESSAGE_HEADS[k].join()) return `msg_${k}`; return headers[0] === 'Record ID' && headers.includes('Created by ID') && getObject(key) ? key : null;
 }
 export interface OwnTable { file: FileRow; kind: string; headers: string[]; rows: string[][] }
 interface Column { field: FieldDef | null; key: string; at: number; label?: number }
@@ -29,18 +30,19 @@ async function columnsOf(agencyId: string, t: OwnTable): Promise<{ columns: Colu
 /** Staff names in our export, for matching. */
 export async function ownStaff(agencyId: string, tables: OwnTable[]): Promise<Map<string, number>> {
   const seen = new Map<string, number>(); const add = (v: string | undefined) => { const n = bare(v ?? '').trim(); if (n && n !== 'SupportSync automation') seen.set(n, (seen.get(n) ?? 0) + 1); };
-  for (const t of tables) { if (t.kind === 'index') continue; if (t.kind === 'activity') { const i = t.headers.indexOf('Staff'); for (const r of t.rows) add(r[i]); continue; } const { columns } = await columnsOf(agencyId, t); const at = [...columns.filter((c) => c.field?.type === 'user' && c.label !== undefined && c.label >= 0).map((c) => c.label!), t.headers.indexOf('Created by')]; for (const r of t.rows) for (const i of at) if (i >= 0) add(r[i]); } return seen;
+  for (const t of tables) { if (t.kind === 'index') continue; if (t.kind.startsWith('msg_')) { const col = (h: string) => t.headers.indexOf(h); for (const r of t.rows) if (t.kind === 'msg_links') add(r[col('Created by')]); else if (t.kind === 'msg_people' ? r[col('Staff ID')] : r[col('Sender staff ID')]) add(r[col(t.kind === 'msg_people' ? 'Name' : 'Sender')]); continue; } if (t.kind === 'activity') { const i = t.headers.indexOf('Staff'); for (const r of t.rows) add(r[i]); continue; } const { columns } = await columnsOf(agencyId, t); const at = [...columns.filter((c) => c.field?.type === 'user' && c.label !== undefined && c.label >= 0).map((c) => c.label!), t.headers.indexOf('Created by')]; for (const r of t.rows) for (const i of at) if (i >= 0) add(r[i]); } return seen;
 }
 
 export interface OwnResult { file_id: string; n: number; object: string; external_id: string | null; member_key: string | null; state: 'created' | 'unchanged' | 'failed' | 'skipped'; reason: string | null; detail: string | null; record_id: string | null; before: null }
-interface Work { ctx: Ctx; dry: boolean; reason: string; staff: Map<string, string>; document: (number: string, name: string) => Promise<{ data: Buffer; text: string | null } | null>; keep: (data: Buffer, mime: string) => Promise<void>; remember: (object: string, file: FileRow, n: number, ext: string, id: string, missing: string[]) => Promise<void>; known: (object: string, ext: string) => Promise<string | null>; done: (rows: OwnResult[]) => Promise<boolean> }
+interface Work { ctx: Ctx; dry: boolean; reason: string; staff: Map<string, string>; /** `plain`: a message attachment, which is not kept as a document. */
+  document: (number: string, name: string, plain?: boolean) => Promise<{ data: Buffer; text: string | null } | null>; keep: (data: Buffer, mime: string) => Promise<void>; remember: (object: string, file: FileRow, n: number, ext: string, id: string, missing: string[]) => Promise<void>; known: (object: string, ext: string) => Promise<string | null>; done: (rows: OwnResult[]) => Promise<boolean> }
 
 const order = (tables: OwnTable[]): OwnTable[] => { const by = new Map(tables.map((t) => [t.kind, t])); const out: OwnTable[] = []; const on = new Set<string>(); const visit = (t: OwnTable) => { if (on.has(t.kind)) return; on.add(t.kind); for (const f of getObject(t.kind)?.fields ?? []) if (f.type === 'lookup' && f.ref !== t.kind && by.has(f.ref!)) visit(by.get(f.ref!)!); out.push(t); }; for (const t of tables) visit(t); return out; };
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 
 /** Loads the tables. Stops early, and can go on later, when `done` answers false. */
 export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
-  const { ctx } = w; const agency = ctx.agency.id; const ids = new Map<string, string>(); const late: Array<{ table: string; id: string; column: string; custom: boolean; value: string; json: boolean }> = []; const all = order(tables.filter((t) => t.kind !== 'index' && t.kind !== 'activity')); const highest = new Map<string, number>();
+  const { ctx } = w; const agency = ctx.agency.id; const ids = new Map<string, string>(); const late: Array<{ table: string; id: string; column: string; custom: boolean; value: string; json: boolean }> = []; const all = order(tables.filter((t) => t.kind !== 'index' && t.kind !== 'activity' && !t.kind.startsWith('msg_'))); const highest = new Map<string, number>();
   for (const t of all) {
     const def = getObject(t.kind)!; const table = tableOf(def); const { columns, unknown } = await columnsOf(agency, t); const lists = new Map<string, Map<string, string>>(); for (const c of columns) if (c.field?.picklist && !lists.has(c.field.picklist)) lists.set(c.field.picklist, new Map((await picklistOptions(agency, c.field.picklist)).flatMap((o) => [[o.value, o.value], [o.label, o.value]] as Array<[string, string]>))); let batch: OwnResult[] = [];
     for (const [i, r] of t.rows.entries()) {
@@ -82,6 +84,8 @@ export async function loadOwn(w: Work, tables: OwnTable[]): Promise<boolean> {
       await query(`insert into activity (agency_id, object, record_id, type, subject, body, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$7,$7)`, [agency, r[at('Record type')], target, r[at('Type')], bare(r[at('Subject')] ?? '') || null, bare(r[at('Text')] ?? '') || null, r[at('Date')], w.staff.get(bare(r[at('Staff')] ?? '').trim()) ?? null]); out.push({ ...base, state: 'created', detail: null }); }
     if (!(await w.done(out))) return false;
   }
+  const people = new Map<string, string>(); const load: MessageLoad = { agencyId: agency, dry: w.dry, id: (old) => ids.get(old) ?? null, staff: (n) => w.staff.get(n.trim()) ?? null, file: async (id, name) => (await w.document(id, name, true))?.data ?? null, clean: bare };
+  for (const kind of ['msg_people', 'msg_messages', 'msg_links']) for (const t of tables.filter((x) => x.kind === kind)) { let out: OwnResult[] = []; for (const [i, row] of t.rows.entries()) { const r = Object.fromEntries(t.headers.map((h, k) => [h, row[k] ?? ''])); const base = { file_id: t.file.id, n: i + 1, object: kind, external_id: row[0]!, member_key: null, record_id: null, before: null }; let done: { state: OwnResult['state']; detail: string | null }; try { done = await atOnce(() => (kind === 'msg_people' ? loadParticipant(load, r, people) : kind === 'msg_messages' ? loadMessage(load, r, people) : loadLink(load, r))); } catch (e) { console.error('A message row failed', (e as Error).message); done = { state: 'failed', detail: 'This row could not be saved.' }; } out.push({ ...base, ...done, reason: done.state === 'failed' ? 'refused' : null }); if (out.length >= 40) { if (!(await w.done(out))) return false; out = []; } } if (!(await w.done(out))) return false; }
   if (left.length) await query(`insert into mig_log (agency_id, project_id, at, user_name, action, detail) select $1, null, $2, 'SupportSync', 'links_left_out', $3`, [agency, now(), `${left.length} links to records that are not in the export: ${[...new Set(left)].slice(0, 20).join(', ')}`]); return true;
 }
 /** True when this record itself came out of the export, so that two of one name stay two. */
