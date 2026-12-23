@@ -20,7 +20,7 @@ export interface FieldsData { object: { key: string; label: string; plural: stri
 
 export interface Answers {
   label: string; type: FieldType; how: 'typed' | 'formula' | 'total'; section?: string | null; help?: string; list: 'new' | 'shared'; values?: string; picklist?: string; ref?: string; formula?: string; link?: string; op?: string; of?: string;
-  required?: boolean; quickAdd?: boolean; unique?: boolean; placeholder?: string; maxLength?: number; min?: number; max?: number; decimals?: number; display?: string; pattern?: string; dates?: string; after?: string; default?: unknown;
+  required?: boolean; quickAdd?: boolean; offFilters?: boolean; unique?: boolean; placeholder?: string; maxLength?: number; min?: number; max?: number; decimals?: number; display?: string; pattern?: string; dates?: string; after?: string; default?: unknown;
   parent?: string; map?: Record<string, string[]>; sensitive?: boolean; access?: Record<string, string>; prefix?: string; digits?: number; number_existing?: boolean;
 }
 export const linesOf = (text?: string) => (text ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
@@ -36,7 +36,7 @@ export function settingsOf(a: Answers, was: SetupField | null): Settings {
   const access = Object.fromEntries(Object.entries(a.access ?? {}).filter(([, v]) => v === 'hidden' || v === 'read')) as Record<string, 'hidden' | 'read'>; if (Object.keys(access).length) s.access = access;
   if (a.how === 'formula') return { ...s, formula: a.formula ?? '', ...(a.decimals !== undefined ? { decimals: a.decimals } : {}) };
   if (a.how === 'total') { const [object = '', field = ''] = (a.link ?? '').split('.'); const old = was?.settings.rollup; return { ...s, rollup: { object, field, op: a.op ?? 'count', ...(a.op !== 'count' && a.of ? { of: a.of } : {}), ...(old?.filters && old.object === object ? { filters: old.filters, match: old.match } : {}) } }; }
-  const keep = ['quickAdd', 'required', 'unique', 'placeholder', 'maxLength', 'min', 'max', 'decimals', 'display', 'pattern', 'dates', 'after', 'default', 'ref'] as const; for (const k of keep) { const v = a[k]; if (v !== undefined && v !== null && v !== '' && !(v === false && k !== 'default')) s[k] = v; }
+  const keep = ['quickAdd', 'offFilters', 'required', 'unique', 'placeholder', 'maxLength', 'min', 'max', 'decimals', 'display', 'pattern', 'dates', 'after', 'default', 'ref'] as const; for (const k of keep) { const v = a[k]; if (v !== undefined && v !== null && v !== '' && !(v === false && k !== 'default')) s[k] = v; }
   if (LISTS.includes(a.type) && (was || a.list === 'shared') && a.picklist) s.picklist = a.picklist;
   if (a.parent && LISTS.includes(a.type)) s.dependsOn = { field: a.parent, map: Object.fromEntries(Object.entries(a.map ?? {}).filter(([, v]) => v?.length)) };
   return s;
