@@ -178,7 +178,7 @@ async function readLog(ctx: Ctx, kind: Kind, r: RecordRow): Promise<Record<strin
   const visitRow = rows.find((c) => c.purpose === 'visit' && c.outcome === 'completed' && c.on === visit);
   if (contact) await done(ctx, STAY, r.id, 'follow_up'); if (visit) { await done(ctx, STAY, r.id, 'visit'); await done(ctx, STAY, r.id, 'checkpoint'); await done(ctx, STAY, r.id, 'booked'); }
   const booked = rows.filter((c) => c.outcome === 'booked' && c.booked_for).map((c) => c.booked_for!).sort().at(-1);
-  if (!visit && booked) await ask(ctx, STAY, r, 'booked', 'Ask whether the booked provider visit took place', addDays(booked, 1) < today ? today : addDays(booked, 1));
+  if (!visit && booked) await ask(ctx, STAY, r, 'booked', 'Ask whether the booked provider visit took place', addDays(booked, 1));
   const how = rows.find((c) => c.purpose === 'member' && c.on === contact && LIVE.includes(c.outcome));
   return { follow_up_done_on: contact, follow_up_how: how ? ({ in_person: 'In person', phone: 'Phone', video: 'Video' } as Record<string, string>)[String(how.method)] ?? null : null, follow_up_note_id: how?.note_id ?? null, pcp_visit_on: visit, visit_provider: visitRow?.provider_name ?? null };
 }
@@ -332,7 +332,7 @@ export async function refreshPregnancy(ctx: Ctx, id: string): Promise<void> {
   const clocks = pregnancyClocks(factsOf(r, today)); const by = (k: string) => clocks.find((c) => c.key === k)!;
   await sysUpdate(ctx, PREG, id, { care_path: r.care_path ?? 'review', contact_due: by('contact').due, support_until: by('support').due }, 'Deadlines set');
   if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', `Screen ${String(r.number)} for intensity`, toDay(r.rescreen_due) ?? today, { type: 'to_do' });
-  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start the support on ${String(r.number)}`, by('start').due! < today ? today : by('start').due);
+  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start the support on ${String(r.number)}`, by('start').due);
   if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', `Make the live contact due on ${String(r.number)}`, by('contact').due);
   if (by('support').due) await ask(ctx, PREG, r, 'close', `Review ${String(r.number)} for closing`, by('support').due, { priority: 'normal', type: 'to_do' });
 }

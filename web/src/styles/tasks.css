@@ -26,19 +26,26 @@
 .tk-group-title.ant-typography { display: block; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ant-color-text-secondary); }
 .tk-group-title.is-bad { color: var(--ant-color-error-text); }
 .tk-group-count { font-weight: 400; margin-inline-start: 4px; }
-.tk-row { display: grid; grid-template-columns: 24px 24px minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
+.tk-row { display: grid; grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(220px, 1fr) auto 100px minmax(120px, 170px); align-items: center; gap: 8px; padding: 4px 12px; min-height: 48px; }
 .tk-row:hover { background: var(--ss-hover); }
 .tk-row.is-open { background: var(--ss-selected); }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
-.tk-check { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: 11px; }
-.tk-check:hover { border-color: var(--ant-color-success); }
-.tk-check.is-on { background: var(--ant-color-success); border-color: var(--ant-color-success); }
+/* The round box: 32 to press (the rows' rule), 22 to look at. */
+.tk-check { position: relative; width: var(--ant-control-height); height: var(--ant-control-height); border: 0; background: none; display: grid; place-items: center; cursor: pointer; padding: 0; color: var(--ant-color-white); font-size: var(--ss-text-small); }
+.tk-check::before { content: ''; position: absolute; inset: 0; margin: auto; width: 1.6em; height: 1.6em; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--ant-color-border); background: var(--ant-color-bg-container); }
+.tk-check > * { position: relative; }
+.tk-check:hover::before { border-color: var(--ant-color-success); }
+.tk-check.is-on::before { background: var(--ant-color-success); border-color: var(--ant-color-success); }
+.tk-check-gap { width: var(--ant-control-height); }
 .tk-main { border: 0; background: none; padding: 4px 0; text-align: start; font: inherit; color: var(--ant-color-text); cursor: pointer; display: grid; gap: 2px; min-width: 0; }
 .tk-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-row.is-done .tk-subject { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
 .tk-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--ant-color-text-secondary); align-items: center; }
 .tk-tag.ant-tag { margin: 0; font-size: 11px; line-height: 18px; }
 .tk-priority.ant-tag { margin: 0; }
+.tk-priority-inline { display: none; }
+.tk-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.tk-filter-pop { display: grid; gap: 8px; width: var(--ss-side); }
 .tk-due.ant-picker { width: 104px; }
 .tk-due.is-overdue input { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-assignee.ant-select { width: 150px; }
@@ -80,9 +87,6 @@
 
 /* Rework (Dec 2026): bigger touch targets, assignee shown on every width, chips under quick add, board move menu. */
 .tk-row .tk-select .ant-checkbox, .tk-list-head .ant-checkbox { transform: scale(1.15); }
-.tk-check { width: 24px; height: 24px; }
-.tk-check::after { content: ''; position: absolute; inset: -10px; }
-.tk-check { position: relative; }
 .tk-assignee.ant-select { width: 100%; }
 .tk-assignee-label { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .tk-assignee-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -121,11 +125,11 @@
 .tk-weekdays { display: flex; gap: 4px; }
 @media (min-width: 992px) and (max-width: 1199px) {
   .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
-  .tk-row { grid-template-columns: 24px 24px minmax(160px, 1fr) 92px 120px; }
+  .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(160px, 1fr) 92px 120px; }
   .tk-row .tk-priority-cell { display: none; }
 }
 @media (max-width: 767px) {
-  .tk-row { grid-template-columns: 24px 24px minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
+  .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(0, 1fr) 84px; grid-template-areas: 'sel chk main due' 'sel chk who who'; row-gap: 0; }
   .tk-row .tk-select { grid-area: sel; } .tk-row .tk-check { grid-area: chk; } .tk-row .tk-main { grid-area: main; } .tk-row .tk-due { grid-area: due; }
   .tk-row .tk-assignee, .tk-row .tk-claim { display: inline-flex; grid-area: who; justify-self: start; width: auto; }
   .tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 100%; }
@@ -139,8 +143,8 @@
 .tk-quick-wrap:not(:focus-within) .tk-quick-hint { display: none; }
 
 /* My tasks (Asana My Tasks): sections, inline add, drag targets, board and month calendar. */
-.tk-row-my { grid-template-columns: 24px minmax(220px, 1fr) auto 104px 32px; }
-.tk-row-my:has(> .tk-select) { grid-template-columns: 24px 24px minmax(220px, 1fr) auto 104px auto; }
+.tk-row-my { grid-template-columns: var(--ant-control-height) minmax(220px, 1fr) auto 104px 32px; }
+.tk-row-my:has(> .tk-select) { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(220px, 1fr) auto 104px auto; }
 .tk-row-my[draggable="true"] { cursor: grab; }
 .tk-section { padding-bottom: 4px; }
 .tk-section.is-drop { background: var(--ant-color-fill-quaternary); }
@@ -149,7 +153,7 @@
 .tk-section-toggle .anticon { font-size: 10px; color: var(--ant-color-text-secondary); transition: transform 0.15s; }
 .tk-section-toggle .anticon.is-closed { transform: rotate(-90deg); }
 .tk-section-name { font-size: 14px; }
-.tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 46px; color: var(--ant-color-text-tertiary); }
+.tk-inline-add { display: flex; align-items: center; gap: 8px; padding: 2px 12px 2px 52px; color: var(--ant-color-text-tertiary); }
 .tk-inline-add .ant-input { padding-inline: 0; }
 .tk-add-section.ant-btn { margin: 6px 8px 10px; color: var(--ant-color-text-secondary); }
 .tk-empty-my.ant-empty { margin: 16px 0 4px; }
@@ -170,15 +174,24 @@
 .tk-cal-cell.is-other .tk-cal-date { color: var(--ant-color-text-quaternary); }
 .tk-cal-date { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-cal-cell.is-today .tk-cal-date { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--ant-color-primary); color: var(--ant-color-white); font-weight: 600; }
-.tk-cal-item { border: 0; text-align: start; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-cal-item { border: 0; text-align: start; font: inherit; font-size: 12px; padding: 2px 6px; border-radius: 4px; background: var(--ant-color-primary-bg); color: var(--ant-color-primary-text); cursor: pointer; line-height: 1.3; }
+.tk-cal-item > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tk-cal-all { display: flex; flex-direction: column; gap: 4px; max-width: var(--ss-side); max-height: var(--ss-side); overflow-y: auto; }
 .tk-cal-item.is-overdue { background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
 .tk-cal-item.is-done { text-decoration: line-through; opacity: 0.6; }
-.tk-cal-more.ant-tag { margin: 0; align-self: start; font-size: 11px; }
+.tk-cal-more.ant-btn { align-self: start; padding: 0; font-size: var(--ss-text-small); }
 @media (max-width: 767px) {
-  .tk-row.tk-row-my { grid-template-columns: auto 24px minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk due due"; }
-  .tk-row-my > :last-child:not(.tk-due) { grid-area: more; justify-self: end; }
-  .tk-row-my .tk-due { justify-self: start; }
+  /* A phone row is the box, the task and its date; a queue's own buttons go on a second line. */
+  .tk-row.tk-row-my, .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "sel chk main due more" "sel chk acts acts acts"; }
+  .tk-row-my .tk-check, .tk-row-my .tk-check-gap { grid-area: chk; }
+  .tk-row-my > .ant-btn:last-child { grid-area: more; }
+  .tk-row-my .tk-acts { grid-area: acts; }
+  .tk-row-my .tk-due { justify-self: end; }
   .tk-row-my .tk-priority-cell { display: none; }
+  .tk-priority-inline { display: inline; }
+  .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  .tk-filterbar { flex-wrap: nowrap; }
+  .tk-filterbar .tk-search { flex: 1; min-width: 0; }
   .tk-cal-cell { min-height: 64px; }
   .tk-cal-item { font-size: 11px; padding: 1px 3px; }
   .tk-inline-add { padding-inline-start: 12px; }
@@ -208,23 +221,50 @@
 .tk-wl-cell.is-over .tk-wl-bar { background: var(--ant-color-error); }
 .tk-wl-cell.is-over .tk-wl-n { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-wl-n { margin-top: 6px; }
-.tk-check-gap { width: 20px; }
+.tk-wl-offword { font-size: 12px; color: var(--ant-color-text-secondary); margin-inline-end: 4px; }
+.tk-wl-cell.is-off { background: var(--ant-color-fill-tertiary); }
+/* A phone has no room for a week beside the names: a list of people, one opened at a time. */
+.tk-wl-block { border-bottom: 1px solid var(--ant-color-border-secondary); }
+.tk-wl-block:last-child { border-bottom: 0; }
+.tk-wl-line, .tk-wl-day { display: flex; width: 100%; border: 0; background: none; font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; }
+.tk-wl-line { flex-direction: column; gap: 4px; padding: 10px 12px; }
+.tk-wl-name, .tk-wl-sums { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tk-wl-sums { gap: 12px; color: var(--ant-color-text-secondary); font-size: 13px; }
+.tk-wl-days { display: flex; flex-direction: column; align-items: flex-start; padding: 0 12px 8px; }
+.tk-wl-day { justify-content: space-between; gap: 12px; min-height: 36px; align-items: center; border-top: 1px solid var(--ant-color-border-secondary); }
+.tk-wl-day:disabled { cursor: default; color: var(--ant-color-text-secondary); }
+.tk-wl-day.is-over { color: var(--ant-color-error-text); font-weight: 600; }
 .tk-queue-sort.ant-select { margin-inline-start: auto; min-width: 130px; }
 .tk-age.ant-tag { margin: 0; }
-.tk-filterbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .tk-cal-wrap { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 12px; align-items: start; }
 .tk-cal-tray { display: grid; gap: 4px; padding: 10px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); max-height: 640px; overflow-y: auto; }
 .tk-cal-tray-hint.ant-typography { font-size: 12px; }
 .tk-cal-add { border: 0; background: none; padding: 0; text-align: start; cursor: pointer; font: inherit; }
 .tk-cal-add:hover { color: var(--ant-color-primary-text); text-decoration: underline; }
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
-/* Phones: a shorter header so the first task shows sooner; the month calendar is for tablet and desktop (TASK-044). */
-@media (max-width: 767px) {
-  .tk-page .ss-page-head .ant-typography-secondary { display: none; }
-  .tk-page .tk-refresh { display: none; }
-  .tk-cal-option { display: none; }
-  .tk-filterbar .tk-filter, .tk-filterbar .ant-segmented { display: none; }
-}
+/* The month calendar is for tablet and desktop (TASK-044). */
+@media (max-width: 767px) { .tk-cal-option { display: none; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
 .todo-due .ant-input-number { width: 100%; }
+
+/* The task panel. */
+.tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }
+.tk-comment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-comment-edit { display: grid; gap: 8px; justify-items: end; }
+.tk-comment-edit textarea { width: 100%; }
+.tk-detail { grid-template-columns: minmax(0, 1fr); }
+.tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tk-copy-checks .ant-checkbox-wrapper { display: flex; margin-bottom: var(--ant-margin-xs); }
+.tk-waiting { color: var(--ant-color-warning-text); }
+
+.tk-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ant-margin); }
+.tk-create-grid .ant-picker { width: 100%; }
+.tk-create-foot { width: 100%; justify-content: flex-end; }
+@media (max-width: 767px) { .tk-create-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.tk-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ant-margin-xs) var(--ant-margin); }
+.tk-work-alert { color: var(--ant-color-error-text); }
+.tk-add-field.ant-btn { justify-self: start; }
+.tk-filter-field { display: grid; gap: var(--ant-margin-xxs); }

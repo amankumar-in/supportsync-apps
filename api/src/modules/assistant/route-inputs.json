@@ -1308,6 +1308,7 @@
 {"method":"GET","path":"/api/status"},
 {"method":"POST","path":"/api/tasks/:id/comments","body":{"type":"object","properties":{"body":{"type":"string","maxLength":5000}},"required":["body"]}},
 {"method":"POST","path":"/api/tasks/:id/restore"},
+{"method":"GET","path":"/api/tasks/away","keys":["query.on"]},
 {"method":"GET","path":"/api/tasks/deleted"},
 {"method":"GET","path":"/api/tasks/my","keys":["query.show"]},
 {"method":"POST","path":"/api/tasks/my/place","body":{"type":"object","properties":{"taskId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"},"sectionId":{"type":"string","format":"uuid","pattern":"^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"},"position":{"type":"number"}},"required":["taskId","sectionId"]}},

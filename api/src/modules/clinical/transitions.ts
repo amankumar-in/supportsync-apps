@@ -106,7 +106,7 @@ onRecordEvent(async (event) => {
   for (const [index, t] of templateFor(ctx, type).entries()) {
     if (stay && ((type === 'custody_release' && t.subject === RELEASE_CONTACT.subject) || (type === 'incarceration' && index === 0 && t.subject === DEFAULT_TASKS.incarceration![0]!.subject && stay.expected_release_on))) continue;
     const due = addDays(happened, t.dueDays);
-    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due < today ? today : due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
+    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));
   }
   // A transition triggers a care plan review. Where the change may end ECM here, a person decides that first.

@@ -174,4 +174,12 @@ describe.skipIf(!url)('members outside the caseload', () => {
     }
     expect([...new Set(told)].sort()).toEqual([]); expect([...new Set(broken)].sort()).toEqual([]); expect(answered).toBeGreaterThan(1000);
   }, 600_000);
+  it('lists waiting tasks and the note a task came from only for who may open them', async () => {
+    await import('../../src/modules/tasks/actions.js');
+    const blocked = await engine.createRecord(sys, 'task', { subject: `${MARK} waits`, member_id: ids.member, assignee_id: people.admin!.id, status: 'open', blocked_by_id: ids.task }, { system: true, skipHooks: true });
+    const listed = async (who: string) => (await call(who, 'POST', '/api/actions/list_waiting_tasks', {}));
+    expect((await listed('admin')).text).toContain(blocked.id);
+    for (const who of ['ana', 'trainee', 'outreach']) { const r = await listed(who); expect(r.text, who).not.toContain(blocked.id); expect(r.text, who).not.toContain(MARK); expect((await call(who, 'POST', '/api/actions/get_step_note', { task_id: blocked.id })).s, who).toBe(404); }
+    await db.query(`delete from o_task where id = $1`, [blocked.id]);
+  });
 });

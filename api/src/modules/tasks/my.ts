@@ -14,6 +14,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { closedLink } from './access.js';
 import { dayIn } from './service.js';
 
 registerDdl(
@@ -154,7 +155,7 @@ export function installMyTasks(): void {
 // ---------- team queues ----------
 
 const memberOf = (ids: unknown, userId: string) => Array.isArray(ids) && ids.includes(userId);
-const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup.customize') || ctx.role.key === 'supervisor';
+export const supervises = (ctx: Ctx) => ctx.can('setup.users') || ctx.can('setup.customize') || ctx.role.key === 'supervisor';
 
 /** The queues I belong to (all of them for supervisors and admins), each with its open count, plus Unassigned. */
 export async function queuesFor(ctx: Ctx) {
@@ -176,6 +177,9 @@ export async function takeTasks(ctx: Ctx, taskIds: string[]): Promise<{ taken: n
     const task = await getRecord(ctx, 'task', id).catch(ifMissing(null));
     if (!task) { skipped.push({ id, reason: 'Not found or not yours to see.' }); continue; }
     if (task.assignee_id) { skipped.push({ id, reason: 'Someone already has it.' }); continue; }
+    if (['done', 'cancelled'].includes(String(task.status))) { skipped.push({ id, reason: 'It is already closed.' }); continue; }
+    const closed = await closedLink(ctx.agency.id, ctx.user.id, task);
+    if (closed) { skipped.push({ id, reason: `You cannot open this ${closed.noun}.` }); continue; }
     if (task.queue_id) {
       const [q] = await query<{ member_ids: unknown }>(`select member_ids from o_task_queue where id = $1 and agency_id = $2`, [task.queue_id, ctx.agency.id]);
       if (!memberOf(q?.member_ids, ctx.user.id) && !supervises(ctx)) { skipped.push({ id, reason: 'You are not a member of this queue.' }); continue; }

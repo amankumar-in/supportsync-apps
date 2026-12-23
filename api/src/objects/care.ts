@@ -16,6 +16,7 @@ import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { checkTaskLinks } from '../modules/tasks/rules.js';
 import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
 import type { HookContext, RecordRow } from '../platform/types.js';
@@ -728,7 +729,7 @@ defineObject({
     pick('encounter_status', 'Encounter status', 'encounter_status', { default: 'completed' }),
     ref('template_form_id', 'Template', 'form_definition'), num('template_version', 'Template version', { readOnly: true }), { key: 'content', label: 'Template answers', type: 'json' },
     area('shared_section', 'Shared group section'), ref('group_session_id', 'Group session', 'group_session', { readOnly: true }),
-    ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
+    ref('from_task_id', 'From task', 'task'), ref('copied_from_note_id', 'Copied from note', 'note', { readOnly: true }), { key: 'copied_fields', label: 'Copied fields', type: 'json', readOnly: true },
     { key: 'ai_origin', label: 'Drafted with AI', type: 'json', readOnly: true },
     { key: 'goal_links', label: 'Care plan goals', type: 'json' }, { key: 'next_steps', label: 'Next steps', type: 'json' }, { key: 'attached', label: 'Attached to the note', type: 'json' }, text('words_hash', 'Signature hash of the formatting', { readOnly: true }),
     text('signer_name', 'Signer name', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
@@ -814,7 +815,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', stageField: 'status', dateField: 'due_date', route: '/tasks',
+  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', numberPrefix: 'T', stageField: 'status', dateField: 'due_date', route: '/tasks',
   description: 'Tasks',
   nameField: 'subject',
   fields: [
@@ -826,7 +827,7 @@ defineObject({
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
-    num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }),
+    num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
@@ -878,6 +879,7 @@ defineObject({
       if (next.remind_at !== undefined && next.remind_at !== existing?.remind_at) next.reminded_at = null;
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
+      await checkTaskLinks(ctx, next, existing);
     },
   },
 });

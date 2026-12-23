@@ -215,7 +215,7 @@ export const ARTICLES: Article[] = [
     { title: 'Supervisor', steps: ['Go to **Clinical** > **Supervision** > **Sessions**, and then select **New session**.', 'Leave **Counts toward hours** on, save, open the session, and then select **Sign note**. The hours go into the supervisee’s log.', 'Under **Hours**, approve or return the weeks that wait.', 'When somebody else takes over, open the menu of the person under **Supervisees**, and then select **Change supervisor**. Reviews that wait move to that person.'] },
     { title: 'Supervisee', steps: ['Under **Hours**, select **Add hours** for work that is not in the log yet.', 'At the end of the week, select **Submit week**.', 'To change approved hours, select **Correct** and give a reason. The earlier version is kept.', 'Select **Export** for a PDF or CSV of the log.'] },
   ] },
-  { id: 'tasks', title: 'Work your tasks', area: 'Staff', paths: ['/tasks', '/my-day'], words: 'to do queue overdue assign', parts: [{ steps: ['Go to **Tasks**.', 'Open a task. It takes you to the screen where the work is done.', 'Complete the task, unless the work completes it by itself.'] }] },
+  { id: 'tasks', title: 'Work your tasks', area: 'Staff', paths: ['/tasks'], words: 'to do queue overdue assign', parts: [{ steps: ['Go to **Tasks**.', 'Open a task. It takes you to the screen where the work is done.', 'Complete the task, unless the work completes it by itself.'] }, { title: 'Copy a task', steps: ['Open the task, select **More actions**, and then select **Copy task**.', 'Choose who gets a copy under **Assigned to** and what comes along, and then select **Copy task**.'] }] },
 ];
 
 /** The article for a screen: the longest path that fits. */
