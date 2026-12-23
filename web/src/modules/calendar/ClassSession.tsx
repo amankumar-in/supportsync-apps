@@ -103,7 +103,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
         <Typography.Paragraph type="secondary" className="cal-note">{[v.service, `Capacity ${v.capacity}${v.capacity_from === 'class' ? '' : ` from the ${v.capacity_from === 'rule' ? 'program’s rules' : 'agency settings'}${v.capacity_confirmed ? '' : ', not confirmed'}`}`].filter(Boolean).join(' · ')}</Typography.Paragraph>
         {v.can_edit && (
           <Space.Compact className="ss-full ss-gap-bottom">
-            <RecordSelect object="member" value={adding} onChange={(id: never) => setAdding(id)} placeholder="Member" />
+            <RecordSelect purpose="booking" object="member" value={adding} onChange={(id: never) => setAdding(id)} placeholder="Member" />
             <Button icon={<UserAddOutlined />} disabled={!adding} loading={busy === 'register'} onClick={() => void register()}>Register</Button>
           </Space.Compact>
         )}

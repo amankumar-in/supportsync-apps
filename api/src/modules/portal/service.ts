@@ -262,7 +262,7 @@ async function viewOf(request: FastifyRequest): Promise<View> {
 
 /** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
 async function awaitingApproval(userId: string): Promise<boolean> {
-  const rows = await query(`select 1 from portal_account pa
+  const rows = await queryAs('member-website', `select 1 from portal_account pa
     join portal_grant g on g.agency_id = pa.agency_id and g.account_id = pa.id and g.revoked_at is null and g.approved_at is null
     join o_member m on m.agency_id = g.agency_id and m.id = g.member_id and m.deleted_at is null
    where pa.user_id = $1 and pa.status = 'active' and g.expires_on > agency_day(pa.agency_id, $2::timestamptz)

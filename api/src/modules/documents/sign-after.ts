@@ -9,11 +9,11 @@ import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
+import { getRecord, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import {
-  checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, pngFrom, presetFields, publicContext, record, sendRequest, signs,
+  canPassOn, checkFields, createRequest, DEFAULT_SETTINGS, documentSettings, getRequest, issueToken, loadFields, loadSigners, notifySigner, PAPER_ONLY, paperOnly, pngFrom, presetFields, publicContext, record, sendRequest, signs,
   suggestSigners, systemCtx, tellSender, turns, type DocumentSettings, type FieldInput, type RequestRow,
 } from './esign.js';
 import { createDocumentFromBuffer, todayIn } from './files.js';
@@ -106,7 +106,7 @@ export async function transferRequest(ctx: Ctx, id: string, userId: string): Pro
 /** A signer who is not the member or a helper may name another person to sign instead, when the sender allows it. Never on a consent or release. */
 export async function publicPassOn(token: string, input: { name: string; email: string }, ip: string) {
   const { signer, request, agency } = await publicContext(token);
-  if (!request.may_pass_on || signer.kind !== 'outside' || ['consent', 'release'].includes(String(request.category))) throw forbidden('This document cannot be passed to another person. Call the person who sent it.');
+  if (!canPassOn(request, signer)) throw forbidden('This document cannot be passed to another person. Call the person who sent it.');
   const name = input.name.trim(); const email = input.email.trim().toLowerCase();
   if (name.length < 2) throw fieldError('name', 'Name is required.');
   if (!EMAIL.test(email)) throw fieldError('email', 'Enter a valid email address.');
@@ -235,6 +235,7 @@ export async function sendMany(ctx: Ctx, input: BulkInput) {
     const member = signers.find((s) => s.kind === 'member');
     if (!member) { results.push({ name: 'A member', request_id: null, number: null, problem: 'This member could not be opened.' }); continue; }
     if (member.blocked) { results.push({ name: String(member.name), request_id: null, number: null, problem: String(member.blocked) }); continue; }
+    if (await paperOnly(ctx.agency, { kind: 'member', member_id: id })) { results.push({ name: String(member.name), request_id: null, number: null, problem: PAPER_ONLY }); continue; }
     await one(String(member.name), () => createRequest(ctx, { templateId: input.template_id, memberId: id, title: input.title ?? undefined, signers: [{ kind: 'member', name: String(member.name), email: member.email as string | null, phone: member.phone as string | null, member_id: id, language: String(member.language) }] }));
   }
   for (const p of people) await one(p.name.trim(), () => createRequest(ctx, { templateId: input.template_id, title: input.title ?? undefined, signers: [{ kind: 'outside', name: p.name.trim(), email: p.email?.trim() || null, phone: p.phone?.trim() || null }] }));
@@ -299,13 +300,13 @@ export async function publicLinkStart(token: string, input: { name: string; emai
 
 export async function signingReport(ctx: Ctx, input: { from?: string; to?: string }) {
   if (!ctx.can('signature_request.view')) throw forbidden();
-  const own = ctx.role.record_access === 'all' ? '' : 'and (r.owner_id = $4 or r.created_by = $4)';
   const to = input.to ?? todayIn(ctx.agency.timezone); const from = input.from ?? new Date(Date.parse(`${to}T12:00:00Z`) - 89 * 86400_000).toISOString().slice(0, 10);
+  const params: unknown[] = [ctx.agency.id, from, to, ctx.user.id]; const own = `and (r.created_by = $4 or ${openSql(ctx, 'signature_request', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<{ id: string; number: string; title: string; status: string; sender: string; sent_at: Date | null; completed_at: Date | null; hours: number | null; signers: number; signed: number; opened: number }>(
     `select r.id, r.number, r.title, r.status, coalesce(u.name, 'SupportSync') as sender, r.sent_at, r.completed_at, (extract(epoch from (r.completed_at - r.sent_at)) / 3600)::float8 as hours,
             (select count(*)::int from sig_signer s where s.request_id = r.id and s.role <> 'copy') as signers, (select count(*)::int from sig_signer s where s.request_id = r.id and s.status = 'signed') as signed, (select count(*)::int from sig_signer s where s.request_id = r.id and s.viewed_at is not null) as opened
        from o_signature_request r left join "user" u on u.id = coalesce(r.owner_id, r.created_by) where r.agency_id = $1 and r.deleted_at is null and r.sent_at is not null and agency_day($1, r.sent_at) between $2::date and $3::date ${own} order by r.sent_at desc limit 5000`,
-    own ? [ctx.agency.id, from, to, ctx.user.id] : [ctx.agency.id, from, to]);
+    params);
   const median = (values: number[]) => { const v = [...values].sort((a, b) => a - b); return v.length ? (v[Math.floor((v.length - 1) / 2)]! + v[Math.ceil((v.length - 1) / 2)]!) / 2 : null; };
   const sum = (name: string, list: typeof rows) => ({ name, sent: list.length, completed: list.filter((r) => r.status === 'completed').length, waiting: list.filter((r) => OPEN.includes(r.status)).length, closed: list.filter((r) => ['declined', 'expired', 'voided'].includes(r.status)).length, median_hours: median(list.flatMap((r) => (r.hours === null ? [] : [r.hours]))) });
   const senders = rows.reduce((m, r) => m.set(r.sender, [...(m.get(r.sender) ?? []), r]), new Map<string, typeof rows>());

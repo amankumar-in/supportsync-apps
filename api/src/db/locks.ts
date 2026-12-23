@@ -11,8 +11,10 @@ export const LOCKS = {
   'record copies': 81506,
   'follow-ups': 81507,
   'form reminders': 81508,
+  'visit recordings': 81519,
   billing: 81611,
   workflows: 7_340_021,
+  'functions and views': 81520,
 } as const;
 export type LockName = keyof typeof LOCKS;
 

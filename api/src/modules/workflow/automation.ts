@@ -35,7 +35,7 @@ export const forgetRules = (agencyId: string) => ruleCache.delete(agencyId);
 async function enabledRules(agencyId: string): Promise<RuleRow[]> {
   const hit = ruleCache.get(agencyId);
   if (hit && Date.now() - hit.at < 10_000) return hit.rules;
-  const rules = await query<RuleRow>(`select * from auto_rule where agency_id = $1 and enabled and ${moduleOn('agency_id', 'workflow')} and deleted_at is null order by created_at`, [agencyId]);
+  const rules = await query<RuleRow>(`select * from auto_rule where agency_id = $1 and enabled and ${moduleOn('agency_id', 'workflow')} and deleted_at is null order by position, created_at`, [agencyId]);
   ruleCache.set(agencyId, { rules, at: Date.now() });
   return rules;
 }
@@ -210,10 +210,15 @@ export async function handleAutomationEvent(event: { type: 'created' | 'updated'
   if (!rules.length) return;
   const stageField = getObject(event.object)?.stageField;
   const trigger: TriggerEvent = { type: event.type, record: event.record, previous: event.previous, changes: event.changes };
+  // Assignment rules run in their order, and the first one that assigns a new record ends it (precedent: Salesforce lead assignment rules).
+  let assigned = false;
   for (const rule of rules) {
     if (!matchesTrigger(rule.body.trigger, trigger, stageField)) continue;
+    const assigns = event.type === 'created' && rule.category === 'assignment' && rule.body.actions.some((a) => a.type === 'assign_owner' || a.type === 'assign_queue');
+    if (assigns && assigned) continue;
     try {
-      await runRule(rule, event.record, { triggerType: rule.body.trigger.type, event: trigger, triggeredBy: isSystem(event.ctx) ? null : event.ctx.user.id });
+      const outcome = await runRule(rule, event.record, { triggerType: rule.body.trigger.type, event: trigger, triggeredBy: isSystem(event.ctx) ? null : event.ctx.user.id });
+      if (assigns && outcome.results.some((r) => r.status === 'done' && (r.type === 'assign_owner' || r.type === 'assign_queue'))) assigned = true;
     } catch (error) {
       console.error('Automation rule failed', rule.id, error);
       await logRun(rule, String(event.record.id), { triggerType: rule.body.trigger.type }, 'failed', [], { error: error instanceof Error ? error.message : String(error) }).catch(() => undefined);
@@ -437,7 +442,7 @@ export const starterRules: SeedRule[] = [
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'source', op: 'eq', value: 'website_form' }] },
       actions: [
         { type: 'assign_owner', rule: { type: 'round_robin', pool: { roleKey: 'intake_coordinator' } } },
-        { type: 'create_task', subject: 'Call {{first_name}} {{last_name}}', description: 'New request from the website. Call within 1 business day.', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'call', priority: 'high' },
+        { type: 'create_task', subject: 'Call lead {{number}}', description: 'New request from the website. Call within 1 business day.', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'call', priority: 'high' },
       ],
     },
   },

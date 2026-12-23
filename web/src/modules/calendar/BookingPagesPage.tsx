@@ -126,12 +126,12 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
           <Select mode="multiple" options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min${t.online_bookable === false ? ' (not bookable online)' : ''}` }))} placeholder="Select types" />
         </Form.Item>
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="assignment" label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor picks' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="mode" label="Booking mode"><Radio.Group options={[{ value: 'instant', label: 'Instant booking' }, { value: 'request', label: 'Approval required' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="assignment" required label="Assignment"><Select options={opts('booking_assignment').length ? opts('booking_assignment') : [{ value: 'one', label: 'Visitor picks' }, { value: 'round_robin_availability', label: 'Round robin · soonest free' }, { value: 'round_robin_equal', label: 'Round robin · even split' }, { value: 'collective', label: 'Everyone together' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="mode" required label="Booking mode"><Radio.Group options={[{ value: 'instant', label: 'Instant booking' }, { value: 'request', label: 'Approval required' }]} /></Form.Item></Col>
         </Row>
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="client_rule" label="Eligibility"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New only' }, { value: 'existing', label: 'Existing members (personal link)' }]} /></Form.Item></Col>
-          <Col xs={24} md={12}><Form.Item name="access" label="Who can open it"><Select options={opts('booking_access')} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="client_rule" required label="Eligibility"><Select options={opts('booking_client_rule').length ? opts('booking_client_rule') : [{ value: 'anyone', label: 'Anyone' }, { value: 'new', label: 'New only' }, { value: 'existing', label: 'Existing members (personal link)' }]} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="access" required label="Who can open it"><Select options={opts('booking_access')} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="program_id" label="Program"><RecordSelect object="program" placeholder="Program" /></Form.Item></Col>
         </Row>
         {assignment?.startsWith('round_robin') && (staffIds?.length ?? 0) > 1 && <Form.Item label="Priority" extra="A higher number gets more bookings."><div className="calf-weights">{staffIds!.map((id) => <label key={id}><span>{boot?.staff.find((s) => s.id === id)?.name}</span><InputNumber min={1} max={10} value={weightsNow[id] ?? 1} onChange={(n) => setWeights({ ...weightsNow, [id]: Number(n ?? 1) })} /></label>)}</div></Form.Item>}
@@ -191,7 +191,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
         </Space>
         {(languages ?? initial.languages).includes('es') && <BookingSpanish value={words} onChange={setSpanish} questions={qs} types={(boot?.appointment_types ?? []).filter((x) => typeIds?.includes(x.id))} />}
         <Form.Item name="cancel_cutoff_hours" label="Online change cutoff (hours before visit)" className="ss-gap-top"><InputNumber min={0} max={168} /></Form.Item>
-        <Form.Item name="active" label="Published" valuePropName="checked"><Switch /></Form.Item>
+        <Form.Item name="active" required label="Published" valuePropName="checked"><Switch /></Form.Item>
       </Form>
     </Drawer>
   );
@@ -252,7 +252,7 @@ function PersonalLink({ page, onClose }: { page: PageRow; onClose: () => void })
     <Modal open title="Personal link" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
       <Space orientation="vertical" className="ss-full">
         <Radio.Group value={kind} onChange={(e) => { setKind(e.target.value as 'member' | 'lead'); setPersonId(null); }} options={[{ value: 'member', label: 'Member' }, { value: 'lead', label: 'Lead' }]} />
-        <RecordSelect key={kind} object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
+        <RecordSelect key={kind} purpose="booking" object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
         <Space><span>Expires after</span><InputNumber min={1} max={90} value={days} onChange={(n) => setDays(Number(n ?? 14))} /><span>days</span></Space>
         <Button type="primary" onClick={() => void make()}>Create link</Button>
         {link && <Input.Search readOnly value={link.url} enterButton={<CopyOutlined />} onSearch={() => { void navigator.clipboard.writeText(link.url); void message.success('Link copied'); }} aria-label="Personal link" />}

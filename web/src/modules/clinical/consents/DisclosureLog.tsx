@@ -97,7 +97,7 @@ export function NewDisclosureDrawer({ open, onClose, memberId, preset }: { open:
         <Form.Item label="Information categories" required>
           <Checkbox.Group className="clc-category-grid" value={categories} onChange={(v) => { setCategories(v as string[]); setProblems([]); }} options={(picklist('disclosure_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
-        <Form.Item label="Recipient location">
+        <Form.Item required label="Recipient location">
           <Radio.Group value={outOfState} onChange={(e) => setOutOfState(e.target.value)} options={[{ value: false, label: 'In California' }, { value: true, label: 'Outside California' }]} />
         </Form.Item>
         {check && <div className="ss-gap-bottom"><ShareDecisions check={check} /></div>}

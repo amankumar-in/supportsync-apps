@@ -9,8 +9,9 @@ import { assertCan, personId } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
+import { maySaveBeyond } from '../../platform/lookup-purposes.js';
 import type { RecordRow } from '../../platform/types.js';
-import { findDuplicates } from '../../routes/crm.js';
+import { memberCandidates } from '../../routes/crm.js';
 import { closeTask, createTask, logEvent, notify, sysCreate, sysUpdate, todayOf } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { cleanName, keepBuffer, readBlob, sha256Of } from '../documents/storage.js';
@@ -65,9 +66,9 @@ export async function certainMember(ctx: Ctx, p: Person | null): Promise<{ id: s
 export async function suggestions(ctx: Ctx, p: Person | null): Promise<Suggestion[]> {
   if (!p || !ctx.can('member.view')) return [];
   const medi = p.ids.find((i) => i.kind === 'medi_cal')?.value ?? null;
-  const found = await findDuplicates(ctx, 'member', { first_name: p.first_name, last_name: p.last_name, date_of_birth: p.date_of_birth, cin: medi, phone: p.phone ?? null });
+  const found = await memberCandidates(ctx, { first_name: p.first_name, last_name: p.last_name, date_of_birth: p.date_of_birth, cin: medi, phone: p.phone ?? null });
   const rows = await facts(ctx, `(id = any($2::uuid[]) or upper(number) = any($3) or upper(plan_member_id) = any($3))`, [found.map((f) => f.id), idsOf(p)]);
-  return rows.map((m) => { const f = found.find((x) => x.id === m.id); const same = compare(m, p); return { id: m.id, number: m.number, name: `${m.first_name} ${m.last_name}`, date_of_birth: m.dob, city: m.city, phone: m.phone, same, score: Math.max(f?.score ?? 0, same.id ? 90 : 0), reasons: (f?.reasons ?? ['Same record number']).map((x) => (x === 'Same name and date of birth' && !same.name ? 'Similar name and same date of birth' : x)) }; }).sort((a, b) => b.score - a.score).slice(0, 8);
+  return rows.map((m) => { const f = found.find((x) => x.id === m.id); const same = compare(m, p); return { id: m.id, number: m.number, name: `${m.first_name} ${m.last_name}`, date_of_birth: m.dob, city: f?.open === false ? null : m.city, phone: f?.open === false ? null : m.phone, same, score: Math.max(f?.score ?? 0, same.id ? 90 : 0), reasons: (f?.reasons ?? ['Same record number']).map((x) => (x === 'Same name and date of birth' && !same.name ? 'Similar name and same date of birth' : x)) }; }).sort((a, b) => b.score - a.score).slice(0, 8);
 }
 
 // ---------- Receiving ----------
@@ -133,7 +134,7 @@ export async function assertOpenRecord(ctx: Ctx, id: string): Promise<RecordRow>
 export async function confirmMember(ctx: Ctx, id: string, memberId: string, how: string, bySystem = false): Promise<RecordRow> {
   const r = bySystem ? await getRecord(ctx, RECORD, id, { system: true }) : await assertOpenRecord(ctx, id);
   if (r.member_id) throw conflict('The member is already confirmed. Undo the match first.');
-  if (!bySystem) await getRecord(ctx, 'member', memberId);
+  if (!bySystem) await getRecord(ctx, 'member', memberId, { system: maySaveBeyond(ctx, 'document') });
   const data = await readBlob(ctx.agency.id, String(r.sha256)); const items = await query<{ restricted: boolean }>(`select restricted from outside_item where agency_id = $1 and record_id = $2`, [ctx.agency.id, id]);
   // The file as received is filed on the member. It is sensitive when any entry in it is.
   const doc = await createDocumentFromBuffer(ctx, data, { name: `${r.title}${r.sender ? `, ${r.sender}` : ''}.${MIME[r.format as Format].ext}`.replace(/[\\/:]/g, '-'), mime: String(r.mime), category: 'clinical', memberId, links: [{ object: RECORD, recordId: id }], sensitive: items.some((i) => i.restricted), documentDate: (r.document_date as string | null) ?? null, source: 'outside_record', text: `${r.title} ${r.sender ?? ''} ${r.number}` });

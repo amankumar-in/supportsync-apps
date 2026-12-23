@@ -9,6 +9,8 @@ import { repairProgramRequirements } from './modules/casework/program-repair.js'
 import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clinical/careplans.js';
 import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
+import { ensureStarterConsentForms } from './modules/consents/forms.js';
+import { prepareCrm } from './modules/crm/start.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
 import { grantImportPermissions } from './modules/imports/permissions.js';
@@ -26,6 +28,7 @@ import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
 export const START_STEPS: StartStep[] = [
+  { key: 'crm', failed: 'Older leads could not be prepared', run: () => prepareCrm() },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
@@ -36,6 +39,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'catalog', failed: 'New modules could not be added to packages', run: syncCatalog },
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
+  { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },
   { key: 'agreements', failed: 'Agreements to texts and email could not be written', run: fillAgreements },
   { key: 'safe_phones', failed: 'Safe phone numbers could not be moved to the member', run: moveSafePhones },

@@ -66,8 +66,8 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         </Form.Item>
         <div className="tk-create-grid">
           <Form.Item label="Category" name="type"><Select allowClear placeholder="To-do" options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-          <Form.Item label="Status" name="status"><Select options={statusOptions} /></Form.Item>
-          <Form.Item label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+          <Form.Item required label="Status" name="status"><Select options={statusOptions} /></Form.Item>
+          <Form.Item required label="Priority" name="priority"><Select options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
           <Form.Item label="Due" name="due"><DatePicker format={dateFormats('ddd, MMM D, YYYY')} className="tk-create-date" /></Form.Item>
           <Form.Item label="Team queue" name="queue_id" ><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           <Form.Item label="Assigned to" name="assignee_id" ><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder={queue ? 'Unassigned' : 'Me'} options={people} /></Form.Item>

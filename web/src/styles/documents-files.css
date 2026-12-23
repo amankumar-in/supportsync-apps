@@ -251,3 +251,4 @@
 
 .dx-count { font-weight: 400; color: var(--ant-color-text-secondary); white-space: nowrap; }
 .ant-drawer-header-title:has(.dx-drawer-title), .ant-drawer-title:has(.dx-drawer-title) { min-width: 0; }
+.dx-line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; color: var(--ant-color-text-secondary); }

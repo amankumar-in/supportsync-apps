@@ -1,2 +1,0 @@
-import '../objects/index.js'; import '../routes/index.js'; import { allObjects } from '../platform/registry.js'; import { pool } from '../db/client.js';
-const by: Record<string, string[]> = {}; for (const o of allObjects()) { if (o.fields.some((f) => f.key === 'member_id') || o.ownAccessRule) continue; (by[o.group] ??= []).push(`${o.key}${o.phi ? '*' : ''}`); } for (const [g, k] of Object.entries(by)) console.log(g, ':', k.join(' ')); await pool.end();

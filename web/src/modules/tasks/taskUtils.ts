@@ -44,7 +44,7 @@ export function compareTasks(a: TaskRow, b: TaskRow): number {
 
 /** Where a task came from, in words. Empty for tasks a person added. */
 const SOURCE_NAMES: Record<string, string> = {
-  workflow: 'Workflow', automation: 'Automation rule', approval: 'Approval', calendar: 'Calendar', eligibility: 'Eligibility', cosign: 'Co-signature', co_signature: 'Co-signature',
+  crm: 'CRM', workflow: 'Workflow', automation: 'Automation rule', approval: 'Approval', calendar: 'Calendar', eligibility: 'Eligibility', cosign: 'Co-signature', co_signature: 'Co-signature',
   transition: 'Transition of care', billing: 'Billing', portal: 'Member website', member_app: 'Member website', 'plan data files': 'Health plan file', exchange: 'Health plan file', clinical: 'Clinical', documents: 'Documents',
 };
 export function sourceLabel(source: string | null | undefined): string | null {
@@ -60,6 +60,8 @@ const ITEM_PAGES: Record<string, string> = { grievance: '/compliance/grievances'
   med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', county: '/county-referrals' };
 export function complianceTarget(sourceKey: string | null | undefined, memberId?: string | null): string | null {
   const [kind, id, step, day] = (sourceKey ?? '').split(':');
+  if (kind === 'plan_form' && step === 'blank') return `/plan-forms/${id}?page=${day}`;
+  if (kind === 'plan_form' && step === 'rejected') return `/plan-forms/${id}`;
   if (kind === 'card_scan' && memberId) return `/o/member/${memberId}?tab=eligibility&card=${id}`;
   if (kind === 'safety_hold') return '/compliance?tab=safety';
   if ((kind === 'todo' || kind === 'todo_overdue') && memberId) return `/o/member/${memberId}?tab=member-app`;
@@ -70,6 +72,10 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'med_refill' && memberId) return `/o/member/${memberId}?tab=chart-health`;
   if (kind === 'med_count' && step === 'witness') return '/medications?tab=confirm';
   if (kind === 'med_count') return '/medications?tab=counts';
+  if (kind === 'injection' && memberId) return `/o/member/${memberId}?tab=chart-health`;
+  if (kind === 'prescription') return `/prescriptions/${id}`;
+  if (kind === 'rx_request') return '/prescriptions?tab=requests';
+  if (kind === 'rx_incident') return '/prescriptions/reports?tab=incidents';
   if (kind === 'time_entry') return '/workforce/time';
   if (kind === 'time_request') return '/workforce/time?tab=team';
   if (kind === 'time_cards') return `/workforce/time?tab=team&period=${id}`;

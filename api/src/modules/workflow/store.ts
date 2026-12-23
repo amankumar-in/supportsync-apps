@@ -75,6 +75,7 @@ async function createTables(): Promise<void> {
     `create index if not exists auto_run_rule_idx on auto_run (agency_id, rule_id, started_at desc)`,
     `create index if not exists auto_run_waiting_idx on auto_run (resume_at) where status = 'waiting'`,
     `create table if not exists auto_rotation (agency_id uuid not null references agency(id) on delete cascade, key text not null, last_user_id text, updated_at timestamptz not null default now(), primary key (agency_id, key))`,
+    `alter table auto_rule add column if not exists position int not null default 0`,
     `create table if not exists wf_document_request (
        id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_key text not null, title text,
        object text, record_id uuid, status text not null default 'requested', source jsonb not null default '{}', created_at timestamptz not null default now())`,

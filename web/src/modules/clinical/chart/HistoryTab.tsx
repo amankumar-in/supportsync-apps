@@ -56,7 +56,7 @@ function HistoryDialog({ kind, record, memberId, onClose, onSaved }: { kind: Kin
   return (
     <Modal open title={record ? TITLE[kind] : ADD[kind]} okText="Save" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={560} destroyOnHidden
       footer={(_, { OkBtn, CancelBtn }) => <div className="cl-dialog-foot">{record && can('health_history.delete') ? <Button danger type="text" onClick={remove}>Delete</Button> : <span />}<span><CancelBtn /> <OkBtn /></span></div>}>
-      <Form form={form} layout="vertical" requiredMark={false} initialValues={initial}>
+      <Form form={form} layout="vertical" initialValues={initial}>
         {kind === 'procedure' && <>
           <Form.Item name="name" label="Procedure" rules={required('Procedure')}><Input maxLength={200} autoFocus /></Form.Item>
           <div className="cl-two"><Form.Item name="happened_on" label="Date"><DateInput /></Form.Item><Form.Item name="happened_text" label="Date in words, if not exact"><Input maxLength={60} placeholder="Summer 2015" /></Form.Item></div>

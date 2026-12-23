@@ -32,6 +32,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_operator: ['ways', 'Operators and their permissions'],
   pc_confirm: ['ways', 'Password checks of Operators'],
   pc_request: ['ways', 'Requests for a new agency, before it exists'],
+  pc_catalog_key: ['ways', 'Modules that packages were already told about'],
   pc_flag: ['ways', 'Feature flags'],
   pc_flag_rule: ['ways', 'Who has a feature flag'],
   pc_beat: ['ways', 'Which servers run'],

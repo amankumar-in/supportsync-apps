@@ -11,6 +11,7 @@ import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, nameExpr, refuseHeld, resolveObject, updateRecord } from '../../platform/engine.js';
+import { maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
 import { blobPath, cleanName, extensionOf, keepBuffer, sha256Of, type Received } from './storage.js';
@@ -62,6 +63,14 @@ export const canSeeSensitive = (ctx: Ctx) => ctx.can('phi.sensitive');
 /** Registers whose files stay off the member's chart. */
 const COMPLIANCE_RECORDS = ['grievance', 'incident_report', 'privacy_incident', 'records_request'];
 
+/** For a list that names documents (alias d) without being the list of documents: leaves out what this person may not open because of what it is about. */
+export function mayName(ctx: Ctx, p: (v: unknown) => string): string {
+  const where = canSeeSensitive(ctx) ? [] : ['coalesce(d.sensitive, false) = false'];
+  const copies = copyClause(ctx, 'd', p); if (copies) where.push(copies);
+  if (!ctx.can('compliance.manage')) where.push(`(d.created_by = ${p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${p([...COMPLIANCE_RECORDS])}::text[])))`);
+  return where.length ? `(d.id is null or (${where.join(' and ')}))` : 'true';
+}
+
 /** The conditions every document query carries: the agency, sensitive files, restricted folders and "own/team" record access. */
 function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { viaRecord?: boolean } = {}): string[] {
   const blocked = blockedFolderIds(ctx, folders);
@@ -103,12 +112,16 @@ export function searchQuery(q: string): string {
   return (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8).map((word) => `${word}:*`).join(' & ');
 }
 
+/** The newest copy stands for a document: a signed copy for its unsigned original, a final form for its draft. The earlier ones are in its history. */
+export const CURRENT_COPY = `(d.superseded_by_id is null or not exists (select 1 from o_document n where n.id = d.superseded_by_id and n.agency_id = d.agency_id and n.deleted_at is null and coalesce(n.sensitive, false) = coalesce(d.sensitive, false)))`;
+
 export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
   const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord });
   where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
+  if (!input.trash && !input.ids) where.push(CURRENT_COPY);
   if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
   if (input.ownerId) where.push(`coalesce(d.owner_id, d.created_by) = ${params.p(input.ownerId)}`);
   if (input.from) where.push(`agency_day(d.agency_id, d.updated_at) >= ${params.p(input.from)}::date`);
@@ -133,7 +146,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (input.starred) where.push('d.starred = true');
   if (input.mine) where.push(`(d.owner_id = ${params.p(ctx.user.id)} or d.created_by = ${params.p(ctx.user.id)})`);
   if (input.sensitive) where.push('d.sensitive = true');
-  if (input.signature) where.push(`d.signature_status = ${params.p(input.signature)}`);
+  if (input.signature) where.push(`d.signature_status = ${params.p(input.signature === 'sent' ? 'out' : input.signature)}`);
   if (input.fileType === 'pdf') where.push(`d.mime = 'application/pdf'`);
   else if (input.fileType === 'image') where.push(`d.mime like 'image/%'`);
   else if (input.fileType === 'office') where.push(`(d.mime like 'application/vnd.%' or d.mime in ('application/msword', 'application/rtf'))`);
@@ -421,7 +434,8 @@ export async function documentLinks(ctx: Ctx, id: string) {
 export async function linkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
-  await assertRecordAccess(ctx, object, recordId);
+  // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
+  if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await getRecord(ctx, 'member', recordId, { system: true });
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   const memberId = await memberOf(ctx, object, recordId);
   if (memberId && !doc.member_id) await query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]);

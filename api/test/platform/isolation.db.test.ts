@@ -23,7 +23,7 @@ describe('the ways around the agency rule, in the code', () => {
   });
   it('writes the number of a job’s lock in one place, once', async () => {
     const { LOCKS } = await import('../../src/db/locks.js'); expect(new Set(Object.values(LOCKS)).size).toBe(Object.keys(LOCKS).length);
-    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1)/)).toEqual([]);
+    expect(uses(/try_advisory/)).toEqual(['db/locks.ts', 'modules/workflow/jobs.ts']); expect(uses(/advisory[a-z_]*lock\((?!hashtext|\$1|\$\{LOCKS\[)/)).toEqual([]);
   });
   it('reads what belongs to a person or to SupportSync only by a named way, or in the console', async () => {
     const { SHARED } = await import('../../src/db/shared-tables.js'); const closed = Object.entries(SHARED).filter(([, s]) => s[0] === 'ways').map(([name]) => name);

@@ -1,3 +1,4 @@
+import type { LookupPurpose } from './lookup';
 export type FieldType =
   | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'boolean'
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
@@ -11,17 +12,17 @@ export interface FieldDef {
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
   sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
-  visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
+  visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
 }
 export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }
 export interface ObjectDef {
   outOfUse?: { field: string; values: string[] };
   key: string; label: string; plural: string; description?: string; group: string; icon?: string; nameField?: string; nameTemplate?: string;
-  fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; dateField?: string;
-  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
+  fields: FieldDef[]; sections: SectionDef[]; listColumns: string[]; related?: RelatedDef[]; stageField?: string; processField?: string; dateField?: string;
+  numberPrefix?: string; phi?: boolean; hidden?: boolean; noClone?: boolean; addOnly?: boolean; route?: string; defaultSort?: { field: string; dir: 'asc' | 'desc' };
 }
-export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean; /** Sales pipelines this stage belongs to. None means every pipeline. */ pipelines?: string[] }
+export interface PicklistOption { value: string; label: string; color?: string; active?: boolean; closed?: boolean; /** Pipelines (or lead types) this stage belongs to. None means all. */ pipelines?: string[]; outcome?: 'won' | 'lost' | null; probability?: number | null; forecast?: string | null; /** Fields asked for before a record enters the stage. */ required?: string[]; /** Role keys that may move a record here. */ roles?: string[]; guidance?: string; stale_days?: number | null; forward_only?: boolean; /** How the other record reads a relationship. */ reverse?: string }
 export interface Picklist { key: string; label: string; locked: boolean; options: PicklistOption[] }
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean }
 export interface Meta {

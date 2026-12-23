@@ -109,9 +109,9 @@ function FileForm({ item, categories, arrange, split }: { item: Item; categories
   };
   const pdf = item.document.mime === 'application/pdf';
   return (
-    <Form form={form} layout="vertical" requiredMark={false} className="dx-file-form" initialValues={{ member_id: item.document.member_id ?? undefined, category: item.document.category ?? (dictation ? 'clinical' : undefined), name: item.document.name }} onFinish={(v) => void save(v)}>
+    <Form form={form} layout="vertical" className="dx-file-form" initialValues={{ member_id: item.document.member_id ?? undefined, category: item.document.category ?? (dictation ? 'clinical' : undefined), name: item.document.name }} onFinish={(v) => void save(v)}>
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
-      <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Search members" /></Form.Item>
+      <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput purpose="filing" object="member" placeholder="Search members" /></Form.Item>
       <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
       {dictation && picked && can('calendar_event.view') && <Form.Item name="record_id" label="Encounter"><LookupInput object="calendar_event" placeholder="Search appointments" /></Form.Item>}
       <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item>
@@ -151,7 +151,7 @@ function Split({ doc, categories, onClose }: { doc: DocumentRow; categories: Arr
         {parts.map((p, i) => (
           <li key={p.from}>
             <b>{p.to > p.from ? `Pages ${p.from} to ${p.to}` : `Page ${p.from}`}</b>
-            <LookupInput object="member" value={filing[i]?.member_id} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], member_id: v ?? undefined } }))} placeholder="Member (optional)" />
+            <LookupInput purpose="filing" object="member" value={filing[i]?.member_id} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], member_id: v ?? undefined } }))} placeholder="Member (optional)" />
             <Select value={filing[i]?.category} onChange={(v) => setFiling((f) => ({ ...f, [i]: { ...f[i], category: v } }))} options={categories} placeholder="Category" aria-label="Category" showSearch={{ optionFilterProp: 'label' }} />
           </li>
         ))}
@@ -176,7 +176,7 @@ function CoverSheet({ categories, onClose, onError }: { categories: Array<{ valu
   };
   return (
     <Modal open title="Print a cover sheet" okText="Open cover sheet" okButtonProps={{ disabled: !member || !category }} confirmLoading={busy} onOk={() => void print()} onCancel={onClose} destroyOnHidden>
-      <label className="dx-field">Member<LookupInput object="member" value={member} onChange={(v) => setMember(v ?? undefined)} placeholder="Search members" /></label>
+      <label className="dx-field">Member<LookupInput purpose="filing" object="member" value={member} onChange={(v) => setMember(v ?? undefined)} placeholder="Search members" /></label>
       <label className="dx-field">Category<Select value={category} onChange={setCategory} options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></label>
     </Modal>
   );

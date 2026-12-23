@@ -9,6 +9,7 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
 import { fromNow, initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -136,7 +137,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           {fromWorkflow && step.data?.stepId && (
             <Alert type="info" showIcon className="tk-step-alert" title="Workflow step" action={<Button size="small" onClick={() => setStepOpen(true)}>Open step</Button>} />
           )}
-          {complianceTarget(t.source_key, t.member_id) && <Alert type="info" showIcon className="tk-step-alert" title={t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Foster care', 'Medications', 'Orders'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance'} action={<Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link>} />}
+          {complianceTarget(t.source_key, t.member_id) && <Alert type="info" showIcon className="tk-step-alert" title={t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance'} action={<Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link>} />}
           <dl className="tk-fields">
             <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div>
@@ -241,8 +242,7 @@ function LookupSelect({ object, value, label, placeholder, disabled, onChange, a
   filter?: { field: string; value: string }; link?: boolean; onOpen?: (id: string) => void;
 }) {
   const [term, setTerm] = useState('');
-  const params = new URLSearchParams({ q: term, limit: '20', ...(filter ? { filters: JSON.stringify([{ field: filter.field, op: 'eq', value: filter.value }]) } : {}) });
-  const { data, isFetching } = useQuery({ queryKey: ['lookup', object, term, filter?.value], queryFn: () => api<{ options: Array<{ id: string; name: string; subtitle?: string | null }> }>(`/api/o/${object}/lookup?${params}`), enabled: term.length >= 1 || Boolean(filter), staleTime: 30_000 });
+  const { data, isFetching } = useQuery({ queryKey: ['lookup', object, term, filter?.value], queryFn: () => findRecords(object, { q: term, filters: filter ? [{ field: filter.field, op: 'eq', value: filter.value }] : undefined }), enabled: term.length >= 1 || Boolean(filter), staleTime: 30_000 });
   const options = [...(value && !data?.options.some((o) => o.id === value) ? [{ value, label: label ?? 'Selected' }] : []), ...(data?.options ?? []).map((o) => ({ value: o.id, label: o.subtitle ? `${o.name} · ${o.subtitle}` : o.name }))];
   return (
     <Space size={4} className="tk-lookup">

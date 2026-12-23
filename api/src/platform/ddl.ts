@@ -2,6 +2,7 @@
 // nothing is dropped or retyped here, so start-up can never lose data.
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
+import { LOCKS } from '../db/locks.js';
 import { protectTables } from '../db/isolation.js';
 import { asOwner } from '../db/scope.js';
 import { allObjects } from './registry.js';
@@ -53,9 +54,12 @@ export const syncObjectTables = (): Promise<void> => asOwner(async () => { await
 /** The server says that all its tables are made. A module that is loaded later and names a new one is refused, instead of failing at its first use. */
 export const tablesDone = (): void => { made = true; };
 
+/** Two servers that start together must not replace a function or view at the same moment: the second one waits. */
+const alone = (statement: string) => query(`select pg_advisory_xact_lock(${LOCKS['functions and views']}); ${statement}`);
+
 async function makeTables(): Promise<void> {
   await query(`create extension if not exists pg_trgm`);
-  await query(AGENCY_DAY_SQL);
+  await alone(AGENCY_DAY_SQL);
   await query(`create table if not exists counter (agency_id uuid not null, key text not null, value bigint not null default 0, primary key (agency_id, key))`);
   // Things done once per agency (or once per agency and day), whichever server gets there first.
   await query(`create table if not exists startup_step (key text not null, agency_id uuid not null references agency(id) on delete cascade, done_at timestamptz not null default now(), primary key (key, agency_id))`);
@@ -80,6 +84,6 @@ async function makeTables(): Promise<void> {
     }
     await query(`create index if not exists ${table}_agency_idx on ${table} (agency_id, created_at desc)`);
   }
-  for (const statement of extraDdl) await query(statement);
+  for (const statement of extraDdl) await alone(statement);
   for (const make of extraSteps) await make();
 }

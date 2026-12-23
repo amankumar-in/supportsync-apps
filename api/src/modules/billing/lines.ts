@@ -79,6 +79,12 @@ export async function resolveCoverage(ctx: Ctx, memberId: string, date: string, 
   return list[0] ?? null;
 }
 
+/** The coverage a new check or referral belongs to: the one in force, or one on file that has not ended and still waits for its dates. An ended one never counts. */
+export async function openCoverage(ctx: Ctx, memberId: string, payerId: string, date: string): Promise<Row | null> {
+  return (await resolveCoverage(ctx, memberId, date, payerId))
+    ?? (await rows(ctx, 'coverage', `t.member_id = $2 and t.payer_id = $3 and coalesce(t.status, 'active') = 'active' and (t.end_date is null or t.end_date >= $4)`, [memberId, payerId, date], 'order by coalesce(t.rank, 1) asc, t.created_at limit 1'))[0] ?? null;
+}
+
 const unitRuleFor = (contract: Row | null, rate: RateFacts | null, codeRow: CodeRow | null): { rule: UnitRule | null; from: string } => {
   if (rate?.payment_basis === 'per_encounter') return { rule: 'encounter', from: 'rate' };
   if (rate?.payment_basis === 'per_diem') return { rule: 'per_day', from: 'rate' };
@@ -373,7 +379,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   // Authorization: the approved one that covers the date (and the code, when the authorization names one).
   // An outreach authorization (CenCal's "A" numbers) covers outreach lines only; a services authorization ("W") covers services.
-  const auths = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status in ('approved', 'partial') and (t.service_code is null or t.service_code = $4) and ($5::boolean or coalesce(t.type, '') <> 'outreach')`, [line.member_id, payer.id, line.service_code ?? null, Boolean(line.is_outreach)], `order by (coalesce(t.type, '') = 'outreach') ${line.is_outreach ? 'desc' : 'asc'}, t.start_date desc nulls last`) : [];
+  const auths = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status in ('approved', 'partial') and t.imported_unverified is not true and (t.service_code is null or t.service_code = $4) and ($5::boolean or coalesce(t.type, '') <> 'outreach')`, [line.member_id, payer.id, line.service_code ?? null, Boolean(line.is_outreach)], `order by (coalesce(t.type, '') = 'outreach') ${line.is_outreach ? 'desc' : 'asc'}, t.start_date desc nulls last`) : [];
   // Inside a streamlined period the service is covered by the plan's coming decision: the charge waits for the plan's own number.
   const [streamlined] = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status = 'approved' and t.type = 'presumptive' and t.plan_reference is null and t.start_date <= $4 and t.end_date >= $4`, [line.member_id, payer.id, date], 'limit 1') : [];
   const covering = auths.filter((a) => !(a.type === 'presumptive' && !a.plan_reference)).filter((a) => (!a.start_date || a.start_date <= date) && (!a.end_date || a.end_date >= date));

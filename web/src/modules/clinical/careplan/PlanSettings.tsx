@@ -2,7 +2,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber, Modal, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
-import { api } from '../../../lib/api';
+import { findRecords } from '../../../lib/lookup';
 import { useMeta } from '../../../lib/meta';
 import { UserInput } from '../../../platform/FieldInput';
 import { searchBox } from '../../../ui/Choose';
@@ -17,7 +17,7 @@ const LEVELS = [['need', 'Need'], ['goal', 'Goal'], ['objective', 'Objective'], 
 
 function Editor({ values, onClose }: { values: Values; onClose: () => void }) {
   const { message } = App.useApp(); const refresh = useRefreshClinical(); const { picklist } = useMeta(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
-  const programs = useQuery({ queryKey: ['lookup', 'program', ''], queryFn: () => api<{ options: Array<{ id: string; name: string }> }>('/api/o/program/lookup?q=') }); const types = (picklist('review_item_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const places = (programs.data?.options ?? []).map((p) => ({ value: p.id, label: p.name }));
+  const programs = useQuery({ queryKey: ['lookup', 'program', ''], queryFn: () => findRecords('program', {}) }); const types = (picklist('review_item_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const places = (programs.data?.options ?? []).map((p) => ({ value: p.id, label: p.name }));
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setProblem(null);
     try { await cPatch('/settings', { ...v, carePlanReminderDays: [...new Set((v.carePlanReminderDays as Array<string | number>).map(Number))], reviewers: ((v.reviewers ?? []) as Reviewer[]).map((r) => ({ ...r, program_id: r.program_id ?? null })) }); void message.success('Settings saved'); refresh(); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }

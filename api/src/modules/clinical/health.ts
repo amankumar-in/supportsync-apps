@@ -1,12 +1,12 @@
-// Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation,
-// hospital stays and the follow-up after them, and the e-prescribing connection (not connected).
+// Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation, and
+// hospital stays and the follow-up after them. Prescribing is in modules/rx.
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, HttpError } from '../../lib/errors.js';
-import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { badRequest } from '../../lib/errors.js';
+import { createRecord, getRecord, listRecords, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
 import './transitions.js';
@@ -134,11 +134,12 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
   const settings = settingsOf(ctx);
   const params: unknown[] = [ctx.agency.id, options.days ?? 90, today];
   const mine = options.mine ? `and (t.owner_user_id = $${params.push(ctx.user.id)} or t.backup_user_id = $${params.length})` : '';
+  const allowed = `(t.owner_user_id = $${params.push(ctx.user.id)} or t.backup_user_id = $${params.length} or ${openSql(ctx, 'transition_event', 't.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
     `select t.id, t.number, t.type, t.facility, t.admit_date, t.discharge_date, t.follow_up_due, t.follow_up_done_on, t.acknowledged_at, t.readmission, t.owner_user_id, u.name as owner_name,
             t.medication_reconciliation_id, t.member_id, m.first_name, m.last_name, t.episode_id, coalesce(t.status, 'open') as status, t.care_path, t.screened_on, t.pcp_visit_on, t.visit_due, t.visit_moved_to_id, t.closed_on, t.licensed_med_review_on
        from o_transition_event t join o_member m on m.id = t.member_id left join "user" u on u.id = t.owner_user_id
-      where t.agency_id = $1 and t.deleted_at is null and (coalesce(t.status, 'open') = 'open' or t.closed_on >= ($3::date - $2::int)) ${mine}
+      where t.agency_id = $1 and t.deleted_at is null and (coalesce(t.status, 'open') = 'open' or t.closed_on >= ($3::date - $2::int)) ${mine} and ${allowed}
       order by t.discharge_date desc nulls first, t.admit_date desc limit 500`, params);
   const events = rows.map((r) => ({ ...r, qualifies: qualifies(r), clocks: r.status === 'closed' ? [] : clocksOf(r, today, settings.transitionFollowUpDays, r.visit_moved_to_id ? 'a later transition' : null), follow_up: transitionFollowUp({ discharge_date: eventDay(r), follow_up_done_on: toDay(r.follow_up_done_on) }, today, settings.transitionFollowUpDays) }) as Row & { qualifies: boolean; clocks: Clock[]; follow_up: ReturnType<typeof transitionFollowUp> });
   const open = events.filter((e) => e.status !== 'closed'); const late = (e: (typeof events)[number]) => e.clocks.some((c) => c.state === 'late' && c.key !== 'support');
@@ -146,25 +147,4 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
     followUpDays: settings.transitionFollowUpDays, events,
     counts: { open: open.length, stillAdmitted: open.filter((e) => !eventDay(e)).length, toScreen: open.filter((e) => e.qualifies && !e.screened_on).length, overdue: open.filter(late).length, notAcknowledged: open.filter((e) => !e.acknowledged_at).length },
   };
-}
-
-// ----- E-prescribing: an interface only. Nothing here sends, changes or cancels a prescription. -----
-export interface ErxAdapter {
-  key: string; name: string;
-  status(ctx: Ctx): Promise<{ connected: boolean; message: string }>;
-  /** Opens the prescriber's e-prescribing screen for a member (single sign-on). */
-  launchUrl(ctx: Ctx, memberId: string): Promise<string>;
-  /** Reads the member's medication history from the e-prescribing network. */
-  medicationHistory(ctx: Ctx, memberId: string): Promise<never>;
-}
-const notConnected = () => new HttpError(501, 'not_connected', 'E-prescribing is not connected. SupportSync does not send prescriptions. The medication list here is a record of what the member takes.');
-export const doseSpotAdapter: ErxAdapter = {
-  key: 'dosespot', name: 'DoseSpot',
-  status: async () => ({ connected: false, message: 'Not connected. A DoseSpot account, clinic keys and prescriber identity proofing are needed before prescriptions can be sent. Nothing is sent from SupportSync today.' }),
-  launchUrl: async () => { throw notConnected(); },
-  medicationHistory: async () => { throw notConnected(); },
-};
-export async function erxStatus(ctx: Ctx) {
-  const status = await doseSpotAdapter.status(ctx);
-  return { provider: doseSpotAdapter.name, ...status, capabilities: { sendPrescriptions: false, medicationHistory: false, controlledSubstances: false } };
 }

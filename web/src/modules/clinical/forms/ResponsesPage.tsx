@@ -51,7 +51,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
         <Filters on={[status, category].filter(Boolean).length}>
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
-        <Select popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
+        <Select virtual={false} popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
         </Filters>
       </div>
       <Loadable query={query}>

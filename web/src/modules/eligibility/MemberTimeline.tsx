@@ -1,53 +1,20 @@
-// Every check made for one member, newest first, with what changed between one check and the next.
-import { Alert, Button, Empty, Skeleton, Tag, Timeline, Typography } from 'antd';
+// Every check made for one member, newest first: the result, the day asked about, who asked, and what changed.
+import { Button, Skeleton } from 'antd';
 import { formatDate, formatDateTime } from '../../lib/format';
+import { Nothing, Status } from '../../ui/Page';
 import { useMemberHistory } from './data';
-import { errorText, methodLabel, statusMeta, StatusTag } from './shared';
+import { errorText, methodLabel, statusShort, statusTone } from './shared';
 
-export function MemberTimeline({ memberId, currentId, onOpen, limit }: { memberId: string; currentId?: string | null; onOpen?: (checkId: string) => void; limit?: number }) {
-  const history = useMemberHistory(memberId);
-  if (history.isLoading) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (history.error) return <Alert type="error" showIcon title="Could not load history" description={errorText(history.error, 'Try again.')} action={<Button size="small" onClick={() => void history.refetch()}>Retry</Button>} />;
-  const checks = (history.data?.checks ?? []).slice(0, limit ?? 100);
-  if (!checks.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No eligibility checks" />;
+export function MemberTimeline({ memberId, without, onOpen, limit }: { memberId: string; /** The check that is open already. */ without?: string | null; onOpen?: (checkId: string) => void; limit?: number }) {
+  const history = useMemberHistory(memberId); if (history.isLoading) return <Skeleton active paragraph={{ rows: 4 }} title={false} />;
+  if (history.error) return <Nothing title="Checks could not be loaded" action={<Button size="small" onClick={() => void history.refetch()}>Try again</Button>}>{errorText(history.error, '')}</Nothing>;
+  const checks = (history.data?.checks ?? []).filter((c) => c.id !== without).slice(0, limit ?? 100); if (!checks.length) return <p className="elig-none">{without ? 'No other checks' : 'No checks'}</p>;
   return (
-    <Timeline
-      className="elig-timeline"
-      items={checks.map((check) => {
-        const meta = statusMeta(check.status);
-        const changes = check.changes ?? [];
-        return {
-          key: check.id,
-          icon: <span className={`elig-tl-dot elig-tone-${meta.tone}`} aria-hidden>{meta.icon}</span>,
-          content: (
-            <div className={`elig-tl-item${check.id === currentId ? ' elig-tl-current' : ''}${changes.length ? ' elig-tl-changed' : ''}`}>
-              <div className="elig-tl-head">
-                <StatusTag status={check.status} />
-                <Typography.Text strong>{check.payer_name ?? 'No payer'}</Typography.Text>
-                <Typography.Text type="secondary">Date of service {formatDate(check.service_date)}</Typography.Text>
-                {check.id === currentId && <Tag variant="filled" color="blue">Current</Tag>}
-              </div>
-              {(check.headline || check.reject_reason) && <div>{check.headline || check.reject_reason}</div>}
-              {changes.length > 0 && (
-                <ul className="elig-change-list elig-tl-changes">
-                  {changes.map((change, i) => (
-                    <li key={i} className={change.importance === 'important' ? 'elig-change elig-change-important' : 'elig-change'}>
-                      <span>{change.message}</span>
-                      {change.from && change.to && <Typography.Text type="secondary" className="elig-change-diff"><s>{change.from}</s> → <strong>{change.to}</strong></Typography.Text>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-              <div className="elig-tl-foot">
-                <Typography.Text type="secondary">
-                  {formatDateTime(check.run_at ?? check.created_at)} · {check.run_by_name ?? (check.run_by ? 'Former user' : 'SupportSync (automatic)')} · {methodLabel(check.method)}
-                </Typography.Text>
-                {onOpen && check.id !== currentId && <Button type="link" size="small" onClick={() => onOpen(check.id)} aria-label={`Open check ${check.number}`}>Open {check.number}</Button>}
-              </div>
-            </div>
-          ),
-        };
+    <ul className="elig-checks">
+      {checks.map((c) => {
+        const inside = <><span><Status tone={c.replaced_by_id ? 'none' : statusTone(c.status)}>{c.replaced_by_id ? `${statusShort(c.status)}, corrected` : statusShort(c.status)}</Status><b>{formatDate(c.service_date)}</b></span><span>{c.payer_name ?? 'No payer'}</span>{(c.previous_check_id ? c.changes ?? [] : []).map((x, i) => <span key={i} className="elig-was">{x.message}</span>)}<small>{[formatDateTime(c.run_at ?? c.created_at), c.run_by_name ?? (c.run_by ? 'Former user' : 'SupportSync (automatic)'), methodLabel(c.method)].join(' · ')}</small></>;
+        return <li key={c.id}>{onOpen ? <button type="button" onClick={() => onOpen(c.id)} aria-label={`Check ${c.number}`}>{inside}</button> : <div>{inside}</div>}</li>;
       })}
-    />
+    </ul>
   );
 }

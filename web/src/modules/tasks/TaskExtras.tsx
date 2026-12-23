@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Avatar, Button, Empty, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
+import { findRecords } from '../../lib/lookup';
 import { api } from '../../lib/api';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -85,7 +86,7 @@ export function Deleted({ onRestore }: { onRestore: (id: string) => void }) {
 
 export function MemberFilter({ value, onChange }: { value: string | null; onChange: (id: string | null) => void }) {
   const [term, setTerm] = useState('');
-  const { data, isFetching } = useQuery({ queryKey: ['lookup', 'member', term], queryFn: () => api<{ options: Array<{ id: string; name: string; subtitle?: string | null }> }>(`/api/o/member/lookup?q=${encodeURIComponent(term)}&limit=20`), enabled: term.length >= 2 || Boolean(value), staleTime: 30_000 });
+  const { data, isFetching } = useQuery({ queryKey: ['lookup', 'member', term], queryFn: () => findRecords('member', { q: term }), enabled: term.length >= 2 || Boolean(value), staleTime: 30_000 });
   return (
     <Select
       allowClear showSearch={{ filterOption: false, onSearch: setTerm }} placeholder="Member" value={value ?? undefined} onChange={(v) => onChange(v ?? null)} loading={isFetching} className="tk-filter tk-member" aria-label="Member"

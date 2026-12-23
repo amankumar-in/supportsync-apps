@@ -10,6 +10,9 @@ import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 import { runStartSteps } from './startup.js';
 
+// It has a table of its own, so it must be loaded before the tables are made.
+import './modules/platform-console/catalog-sync.js';
+
 // Without the limited database account there is no server: it stops here with the reason, and never goes on with the account that owns the tables.
 const orStop = (error: unknown): never => { console.error(error instanceof NotIsolated ? error.message : error); process.exit(1); };
 

@@ -9,7 +9,8 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { updateRecord } from '../../platform/engine.js';
+import { updateRecord, visibleIds } from '../../platform/engine.js';
+import { canManageOthers, isScheduler } from './access.js';
 import { TABLE } from './events.js';
 
 const HERE = ['checked_in', 'in_session'];
@@ -31,15 +32,17 @@ export async function roomBoard(ctx: Ctx, input: { siteId?: string | null } = {}
       where r.agency_id = $1 and r.deleted_at is null and coalesce(r.status, 'active') = 'active' and r.type in ('room', 'waiting_area', 'location') and coalesce(r.on_board, true)
         and ($2::uuid is null or r.site_id = $2 or r.site_id is null)
       order by r.board_position nulls last, case r.type when 'waiting_area' then 0 when 'room' then 1 else 2 end, r.name`, [ctx.agency.id, input.siteId ?? null]);
-  const rows = await query<{ id: string; member_id: string | null; first_name: string | null; last_name: string | null; title: string; start_at: Date; end_at: Date; type: string | null; status: string; staff: string | null; checked_in_at: Date | null; placed_at: Date | null; placed_location_id: string | null; room_id: string | null; site_id: string | null; updated_at: Date }>(
-    `select e.id, e.member_id, m.first_name, m.last_name, e.title, e.start_at, e.end_at, t.name as type, e.status, u.name as staff, e.checked_in_at, e.placed_at, e.placed_location_id, e.room_id, e.site_id, e.updated_at
+  const rows = await query<{ id: string; member_id: string | null; first_name: string | null; last_name: string | null; title: string; start_at: Date; end_at: Date; type: string | null; status: string; staff_id: string | null; staff: string | null; checked_in_at: Date | null; placed_at: Date | null; placed_location_id: string | null; room_id: string | null; site_id: string | null; updated_at: Date }>(
+    `select e.id, e.member_id, m.first_name, m.last_name, e.title, e.start_at, e.end_at, t.name as type, e.status, e.staff_id, u.name as staff, e.checked_in_at, e.placed_at, e.placed_location_id, e.room_id, e.site_id, e.updated_at
        from ${TABLE} e left join o_member m on m.id = e.member_id left join o_appointment_type t on t.id = e.appointment_type_id left join "user" u on u.id = e.staff_id
       where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.rrule is null and e.status = any($2::text[]) and e.board_cleared_at is null
         and (e.start_at at time zone $4)::date = $3::date and ($5::uuid is null or e.site_id = $5 or e.site_id is null)
       order by e.checked_in_at nulls last, e.start_at`, [ctx.agency.id, HERE, today, tz, input.siteId ?? null]);
-  const seeNames = ctx.can('member.view');
+  // The front desk sees who is here by name. Others see the names of members they may open, or whose appointment is theirs.
+  const desk = isScheduler(ctx) || canManageOthers(ctx); const mine = desk ? null : await visibleIds(ctx, 'member', rows.map((r) => r.member_id).filter((id): id is string => Boolean(id)));
+  const seeNames = (r: (typeof rows)[number]) => ctx.can('member.view') && (desk || r.staff_id === ctx.user.id || !r.member_id || mine!.has(r.member_id));
   const member = (r: (typeof rows)[number]): BoardMember => ({
-    event_id: r.id, member_id: r.member_id, name: seeNames && (r.first_name || r.last_name) ? `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim() : r.member_id ? 'Member' : r.title,
+    event_id: r.id, member_id: r.member_id, name: seeNames(r) && (r.first_name || r.last_name) ? `${r.first_name ?? ''} ${r.last_name ?? ''}`.trim() : r.member_id ? 'Member' : r.title,
     start_at: r.start_at.toISOString(), end_at: r.end_at.toISOString(), type: r.type, status: r.status, staff: r.staff, arrived_at: r.checked_in_at?.toISOString() ?? null, placed_at: r.placed_at?.toISOString() ?? null, booked_room_id: r.room_id, updated_at: r.updated_at.toISOString(),
   });
   const known = new Set(locations.map((l) => l.id));

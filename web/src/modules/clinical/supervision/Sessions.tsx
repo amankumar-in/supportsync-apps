@@ -187,7 +187,7 @@ function SessionDrawer({ session, creating, onClose }: { session: RecordRow | nu
           <Form.Item name="training_needs" label="Training needs" className="ss-gap-top"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
           <div className="cls-form-grid">
             <Form.Item name="next_session_on" label="Next session"><DateInput /></Form.Item>
-            <Form.Item name="counts_toward_hours" label="Counts toward hours" valuePropName="checked"><Switch /></Form.Item>
+            <Form.Item name="counts_toward_hours" required label="Counts toward hours" valuePropName="checked"><Switch /></Form.Item>
           </div>
         </Form>
       )}

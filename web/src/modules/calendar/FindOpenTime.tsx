@@ -74,8 +74,8 @@ export function FindOpenTime({ memberId: given, typeId: givenType, staffId: give
   const clock = { format: format === '24h' ? 'HH:mm' : 'h:mm A', use12Hours: format !== '24h', minuteStep: 15 as const, needConfirm: false, className: 'ss-full' };
   return (
     <Drawer open onClose={onClose} title="Find open time" size={960} destroyOnHidden>
-      <Form layout="vertical" requiredMark={false} className="cal-find-form">
-        <Form.Item label="Member" htmlFor="find-member" validateStatus={tried && !memberId ? 'error' : undefined} help={tried && !memberId ? 'Member is required.' : undefined}><RecordSelect id="find-member" object="member" canAdd value={memberId} onChange={change(setMemberId) as never} placeholder="Select member" /></Form.Item>
+      <Form layout="vertical" className="cal-find-form">
+        <Form.Item required label="Member" htmlFor="find-member" validateStatus={tried && !memberId ? 'error' : undefined} help={tried && !memberId ? 'Member is required.' : undefined}><RecordSelect id="find-member" purpose="booking" object="member" canAdd value={memberId} onChange={change(setMemberId) as never} placeholder="Select member" /></Form.Item>
         <Form.Item label="Appointment type" htmlFor="find-type"><Select id="find-type" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={typeId ?? undefined} onChange={(v) => change(setTypeId)(v ?? null)} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>
         <Form.Item label="Duration" htmlFor="find-length"><InputNumber id="find-length" className="ss-full" min={5} max={480} step={5} suffix="min" placeholder={String(type?.default_duration ?? 60)} value={length} onChange={(v) => change(setLength)(v ?? null)} /></Form.Item>
         <Form.Item label="Staff" htmlFor="find-staff"><StaffSelect id="find-staff" multiple placeholder="Anyone available" value={staffIds} onChange={change(setStaffIds) as never} /></Form.Item>

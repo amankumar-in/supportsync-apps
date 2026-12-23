@@ -2,7 +2,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatMoney, agencyDay } from '../../lib/format';
@@ -162,7 +162,8 @@ export function FormDialog<T extends object>({ open = true, title, ok, danger, w
   open?: boolean; title: ReactNode; ok: string; danger?: boolean; /** 640 instead of 480. */ wide?: boolean; initial?: Partial<T>; about?: ReactNode; disabled?: boolean; /** A third button, at the left. */ extra?: ReactNode;
   onSave: (values: T) => Promise<unknown>; onClose: () => void; children?: ReactNode | ((form: FormInstance<T>) => ReactNode);
 }) {
-  const [form] = Form.useForm<T>(); const { modal } = App.useApp(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  // Its own name keeps the labels apart from the fields of a form behind the dialog.
+  const own = useId(); const [form] = Form.useForm<T>(); const { modal } = App.useApp(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
   const close = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return; setBusy(true); setError(null);
@@ -172,7 +173,7 @@ export function FormDialog<T extends object>({ open = true, title, ok, danger, w
     <Modal open={open} title={title} width={wide ? 640 : 480} onCancel={close} destroyOnHidden
       footer={<div className="bl-dialog-foot"><span>{extra}</span><Button onClick={close}>Cancel</Button><Button type="primary" danger={danger} loading={busy} disabled={disabled} onClick={() => void save()}>{ok}</Button></div>}>
       {about && <p className="bl-dialog-about">{about}</p>}
-      <Form form={form} layout="vertical" requiredMark="optional" preserve={false} initialValues={initial as Record<string, unknown>} onFinish={() => void save()}>{typeof children === 'function' ? children(form) : children}</Form>
+      <Form name={own} form={form} layout="vertical" requiredMark="optional" initialValues={initial as Record<string, unknown>} onFinish={() => void save()}>{typeof children === 'function' ? children(form) : children}</Form>
       <FormError>{error}</FormError>
     </Modal>
   );

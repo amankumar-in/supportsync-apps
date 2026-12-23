@@ -2,7 +2,8 @@
 // Backend Services (client credentials with a signed assertion or a secret). Precedents: Epic and MyChart Linked Apps.
 // Only hashes of secrets, codes and tokens are kept. Each code works once; each refresh gives a new refresh token.
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { query, queryAs } from '../../db/client.js';
+import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type AgencyRow, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
@@ -106,9 +107,9 @@ export async function startSignIn(agency: AgencyRow, base: string, q: Record<str
   return { grantId: g!.id };
 }
 export async function openGrant(id: string): Promise<{ grant: GrantRow; app: AppRow }> {
-  const [g] = isUuid(id) ? await query<GrantRow>(`select * from fhir_grant where id = $1`, [id]) : []; if (!g) throw notFound('Sign-in request');
+  const [g] = isUuid(id) ? await queryAs<GrantRow>('connected-app', `select * from fhir_grant where id = $1`, [id]) : []; if (!g) throw notFound('Sign-in request');
   if (g.code_hash || g.denied_at) throw conflict('This request was already answered. Start again from the app.'); if (new Date(g.expires_at) < now()) throw conflict('This request has expired. Start again from the app.');
-  const app = await appById(g.agency_id, g.app_id); if (app.status !== 'active') throw conflict('This app is turned off.'); return { grant: g, app };
+  const app = await inAgency(g.agency_id, () => appById(g.agency_id, g.app_id)); if (app.status !== 'active') throw conflict('This app is turned off.'); return { grant: g, app };
 }
 const backTo = (g: GrantRow, values: Record<string, string>) => { const u = new URL(g.redirect_uri); for (const [k, v] of Object.entries(values)) u.searchParams.set(k, v); if (g.state) u.searchParams.set('state', g.state); return u.toString(); };
 export async function approve(g: GrantRow, by: { userId: string; accountId: string | null; memberId: string | null; scopes: string[] }): Promise<string> {

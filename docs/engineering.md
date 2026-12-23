@@ -48,7 +48,7 @@ The owner approved the look on 2026-12-23. It is built once and shared: `web/src
 | `Lead`, `Fold`, `Facts` | Three levels: the state with its reason and the one thing to do; the work; quiet lines that open in place. |
 | `Status`, `Count`, `Stages`, `Who`, `Nothing` | One status per item; totals; where something stands; who a screen is about; nothing to show. |
 | `Icon` | Every icon, by what it means. `icons.tsx` only translates the older Ant Design names until each screen has moved. |
-| `Chart` | Every chart. |
+| `Chart`, `TimeChart` | Every chart. `TimeChart` is for measurements of one person over time, with what happened in between. |
 | `useSize` | web, tablet (sideways, up to 1220 px), upright (up to 900), phone (up to 600), when CSS alone is not enough. |
 
 - **Five layouts.** List; record (`Columns`); document; canvas (`Page fill`: calendar, inbox, boards); form in a side panel. A long form is a document.

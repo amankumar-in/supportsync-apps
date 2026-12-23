@@ -14,14 +14,15 @@ import { officerFor } from '../compliance/settings.js';
 import { systemCtx } from '../workflow/store.js';
 
 interface Source { date: string; link: string; /** The work is over: no follow-up is owed any more. */ over: (r: RecordRow) => boolean; subject: (r: RecordRow) => string }
+const isClosed = (r: RecordRow) => r.result === 'won' || r.result === 'lost';
 const nameOf = (r: RecordRow) => String(r.name ?? [r.first_name, r.last_name].filter(Boolean).join(' ')).trim() || String(r.number ?? '');
 const FOLLOW: Record<string, Source> = {
   organization: { date: 'next_follow_up', link: 'organization_id', over: (r) => (Array.isArray(r.relationships) ? r.relationships : []).includes('former'), subject: (r) => `Follow up with ${nameOf(r)}` },
-  contact: { date: 'next_follow_up', link: 'contact_id', over: (r) => r.status === 'inactive', subject: (r) => `Follow up with ${nameOf(r)}` },
-  lead: { date: 'next_follow_up', link: 'lead_id', over: (r) => ['converted', 'unqualified', 'lost'].includes(String(r.status)),
+  contact: { date: 'next_follow_up', link: 'contact_id', over: (r) => r.status === 'inactive' || r.do_not_contact === true, subject: (r) => `Follow up with ${nameOf(r)}` },
+  lead: { date: 'next_follow_up', link: 'lead_id', over: (r) => isClosed(r) || r.do_not_contact === true,
     // A lead may be a person asking for care, and a task's subject goes into notifications: the number, not the name.
     subject: (r) => `Follow up with lead ${String(r.number ?? '')}` },
-  opportunity: { date: 'next_step_date', link: 'opportunity_id', over: (r) => ['won', 'lost'].includes(String(r.stage)), subject: (r) => (String(r.next_step ?? '').trim() ? `${String(r.next_step).trim()}: ${nameOf(r)}` : `Take the next step with ${nameOf(r)}`) },
+  opportunity: { date: 'next_step_date', link: 'opportunity_id', over: (r) => isClosed(r), subject: (r) => (String(r.next_step ?? '').trim() ? `${String(r.next_step).trim()}: ${nameOf(r)}` : `Take the next step with ${nameOf(r)}`) },
 };
 const keyOf = (object: string, id: string) => `crm_follow_up:${object}:${id}`;
 const day = (value: unknown): string | null => (value ? (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10) : null);
@@ -53,7 +54,7 @@ async function fromTask(ctx: Ctx, task: RecordRow, changes: Record<string, { fro
 
 // ---------- Agreements with partners ----------
 const AGREEMENTS = [{ field: 'baa_expires', on: 'baa_on_file', name: 'BAA' }, { field: 'mou_expires', on: 'mou_on_file', name: 'MOU' }] as const;
-export const agreementDays = (agency: { settings?: Record<string, unknown> | null }) => Number((agency.settings?.crm as { agreement_reminder_days?: number } | undefined)?.agreement_reminder_days ?? 60);
+const agreementDays = (agency: { settings?: Record<string, unknown> | null }) => Number((agency.settings?.crm as { agreement_reminder_days?: number } | undefined)?.agreement_reminder_days ?? 60);
 
 /** One task per agreement, once its end is near. A new end date, or an agreement no longer on file, settles the old one. */
 export async function syncAgreements(ctx: Ctx, org: RecordRow, gone = false): Promise<void> {
