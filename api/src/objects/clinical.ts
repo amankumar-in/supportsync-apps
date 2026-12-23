@@ -277,11 +277,11 @@ defineObject({
   description: 'Group session',
   nameTemplate: '{number} {title}',
   fields: [
-    text('title', 'Group name', { required: true, searchable: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'),
+    text('title', 'Group name', { required: true, searchable: true }), ref('event_id', 'Calendar entry', 'calendar_event', { readOnly: true }), ref('program_id', 'Program', 'program'), ref('site_id', 'Site', 'site'),
     date('session_date', 'Session date', { required: true, default: '$today' }), time('start_time', 'Start time'), time('end_time', 'End time'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 1440 }),
     user('facilitator_id', 'Facilitator', { default: '$me' }), text('co_facilitators', 'Co-facilitators'), pick('contact_method', 'Contact method', 'outreach_method'), pick('place_of_service', 'Place of service', 'place_of_service'),
     ref('template_form_id', 'Note template', 'form_definition'), area('shared_narrative', 'Shared narrative'), json('shared_content', 'Shared template answers'),
-    json('attendees', 'Attendees', { }),
+    json('attendees', 'Each person’s part', { }),
     text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), bool('billable', 'Billable', { default: true }),
     pick('status', 'Status', 'group_session_status', { default: 'draft', readOnly: true }), datetime('notes_created_at', 'Notes created date', { readOnly: true }),
   ],

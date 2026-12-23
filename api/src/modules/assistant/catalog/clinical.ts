@@ -52,7 +52,6 @@ route('POST /api/clinical/notes/:id/restore', 'restore_note_version', 'Restore a
 route('POST /api/clinical/notes/:id/return', 'return_note_for_changes', 'Return a note for changes', 'change', 'Returns a note waiting for co-signature to its author as a draft, with a comment and a task. id: the note.');
 route('POST /api/clinical/notes/:id/amend', 'amend_note', 'Amend a note', 'final', 'Adds a permanent amendment or addendum with a reason to a note. id: the note.');
 route('GET /api/clinical/notes/:id/signature', 'get_note_signature_check', 'Check a note signature', 'read', 'Verifies that a signed note has not changed since it was signed. id: the note.');
-route('POST /api/clinical/group-sessions/:id/create-notes', 'create_group_session_notes', 'Start notes for a group session', 'draft', 'Creates draft notes for the people who attended a group session. id: the group session.');
 
 route('GET /api/clinical/episodes/:id/care-plans', 'list_episode_care_plans', 'List care plans for an episode', 'read', 'Lists the care plan versions of an episode. id: the episode.');
 route('POST /api/clinical/care-plans', 'create_care_plan', 'Start a care plan', 'draft', 'Creates a draft care plan for an episode.', { fields: { episodeId: 'id of the episode', assessmentId: 'id of the assessment it is based on', reviewCycleMonths: 'months between reviews' } });

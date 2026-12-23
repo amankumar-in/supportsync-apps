@@ -859,7 +859,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const started = row.started_at instanceof Date ? row.started_at : null;
   const completed = row.completed_at instanceof Date ? row.completed_at : null;
   // Start/Complete presses count only when they look like a real visit (at least 5 minutes, same day, under 16 hours); pressed back to back they would record 0 minutes.
-  const actual = Boolean(started && completed && completed.getTime() - started.getTime() >= 5 * 60_000 && localDate(started, tz) === localDate(row.start_at, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
+  const actual = Boolean(started && completed && completed.getTime() - started.getTime() >= 5 * 60_000 && localDate(started, tz) === localDate(row.start_at, tz) && localDate(completed, tz) === localDate(started, tz) && completed.getTime() - started.getTime() <= 16 * 3_600_000);
   const startInstant = actual ? started! : row.start_at;
   const endInstant = actual ? completed! : row.end_at;
   const start = toLocal(startInstant, tz);

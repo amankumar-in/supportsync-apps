@@ -13,6 +13,7 @@ await syncRolePermissions();
 // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
 await import('./modules/clinical/careplans.js').then((m) => m.removePartsOfDeletedPlans()).catch((error: unknown) => app.log.error(error, 'Goals of deleted care plans could not be removed'));
 await import('./modules/compliance/role-sync.js').then(async (m) => { await m.grantModulePermissions(); await m.removeReferralsFromPartnerRole(); await m.keepPlanFormRoles(); }).catch((error: unknown) => app.log.error(error, 'Module permissions could not be granted'));
+await import('./modules/clinical/group-notes.js').then((m) => m.moveGroupsToCalendar()).catch((error: unknown) => app.log.error(error, 'Group sessions could not be moved to the calendar'));
 await import('./modules/clinical/careplans.js').then((m) => m.markAreasWithoutNeed()).catch((error: unknown) => app.log.error(error, 'Care plan areas without a need could not be marked'));
 await import('./modules/imports/permissions.js').then((m) => m.grantImportPermissions()).catch((error: unknown) => app.log.error(error, 'Import permissions could not be granted'));
 await import('./modules/platform-console/catalog-sync.js').then((m) => m.syncCatalog()).catch((error: unknown) => app.log.error(error, 'New modules could not be added to packages'));

@@ -42,6 +42,8 @@ registerModule({
   // Paths with a leading slash match the route named on the record type, so the menu shows one entry for it.
   routes: [
     { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
+    { path: '/notes/groups', element: page(() => import('./notes/GroupSessionsPage'), 'GroupSessionsPage') },
+    { path: '/notes/groups/new', element: () => <Navigate to="/notes/groups?record=1" replace /> },
     { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
     { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
@@ -69,6 +71,7 @@ registerModule({
   ],
   nav: [
     { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
+    { key: 'clinical-groups', label: 'Group sessions', path: '/notes/groups', group: 'clinical', permission: 'group_session.view', order: 12 },
     { key: 'clinical-forms', label: 'Assessments and screenings', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
     { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
     { key: 'clinical-referrals-out', label: 'Outgoing referrals', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },

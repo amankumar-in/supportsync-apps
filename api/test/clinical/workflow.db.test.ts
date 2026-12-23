@@ -384,28 +384,31 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(d.warnings.map((w) => [w.noteId, w.with])).toEqual([[c.note.id, 'same_member']]); // back-to-back with the 9:30 note is not an overlap
     });
 
-    it('a group session becomes one note per person with a shared part and their own part', async () => {
-      const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const noShow = await newMember('1992-04-04');
-      const session = await engine.createRecord(manager, 'group_session', {
-        title: 'Parenting class 3', program_id: program.id, session_date: daysAgo(1), start_time: '14:00', end_time: '15:00', shared_narrative: 'The group practiced calm-down routines.', billable: true, service_code: 'G9008',
-        attendees: [
-          { member_id: member.id, episode_id: episode.id, attendance: 'attended', individual_narrative: 'Shared an example from home.' },
-          { member_id: second.id, attendance: 'left_early', minutes: 30, individual_narrative: 'Left at the break.' },
-          { member_id: absent.id, attendance: 'absent' }, { member_id: noShow.id, attendance: 'no_show' },
-        ],
-      });
-      const result = await notes.createGroupNotes(manager, session.id);
-      expect(result.created).toBe(3);
-      const rows = await db.query<Record<string, unknown>>(`select member_id, shared_section, narrative, encounter_status, billable, duration_minutes, type from o_note where group_session_id = $1`, [session.id]);
-      const of = (m: RecordRow) => rows.find((r) => r.member_id === m.id)!;
-      expect(of(member)).toMatchObject({ shared_section: 'The group practiced calm-down routines.', narrative: 'Shared an example from home.', encounter_status: 'completed', billable: true, duration_minutes: 60, type: 'group_session' });
-      expect(of(second)).toMatchObject({ narrative: 'Left at the break.', duration_minutes: 30 });
-      expect(of(noShow)).toMatchObject({ encounter_status: 'no_show', billable: false });
-      expect(rows.some((r) => r.member_id === absent.id)).toBe(false);
-      expect(JSON.stringify(of(second))).not.toContain('example from home'); // nobody else's part
-      expect((await notes.createGroupNotes(manager, session.id)).created).toBe(0); // running again makes no duplicates
-      expect((await notes.overlapWarnings(manager, { ...of(member), author_id: manager.user.id, service_date: daysAgo(1), start_time: '14:00', end_time: '15:00', group_session_id: session.id })).length).toBe(0);
-      expect(await notes.signGroupNotes(manager, session.id)).toEqual({ signed: 3, problems: [] });
+    it('a group session becomes one note per person who came, from the roll call on the calendar', async () => {
+      const groups = await import('../../src/modules/clinical/group-notes.js'); const act = async (name: string, input: Record<string, unknown>) => (await (await import('../../src/platform/actions.js')).runAction(manager, name, input)) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+      const second = await newMember('1990-02-02'); const absent = await newMember('1991-03-03'); const late = await newMember('1992-04-04');
+      const { instance_id } = await act('record_past_group_session', { title: 'ZZTEST Parenting class', date: daysAgo(1), start: '14:00', end: '15:00', program_id: program.id, member_ids: [member.id, second.id, absent.id] });
+      const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/roll call first: 3 people/);
+      await act('save_group_notes', { id, template_form_id: null, narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
+      const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
+      expect((await error(() => act('save_group_notes', { id, people: [{ member_id: late.id, narrative: 'x' }] }))).message).toMatch(/not on the roster/);
+      await act('confirm_group_roll_call', { event_id: instance_id, topic: 'Routines', marks: [{ member_id: member.id, attendance: 'attended' }, { member_id: second.id, attendance: 'left_early' }, { member_id: absent.id, attendance: 'absent' }] });
+      expect((await groups.createGroupNotes(manager, id)).created).toBe(2); expect((await groups.createGroupNotes(manager, id)).created).toBe(0); // running again makes no duplicates
+      const rows = await db.query<Record<string, unknown>>(`select id::text, member_id, shared_section, narrative, encounter_status, duration_minutes, type from o_note where group_session_id = $1`, [id]); const of = (m: RecordRow) => rows.find((r) => r.member_id === m.id)!;
+      expect(of(member)).toMatchObject({ shared_section: 'The group practiced calm-down routines.', narrative: 'Shared an example from home.', encounter_status: 'completed', duration_minutes: 60, type: 'group_session' }); expect(of(second)).toMatchObject({ narrative: 'Left at the break.', duration_minutes: 30 });
+      expect(rows.some((r) => r.member_id === absent.id)).toBe(false); expect(JSON.stringify(of(second))).not.toContain('example from home'); // nobody else's part
+      const [event] = await db.query<{ status: string; roster: Array<Record<string, unknown>> }>(`select status, roster from o_calendar_event where id = $1`, [instance_id]); expect(event!.status).toBe('completed'); expect(event!.roster.find((e) => e.member_id === member.id)).toMatchObject({ note_id: of(member).id });
+      const view = await act('get_group_notes', { id }); expect(view.people.map((p: Record<string, unknown>) => [p.attendance, Boolean(p.note)])).toEqual([['attended', true], ['left_early', true], ['absent', false]]); expect(view.roll_call).toMatchObject({ open: true, done: true });
+      expect((await notes.overlapWarnings(manager, { ...of(member), author_id: manager.user.id, service_date: daysAgo(1), start_time: '14:00', end_time: '15:00', group_session_id: id })).length).toBe(0);
+      // Only the notes that were opened and read are signed.
+      expect(await groups.signGroupNotes(manager, id, [String(of(member).id)])).toEqual({ signed: 1, problems: [] }); expect((await act('list_group_sessions', { days: 7 })).sessions.find((s: Record<string, unknown>) => s.notes_id === id)).toMatchObject({ enrolled: 3, came: 2, notes: 2, unsigned: 1 });
+    });
+
+    it('group sessions kept before the calendar was the one place for attendance move there with everyone', async () => {
+      const groups = await import('../../src/modules/clinical/group-notes.js'); const second = await newMember('1990-02-02'); const third = await newMember('1991-03-03');
+      const old = await engine.createRecord(manager, 'group_session', { title: 'ZZTEST Old group', program_id: program.id, session_date: daysAgo(20), start_time: '14:00', end_time: '15:00', shared_narrative: 'Old words.', attendees: [{ member_id: member.id, attendance: 'attended', individual_narrative: 'Took part.' }, { member_id: second.id, attendance: 'no_show' }, { member_id: third.id, attendance: null }] });
+      expect(await groups.moveGroupsToCalendar()).toBeGreaterThan(0); expect(await groups.moveGroupsToCalendar()).toBe(0); const view = await groups.groupNotesView(manager, old.id);
+      expect(view.people.map((p) => [p.member_id, p.attendance, p.narrative])).toEqual([[member.id, 'attended', 'Took part.'], [second.id, 'absent', null], [third.id, null, null]]); expect(view.event).toMatchObject({ title: 'ZZTEST Old group', status: 'scheduled' }); expect(view.shared.narrative).toBe('Old words.');
     });
   });
 

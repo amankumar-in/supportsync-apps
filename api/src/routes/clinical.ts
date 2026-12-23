@@ -31,6 +31,7 @@ import * as transitions from '../modules/clinical/transitions.js';
 import * as tcs from '../modules/clinical/tcs.js';
 import { dhcsOverride } from '../modules/clinical/instruments.js';
 import * as notes from '../modules/clinical/notes.js';
+import { signGroupNotes } from '../modules/clinical/group-notes.js';
 import { NotePart } from '../modules/clinical/note-document.js';
 import * as referrals from '../modules/clinical/referrals.js';
 import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettings, disclosureCategories, loopClosureReasons, type DisclosureCategory } from '../modules/clinical/rules.js';
@@ -199,8 +200,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/return', async (request) => notes.returnNote(await requireMember(request), id.parse(request.params).id, z.object({ comment: z.string().min(3).max(4000) }).parse(request.body).comment));
   app.post<{ Params: { id: string } }>('/api/clinical/notes/:id/amend', async (request) => notes.amendNote(await requireMember(request), id.parse(request.params).id, z.object({ kind: z.enum(['amendment', 'addendum']).optional(), reason: z.string().min(3).max(500), text: z.string().min(1).max(50000) }).parse(request.body)));
   app.get<{ Params: { id: string } }>('/api/clinical/notes/:id/signature', async (request) => notes.verifyNote(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/create-notes', async (request) => notes.createGroupNotes(await requireMember(request), id.parse(request.params).id));
-  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/sign-notes', async (request) => notes.signGroupNotes(await requireMember(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/clinical/group-sessions/:id/sign-notes', async (request) => signGroupNotes(await requireMember(request), id.parse(request.params).id, z.object({ read: z.array(z.uuid()).min(1).max(300) }).parse(request.body).read));
 
   // ----- Care plans -----
   app.get<{ Params: { id: string } }>('/api/clinical/episodes/:id/care-plans', async (request) => careplans.plansForEpisode(await requireMember(request), id.parse(request.params).id));
