@@ -112,7 +112,7 @@ export async function howCounted(ctx: Ctx, def: ReportDefinition, period?: strin
     const calc = m.field?.startsWith('calc:') ? def.calcs.find((c) => c.id === m.field!.slice(5)) : null;
     return {
       id: m.id, label: nameOf(m), what: calc ? `${what} (${plainFormula(calc.formula, fieldName)})` : what, only: only(m), ...(pair ? { top: { label: nameOf(byId.get(pair.top)), only: only(byId.get(pair.top)) }, out_of: { label: nameOf(byId.get(pair.bottom)), only: only(byId.get(pair.bottom)) } } : {}),
-      ...(known && m.metric ? { metric: { key: known.key, name: known.name, version: m.metric.version, basis: known.basis, basis_label: BASIS_LABEL[known.basis], source: known.source ?? null, means: known.means, newer: known.version > m.metric.version } } : {}),
+      ...(known && m.metric && def.measures.findLast((x) => x.metric?.key === m.metric!.key) === m ? { metric: { key: known.key, name: known.name, version: m.metric.version, basis: known.basis, basis_label: BASIS_LABEL[known.basis], source: known.source ?? null, means: known.means, newer: known.version > m.metric.version } } : {}),
     };
   });
   const left = [...new Set(def.measures.flatMap((m) => (m.metric ? metrics.get(m.metric.key)?.leftOut ?? [] : [])))];

@@ -49,7 +49,7 @@ export function ReleasePage() {
       {!c ? <Nothing title="No copy on file">This request was made before copies were kept.</Nothing> : (
         <Columns side={<>
           <Side title="Request"><Facts items={[['For', r.recipient], ['Purpose', r.purpose], ['Period', c.period_text ?? 'All time'], ['Asked by', `${r.requested_by_name ?? ''}, ${formatDate(r.requested_at)}`], ['Built by', r.built_by_name], r.decided_at && ['Decided by', `${r.decided_by_name ?? ''}, ${formatDate(r.decided_at)}`], r.status === 'approved' && r.decision_note && ['Comment', r.decision_note], r.expires_on && ['Good until', formatDate(r.expires_on)]]} /></Side>
-          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Figures of', formatDateTime(c.cutoff)], ['PDF fingerprint', <code key="p" className="rp-hash">{c.pdf_sha256}</code>], ['Excel fingerprint', <code key="x" className="rp-hash">{c.data_sha256}</code>]]} /></Side>
+          <Side title="Copy"><Facts items={[['Report version', r.report_version], ['Figures of', formatDateTime(c.cutoff)]]} /></Side>
         </>}>
           {c.description && <p className="rp-means">{c.description}</p>}
           {drawn && <ReportVisual result={c.result} definition={c.definition} height={280} />}
@@ -61,6 +61,7 @@ export function ReleasePage() {
               <p className="rp-means">Only the agency sees this list. Rule: {r.rule}. {r.caution}</p>
               <DataTable<Left> opens={null} size="small" rowKey={(x) => `${x.row.join('/')}|${x.column.join('/')}|${x.measure}`} dataSource={c.left_out} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'Nothing was left out' }} columns={[{ title: 'Row', key: 'r', render: (_, x) => x.row.join(', ') || 'Total' }, { title: 'Column', key: 'c', render: (_, x) => x.column.join(', ') || 'Total' }, { title: 'Figure', dataIndex: 'measure' }, { title: 'Reason', key: 'w', render: (_, x) => WHY[x.reason] ?? x.reason }]} />
             </Fold>
+            <Fold title="File fingerprints" summary="SHA-256"><Facts items={[['PDF', <code key="p" className="rp-hash">{c.pdf_sha256}</code>], ['Excel', <code key="x" className="rp-hash">{c.data_sha256}</code>]]} /></Fold>
           </Folds>
           {others.length > 0 && <Section title="Other copies of this report" count={others.length}><DataTable<History> opens={{ to: (h) => `/reports/releases/${h.id}` }} rowKey="id" size="small" dataSource={others} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Number', key: 'n', render: (_, h) => <b>{h.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, h) => h.period_text ?? 'All time' }, { title: 'Status', key: 's', render: (_, h) => <ReleaseStatus of={h.status} /> }, { title: 'Downloads', dataIndex: 'downloads', align: 'right' }]} /></Section>}
         </Columns>

@@ -37,6 +37,7 @@ describe.skipIf(!url)('reports for people without the records', () => {
     const item = library.LIBRARY_REPORTS.find((r) => r.key === 'referrals_by_organization')!; const r = await run.runReport(admin, item.definition, { details: false });
     expect(r.measures.map((m) => m.id)).toEqual(['total', 'accepted', 'conversion', 'enrolled', 'enrollment_days', 'last']);
     const clinic = row(r, 'ZZTEST Clinic').v; expect(clinic.slice(0, 2)).toEqual([14, 12]); expect(clinic[2]).toBeCloseTo(85.7, 0); expect(clinic.slice(3)).toEqual([11, 10, '2026-04-05']);
+    const page = await (await import('../../src/modules/crm/partners.js')).partnerVolume(admin, org.id) as any; expect([page.count, page.accepted_rate, page.days_to_enrollment, page.last_referral]).toEqual([14, 86, 10, '2026-04-05']);
     // The referral that was sent out is not one that came in.
     expect(total(r).v[0]).toBe(17); expect(row(r, 'ZZTEST Shelter').v[3]).toBe(0);
   });
