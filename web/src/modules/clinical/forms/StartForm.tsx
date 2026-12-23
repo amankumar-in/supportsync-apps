@@ -42,7 +42,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
         {chosen && (chosen.wording_pending || (chosen.license_confirm_needed && !chosen.license_confirmed_at)) && <Typography.Paragraph type="warning">An administrator must confirm the form license before use.</Typography.Paragraph>}
         {chosen?.description && <Typography.Paragraph type="secondary">{chosen.description}</Typography.Paragraph>}
         <Form.Item name="episodeId" label="Episode">
-          <Select allowClear placeholder="No episode" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
+          <Select allowClear disabled={!chosenMember} loading={Boolean(chosenMember) && episodes.isLoading} placeholder={!chosenMember ? 'Choose a member first' : episodes.data && !episodes.data.length ? 'No episodes' : 'No episode'} notFoundContent="No episodes" options={(episodes.data ?? []).map((e) => ({ value: e.id, label: `${e._name ?? e.number ?? 'Episode'}${e.stage ? ` · ${String(e.stage)}` : ''}` }))} />
         </Form.Item>
         {(chosen?.languages ?? ['en']).length > 1 && <Form.Item name="language" label="Language"><Radio.Group options={(chosen?.languages ?? ['en']).map((l) => ({ value: l, label: l === 'es' ? 'Spanish' : 'English' }))} optionType="button" /></Form.Item>}
         <Form.Item name="fillSource" label="Completed by">

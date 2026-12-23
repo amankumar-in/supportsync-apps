@@ -14,6 +14,7 @@ import type { RecordRow } from '../../platform/types.js';
 import {
   allFields, buildPrintPayload, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
+import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
 import { count } from '../../lib/words.js';
 import { ownWords } from '../ai/own-words.js';
@@ -147,13 +148,21 @@ export async function createForm(ctx: Ctx, input: { key: string; name: string; c
     who_may_fill: def.settings?.whoMayFill ?? ['staff'], note_types: input.note_types ?? [], program_id: input.program_id ?? null, license_status: def.license?.status ?? 'agency_owned',
     license_note: licenseText(def) || null,
   });
+  // Only the system writes this one: the record holds it, whatever a person sends.
+  if (needsLicense(def)) await sysUpdate(ctx, 'form_definition', record.id, { license_confirm_needed: true });
   return getForm(ctx, record.id);
 }
+
+/** Asked for by the form itself, or because its owner gives permission for each use. */
+const needsLicense = (def: FormDefinition) => Boolean(def.license?.confirmBeforeUse) || def.license?.status === 'permission_needed';
 
 export async function saveFormDraft(ctx: Ctx, id: string, definition: FormDefinition, version?: string) {
   assertCan(ctx, 'forms.build');
   const form = await getRecord(ctx, 'form_definition', id);
-  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name }, { version });
+  // What the builder's Source and license part says is what the record enforces.
+  const license = definition.license && !form.locked_content ? { license_status: definition.license.status, license_note: licenseText(definition) || null } : {};
+  await updateRecord(ctx, 'form_definition', id, { draft: { ...definition, key: form.key }, name: tr(definition.title) || form.name, ...license }, { version });
+  if (definition.license && !form.locked_content && Boolean(form.license_confirm_needed) !== needsLicense(definition)) await sysUpdate(ctx, 'form_definition', id, { license_confirm_needed: needsLicense(definition) });
   return getForm(ctx, id);
 }
 
@@ -176,6 +185,7 @@ export async function publishForm(ctx: Ctx, id: string, changeNote?: string | nu
     if (reviews.es?.hash !== translationHash(def, 'es')) throw badRequest(reviews.es ? 'The Spanish wording changed after its review. Record a new translator review.' : 'Record who reviewed the Spanish translation before publishing it.');
   }
   const latest = await query<{ checksum: string }>(`select checksum from o_form_version where agency_id = $1 and form_id = $2 and deleted_at is null order by version desc limit 1`, [ctx.agency.id, id]);
+  await checkEmbedded(ctx, def);
   if (latest[0]?.checksum === hashOf(def) && form.status === 'published') throw conflict('Nothing has changed since the last published version.');
   if (formSettings(ctx.agency.settings).requireApproval) {
     const asked = form.publish_request as { by: string; checksum: string; changeNote: string | null; effectiveOn: string | null } | null;

@@ -16,7 +16,10 @@
 .clb-page-title, .clb-section-title { flex: 1; min-width: calc(var(--ss-48) * 4); font-weight: 600; }
 .clb-page-title { font-size: var(--ss-text-section); }
 .clb-section { display: flex; flex-direction: column; gap: var(--ss-8); align-items: stretch; }
-.clb-fields { display: flex; flex-direction: column; gap: var(--ss-8); }
+.clb-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-8); }
+.clb-fields > * { grid-column: 1 / -1; }
+.clb-fields > .clb-half { grid-column: auto; }
+@media (max-width: 600px) { .clb-fields > .clb-half { grid-column: 1 / -1; } }
 .clb-field { display: flex; align-items: center; gap: var(--ss-8); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); padding: var(--ss-4) var(--ss-8); }
 .clb-selected { border-color: var(--ant-color-primary); }
 .clb-handle { background: none; border: 0; padding: var(--ss-4); color: var(--ant-color-text-tertiary); cursor: grab; }

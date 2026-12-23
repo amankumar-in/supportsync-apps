@@ -12,6 +12,7 @@ import { createRequest, onRequestCompleted, onRequestDeclined, sendRequest, star
 import { notifyUsers } from '../scheduling/notify.js';
 import { systemCtx } from '../workflow/store.js';
 import { rulesOf } from './rules.js';
+import { sendToPerson } from '../messaging/send.js';
 import { refreshAssignments } from './assign.js';
 
 const signedBy = (def: FormDefinition, evaluation: FormEvaluation) => [...new Set(allFields(def).filter((f) => isSignature(f) && evaluation.visible[f.key] && f.signer !== 'staff').map((f) => f.signer ?? 'member'))];
@@ -71,8 +72,21 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   const { raiseFollowUps } = await import('../clinical/forms.js');
   await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
+  await receipt(ctx, saved).catch(logFailure('The receipt for a member’s form was not sent'));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
+}
+
+/** "We received your form": no answer, no score and not the form's name, which alone can say something about health. */
+async function receipt(ctx: Ctx, response: RecordRow): Promise<void> {
+  const form = await getRecord(ctx, 'form_definition', String(response.form_id), { system: true });
+  if (!rulesOf(form).receipt) return;
+  await sendToPerson({
+    agencyId: ctx.agency.id, userId: ctx.user.id, to: { memberId: String(response.member_id) }, channel: 'either', use: 'form_request', key: `form_receipt:${response.id}`,
+    subject: { en: `${ctx.agency.name} received your form`, es: `${ctx.agency.name} recibió su formulario` },
+    words: { en: `${ctx.agency.name} received your form. You do not need to do anything else.`, es: `${ctx.agency.name} recibió su formulario. No tiene que hacer nada más.` },
+    about: { object: 'form_response', id: response.id },
+  });
 }
 
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */

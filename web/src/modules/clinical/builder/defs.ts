@@ -42,6 +42,7 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'heading', label: 'Heading', hint: 'Section title', group: 'Layout and results' },
   { type: 'instructions', label: 'Instructions', hint: 'Instructions text', group: 'Layout and results' },
   { type: 'image', label: 'Picture', hint: 'Shown, not answered', group: 'Layout and results' },
+  { type: 'pdf', label: 'PDF', hint: 'A file from Documents', group: 'Layout and results' },
   { type: 'divider', label: 'Divider', hint: 'A line', group: 'Layout and results' },
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
@@ -127,6 +128,7 @@ export function newField(type: FormFieldType, def: FormDefinition): FormField {
   if (type === 'divider') field.label = 'Divider';
   if (type === 'image') { field.label = 'Picture'; field.image = BLANK_PICTURE; }
   if (type === 'body_map') field.label = 'Mark where it hurts';
+  if (type === 'pdf') field.label = 'Please read';
   return field;
 }
 

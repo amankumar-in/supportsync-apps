@@ -13,6 +13,7 @@ import { useQuery } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../../ui/Page';
+import { useSize } from '../../../ui/size';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 import { act as runAction, FormRulesPanel, LibraryDrawer, LogicMap, PublishModal, TranslatorModal } from './Extras';
 import { ImportModal } from './Import';
@@ -51,6 +52,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [translatorOpen, setTranslatorOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const phone = useSize() === 'phone';
   const settings = useQuery({ queryKey: ['clinical', 'form-settings'], queryFn: () => api<{ requireApproval: boolean }>('/api/forms/settings') });
   const saved = useRef<FormDefinition>(structuredClone(initial.form.draft!) as FormDefinition);
   const version = useRef(initial.form.updated_at);
@@ -183,7 +185,10 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
   const approving = Boolean(asked && asked.by !== meta.user.id);
   const canPublish = mayPublish && !pending.length && fieldCount > 0 && !problems.length && form.status !== 'retired' && !(asked && asked.by === meta.user.id && detail.requested && state === 'saved');
   const unlicensed = Boolean(form.license_confirm_needed && !form.license_confirmed_at);
+  // A phone has one menu for everything, so undo and redo are named entries in it, not bare icons.
+  const steps = phone && !readOnly ? [{ key: 'undo', label: 'Undo', disabled: !past.length, onClick: undo }, { key: 'redo', label: 'Redo', disabled: !future.length, onClick: redo }, { type: 'divider' as const }] : [];
   const menu = [
+    ...steps,
     { key: 'preview', label: 'Preview', onClick: () => setTab('preview') },
     ...(!readOnly ? [{ key: 'library', label: 'Question library', onClick: () => setLibraryOpen(true) }] : []),
     ...(manage ? [{ key: 'copy', label: 'Clone', onClick: () => setCopyOpen(true) }, { key: 'template', label: 'Save as template', onClick: () => void runAction('save_form_block', { name: text(def.title), kind: 'form', content: def }).then(() => message.success('Saved as a template')).catch((e: unknown) => void message.error(errorText(e))) }] : []),
@@ -211,8 +216,8 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
         actions={(
           <>
             <MoreActions items={menu}>
-              {!readOnly && <Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<Icon name="undo" />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>}
-              {!readOnly && <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<Icon name="refresh" />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip>}
+              {!readOnly && !phone && <><Tooltip title="Undo (Ctrl or ⌘ + Z)"><Button icon={<Icon name="undo" />} aria-label="Undo" disabled={!past.length} onClick={undo} /></Tooltip>
+                <Tooltip title="Redo (Ctrl or ⌘ + Shift + Z)"><Button icon={<Icon name="refresh" />} aria-label="Redo" disabled={!future.length} onClick={redo} /></Tooltip></>}
             </MoreActions>
             {mayPublish && !(locked && form.published_version) && <Button type={writer.reading || !canPublish || (!unpublished && form.status === 'published') ? 'default' : 'primary'} loading={busy} disabled={writer.reading || !canPublish || (!unpublished && form.status === 'published')} onClick={() => void publish()}>{approving ? 'Approve and publish' : form.published_version ? 'Publish changes' : 'Publish'}</Button>}
           </>

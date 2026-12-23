@@ -19,7 +19,7 @@ export const fieldTypes = [
   'short_text', 'long_text', 'number', 'date', 'time', 'single_choice', 'multi_choice', 'dropdown', 'yes_no',
   'scale', 'matrix', 'table', 'signature', 'file', 'calculated', 'score', 'heading', 'instructions', 'lookup',
   'address', 'phone', 'email',
-  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'barcode',
+  'currency', 'url', 'person_name', 'datetime', 'date_range', 'rating', 'slider', 'ranking', 'grid', 'initials', 'image', 'divider', 'terms', 'body_map', 'hidden', 'unique_id', 'sequence', 'timestamp', 'pdf', 'barcode',
 ] as const;
 export type FormFieldType = (typeof fieldTypes)[number];
 
@@ -81,6 +81,10 @@ export interface FormField {
   /** score: key of the score (see FormDefinition.scoring) this field displays. */
   score?: string;
   /** lookup: record type to search (member, organization, contact, user, diagnosis, medication). */
+  /** date: show the person's age beside it (a date of birth). */
+  showAge?: boolean;
+  /** pdf: a PDF kept in Documents, shown inside the form. */
+  document?: { id: string; name: string };
   lookup?: { object: string; filters?: Array<{ field: string; op: string; value: unknown }> };
   validation?: FieldValidation;
   /** Display hint for the page: number of columns this field spans, or "matrix" to render a run of same-option questions as a grid. */
@@ -1073,6 +1077,14 @@ export function clockWords(value: unknown): string {
 const momentWords = (value: unknown, lang: Lang) => { const at = new Date(String(value)); return Number.isNaN(at.getTime()) ? String(value) : at.toLocaleString(localeOf(lang), { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Los_Angeles' }); };
 const numberWords = (value: unknown, lang: Lang) => { const n = Number(value); return value === '' || !Number.isFinite(n) ? String(value) : n.toLocaleString(localeOf(lang), { maximumFractionDigits: 10 }); };
 const phoneWords = (value: unknown) => { const d = String(value).replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : String(value); };
+
+/** Whole years from a date of birth to a day. */
+export function ageOn(birth: unknown, today: string): number | null {
+  const b = /^(\d{4})-(\d\d-\d\d)/.exec(String(birth ?? ''));
+  if (!b || !/^\d{4}-\d\d-\d\d/.test(today)) return null;
+  const years = Number(today.slice(0, 4)) - Number(b[1]) - (today.slice(5, 10) < b[2]! ? 1 : 0);
+  return years >= 0 && years < 150 ? years : null;
+}
 
 export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'): string {
   if (isEmpty(value)) return '';

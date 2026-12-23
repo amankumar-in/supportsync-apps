@@ -8,7 +8,7 @@ import type { Condition, FormDefinition } from '../clinical/forms-eval.js';
 const who = z.object({ user_id: z.string().max(80).optional(), role: z.string().max(60).optional() });
 export const rulesInput = z.object({
   editAfterSubmit: z.boolean().optional(), onePerMember: z.boolean().optional(), cap: z.number().int().min(1).max(100000).nullable().optional(),
-  opensOn: z.iso.date().nullable().optional(), closesOn: z.iso.date().nullable().optional(), carryForward: z.boolean().optional(),
+  opensOn: z.iso.date().nullable().optional(), closesOn: z.iso.date().nullable().optional(), carryForward: z.boolean().optional(), receipt: z.boolean().optional(),
   notify: z.array(who.extend({ when: z.record(z.string(), z.unknown()).optional() })).max(20).optional(),
   approver: who.nullable().optional(), linkCheck: z.enum(['none', 'dob', 'code']).optional(),
   theme: z.object({ accent: z.enum(['blue', 'teal', 'green', 'plum', 'slate']).optional(), background: z.enum(['plain', 'tint']).optional() }).nullable().optional(),

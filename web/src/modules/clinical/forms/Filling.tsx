@@ -2,7 +2,7 @@
 // connection, a check of their answers before sending, and what happens next. Used by the private link, the member website and a handed-over device.
 // Precedents: Typeform (one question at a time), Jotform (review before sending), Phreesia (intake before a visit).
 import { Button, Progress, Skeleton } from 'antd';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, type ComponentProps, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Notice } from '../../../ui/Page';
@@ -33,6 +33,7 @@ export interface FillingProps {
   lang: Lang;
   save: (answers: Answers, submit: boolean, confirmed: string[]) => Promise<Sent>;
   upload?: (field: string, file: File) => Promise<FileValue>;
+  assets?: ComponentProps<typeof FormRenderer>['assets'];
   onSent?: () => void;
   /** Where "Sign now" leads. */
   onSign?: (url: string) => void;
@@ -41,7 +42,7 @@ export interface FillingProps {
 /** An answer from the server that says no. A lost connection, or a server that is starting again, is not one: the answers are kept and sent later. */
 const refused = (e: unknown): e is ApiError => e instanceof ApiError && e.status > 0 && ![502, 503, 504].includes(e.status);
 
-export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }: FillingProps) {
+export function Filling({ view, storageKey, lang, save, upload, assets, onSent, onSign }: FillingProps) {
   const def = view.definition; const t = WORDS[lang];
   const [answers, setAnswers] = useState<Answers>(() => ({ ...view.answers, ...read(storageKey) }));
   const [state, setState] = useState<'saved' | 'saving' | 'offline'>('saved');
@@ -109,7 +110,7 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
         <Button size="large" className="cl-no-print" icon={<Icon name="print" />} onClick={() => window.print()}>{t.print}</Button>
         {sent.sign && <Button size="large" type="primary" className="cl-no-print" onClick={() => onSign?.(sent.sign!)}>{t.sign}</Button>}
       </div>}>{sent.closing ?? t.doneSub}</Nothing>
-      <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" /></div>
+      <div className="cl-fill-copy"><FormRenderer def={def} answers={answers} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="copy" assets={assets} /></div>
     </div>
   );
   const percent = evaluation.progress.percent;
@@ -123,8 +124,8 @@ export function Filling({ view, storageKey, lang, save, upload, onSent, onSign }
         showErrors && errors.length > 0 && { tone: 'bad', title: t.fix, why: <ul className="cl-fill-errors">{errors.map((e, i) => <li key={i}><button type="button" onClick={() => goTo(e.field)}>{e.message || labels.get(e.field)}</button></li>)}</ul> },
       ]} />
       {review
-        ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" /></>
-        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} />}
+        ? <><h2 className="cl-fill-title">{t.checkTitle}</h2><FormRenderer def={def} answers={answers} evaluation={evaluation} lang={lang} ctx={view.ctx} readOnly signedIn={false} idPrefix="rv" assets={assets} /></>
+        : <FormRenderer def={step?.def ?? def} answers={answers} onChange={onChange} evaluation={evaluation} lang={lang} ctx={view.ctx} marks={marks} showErrors={showErrors} pageKey={!oneByOne && steps.length > 1 ? step?.key : undefined} touch signedIn={false} idPrefix="fill" upload={upload} assets={assets} />}
       <div className="cl-fill-nav cl-no-print">
         {(review || at > 0) && <Button size="large" onClick={() => { if (review) setReview(false); else setAt(at - 1); window.scrollTo({ top: 0 }); }}>{review ? t.edit : t.back}</Button>}
         <span className="ss-toolbar-spacer" />

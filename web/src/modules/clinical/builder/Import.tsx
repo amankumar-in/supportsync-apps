@@ -15,6 +15,22 @@ import type { Mutate } from './FieldProperties';
 type Source = 'file' | 'sheet' | 'pdf';
 interface Proposal { control?: string; field: FormField }
 
+/** A spreadsheet to fill in: one question a line, choices separated by a bar. */
+const SAMPLE = [
+  ['page', 'section', 'label', 'label_es', 'type', 'choices', 'required', 'help'],
+  ['About you', 'Today', 'What should we call you?', '¿Cómo le llamamos?', 'short text', '', 'yes', ''],
+  ['About you', 'Today', 'How did you sleep?', '¿Cómo durmió?', 'single choice', 'Well|Badly', '', 'Think of last night.'],
+  ['About you', 'Today', 'Do you need a ride?', '¿Necesita transporte?', 'yes no', '', '', ''],
+  ['About you', 'Today', 'When can we call?', '¿Cuándo podemos llamar?', 'date', '', '', ''],
+];
+const sample = () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([`\uFEFF${SAMPLE.map((row) => row.map((cell) => `"${cell.replace(/"/g, '""')}"`).join(',')).join('\n')}`], { type: 'text/csv;charset=utf-8' }));
+  link.download = 'questions-sample.csv';
+  link.click();
+  URL.revokeObjectURL(link.href);
+};
+
 export function ImportModal({ open, onClose, formId, def, mutate, onSaved }: { open: boolean; onClose: () => void; formId: string; def: FormDefinition; mutate: Mutate; onSaved: (next: FormDetail) => void }) {
   const { message } = App.useApp();
   const [source, setSource] = useState<Source>('sheet');
@@ -69,7 +85,7 @@ export function ImportModal({ open, onClose, formId, def, mutate, onSaved }: { o
     <Modal title="Import questions" open={open} onCancel={close} okText="Add questions" okButtonProps={{ disabled: found.length - off.size === 0 }} onOk={() => void accept()} width={640} destroyOnHidden>
       <Choose label="Import from" value={source} onChange={(v) => { setSource(v); reset(); }} options={[{ value: 'sheet', label: 'Spreadsheet' }, { value: 'pdf', label: 'PDF' }, { value: 'file', label: 'Form file' }]} />
       <div className="clb-import">
-        {source === 'sheet' && <><Upload accept=".csv,.xlsx" showUploadList={false} beforeUpload={(f) => { void readSheet(f); return false; }}><Button icon={<Icon name="upload" />}>Choose CSV or Excel file</Button></Upload><small>Columns: page, section, key, label, label_es, type, choices, required, help.</small></>}
+        {source === 'sheet' && <><Upload accept=".csv,.xlsx" showUploadList={false} beforeUpload={(f) => { void readSheet(f); return false; }}><Button icon={<Icon name="upload" />}>Choose CSV or Excel file</Button></Upload><Button type="link" onClick={sample}>Download sample file</Button></>}
         {source === 'file' && <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(f) => { void readJson(f); return false; }}><Button icon={<Icon name="upload" />}>Choose form file</Button></Upload>}
         {source === 'pdf' && <Select aria-label="PDF in Documents" className="ss-full" placeholder="Choose a PDF in Documents" loading={pdfs.isFetching || busy} showSearch={{ optionFilterProp: 'label' }} value={pdf} onChange={(v: string) => void readPdf(v)} notFoundContent="No PDF documents" options={(pdfs.data?.documents ?? []).filter((d) => d.mime === 'application/pdf').map((d) => ({ value: d.id, label: d.name }))} />}
       </div>
