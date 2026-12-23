@@ -26,6 +26,19 @@ function plainName(name: string, t: Strings): string {
   return bare || name;
 }
 
+/** Education and other things to read that the care team assigned, in the reader's language where there is one. */
+function Reading() {
+  const { t, lang } = usePortal();
+  const q = useQuery({ queryKey: ['portal-todos'], queryFn: () => papi<{ reading: Array<{ id: string; title: string; not_translated: boolean }> }>('/api/portal/todos') });
+  if (!q.data?.reading?.length) return null;
+  return (
+    <>
+      <h2 className="pt-label">{t.toRead}</h2>
+      <ul className="pt-rows">{q.data.reading.map((x) => <Row key={x.id} to={`/my/todo/${x.id}`} icon="file" title={x.title} line={x.not_translated && lang === 'es' ? t.inEnglish : undefined} />)}</ul>
+    </>
+  );
+}
+
 export function DocumentsPage({ self }: { self: boolean }) {
   const { t, lang } = usePortal(); const q = useDocuments();
   if (q.isLoading) return <Loading />;
@@ -42,6 +55,7 @@ export function DocumentsPage({ self }: { self: boolean }) {
           )}
         </>
       )}
+      <Reading />
       {self && <Link to="/my/documents/release" className="pt-link">{t.releaseLink}</Link>}
       {self && <Link to="/my/consents" className="pt-link">{t.consentsLink}</Link>}
       <Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link>

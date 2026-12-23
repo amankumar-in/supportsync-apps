@@ -471,6 +471,8 @@ export async function listTodos(view: View) {
   return {
     open: todos.filter(todoIsOpen).map(presentTodo(view.lang)),
     waiting: todos.filter((t) => t.status === 'call_requested').map(presentTodo(view.lang)),
+    // What the care team gave the member to read stays here to open again, read or not (PORT-176).
+    reading: todos.filter((t) => t.kind === 'review' && t.status !== 'cancelled' && t.title !== STANDARD_TODOS.find((s) => s.key === 'privacy_notice')!.en.title).map(presentTodo(view.lang)),
     sent: todos.filter((t) => (t.status === 'reported' || t.status === 'verified' || t.status === 'done') && new Date(t.responded_at ?? t.updated_at).getTime() > recent).map(presentTodo(view.lang)),
   };
 }
