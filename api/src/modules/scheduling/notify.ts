@@ -157,6 +157,7 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
     const agreed = channel === 'sms' ? member.ok_text === true : member.ok_email === true;
     return { ok: false, reason: agreed ? 'no_contact_details' : 'no_permission' };
   }
+  if (await safeContactProblem(agency.id, member.id, dayIn(agency.timezone, now()), channel === 'sms' ? member.phone : member.email)) return { ok: false, reason: 'safe_contact' };
   const at = now();
   // A member's own quiet hours, or outside the agency's contact hours when they set none.
   const hours = schedulingSettings(agency);

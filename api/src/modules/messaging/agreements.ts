@@ -107,7 +107,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 export async function fillAgreements(): Promise<void> {
   for (const [channel, flag, column] of [['sms', 'ok_text', 'phone'], ['email', 'ok_email', 'email']] as const) {
     await query(`insert into msg_agreement (agency_id, person_object, person_id, member_id, channel, address, basis, how, agreed_on, created_at)
-      select m.agency_id, 'member', m.id, m.id, '${channel}', ${channel === 'email' ? `lower(m.${column})` : `m.${column}`}, 'number_given', 'record', agency_day(m.updated_at, a.timezone), $1 from o_member m join agency a on a.id = m.agency_id
+      select m.agency_id, 'member', m.id, m.id, '${channel}', ${channel === 'email' ? `lower(m.${column})` : `m.${column}`}, 'number_given', 'record', agency_day(m.agency_id, m.updated_at), $1 from o_member m
        where m.${flag} = true and m.deleted_at is null and coalesce(m.${column}, '') <> '' and not exists (select 1 from msg_agreement x where x.agency_id = m.agency_id and x.person_object = 'member' and x.person_id = m.id and x.channel = '${channel}')`, [now()]);
   }
 }

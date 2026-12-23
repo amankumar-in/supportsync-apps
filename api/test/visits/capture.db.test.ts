@@ -89,7 +89,7 @@ describe.skipIf(!url)('recording a session', () => {
     const [c] = await db.query<{ consents: any[]; pauses: any[] }>(`select consents, pauses from visit_capture where visit_id = $1`, [r.id]); expect(c!.pauses).toHaveLength(3); expect(c!.pauses.every((p) => p.to)).toBe(true); expect(c!.consents.map((x) => x.name)).toContain('Ivy Interpreter');
     for (const a of ['start', 'pause', 'resume', 'stop']) expect(await trail(`visit.recording_${a}`)).toBeGreaterThan(0);
 
-    await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'video/webm', seconds: 3 })).rejects.toThrow(/Only a sound recording/);
+    await expect(rec.saveRecording(ana, r.id, { audio: Buffer.from('zz'), mime: 'video/webm', seconds: 3 })).rejects.toThrow(/Only an audio recording/);
     const saved = await rec.saveRecording(ana, r.id, { audio: Buffer.from('ZZTEST not real audio'), mime: 'audio/webm', seconds: 42 });
     const [raw] = await db.query<{ bytes: Buffer }>(`select bytes from visit_recording where id = $1`, [saved.id]); expect(raw!.bytes.includes('ZZTEST')).toBe(false);
     const list = (await rec.recordings(ana, r.id)).recordings[0]!; expect(list).toMatchObject({ transcript_source: 'simulator', transcript_version: 1 }); expect(list.transcript![0]!.text).toMatch(/does not come from the recording/); expect(list.transcript!.map((s) => s.speaker)).toEqual(expect.arrayContaining(['Ana Ortiz', 'Zed R.']));

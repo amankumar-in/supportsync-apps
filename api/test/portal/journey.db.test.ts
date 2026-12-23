@@ -14,7 +14,7 @@ describe.skipIf(!url)('member app journey', () => {
   let memberId = ''; let start = ''; let member: Record<string, string> = {};
   const slug = `zztest-portal-${Date.now()}`;
   const memberEmail = `mila@${slug}.test`;
-  const call = (method: 'GET' | 'POST' | 'PUT', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
+  const call = (method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, headers: Record<string, string>, payload?: unknown) => app.inject({ method, url: path, headers, ...(payload === undefined ? {} : { payload: payload as Record<string, unknown> }) });
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -579,7 +579,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(overview.todo_notice).toMatchObject({ sent: false });
   });
 
-  it('sends a standard to-do in Spanish, keeps an Episode to-do from helpers, and shows staff the file before they accept it', async () => {
+  it('sends a standard to-do in Spanish, files an Episode to-do, and shows staff the file before they accept it', async () => {
     const make = async (body: Record<string, unknown>) => { const r = await call('POST', `/api/members/${memberId}/portal/todos`, staff, body); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const es = async (id: string) => ((await call('GET', '/api/portal/todos', { ...member, 'x-language': 'es' })).json().open as Array<{ id: string; title: string; question: string; not_translated: boolean }>).find((t) => t.id === id);
     expect(await es(await make({ kind: 'answer', title: 'Your pharmacy', question: 'Which pharmacy do you use?' }))).toMatchObject({ title: 'Su farmacia', question: '¿Qué farmacia usa?', not_translated: false });
@@ -587,19 +587,154 @@ describe.skipIf(!url)('member app journey', () => {
     const record = async (object: string, values: Record<string, unknown>) => { const r = await call('POST', `/api/o/${object}`, staff, values); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
     const episode = await record('episode', { member_id: memberId, program_id: await record('program', { name: 'ZZTEST Care', type: 'ecm' }), stage: 'outreach' });
     const hidden = await make({ kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', episode_id: episode });
-    expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(true);
+    // A to-do about an Episode follows the helper's access by Episode (below), not a blanket rule.
+    expect((await db.query<{ only_member: boolean }>(`select only_member from portal_todo where id = $1`, [hidden]))[0]!.only_member).toBe(false);
+  });
+
+  it('lets staff share a document and the member send one nobody asked for', async () => {
+    // A file sent from Documents has no to-do until it has all arrived, then waits for staff like any other.
+    const file = Buffer.concat([Buffer.from('%PDF-1.4\n'), Buffer.from('ZZTEST directive\n%%EOF')]);
+    const before = (await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n;
+    const begun = await call('POST', '/api/portal/documents/uploads', member, { name: 'wishes.pdf', size: file.length, sha256: createHash('sha256').update(file).digest('hex') });
+    expect(begun.statusCode, begun.body).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from portal_todo where member_id = $1`, [memberId]))[0]!.n).toBe(before);
+    const upload = (begun.json() as { upload: string }).upload;
+    await app.inject({ method: 'PUT', url: `/api/portal/uploads/${upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: file });
+    expect((await call('POST', `/api/portal/uploads/${upload}/finish`, member, { category: 'directive' })).statusCode).toBe(200);
+    const items = ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ title: string; response: { file?: { document_id?: string } } }> }).items;
+    const sent = items.find((i) => i.title === 'File sent: advance directive')!;
+    expect(sent).toBeTruthy();
+    const document = sent.response.file!.document_id!;
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where member_id = $1 and subject = 'Review and file the advance directive the member sent'`, [memberId]))[0]!.n).toBe(1);
+    // Staff share it back; the member sees it, can open it on the page, and it goes again when staff stop.
+    const listed = async () => ((await call('GET', '/api/portal/documents', member)).json() as { documents: Array<{ id: string; is_new: boolean }> }).documents.find((d) => d.id === document);
+    expect(await listed()).toBeUndefined();
+    const shared = await call('PUT', `/api/members/${memberId}/portal/documents/${document}`, staff, {});
+    expect(shared.statusCode, shared.body).toBe(200);
+    expect(await listed()).toMatchObject({ is_new: true });
+    const seen = await call('GET', `/api/portal/documents/${document}/download?view=1`, member);
+    expect(seen.headers['content-disposition']).toMatch(/^inline/);
+    expect(seen.headers['cache-control']).toBe('no-store');
+    expect(await listed()).toMatchObject({ is_new: false });
+    expect((await call('DELETE', `/api/members/${memberId}/portal/documents/${document}`, staff)).statusCode).toBe(200);
+    expect(await listed()).toBeUndefined();
+  });
+
+  it('makes a records request from a third party, fills the release with what the member named, and puts the signed release on it', async () => {
+    const [{ day }] = await db.query<{ day: string }>(`select (current_date + 90)::text as day`) as [{ day: string }];
+    const ask = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical', 'mental_health'], until_on: day };
+    expect((await call('POST', '/api/portal/releases', member, { ...ask, categories: [] })).json().message).toMatch(/Choose what may be sent/);
+    expect((await call('POST', '/api/portal/releases', member, { ...ask, categories: ['minor_consent_service'] })).statusCode).toBe(400);
+    const asked = await call('POST', '/api/portal/releases', member, ask);
+    expect(asked.statusCode, asked.body).toBe(200);
+    const [request] = await db.query<{ id: string; requester: string; requester_name: string; due_on: string | null; consent_id: string | null }>(`select id, requester, requester_name, due_on::text as due_on, consent_id from o_records_request where member_id = $1 order by created_at desc limit 1`, [memberId]);
+    expect(request).toMatchObject({ requester: 'third_party', requester_name: 'ZZTEST Clinic', consent_id: null });
+    expect(request!.due_on).toBeTruthy();
+    // Shown once: with the releases, not again with the member's own requests for records.
+    expect(((await call('GET', '/api/portal/records-requests', member)).json() as { requests: Array<{ id: string }> }).requests.map((r) => r.id)).not.toContain(request!.id);
+    const item = async () => ((await call('GET', `/api/members/portal-queue?member=${memberId}`, staff)).json() as { items: Array<{ id: string; type: string; on_file: string; to: string }> }).items.find((i) => i.type === 'release')!;
+    expect(await item()).toMatchObject({ id: request!.id, on_file: 'No release form sent', to: `/compliance/records/${request!.id}` });
+
+    const form = (await act('save_consent_form', { name: 'ZZTEST release', consent_type: 'release_of_information', body: 'I agree to share what is listed.', summary: 'You agree to share your records.', what_it_means: 'Signing lets us send them.', check_question: 'May you say no?', check_options: ['Yes', 'No'], check_answer: 'Yes', questions: [{ key: 'ok', text: 'Do you agree?', answers: ['Yes', 'No'], yes: 0, consent_type: 'release_of_information' }] })).json() as { form: { key: string } };
+    const done = await act('approve_consent_wording', { form_key: form.form.key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-02-01' }); expect(done.statusCode, done.body).toBe(200);
+    const sent = await call('POST', `/api/members/${memberId}/portal/releases/${request!.id}/form`, staff);
+    expect(sent.statusCode, sent.body).toBe(200);
+    expect(await item()).toMatchObject({ on_file: 'Release form sent, not signed' });
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'form_sent' }] });
+    const token = await openMine(/ZZTEST release/);
+    expect((await (await signWith(token, ['Yes'])).sign()).statusCode).toBeLessThan(300);
+    await expect.poll(async () => (await db.query<{ consent_id: string | null }>(`select consent_id from o_records_request where id = $1`, [request!.id]))[0]!.consent_id).not.toBeNull();
+    expect((await db.query<{ recipient_name: string; categories: string[] }>(`select c.recipient_name, c.categories from o_consent c join o_records_request r on r.consent_id = c.id where r.id = $1`, [request!.id]))[0]).toMatchObject({ recipient_name: 'ZZTEST Clinic', categories: ['general_medical', 'mental_health'] });
+    expect((await call('GET', '/api/portal/releases', member)).json()).toMatchObject({ releases: [{ stage: 'signed' }] });
+  });
+
+  it('takes a message with a topic and a photo to the Inbox, once however often the phone sends it, and says who is away', async () => {
+    expect((await act('save_portal_settings', { message_topics: true, hidden: [], refills: true, response_time_text: '', response_time_text_es: '', quick_exit_url: 'https://www.weather.gov/', invite_hours: 72, assisted_minutes: 30, min_member_age: 12, terms_version: 'draft-1' })).statusCode).toBe(200);
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWYSlwAAAABJRU5ErkJggg==', 'base64');
+    const start = (await call('POST', '/api/portal/messages/uploads', member, { name: 'image.png', size: png.length, sha256: createHash('sha256').update(png).digest('hex') })).json() as { upload: string };
+    const put = await app.inject({ method: 'PUT', url: `/api/portal/uploads/${start.upload}?at=0`, headers: { ...member, 'content-type': 'application/octet-stream' }, payload: png });
+    expect(put.statusCode, put.body).toBe(200);
+    const body = { body: 'Is this the right paper?', topic: 'Documents', uploads: [start.upload], key: 'zz-once' };
+    const first = await call('POST', '/api/portal/messages', member, body);
+    expect(first.statusCode, first.body).toBe(200);
+    expect((await call('POST', '/api/portal/messages', member, body)).json().id).toBe(first.json().id);
+    const [sent] = await db.query<{ thread_id: string; category: string; attachments: Array<{ id: string; name: string }> }>(`select m.thread_id, t.category, m.attachments from msg_message m join o_conversation t on t.id = m.thread_id where m.id = $1`, [first.json().id]);
+    expect(sent).toMatchObject({ category: 'Documents' });
+    expect(sent!.attachments).toHaveLength(1);
+    // The member opens it again, and staff open the same file from the Inbox.
+    expect((await call('GET', `/api/portal/messages/files/${sent!.attachments[0]!.id}`, member)).statusCode).toBe(200);
+    expect((await call('GET', `/api/messaging/files/${sent!.attachments[0]!.id}`, staff)).statusCode).toBe(200);
+    // A second message about something else starts its own conversation; a reply stays where it is written.
+    const other = (await call('POST', '/api/portal/messages', member, { body: 'Can we move my visit?', topic: 'Appointment' })).json() as { id: string };
+    const reply = (await call('POST', '/api/portal/messages', member, { body: 'Here is one more thing.', thread_id: sent!.thread_id })).json() as { id: string };
+    const threadOf = async (id: string) => (await db.query<{ thread_id: string }>(`select thread_id from msg_message where id = $1`, [id]))[0]!.thread_id;
+    expect(await threadOf(other.id)).not.toBe(sent!.thread_id);
+    expect(await threadOf(reply.id)).toBe(sent!.thread_id);
+    // Put away, it leaves the member's list only; a new message brings it back.
+    expect((await call('POST', `/api/portal/messages/threads/${sent!.thread_id}`, member, { hidden: true, saved: true })).statusCode).toBe(200);
+    const list = async () => (await call('GET', '/api/portal/messages', member)).json() as { threads: Array<{ id: string; hidden: boolean; saved: boolean; topic: string | null }>; topics: string[] };
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: true, saved: true, topic: 'Documents' });
+    await call('POST', '/api/portal/messages', member, { body: 'One more.', thread_id: sent!.thread_id });
+    expect((await list()).threads.find((t) => t.id === sent!.thread_id)).toMatchObject({ hidden: false, saved: true });
+    // The person who answers is away: the member is told until when.
+    const [who] = await db.query<{ id: string; agency_id: string }>(`select u.id, t.agency_id from o_conversation t join membership m on m.agency_id = t.agency_id join "user" u on u.id = m.user_id where t.id = $1 limit 1`, [sent!.thread_id]);
+    await db.query(`update o_conversation set assignee_id = $2 where id = $1`, [sent!.thread_id, who!.id]);
+    await db.query(`insert into msg_user_setting (agency_id, user_id, out_of_office, notify, push_subscriptions, updated_at) values ($1, $2, $3, '{}', '[]', now()) on conflict (agency_id, user_id) do update set out_of_office = excluded.out_of_office`, [who!.agency_id, who!.id, JSON.stringify({ from: '2000-01-01', until: '2099-12-31' })]);
+    expect(((await list()).threads.find((t) => t.id === sent!.thread_id) as { away?: { name: string; until: string } }).away).toMatchObject({ until: '2099-12-31' });
+    await db.query(`update msg_user_setting set out_of_office = '{}' where user_id = $1`, [who!.id]);
+    expect((await call('POST', '/api/portal/messages', member, { body: 'x', thread_id: '00000000-0000-4000-8000-000000000000' })).statusCode).toBe(404);
+    expect((await call('POST', '/api/portal/messages', member, { body: '   ' })).statusCode).toBe(400);
   });
 
   it('tells a helper who may see to-dos, and nobody else about a private one', async () => {
+    // A grant needs a second person to approve it.
+    const [org] = await db.query<{ agency_id: string; role_id: string }>(`select o.agency_id, r.id as role_id from o_member o join role r on r.agency_id = o.agency_id and r.key = 'agency_admin' where o.id = $1`, [memberId]);
+    await (await import('../../src/lib/agencies.js')).addUserToAgency({ agencyId: org!.agency_id, roleId: org!.role_id, name: 'Sasha Second', email: `sasha@${slug}.test`, password: 'violet-Harbor-lamp-1!' });
     const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Nora', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `nora@${slug}.test` })).json().id as string;
-    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'member_choice', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
+    const granted = await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' }); expect(granted.statusCode, granted.body).toBeLessThan(300);
     const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `nora@${slug}.test`, send: false })).json() as { path: string };
     const token = invite.path.split('/').pop()!.split('?')[0]!;
     const accepted = await call('POST', `/api/portal/invite/${token}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
     expect(accepted.statusCode, accepted.body).toBe(200);
+    // Nothing shows until a second person approves, and the helper is told that plainly.
+    const session = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: `nora@${slug}.test`, password: 'amber-Window-tree-2!' } });
+    const nora = { cookie: [session.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
+    expect((await call('GET', '/api/portal/me', nora)).json()).toMatchObject({ nothing: true, waiting: true });
+    // The second person's approval itself is tested in test/members/helper-access.db.test.ts.
+    await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
+    expect((await call('GET', '/api/portal/me', nora)).json()).toMatchObject({ nothing: false });
     const make = async (only: boolean) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title: 'Read about your benefits', detail: 'Something to read.', only_member: only })).json() as { notice: { helpers?: Array<{ name: string; sent: boolean; reasons: string[] }> } };
     expect((await make(false)).notice.helpers).toMatchObject([{ name: 'Nora Zzhelper' }]);
     expect((await make(true)).notice.helpers).toBeUndefined();
+
+    // By Episode: an ordinary one is included, a sensitive one never unless it is named and permitted.
+    const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
+    const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
+    const program = await engine.createRecord(ctx, 'program', { name: 'ZZTEST ECM helpers', type: 'ecm' }, { system: true });
+    const episode = async (more: Record<string, unknown>) => (await engine.createRecord(ctx, 'episode', { member_id: memberId, program_id: program.id, ...more }, { system: true })).id;
+    const open = await episode({}); const private_ = await episode({ sensitive: true });
+    const about = async (title: string, episode_id: string) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title, detail: 'Something to read.', episode_id })).json() as { notice: { helpers?: unknown[] } };
+    expect((await about('Read the open one', open)).notice.helpers).toHaveLength(1);
+    expect((await about('Read the private one', private_)).notice.helpers).toBeUndefined();
+    const listed = JSON.stringify((await call('GET', '/api/portal/home', nora)).json());
+    expect(listed).toContain('Read the open one'); expect(listed).not.toContain('Read the private one');
+    expect(JSON.stringify((await call('GET', '/api/portal/home', member)).json())).toContain('Read the private one');
+    // Limited to another Episode: the open one goes too.
+    await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
+    expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
+  });
+
+  it('never lets a helper ask for the member’s records to be sent', async () => {
+    const [before] = await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1`, [memberId]);
+    const contact = (await call('POST', '/api/o/member_contact', staff, { member_id: memberId, first_name: 'Hal', last_name: 'Zzhelper', relationship: 'sibling', may_discuss: true, email: `hal@${slug}.test` })).json().id as string;
+    await call('POST', `/api/members/${memberId}/portal/grants`, staff, { contact_id: contact, scopes: ['documents', 'todos'], basis: 'court_order', proof: 'Court order seen', expires_on: '2027-12-31' });
+    await db.query(`update portal_grant set approved_at = now() where contact_id = $1`, [contact]);
+    const invite = (await call('POST', `/api/members/${memberId}/portal/invites`, staff, { kind: 'link', contact_id: contact, email: `hal@${slug}.test`, send: false })).json() as { path: string };
+    const accepted = await call('POST', `/api/portal/invite/${invite.path.split('/').pop()!.split('?')[0]!}`, {}, { password: 'amber-Window-tree-2!', accept_terms: true });
+    const hal = { cookie: [accepted.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') };
+    expect((await call('GET', '/api/portal/releases', hal)).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await call('POST', '/api/portal/releases', hal, { recipient: 'x', contact: 'x', what: 'x', purpose: 'x', categories: ['general_medical'], until_on: '2027-03-01' })).statusCode).toBeGreaterThanOrEqual(400);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1`, [memberId]))[0]!.n).toBe(before!.n);
   });
 
   it('shows medications and shared results, and turns a refill request into one task', async () => {

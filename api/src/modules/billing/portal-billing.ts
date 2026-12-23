@@ -4,7 +4,7 @@
 import { query } from '../../db/client.js';
 import { badRequest, notFound } from '../../lib/errors.js';
 import type { Ctx } from '../../lib/context.js';
-import { assertAllowed, type View } from '../portal/service.js';
+import { assertAllowed, episodeRules, type View } from '../portal/service.js';
 import { ctxForUser } from '../reports/store.js';
 import { systemCtxFor } from '../workflow/store.js';
 import { memberAccount, memberBillingSettings } from './member-billing.js';
@@ -20,6 +20,16 @@ async function reader(view: View): Promise<Ctx> {
   return { ...systemCtxFor(agency), can: (p: string) => p === 'service_line.view' } as Ctx;
 }
 
+/** Which charges this person may see by Episode. A statement, a receipt, a credit or a payment cannot be split, so a helper who is
+ *  closed out of any charge gets the visible charges only, and nothing says that something was left out. */
+async function byEpisode(view: View) {
+  if (view.self) return { open: () => true, partial: false };
+  const lines = await query<{ id: string; episode_id: string | null }>(`select id, episode_id from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null`, [view.agency.id, view.member.id]);
+  const rules = await episodeRules(view);
+  const closed = new Set(lines.filter((l) => !rules.see('billing', l.episode_id)).map((l) => l.id));
+  return { open: (id: string) => !closed.has(id), partial: closed.size > 0 };
+}
+
 export async function portalBilling(view: View) {
   const ctx = await reader(view);
   if (!memberBillingSettings(ctx).on) return { available: false as const };
@@ -29,12 +39,15 @@ export async function portalBilling(view: View) {
   const statements = await rows(ctx, 'member_statement', `t.member_id = $2 and t.status = 'sent' and t.deliveries @> '[{"how":"portal"}]'::jsonb`, [view.member.id], 'order by t.statement_date desc limit 24');
   const receipts = await rows(ctx, 'member_receipt', `t.member_id = $2 and t.status <> 'voided'`, [view.member.id], 'order by t.received_on desc limit 24');
   // Nothing at all for a member who was never billed: the page then says so in one line.
+  const { open, partial } = await byEpisode(view);
+  const lines = account.lines.filter((l) => l.owes > 0.005 && open(l.id));
+  const owes = partial ? Math.round(lines.reduce((sum, l) => sum + l.owes, 0) * 100) / 100 : account.owes;
   return {
-    available: true as const, owes: account.owes, credit: account.unapplied_credit, balance: Math.max(0, account.balance),
-    charges: account.lines.filter((l) => l.owes > 0.005).map((l) => ({ id: l.id, date: l.service_date, what: names.find((c) => c.code === l.code)?.name ?? 'Service', you_owe: l.owes })),
-    statements: statements.map((s) => ({ id: s.id, number: s.number, date: isoDate(s.statement_date), amount_due: Math.max(0, n(s.balance)) })),
-    receipts: receipts.map((r) => ({ number: r.number, date: isoDate(r.received_on), amount: n(r.amount), how: r.method })),
-    can_pay: processorFor(ctx).connected && account.balance > 0.005, test: processorFor(ctx).test,
+    available: true as const, owes, credit: partial ? 0 : account.unapplied_credit, balance: partial ? owes : Math.max(0, account.balance),
+    charges: lines.map((l) => ({ id: l.id, date: l.service_date, what: names.find((c) => c.code === l.code)?.name ?? 'Service', you_owe: l.owes })),
+    statements: (partial ? [] : statements).map((s) => ({ id: s.id, number: s.number, date: isoDate(s.statement_date), amount_due: Math.max(0, n(s.balance)) })),
+    receipts: (partial ? [] : receipts).map((r) => ({ number: r.number, date: isoDate(r.received_on), amount: n(r.amount), how: r.method })),
+    can_pay: !partial && processorFor(ctx).connected && account.balance > 0.005, test: processorFor(ctx).test,
   };
 }
 
@@ -44,7 +57,7 @@ export async function portalStatement(view: View, id: string) {
   if (!memberBillingSettings(ctx).on) throw notFound('That statement');
   await assertAllowed(view, { scope: 'billing' }, 'bills and payments');
   const [s] = await rows(ctx, 'member_statement', `t.id = $2 and t.member_id = $3 and t.status = 'sent' and t.deliveries @> '[{"how":"portal"}]'::jsonb`, [id, view.member.id]);
-  if (!s) throw notFound('That statement');
+  if (!s || (await byEpisode(view)).partial) throw notFound('That statement');
   const c = s.content as StatementContent;
   return {
     number: s.number, date: c.statement_date, agency: c.agency, message: c.message, payment_options: c.payment_options, amount_due: Math.max(0, c.balance), credit: c.credit,
@@ -57,6 +70,7 @@ export async function portalPay(view: View, amount: number) {
   const read = await reader(view);
   if (!memberBillingSettings(read).on) throw badRequest('Online payment is not available.');
   await assertAllowed(view, { scope: 'billing' }, 'bills and payments');
+  if ((await byEpisode(view)).partial) throw badRequest(view.lang === 'es' ? 'Llame a la oficina para pagar.' : 'Call the office to pay.');
   const account = await memberAccount(read, view.member.id);
   if (!(amount > 0) || amount > account.balance + 0.005) throw badRequest(`You can pay up to $${Math.max(0, account.balance).toFixed(2)}.`);
   // The payment is recorded under a person of the agency who posts payments, so it has an owner on the staff side.
