@@ -39,6 +39,12 @@ describe.skipIf(!url)('the assistant', () => {
     const back = (await request('ana', 'GET', `/api/assistant/conversations/${r.id}`)).b; expect(back.items[0]).toMatchObject({ kind: 'user', text: 'Set the preferred name' }); expect(back.items).toHaveLength(6);
   });
 
+  it('does not guess a member’s pronouns: a draft with "she" goes back once, on the record and in the answer', async () => {
+    const m = await make('member', { first_name: 'ZZTEST', last_name: 'Noword', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, status: 'active' }); const read: [string, any] = ['get_record', { record_type: 'member', id: m.id }]; const note = (t: string): [string, any] => ['update_record', { record_type: 'member', id: m.id, values: { sticky_note: t } }];
+    const r = await say('ana', 'Write the sticky note', [{ calls: [read] }, { calls: [note('Call her sister first')] }, { calls: [note('Call her sister first')] }, { content: 'She wants a call.' }, { content: 'The member wants a call.' }]);
+    expect(shown(r).filter((x) => x.kind === 'text').map((x) => x.text)).toEqual(['The member wants a call.']); expect(shown(r).filter((x) => x.kind === 'step').map((x) => x.ok)).toEqual([true, false, true]); expect(r.events.some((e) => e.type === 'clear')).toBe(true);
+  });
+
   it('never runs a final step by itself: it waits for the person’s own click, once, with what the card showed', async () => {
     const m = await make('member', { first_name: 'ZZTEST', last_name: 'Click', date_of_birth: '1980-01-01', status: 'active' }); const task = async () => (await make('task', { subject: 'ZZTEST remove me', status: 'open', member_id: m.id, assignee_id: people.admin!.id })).id; const there = async (id: string) => (await db.query(`select 1 from o_task where id = $1 and deleted_at is null`, [id])).length === 1;
     const ask = async (id: string, conversation?: string) => { const r = await say('admin', 'Delete the task', [{ content: 'Please confirm.', calls: [['run_action', { name: 'delete_record', input: { record_type: 'task', id } }]] }, { content: 'Deleted.' }], conversation); return { r, step: r.events.find((e) => e.item?.kind === 'confirm').step }; };

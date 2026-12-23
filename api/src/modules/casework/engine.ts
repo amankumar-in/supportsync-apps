@@ -147,7 +147,7 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
  *  authorization for the program and the latest active eligibility answer. */
 async function adoptIntakeWork(ctx: Ctx, episode: RecordRow, patch: Record<string, unknown>) {
   const auths = await query<{ id: string }>(
-    `select id from o_authorization where agency_id = $1 and member_id = $2 and episode_id is null and deleted_at is null and status in ('approved','partial','pending','submitted')
+    `select id from o_authorization where agency_id = $1 and member_id = $2 and episode_id is null and deleted_at is null and status in ('approved','partial','pending','submitted','proposed')
        and (program_id is null or program_id = $3) and (end_date is null or end_date >= $4::date - 30)`, [ctx.agency.id, episode.member_id, episode.program_id ?? null, todayIn(ctx)]);
   for (const a of auths) await updateRecord(ctx, 'authorization', a.id, { episode_id: episode.id }, { ...SYS, reason: 'Joined the episode opened for this member' });
   const [check] = await query<{ run_at: string }>(

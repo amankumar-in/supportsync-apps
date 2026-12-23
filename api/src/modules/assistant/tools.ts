@@ -13,12 +13,12 @@ import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
 import type { ToolSpec } from './provider.js';
 import { asAssistant } from './scope.js';
-import { noDashes, past } from './wording.js';
+import { GENDERED, noDashes, past } from './wording.js';
 
 /** Where a record is worked on. Record types without a page of their own open on the plain record page. */
 const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
 export const recordPage = (type: string, id: string): string => `${PAGES[type] ?? `/o/${type}`}/${id}`;
-export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string }
+export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string; /** A member was read whose pronouns the record does not hold. */ unknownPronouns?: boolean; warned?: Set<string> }
 /** One request to the app, as the person. */
 export async function call(c: Caller, method: string, url: string, body?: unknown): Promise<{ status: number; body: unknown }> {
   const r = await asAssistant({ runId: c.runId }, async () => c.app.inject({ method: method as 'GET', url, headers: { ...c.headers, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { payload: JSON.stringify(body) } : {}) }));
@@ -145,6 +145,10 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
   let args: Record<string, any>; try { args = noDashes(obj(JSON.parse(raw || '{}'))); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
   const type = String(args.record_type ?? ''); const objects = await agencyObjects(c.ctx.agency.id); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
   if (type && !o) return failed('Looked for records', `There is no record type “${type}”. Record types: ${await recordTypes(c.ctx)}`);
+  // Text that will stand on the record: a guessed "she" is sent back once. The same words again are about someone else, and pass.
+  if (c.unknownPronouns && ['create_record', 'update_record', 'run_action'].includes(name)) {
+    const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written)) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
+  }
   switch (name) {
     case 'find_actions': { const found = findDoables(all.values(), String(args.search ?? '')); return { model: JSON.stringify({ actions: found.map((d, i) => ({ name: d.name, title: d.title, effect: d.effect, description: d.description, ...(i < 6 ? { input: d.input } : { input: 'Search for its exact title to see its input.' }) })) }), ok: true, title: 'Looked up how to do it' }; }
     case 'describe_record_type': { const d = await describeType(c.ctx, type); return d ? { model: JSON.stringify(d), ok: true, title: `Read the ${label} fields` } : failed(`Read the ${label} fields`, 'This person cannot open that record type.'); }
@@ -156,7 +160,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     }
     case 'count_records': { const [fn, field] = String(args.metric ?? '').split(':'); return answer(await call(c, 'POST', `/api/o/${type}/aggregate`, { filters: args.filters ?? [], groupBy: args.group_by ?? [], ...(fn && field ? { metric: `${fn}:${field}` } : {}) }), `Counted ${plural}`); }
     case 'get_record': {
-      const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) b.pronouns = 'Not recorded. Write the name or “they”, never she or he.';
+      const r = await call(c, 'GET', `/api/o/${type}/${encodeURIComponent(String(args.id ?? ''))}`); const b = obj(r.body); if (type === 'member' && r.status < 400 && !b.pronouns) { c.unknownPronouns = true; b.pronouns = 'Not recorded. Write the name or “they”, never she or he.'; }
       return { ...answer(r, `Read ${b._name ? `${label} ${b.number ?? b._name}` : `a ${label}`}`), ...(r.status < 400 ? { read: { one: label, many: plural, ids: [String(args.id)] } } : {}) };
     }
     case 'create_record': { const r = await call(c, 'POST', `/api/o/${type}`, args.values ?? {}); const b = obj(r.body); return { ...answer(r, r.status < 400 ? short(`Created ${label} ${b.number ?? b._name ?? ''}`) : `Tried to create a ${label}`, true), ...(r.status < 400 ? { did: { verb: 'Created' as const, one: label, many: plural } } : {}) }; }

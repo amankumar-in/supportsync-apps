@@ -13,7 +13,7 @@ const noDash = (s: string) => s.replace(/\s*—\s*/g, ', ');
 export type Item =
   | { kind: 'user'; text: string; files?: string[] } | { kind: 'text'; text: string } | StepItem | { kind: 'confirm'; step_id: string }
   | { kind: 'ask'; questions: Question[] } | { kind: 'open'; path: string; title: string } | { kind: 'error'; text: string };
-type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Item; step?: CardStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'done'; status: string };
+type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Item; step?: CardStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'done'; status: string };
 interface Stored { id: string; title: string; running: boolean; items: Item[]; steps: CardStep[] }
 
 const KEY = 'supportsync.assistant';
@@ -49,6 +49,7 @@ export function useChat() {
     const on = (e: Event) => {
       if (!here()) { if (e.type === 'changed') announceChanged(); return; }
       if (e.type === 'text') { setWorking(null); setLive((t) => noDash(t + e.delta)); }
+      else if (e.type === 'clear') setLive('');
       else if (e.type === 'working') setWorking(e.title);
       else if (e.type === 'changed') announceChanged();
       else if (e.type === 'shown') {

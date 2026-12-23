@@ -4,6 +4,7 @@
 // DHCS's layout, reviewed and approved by people, then written in the plan's packaging, kept with
 // its fingerprint and sent once. A change after sending is a new version linked to the one before.
 import { dayIn } from '../../lib/agency-date.js';
+import { closeTask } from '../clinical/common.js';
 import { count } from '../../lib/words.js';
 import { SAME_CONTACT } from '../billing/lines.js';
 import { entriesOf, entriesToReport, firstService, markReported, type StatusEntry } from '../intake/loop.js';
@@ -23,6 +24,8 @@ import { connectionFor, pushFile } from './sftp.js';
 import { keepFile, readKept } from './store.js';
 import { validateRows, type Problem, type Row } from './validate.js';
 
+/** The file left the agency; what the plan said comes after. */
+export const SENT = ['sent', 'acknowledged', 'accepted', 'rejected'];
 export type OutboundKind = 'ECM_RTF' | 'OUTREACH' | 'CS_RTF';
 export const isOutboundKind = (value: unknown): value is OutboundKind => value === 'ECM_RTF' || value === 'OUTREACH' || value === 'CS_RTF';
 
@@ -449,13 +452,13 @@ export async function startOutbound(ctx: Ctx, input: StartInput): Promise<Record
   if (input.correctsFileId) {
     const previous = existing.find((f) => f.id === input.correctsFileId);
     if (!previous) throw badRequest('The file to correct was not found for this plan and period.');
-    if (!['sent', 'acknowledged'].includes(previous.status)) throw badRequest('Only a file that was sent can be corrected. Open the file to keep working on it instead.');
-    const draft = existing.find((f) => !['sent', 'acknowledged'].includes(f.status));
+    if (!SENT.includes(previous.status)) throw badRequest('Only a file that was sent can be corrected. Open the file to keep working on it instead.');
+    const draft = existing.find((f) => !SENT.includes(f.status));
     if (draft) throw conflict(`A corrected version is already being prepared (${draft.number}). Open it instead.`);
     version = Number(previous.version ?? 1) + 1; previousId = previous.id;
   } else if (existing.length) {
     const f = existing[0]!;
-    throw conflict(['sent', 'acknowledged'].includes(f.status)
+    throw conflict(SENT.includes(f.status)
       ? `${FILE_NAMES[input.kind].name} for this period was already sent (${f.number}). To send a change, start a corrected version from that file.`
       : `${FILE_NAMES[input.kind].name} for this period is already being prepared (${f.number}). Open it instead.`);
   }
@@ -476,7 +479,7 @@ async function draftFile(ctx: Ctx, fileId: string, statuses: string[], verb: str
   if (!statuses.includes(String(file.status))) throw conflict(`This file is “${statusText(String(file.status))}” and cannot be ${verb} now.`);
   return file;
 }
-const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', cancelled: 'cancelled' };
+const STATUS_TEXT: Record<string, string> = { draft: 'being prepared', awaiting_approval: 'waiting for approval', approved: 'approved', generated: 'made, not sent', sent: 'sent', acknowledged: 'confirmed by the plan', replaced: 'replaced', accepted: 'accepted by the plan', rejected: 'rejected by the plan', cancelled: 'cancelled' };
 const statusText = (status: string) => STATUS_TEXT[status] ?? status;
 
 /** The day the file was made changes every day by itself; it is not a change in the records. */
@@ -601,13 +604,14 @@ export async function generateOutbound(ctx: Ctx, fileId: string): Promise<Record
 async function reportEntries(ctx: Ctx, fileId: string): Promise<void> {
   const rows = await query<{ result: StoredRow['result'] }>(`select result from exchange_file_row where file_id = $1 and excluded = false`, [fileId]);
   await markReported(ctx.agency.id, rows.flatMap((x) => x.result?.entries ?? []), fileId);
+  const { differenceTasks } = await import('./delivery.js'); await differenceTasks(ctx, fileId);
 }
 
 /** Step 5: send it, once. By SFTP when a connection is set up; otherwise a person uploads it and records that here. */
 export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 'sftp' | 'portal' | 'secure_email'; reference?: string | null }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
-  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${dayIn(ctx.agency.timezone, new Date(String(file.delivered_at)))}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
+  if ([...SENT, 'replaced'].includes(String(file.status))) throw conflict(`This file was already sent${file.delivered_at ? ` on ${dayIn(ctx.agency.timezone, new Date(String(file.delivered_at)))}` : ''}. The same file is never sent twice. To send a change, start a corrected version.`);
   if (file.status !== 'generated') throw conflict('Make the file before sending it.');
   if (file.practice === true) throw badRequest(`${NOT_CONFIRMED_WARNING} This is a practice file: download it to compare with the plan’s template. Record the plan’s confirmation on its file setup, then make the file again to send it.`);
   let reference = input.reference?.trim() || null;
@@ -633,7 +637,7 @@ export async function deliverOutbound(ctx: Ctx, fileId: string, input: { route: 
 export async function recordEnteredByHand(ctx: Ctx, fileId: string, input: { route: 'portal' | 'secure_email'; reference?: string | null; note: string }): Promise<RecordRow> {
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound') throw badRequest('This is not a file prepared for a plan.');
-  if (['sent', 'acknowledged', 'replaced'].includes(String(file.status))) throw conflict('This period was already recorded as sent. To send a change, start a corrected version.');
+  if ([...SENT, 'replaced'].includes(String(file.status))) throw conflict('This period was already recorded as sent. To send a change, start a corrected version.');
   if (file.status !== 'generated') throw conflict('Make the practice file first, so the values you copy are the checked ones.');
   if (file.practice !== true) throw badRequest('The plan’s layout is confirmed, so send the file itself. Entering by hand is only for a plan whose layout is not confirmed yet.');
   if (input.note.trim().length < 10) throw badRequest('Say which template you filled in and who it went to.');
@@ -652,6 +656,7 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
   if (file.direction !== 'outbound' || !['sent', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');
   if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation: a reference number, or who confirmed and how.');
   const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'acknowledged', ack_reference: input.reference.trim().slice(0, 250), ack_on: input.receivedOn ?? todayIn(ctx.agency.timezone), ack_recorded_by: ctx.user.id }, { system: true });
+  for (const k of ['ack', 'ack_late']) await closeTask(ctx, `exchange_file:${fileId}:${k}`);
   await logEvent(ctx, fileId, 'plan_confirmed', `Recorded the plan’s confirmation: ${input.reference.trim()}${input.note?.trim() ? `. ${input.note.trim()}` : ''}`, { receivedOn: input.receivedOn ?? null });
   return saved;
 }

@@ -1,4 +1,5 @@
 // Shapes returned by the plan data files API (docs/api/exchange.md).
+import type { Reply } from './PlanAnswer';
 export type FileKind = 'MIF' | 'ECM_RTF' | 'OUTREACH' | 'CS_AUTH' | 'CS_RTF';
 export type ProfileStatus = 'reference' | 'not_confirmed' | 'confirmed';
 
@@ -17,7 +18,7 @@ export interface FileRow {
   practice: boolean | null; entered_by_hand?: boolean | null; period_start: string | null; period_end: string | null; file_name: string | null; sha256: string | null; size_bytes: number | null; source: string | null; row_count: number | null; error_count: number | null; warning_count: number | null;
   counts: Record<string, number> | null; header_problems: Array<{ level: 'error' | 'warning'; message: string }> | null; changes: { comparedWith: { id: string; number: string }; new: number; changed: number; same: number; dropped: Array<{ key: string; name: string }> } | null;
   version: number | null; previous_file_id: string | null; created_at: string; deleted_at: string | null; submitted_at: string | null; approved_at: string | null; generated_at: string | null; applied_at: string | null; delivered_at: string | null; delivery_route: string | null; delivery_reference: string | null;
-  ack_reference: string | null; ack_on: string | null; received_by_name: string | null; prepared_by_name: string | null; approved_by_name: string | null; delivered_by_name: string | null; applied_by_name: string | null; ack_recorded_by_name: string | null; prepared_by: string | null;
+  ack_reference: string | null; plan_replies?: Reply[] | null; ack_on: string | null; received_by_name: string | null; prepared_by_name: string | null; approved_by_name: string | null; delivered_by_name: string | null; applied_by_name: string | null; ack_recorded_by_name: string | null; prepared_by: string | null;
 }
 export interface EventRow { id: string; at: string; user_name: string | null; action: string; summary: string | null }
 export interface FileView {
@@ -58,7 +59,7 @@ export interface ReviewRow { id: string; file_id: string; row_index: number; mem
 export interface ReviewQueue { rows: ReviewRow[]; members: Record<string, Record<string, string | null>>; canDecide: boolean }
 
 export interface StaffEntry { type?: '1' | '2'; phone?: string }
-export interface Settings { requireSecondApprover: boolean; reviewScore: number; taskAssigneeId: string | null; staff: Record<string, StaffEntry>; csServiceByProgram: Record<string, string>; crosswalks: Record<string, unknown> }
+export interface Settings { requireSecondApprover: boolean; reviewScore: number; taskAssigneeId: string | null; staff: Record<string, StaffEntry>; csServiceByProgram: Record<string, string>; repeatReferralStatus: Record<string, boolean>; ackDays: Record<string, number>; crosswalks: Record<string, unknown> }
 
 export type Transform = { type: 'trim' | 'upper' | 'lower' | 'digits' } | { type: 'date'; format: string } | { type: 'map'; table: Record<string, string>; otherwise?: 'keep' | 'blank' | 'error' } | { type: 'default' | 'constant'; value: string } | { type: 'concat'; headers: string[]; separator?: string } | { type: 'split'; separator: string; index: number };
 export interface MapColumn { header: string; field: string; transforms?: Transform[] }

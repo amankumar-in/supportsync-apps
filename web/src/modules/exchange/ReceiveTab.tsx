@@ -235,7 +235,7 @@ export function ReceiveTab({ options, fileId, go, initialKind, initialPayer }: {
         <div className="exch-panel">
           <Typography.Title level={5} className="exch-panel-title">Apply file</Typography.Title>
           <Typography.Paragraph type="secondary">
-            Applying adds new members, fills blank fields on existing members, records authorizations, adds referrals, and creates an acknowledgment task. Existing staff entries are never overwritten.
+            Applying adds new members, fills blank fields on existing members, lists authorizations for a person to confirm, adds referrals, and creates an acknowledgment task. Existing staff entries are never overwritten.
           </Typography.Paragraph>
           {error && <Alert type="error" showIcon className="ss-gap-bottom" title="File not applied" description={error} />}
           {f.practice && <Checkbox checked={understood} onChange={(e) => setUnderstood(e.target.checked)}>I confirm this file reads correctly. The plan has not confirmed its layout.</Checkbox>}

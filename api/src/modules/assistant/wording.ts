@@ -7,4 +7,6 @@ export function past(title: string): string {
 }
 /** The owner wants no long dashes in what the assistant writes. */
 export const noDash = (s: string): string => s.replace(/(\d)\s*—\s*(\d)/g, '$1 to $2').replace(/\s*—\s*/g, ', ').replace(/, ([,.;:?!])/g, '$1');
+/** Words that say a person's gender. Without pronouns on the record they are a guess. */
+export const GENDERED = /\b(she|her|hers|herself|he|him|his|himself|mr|mrs|ms|miss)\b/i;
 export const noDashes = <T>(v: T): T => (typeof v === 'string' ? noDash(v) as T : Array.isArray(v) ? v.map(noDashes) as T : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noDashes(x)])) as T : v);

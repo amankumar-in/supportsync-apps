@@ -21,7 +21,7 @@ const uniq = <T,>(list: T[]) => [...new Set(list)];
 export const FLAG = 'auth_flag';
 
 // ----- Where an authorization stands -----
-export type AuthState = 'draft' | 'waiting' | 'more_info' | 'future' | 'active' | 'low_units' | 'ending' | 'used_up' | 'lapsed' | 'expired' | 'denied' | 'cancelled';
+export type AuthState = 'draft' | 'proposed' | 'waiting' | 'more_info' | 'future' | 'active' | 'low_units' | 'ending' | 'used_up' | 'lapsed' | 'expired' | 'denied' | 'cancelled';
 export interface StateFacts { status: string; start: string | null; end: string | null; approved: number | null; used: number; renewalSent: boolean; renewed: boolean }
 /** The state people work from. The stored status stays "approved" after the period ends, because services inside the period stay covered. */
 export function authState(f: StateFacts, today: string, warn: { percent: number; days: number }): AuthState {

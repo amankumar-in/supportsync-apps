@@ -1,9 +1,10 @@
 // Preparing a file for a plan: choose the file and period, fix what would fail, review the rows,
 // get approval, make the file, send it once, and record the plan's confirmation.
 import { CheckCircleFilled, DownloadOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Result, Select, Skeleton, Statistic, Steps, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, DatePicker, Empty, Form, Input, Modal, Radio, Select, Skeleton, Statistic, Steps, Tag, Timeline, Typography } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
+import { PlanAnswer } from './PlanAnswer';
 import { Link } from 'react-router';
 import { api, download } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -16,7 +17,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DATE_FORMATS } from '../../lib/dates-input';
 
 type Go = (params: Record<string, string | null>) => void;
-const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, replaced: 5, cancelled: 1 };
+const STEP_OF: Record<string, number> = { draft: 1, awaiting_approval: 2, approved: 3, generated: 4, sent: 5, acknowledged: 5, accepted: 5, rejected: 5, replaced: 5, cancelled: 1 };
 
 function StartForm({ options, go, initial }: { options: Options; go: Go; initial: { kind: string | null; payer: string | null; from: string | null; to: string | null } }) {
   const refresh = useExchangeRefresh();
@@ -208,7 +209,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
     } catch (e) { setError(errorText(e)); } finally { setBusy(null); }
   };
   const draft = f.status === 'draft';
-  const sent = ['sent', 'acknowledged', 'replaced'].includes(f.status);
+  const sent = ['sent', 'acknowledged', 'accepted', 'rejected', 'replaced'].includes(f.status);
 
   return (
     <div className="exch-stack">
@@ -253,7 +254,7 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
       {draft && canWork && (
         <div className="exch-panel">
           <Typography.Title level={5} className="exch-panel-title">Submit for approval</Typography.Title>
-          {(s.errors ?? 0) > 0 && <Typography.Paragraph type="danger">{plural(s.rowsWithErrors ?? 0, 'row')} must be fixed, overridden, or excluded first.</Typography.Paragraph>}
+          {(s.errors ?? 0) > 0 && <Typography.Paragraph type="danger">{plural(s.rowsWithErrors ?? 0, 'row')} must be fixed or excluded first.</Typography.Paragraph>}
           {(s.warnings ?? 0) > 0 && <Checkbox checked={ack} onChange={(e) => setAck(e.target.checked)}>I reviewed the {plural(s.warnings ?? 0, 'warning')}</Checkbox>}
           <div className="exch-actions">
             <Button type="primary" loading={busy === 'submit'} disabled={(s.errors ?? 0) > 0 || !(s.included ?? 0) || ((s.warnings ?? 0) > 0 && !ack)} onClick={() => void run('submit', { acknowledgeWarnings: ack }, 'Submitted for approval')}>Submit for approval</Button>
@@ -348,8 +349,9 @@ function FileWork({ view, options, go }: { view: FileView; options: Options; go:
               <div className="exch-actions"><Button type="primary" disabled={!planRef.trim()} loading={busy === 'acknowledge'} onClick={() => void run('acknowledge', { reference: planRef, receivedOn: planDate.format('YYYY-MM-DD'), note: note || null }, 'Acknowledgment recorded')}>Record acknowledgment</Button></div>
             </>
           )}
-          {f.status === 'acknowledged' && <Result status="success" title="Plan acknowledged" subTitle={`${f.ack_reference ?? ''}${f.ack_on ? ` · ${formatDate(f.ack_on)}` : ''}${f.ack_recorded_by_name ? ` · ${f.ack_recorded_by_name}` : ''}`} />}
-          {['sent', 'acknowledged'].includes(f.status) && canWork && options.can.receive && <div className="exch-actions"><Button loading={busy === 'correct'} onClick={() => void correct()}>Create corrected version</Button><Typography.Text type="secondary">The sent file is unchanged.</Typography.Text></div>}
+          {f.ack_on && <Typography.Paragraph className="ss-tight">Received by the plan {formatDate(f.ack_on)}{f.ack_reference ? ` · ${f.ack_reference}` : ''}{f.ack_recorded_by_name ? ` · ${f.ack_recorded_by_name}` : ''}</Typography.Paragraph>}
+          {['acknowledged', 'accepted', 'rejected'].includes(f.status) && <PlanAnswer fileId={f.id} replies={f.plan_replies ?? []} canWork={canWork} onSaved={refresh} />}
+          {['sent', 'acknowledged', 'accepted', 'rejected'].includes(f.status) && canWork && options.can.receive && <div className="exch-actions"><Button loading={busy === 'correct'} onClick={() => void correct()}>Create corrected version</Button><Typography.Text type="secondary">The sent file is unchanged.</Typography.Text></div>}
         </div>
       )}
 

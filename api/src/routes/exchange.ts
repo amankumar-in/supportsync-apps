@@ -13,7 +13,9 @@ import type { RecordRow } from '../platform/types.js';
 import { addDays, cadenceText, expectedDates } from '../modules/exchange/calendar.js';
 import { dryRun, readForMapping, runExport, runImport, type Mapping } from '../modules/exchange/generic.js';
 import { applyInbound, isInboundKind, receiveInbound, resolveRow, setScope, summarizeInbound } from '../modules/exchange/inbound.js';
-import { recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
+import '../modules/exchange/proposals.js';
+import { followUpSentFiles } from '../modules/exchange/delivery.js';
+import { SENT, recordEnteredByHand, acknowledgeOutbound, cancelOutbound, changesSinceBuilt, changesText, decideOutbound, deliverOutbound, editRow, generateOutbound, isOutboundKind, outboundSummary, refreshOutbound, startOutbound, submitOutbound } from '../modules/exchange/outbound.js';
 import { checkProfile, EXTRA_SOURCES, headerSlots, QUESTIONS_FOR_PLAN, routeLabels, writePlanFile, fileNameFor, packagingOf, type Cadence, type Profile } from '../modules/exchange/packaging.js';
 import { confirmProfile, createProfile, ensureDefaults, NOT_CONFIRMED_WARNING, toProfile, unconfirmProfile, updateProfile } from '../modules/exchange/profiles.js';
 import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullSemantics, requirementLabel, SCHEMA_VERSION, schemaSummary, sourceIssues, type FileKind } from '../modules/exchange/schema.js';
@@ -95,12 +97,12 @@ async function calendar(ctx: Ctx, today: string) {
         expected.forEach((e, index) => {
           const next = expected[index + 1]?.due ?? addDays(e.due, cadence.every === 'month' ? 31 : cadence.every === 'two_weeks' ? 14 : 7);
           let match = direction === 'outbound'
-            ? mine.filter((f) => f.period_start === e.periodStart && f.period_end === e.periodEnd).sort((a, b) => (a.status === 'sent' || a.status === 'acknowledged' ? -1 : 1) - (b.status === 'sent' || b.status === 'acknowledged' ? -1 : 1))[0]
+            ? mine.filter((f) => f.period_start === e.periodStart && f.period_end === e.periodEnd).sort((a, b) => (SENT.includes(a.status) ? -1 : 1) - (SENT.includes(b.status) ? -1 : 1))[0]
             // A received file counts toward the expected date it arrived on or after (allowing three days early), up to the next expected date.
             : mine.find((f) => !used.has(f.id) && f.created_on >= addDays(e.windowStart ?? e.due, -3) && f.created_on < next);
           if (match && direction === 'inbound') used.add(match.id);
           if (!match) match = undefined;
-          const done = match && (direction === 'inbound' || ['sent', 'acknowledged'].includes(match.status));
+          const done = match && (direction === 'inbound' || SENT.includes(match.status));
           const state = done ? 'done' : e.due < today ? 'overdue' : match ? 'in_progress' : e.due === today ? 'due_today' : 'upcoming';
           items.push({
             key: `${profile.id}:${kind}:${cadence.label ?? ''}:${e.due}`, kind, kindName: FILE_NAMES[kind].name, direction, payerId: profile.payer_id, payerName: profile.payer_name, profileId: profile.id, profileStatus: profile.status,
@@ -154,7 +156,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const tick = async () => {
       try {
         const { systemCtx } = await import('../modules/workflow/store.js');
-        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null`)) await makeReportingTasks(await systemCtx(a.id));
+        for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_exchange_profile where deleted_at is null`)) { const ctx = await systemCtx(a.id); await makeReportingTasks(ctx); await followUpSentFiles(ctx); }
       } catch (error) { app.log.error({ error: (error as Error).message }, 'Reporting task check failed'); }
     };
     reportingTimer = setInterval(() => { void tick(); }, 6 * 60 * 60 * 1000); reportingTimer.unref();
@@ -227,7 +229,7 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const body = z.object({
       requireSecondApprover: z.boolean().optional(), reviewScore: z.number().int().min(40, 'Use a number from 40 to 100.').max(100, 'Use a number from 40 to 100.').optional(), taskAssigneeId: z.string().nullable().optional(),
       staff: z.record(z.string(), z.object({ type: z.enum(['1', '2']).optional(), phone: z.string().regex(/^\d{10}$/, 'Enter phone numbers as 10 digits.').optional().or(z.literal('')) })).optional(),
-      csServiceByProgram: z.record(z.string(), z.string()).optional(), crosswalks: z.record(z.string(), z.unknown()).optional(),
+      csServiceByProgram: z.record(z.string(), z.string()).optional(), repeatReferralStatus: z.record(z.string(), z.boolean()).optional(), ackDays: z.record(z.string(), z.number().int().min(1).max(60)).optional(), crosswalks: z.record(z.string(), z.unknown()).optional(),
     }).parse(request.body);
     const before = await getSettings(ctx.agency.id);
     const saved = await saveSettings(ctx, body as never);

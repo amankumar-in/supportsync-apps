@@ -1,6 +1,7 @@
 // Plan setups: how each plan packages the statewide files. A new plan is onboarded by copying the
 // statewide layout and adjusting it. Also the statewide layout itself, to read column by column.
 import { ConnectionsPanel } from './ConnectionsPanel';
+import { RulesCard } from './RulesCard';
 import { ArrowDownOutlined, ArrowUpOutlined, DeleteOutlined, DownloadOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Collapse, DatePicker, Empty, Form, Input, InputNumber, Modal, Segmented, Select, Skeleton, Switch, Tag, Typography } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -276,16 +277,16 @@ function SchemaBrowser() {
 
 export function SetupTab({ options, profileId, newFor, go }: { options: Options; profileId: string | null; newFor: string | null; go: Go }) {
   const refresh = useExchangeRefresh();
-  const [view, setView] = useState<'plans' | 'connections' | 'statewide'>('plans');
+  const [view, setView] = useState<'plans' | 'rules' | 'connections' | 'statewide'>('plans');
   const [creating, setCreating] = useState(Boolean(newFor));
   const selected = profileId ?? options.profiles.find((p) => !p.is_reference)?.id ?? options.profiles[0]?.id ?? null;
   return (
     <div className="exch-stack">
       <div className="exch-card-head">
-        <Segmented value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: 'plans', label: 'Plan setups' }, { value: 'connections', label: 'Connections (EDI)' }, { value: 'statewide', label: 'Statewide layout (DHCS)' }]} />
+        <Segmented value={view} onChange={(v) => setView(v as typeof view)} options={[{ value: 'plans', label: 'Plan setups' }, { value: 'rules', label: 'Rules' }, { value: 'connections', label: 'Connections (EDI)' }, { value: 'statewide', label: 'Statewide layout (DHCS)' }]} />
         {view === 'plans' && options.can.createSetup && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>Create plan setup</Button>}
       </div>
-      {view === 'connections' ? <ConnectionsPanel /> : view === 'statewide' ? <SchemaBrowser /> : (
+      {view === 'rules' ? <RulesCard options={options} /> : view === 'connections' ? <ConnectionsPanel /> : view === 'statewide' ? <SchemaBrowser /> : (
         <div className="exch-setup">
           <nav className="exch-profile-list" aria-label="Plan setups">
             {options.profiles.map((p) => (

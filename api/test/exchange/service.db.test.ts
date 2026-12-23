@@ -124,9 +124,20 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(task!.subject).toContain('New plan assignment');
     expect(task!.due).toBe(referral!.ack);
     const [auth] = await db.query<Record<string, any>>(`select status, plan_reference, to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date from o_authorization where agency_id = $1 and member_id = $2`, [ctx.agency.id, member!.id]);
-    expect(auth).toEqual({ status: 'approved', plan_reference: 'W1000001', start_date: '2026-01-05', end_date: '2027-01-04' });
+    // What the file says is evidence: it covers nothing until a named person confirms it.
+    expect(auth).toEqual({ status: 'proposed', plan_reference: 'W1000001', start_date: '2026-01-05', end_date: '2027-01-04' });
     const [coverage] = await db.query<Record<string, any>>(`select plan_name, member_number_text, medicare_dual from o_coverage where agency_id = $1 and member_id = $2`, [ctx.agency.id, member!.id]);
     expect(coverage).toEqual({ plan_name: 'ZZTEST Plan', member_number_text: '90000001A', medicare_dual: false });
+  });
+
+  it('a person confirms what the file says, and a later file that differs changes nothing by itself', async () => {
+    const proposals = await import('../../src/modules/exchange/proposals.js'); const { runAction } = await import('../../src/platform/actions.js'); const act = (name: string, input: Record<string, unknown>) => runAction(ctx, name, input) as Promise<any>;
+    const { rows } = await proposals.openProposals(ctx); expect(rows.length).toBeGreaterThan(0); const one = rows.find((r) => r.proposal.plan_reference === 'W1000001')!; expect(one).toMatchObject({ fresh: true, changed: [] });
+    await expect(act('confirm_plan_file_authorizations', { authorization_ids: [one.id], decision_on: '2999-01-01' })).resolves.toMatchObject({ confirmed: 0, failed: [{ why: expect.stringContaining('future') }] });
+    expect(await act('confirm_plan_file_authorizations', { authorization_ids: rows.map((r) => r.id), decision_on: '2026-01-04' })).toEqual({ confirmed: rows.length, failed: [] }); const read = () => engine.getRecord(ctx, 'authorization', one.id, { system: true }); expect(await read()).toMatchObject({ status: 'approved', evidence_source: 'plan_file', decision_on: '2026-01-04', proposal: null });
+    // A new end date from the plan is shown beside ours. Dismissed, it is kept out and ours stays.
+    await engine.updateRecord(ctx, 'authorization', one.id, { proposal: { ...one.proposal, end_date: '2026-12-31' } }, { system: true }); expect((await proposals.openProposals(ctx)).rows).toMatchObject([{ id: one.id, fresh: false, changed: ['end_date'] }]);
+    await act('dismiss_plan_file_authorization', { authorization_id: one.id, reason: 'ZZTEST: the plan said the file is wrong' }); expect(await read()).toMatchObject({ status: 'approved', end_date: '2027-01-04', proposal: null }); expect((await proposals.openProposals(ctx)).rows).toEqual([]);
   });
 
   it('applying again, or receiving and applying the same file again, is a no-op', async () => {
@@ -189,7 +200,9 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const outcome = await inbound.applyInbound(ctx, file.id, { acknowledgeNotConfirmed: true });
     expect(outcome.summary).toMatchObject({ authorizationsCreated: 3, membersCreated: 1, tasksCreated: 2 });
     const auths = await db.query<Record<string, any>>(`select status, type, denial_reason, notes, plan_reference from o_authorization where agency_id = $1 and submitted_via = 'Plan authorization status file' order by plan_reference`, [ctx.agency.id]);
-    expect(auths.map((a) => a.status)).toEqual(['approved', 'denied', 'submitted']);
+    expect(auths.map((a) => a.status)).toEqual(['proposed', 'proposed', 'proposed']);
+    const { openProposals } = await import('../../src/modules/exchange/proposals.js'); const { runAction } = await import('../../src/platform/actions.js'); const open = (await openProposals(ctx)).rows.filter((p) => auths.some((x) => x.plan_reference === p.proposal.plan_reference && x.notes)).filter((p) => p.proposal.file === String(file.number)); expect(open.map((p) => p.proposal.status).sort()).toEqual(['approved', 'denied', 'submitted']);
+    expect(await runAction(ctx, 'confirm_plan_file_authorizations', { authorization_ids: open.map((p) => p.id) })).toMatchObject({ confirmed: 3 });
     expect(auths[1]!.denial_reason).toBe('3: Clinical supporting information or documentation missing');
     expect(auths[0]!.notes).toContain('Housing Deposits');
     const before = await count('o_authorization');
@@ -385,7 +398,12 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(sent).toMatchObject({ status: 'sent', delivery_route: 'portal', delivery_reference: 'ZZTEST upload 1', delivered_by: ctx.user.id });
     await expect(outbound.deliverOutbound(ctx, rtfId, { route: 'portal' })).rejects.toThrow(/never sent twice/);
     await expect(outbound.startOutbound(ctx, { kind: 'ECM_RTF', payerId: payer.id, periodStart: '2026-02-01', periodEnd: '2026-02-28' })).rejects.toThrow(/already sent/);
-    expect((await outbound.acknowledgeOutbound(ctx, rtfId, { reference: 'ZZTEST-ACK-1' })).status).toBe('acknowledged');
+    // Nobody recorded how long the plan takes: that is asked first. With a window, a late answer comes back to the sender.
+    const delivery = await import('../../src/modules/exchange/delivery.js'); const { runAction } = await import('../../src/platform/actions.js'); const act = (input: Record<string, unknown>) => runAction(ctx, 'record_plan_file_answer', { file_id: rtfId, on: '2026-03-02', ...input }) as Promise<any>;
+    const asked = async (like: string) => (await db.query<{ subject: string; status: string }>(`select subject, status from o_task where agency_id = $1 and source_key like $2 and deleted_at is null`, [ctx.agency.id, like])); expect((await asked(`exchange_file:${rtfId}:diff:%`)).length).toBeGreaterThan(0);
+    await delivery.followUpSentFiles(ctx); expect(await asked('payer:%:ack_window')).toHaveLength(1); await settings.saveSettings(ctx, { ackDays: { [payer.id]: 2 } }); await db.query(`update o_exchange_file set delivered_at = delivered_at - interval '9 days' where id = $1`, [rtfId]); await delivery.followUpSentFiles(ctx); await delivery.followUpSentFiles(ctx); expect(await asked(`exchange_file:${rtfId}:ack%`)).toHaveLength(2);
+    await expect(act({ answer: 'accepted' })).rejects.toThrow('received the file first'); expect((await outbound.acknowledgeOutbound(ctx, rtfId, { reference: 'ZZTEST-ACK-1' })).status).toBe('acknowledged'); expect((await asked(`exchange_file:${rtfId}:ack%`)).map((t) => t.status)).toEqual(['done', 'done']);
+    await expect(act({ answer: 'rejected', note: 'ZZTEST two rows' })).rejects.toThrow('Due date'); await expect(act({ answer: 'rejected', due_on: '2026-03-10' })).rejects.toThrow('Say what is wrong'); expect(await act({ answer: 'rejected', due_on: '2026-03-10', note: 'ZZTEST two rows', reference: 'R-1' })).toEqual({ status: 'rejected' }); expect(await asked(`exchange_file:${rtfId}:correct`)).toMatchObject([{ status: 'open' }]);
     const events = await db.query<{ action: string }>(`select action from exchange_event where file_id = $1 order by at`, [rtfId]);
     expect(events.map((e) => e.action)).toEqual(expect.arrayContaining(['started', 'rebuilt', 'sent_for_approval', 'approved', 'made', 'sent', 'plan_confirmed']));
   });

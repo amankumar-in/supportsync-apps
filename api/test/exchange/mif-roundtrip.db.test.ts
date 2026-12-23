@@ -304,6 +304,8 @@ describe.skipIf(!url)('member file round trip with the synthetic CenCal files', 
     const [episode] = await recordsOf('o_episode', bruno.id);
     const [outreachAuth] = await recordsOf('o_authorization', bruno.id, `and type = 'outreach'`);
     expect(outreachAuth).toBeDefined();
+    // Listed in the plan's file, it covers nothing until a person confirms it.
+    await import('../../src/modules/exchange/proposals.js'); await (await import('../../src/platform/actions.js')).runAction(admin, 'confirm_plan_file_authorizations', { authorization_ids: [outreachAuth!.id] });
     const note = await engine.createRecord(casey, 'note', { member_id: bruno.id, episode_id: episode!.id, type: 'care_coordination', service_date: '2026-12-16', status: 'draft' }, { system: true });
     expect((await engine.getRecord(admin, 'note', note.id, { system: true })).authorization_id ?? null).toBeNull();
     const attempt = await engine.createRecord(casey, 'note', { member_id: bruno.id, episode_id: episode!.id, type: 'outreach', service_date: '2026-12-16', status: 'draft' }, { system: true });

@@ -5,12 +5,14 @@
 // DHCS's layout, and matched to members. Nothing touches a member record until a person applies it.
 // A row that might be an existing member under another ID waits for a person to decide: records are
 // never merged automatically. Receiving the same file twice changes nothing.
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { differs, type Proposal } from './proposals.js';
 import { openChange } from '../eligibility/reviews.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -459,6 +461,16 @@ async function task(a: ApplyContext, key: string, data: Record<string, unknown>,
   (result.taskIds ??= []).push(created.id);
 }
 
+/** A file that differs from a confirmed authorization changes nothing by itself: a person decides. A repeat of what somebody already dismissed is not asked again. */
+async function proposeChange(a: ApplyContext, id: string, p: Proposal, result: RowResult): Promise<boolean> {
+  const current = await getRecord(a.ctx, 'authorization', id, { system: true }).catch(() => null); if (!current) return false; result.authorizationIds = [...(result.authorizationIds ?? []), id];
+  const facts = (x: unknown) => { const { file_id: _f, file: _n, row: _r, ...rest } = (x ?? {}) as Proposal; return JSON.stringify(rest); };
+  if (current.status !== 'proposed' && (!differs(current, p).length || facts(current.proposal_dismissed) === facts(p))) { if (current.proposal) await updateRecord(a.ctx, 'authorization', id, { proposal: null }, { system: true, reason: a.reason }); return false; }
+  if (facts(current.proposal) === facts(p)) return false;
+  await updateRecord(a.ctx, 'authorization', id, { proposal: p, ...(current.status === 'proposed' ? { plan_reference: p.plan_reference, start_date: p.start_date, end_date: p.end_date, decision_on: p.decision_on } : {}) }, { system: true, reason: a.reason });
+  result.authorizationsUpdated = (result.authorizationsUpdated ?? 0) + 1; if (result.action === 'unchanged') result.action = 'updated'; return true;
+}
+
 async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResult> {
   if (!a.programs.ecm) throw badRequest('Add an Enhanced Care Management program (Setup > Programs, type ECM) before applying a member file.');
   const result: RowResult = { action: 'unchanged', notes: [] };
@@ -487,15 +499,9 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   if (authStart) {
     const key = `MIF-auth:${a.payer.id}:${cin}:${authStart}`;
     const link = await linkFor(a.ctx.agency.id, key);
-    const data = { plan_reference: authNumber || null, start_date: authStart, end_date: authEnd };
-    if (link) {
-      const current = await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(() => null);
-      if (current && (String(current.end_date ?? '').slice(0, 10) !== (authEnd ?? '') || String(current.plan_reference ?? '') !== (authNumber ?? ''))) {
-        await updateRecord(a.ctx, 'authorization', current.id, data, { system: true, reason: a.reason });
-        result.authorizationsUpdated = 1; result.authorizationIds = [current.id];
-        if (result.action === 'unchanged') result.action = 'updated';
-      }
-    } else {
+    const data = { plan_reference: authNumber || null, start_date: authStart, end_date: authEnd }; const proposal: Proposal = { ...data, status: 'approved', decision_on: null, denial_reason: null, file_id: a.file.id, file: fileNo, row: row.row_index + 1 };
+    if (link) await proposeChange(a, link.record_id, proposal, result);
+    else {
       // DHCS labels this column "ECM Benefit Authorization", but CenCal's public ECM guide says the number it sends here
       // (starting with A) authorizes outreach only; ECM services need a separate number (starting with W) requested on
       // its portal. So an A number, or one whose kind is unclear, is kept as an outreach authorization and says why.
@@ -503,7 +509,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
       const why = kind === 'initial'
         ? `Listed in the plan’s file ${fileNo} with a services authorization number (W).`
         : `Listed in the plan’s file ${fileNo}. ${/^A/i.test(authNumber) ? 'CenCal’s ECM guide says an A number authorizes outreach only.' : 'The number does not say whether it covers outreach or services; it is kept as outreach until the plan confirms.'} ECM services need their own authorization from the plan’s portal.`;
-      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: kind, status: 'approved', ...data, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
+      const created = await createRecord(a.ctx, 'authorization', { member_id: member.id, payer_id: a.payer.id, program_id: a.programs.ecm, type: kind, status: 'proposed', ...data, proposal, submitted_via: 'Plan member file', notes: why }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
       result.authorizationsCreated = 1; result.authorizationIds = [created.id];
       if (result.action === 'unchanged') result.action = 'updated';
@@ -605,21 +611,13 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
       start_date: start, end_date: statewideToIso(v(A('Authorization End Date (MM/DD/YYY)'))), denial_reason: status === '4' && denial ? `${denial}: ${codeMeaning('cs_denial', denial) ?? ''}` : null,
     };
     const link = await linkFor(a.ctx.agency.id, key);
+    const proposal: Proposal = { status: mapped as Proposal['status'], plan_reference: data.plan_reference as string | null, start_date: start, end_date: data.end_date as string | null, decision_on: data.decision_on as string | null, denial_reason: data.denial_reason as string | null, file_id: a.file.id, file: String(a.file.number), row: row.row_index + 1 };
     const current = link ? await getRecord(a.ctx, 'authorization', link.record_id, { system: true }).catch(() => null) : null;
     let authId: string;
     let statusChanged = false;
-    if (current) {
-      authId = current.id;
-      const differs = Object.entries(data).some(([field, value]) => String(current[field] instanceof Date ? (current[field] as Date).toISOString().slice(0, 10) : current[field] ?? '').slice(0, field.endsWith('_on') || field.endsWith('_date') ? 10 : 500) !== String(value ?? ''));
-      if (differs) {
-        statusChanged = current.status !== mapped;
-        await updateRecord(a.ctx, 'authorization', current.id, data, { system: true, reason: a.reason });
-        result.authorizationsUpdated = (result.authorizationsUpdated ?? 0) + 1;
-        if (result.action === 'unchanged') result.action = 'updated';
-      }
-    } else {
+    if (current) { authId = current.id; statusChanged = (await proposeChange(a, current.id, proposal, result)) && current.status !== mapped; } else {
       const created = await createRecord(a.ctx, 'authorization', {
-        member_id: member.id, payer_id: a.payer.id, program_id: a.programs.cs, type: Number(v(A('Reauthorization Request')) || 0) > 0 ? 'reauthorization' : 'initial', ...data, submitted_via: 'Plan authorization status file',
+        member_id: member.id, payer_id: a.payer.id, program_id: a.programs.cs, type: Number(v(A('Reauthorization Request')) || 0) > 0 ? 'reauthorization' : 'initial', ...data, status: 'proposed', proposal, submitted_via: 'Plan authorization status file',
         notes: `Community Supports service: ${label}. As listed in the plan’s file ${String(a.file.number)}, row ${row.row_index + 1}.`,
       }, { system: true, reason: a.reason });
       await setLink(a.ctx.agency.id, key, 'authorization', created.id, a.file.id);
@@ -680,6 +678,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'inbound' || !isInboundKind(file.kind)) throw badRequest('Only a file received from a plan can be applied.');
   if (file.status === 'blocked') throw badRequest('This file could not be read, so it cannot be applied. Fix the plan’s file setup or ask the plan for a corrected file.');
+  if (file.practice === true && !isFictionalOnly(ctx.agency)) throw conflict('This plan has not confirmed its file layout, so its files can’t be applied to real members. Record the confirmation under File setup. Until then, enter the members by hand.');
   if (file.practice === true && file.status !== 'applied' && options.acknowledgeNotConfirmed !== true) throw badRequest(`${NOT_CONFIRMED_WARNING} Tick the box to say you understand before applying.`);
   const a = await applyContext(ctx, file);
   const pending = await rowsOf(fileId, `and match_status in ('matched','new') and applied_at is null`);

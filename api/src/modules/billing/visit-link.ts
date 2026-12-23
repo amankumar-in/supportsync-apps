@@ -9,7 +9,7 @@ import { billingSettings, create, get, isoDate, logBilling, n, today, update } f
 import { dayIn } from '../../lib/agency-date.js';
 
 /** Who decides open billing questions: the follow-up owner in Billing setup, else a billing specialist, else an administrator. */
-async function billingOwner(ctx: Ctx): Promise<string | null> {
+export async function billingOwner(ctx: Ctx): Promise<string | null> {
   const set = (billingSettings(ctx).followUpOwnerId as string | null) ?? null;
   if (set) return set;
   const [found] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key in ('billing_specialist', 'agency_admin') order by (r.key = 'billing_specialist') desc, m.created_at limit 1`, [ctx.agency.id]);

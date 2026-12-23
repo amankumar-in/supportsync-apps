@@ -13,20 +13,21 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
 import { MemberLink, PickTag } from '../clinical/shared';
+import { PlanFileAuthorizations, usePlanFileAuthorizations } from './PlanFileAuthorizations';
 import '../../styles/members.css';
 
-type State = 'draft' | 'waiting' | 'more_info' | 'future' | 'active' | 'low_units' | 'ending' | 'used_up' | 'lapsed' | 'expired' | 'denied' | 'cancelled';
+type State = 'draft' | 'proposed' | 'waiting' | 'more_info' | 'future' | 'active' | 'low_units' | 'ending' | 'used_up' | 'lapsed' | 'expired' | 'denied' | 'cancelled';
 const STATE: Record<State, { label: string; color?: string }> = {
-  draft: { label: 'Not sent' }, waiting: { label: 'Awaiting decision', color: 'blue' }, more_info: { label: 'More information requested', color: 'gold' }, future: { label: 'Starts later', color: 'blue' }, active: { label: 'Active', color: 'green' }, low_units: { label: 'Low on units', color: 'gold' }, ending: { label: 'Ending soon', color: 'gold' },
+  draft: { label: 'Not sent' }, proposed: { label: 'From plan file, not confirmed', color: 'gold' }, waiting: { label: 'Awaiting decision', color: 'blue' }, more_info: { label: 'More information requested', color: 'gold' }, future: { label: 'Starts later', color: 'blue' }, active: { label: 'Active', color: 'green' }, low_units: { label: 'Low on units', color: 'gold' }, ending: { label: 'Ending soon', color: 'gold' },
   used_up: { label: 'Units used up', color: 'red' }, lapsed: { label: 'Lapsed, renewal pending', color: 'orange' }, expired: { label: 'Expired', color: 'red' }, denied: { label: 'Denied', color: 'red' }, cancelled: { label: 'Cancelled' },
 };
 export const StateTag = ({ state }: { state: State }) => <Tag color={STATE[state]?.color}>{STATE[state]?.label ?? state}</Tag>;
 interface Row { id: string; number: string; member_id: string; member: string; payer: string; type: string | null; state: State; reference: string | null; start: string | null; end: string | null; approved: number | null; used: number; days_left: number | null; due: string | null; owner: string | null; closed: boolean; renewed: boolean; coverage_ended_on: string | null }
 interface Outside { id: string; member_id: string; member: string; payer: string; on: string; age: number; why: string; line_id: string; charge: string; owner: string | null }
 interface Work { rows: Row[]; outside: Outside[]; today: string; can_clear: boolean }
-type Show = 'waiting' | 'attention' | 'active' | 'ended' | 'denied' | 'outside';
+type Show = 'file' | 'waiting' | 'attention' | 'active' | 'ended' | 'denied' | 'outside';
 /** What still needs somebody: an open case whose authorization is ending, low, used up, lapsed or expired and not renewed. */
-const TEST: Record<Exclude<Show, 'outside'>, (r: Row) => boolean> = {
+const TEST: Record<Exclude<Show, 'outside' | 'file'>, (r: Row) => boolean> = {
   waiting: (r) => ['draft', 'waiting', 'more_info'].includes(r.state), attention: (r) => !r.closed && !r.renewed && (['low_units', 'ending', 'used_up', 'lapsed', 'expired'].includes(r.state) || Boolean(r.coverage_ended_on)),
   active: (r) => ['active', 'low_units', 'ending', 'future'].includes(r.state), ended: (r) => ['used_up', 'lapsed', 'expired'].includes(r.state), denied: (r) => r.state === 'denied' || r.state === 'cancelled',
 };
@@ -36,9 +37,10 @@ const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Not saved. Tr
 export function AuthorizationsPage() {
   const [params, setParams] = useSearchParams(); const [mine, setMine] = useState(false); const [q, setQ] = useState(''); const [clearing, setClearing] = useState<Outside | null>(null);
   const work = useQuery({ queryKey: ['authorizations', 'worklist', mine], queryFn: () => api<Work>(`/api/authorizations/worklist${mine ? '?mine=1' : ''}`) });
-  const show = (['waiting', 'attention', 'active', 'ended', 'denied', 'outside'].includes(params.get('show') ?? '') ? params.get('show') : 'attention') as Show; const d = work.data;
+  const files = usePlanFileAuthorizations();
+  const show = (['file', 'waiting', 'attention', 'active', 'ended', 'denied', 'outside'].includes(params.get('show') ?? '') ? params.get('show') : 'attention') as Show; const d = work.data;
   const find = q.trim().toLowerCase(); const hit = (r: { member: string; payer: string; number?: string; reference?: string | null }) => !find || [r.member, r.payer, r.number, r.reference].some((x) => String(x ?? '').toLowerCase().includes(find));
-  const n = (k: Show) => { const c = k === 'outside' ? d?.outside.length : d?.rows.filter(TEST[k as Exclude<Show, 'outside'>]).length; return c ? ` (${c})` : ''; };
+  const n = (k: Show) => { const c = k === 'file' ? files.data?.rows.length : k === 'outside' ? d?.outside.length : d?.rows.filter(TEST[k as Exclude<Show, 'outside' | 'file'>]).length; return c ? ` (${c})` : ''; };
   const columns: ColumnsType<Row> = [
     { title: 'Member', key: 'm', fixed: 'left', sorter: (a, b) => a.member.localeCompare(b.member), render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> }, { title: 'Authorization', render: (_, r) => <><strong>{r.number}</strong>{r.reference && <div><Typography.Text type="secondary">{r.reference}</Typography.Text></div>}</> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Type', render: (_, r) => <PickTag list="auth_type" value={r.type} /> },
     { title: 'Where it stands', render: (_, r) => <Space size={4} wrap><StateTag state={r.state} />{r.coverage_ended_on && <Tag color="red">Coverage ended</Tag>}</Space> }, { title: 'Units used', render: (_, r) => units(r) },
@@ -50,9 +52,9 @@ export function AuthorizationsPage() {
       <header className="ss-page-head"><Typography.Title level={3} className="ss-page-title">Authorizations</Typography.Title><Link to="/o/authorization"><Button icon={<UnorderedListOutlined />}>All authorizations</Button></Link></header>
       <Space wrap className="ss-gap-bottom"><Segmented aria-label="Scope" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} /><Input.Search allowClear placeholder="Member, payer, or number" aria-label="Search authorizations" value={q} onChange={(e) => setQ(e.target.value)} /></Space>
       <div className="cs-scroll ss-gap-bottom"><Segmented<Show> aria-label="Status" value={show} onChange={(v) => setParams(v === 'attention' ? {} : { show: v }, { replace: true })} options={[
-        { value: 'attention', label: `Needs attention${n('attention')}` }, { value: 'waiting', label: `With the plan${n('waiting')}` }, { value: 'outside', label: `Services outside authorization${n('outside')}` }, { value: 'active', label: 'Active' }, { value: 'ended', label: 'Ended' }, { value: 'denied', label: 'Denied or cancelled' }]} /></div>
+        { value: 'attention', label: `Needs attention${n('attention')}` }, { value: 'file', label: `From plan files${n('file')}` }, { value: 'waiting', label: `With the plan${n('waiting')}` }, { value: 'outside', label: `Services outside authorization${n('outside')}` }, { value: 'active', label: 'Active' }, { value: 'ended', label: 'Ended' }, { value: 'denied', label: 'Denied or cancelled' }]} /></div>
       {work.error && <Alert type="error" showIcon title={said(work.error)} />}
-      {show === 'outside' ? (
+      {show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
         <DataTable<Outside> rowKey="id" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?line=${r.line_id}` }} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No services outside an authorization' }} columns={[
           { title: 'Member', key: 'm', fixed: 'left', render: (_, r) => <MemberLink id={r.member_id} name={r.member} /> }, { title: 'Date of service', sorter: (a, b) => a.on.localeCompare(b.on), render: (_, r) => <>{formatDate(r.on)} <Typography.Text type="secondary">{r.age} {r.age === 1 ? 'day' : 'days'} ago</Typography.Text></> }, { title: 'Charge', render: (_, r) => <strong>{r.charge}</strong> }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Reason', render: (_, r) => <PickTag list="auth_flag_why" value={r.why} /> }, { title: 'Care manager', render: (_, r) => r.owner ?? <Tag color="gold">Unassigned</Tag> },
           ...(d?.can_clear ? [{ title: '', key: 'x', render: (_: unknown, r: Outside) => <Button size="small" onClick={() => setClearing(r)}>No authorization needed</Button> }] : []),

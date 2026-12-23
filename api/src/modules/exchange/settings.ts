@@ -20,16 +20,18 @@ export interface ExchangeSettings {
   csServiceByProgram: Record<string, string>;
   /** Per plan: repeat the last referral status when nothing changed in the period. DHCS does not say; off until the plan asks for it. */
   repeatReferralStatus: Record<string, boolean>;
+  /** Per plan: days until it confirms a sent file. Missing until the plan says. */
+  ackDays: Record<string, number>;
   crosswalks: typeof crosswalks;
 }
 
-export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, repeatReferralStatus: {}, crosswalks: structuredClone(crosswalks) });
+export const defaultSettings = (): ExchangeSettings => ({ requireSecondApprover: true, reviewScore: 60, taskAssigneeId: null, staff: {}, csServiceByProgram: {}, repeatReferralStatus: {}, ackDays: {}, crosswalks: structuredClone(crosswalks) });
 
 export async function getSettings(agencyId: string): Promise<ExchangeSettings> {
   const [row] = await query<{ settings: Partial<ExchangeSettings> }>(`select settings from exchange_settings where agency_id = $1`, [agencyId]);
   const base = defaultSettings();
   const saved = row?.settings ?? {};
-  return { ...base, ...saved, staff: saved.staff ?? {}, csServiceByProgram: saved.csServiceByProgram ?? {}, repeatReferralStatus: saved.repeatReferralStatus ?? {}, crosswalks: { ...base.crosswalks, ...(saved.crosswalks ?? {}) } };
+  return { ...base, ...saved, staff: saved.staff ?? {}, csServiceByProgram: saved.csServiceByProgram ?? {}, repeatReferralStatus: saved.repeatReferralStatus ?? {}, ackDays: saved.ackDays ?? {}, crosswalks: { ...base.crosswalks, ...(saved.crosswalks ?? {}) } };
 }
 
 export async function saveSettings(ctx: Ctx, patch: Partial<ExchangeSettings>): Promise<ExchangeSettings> {
