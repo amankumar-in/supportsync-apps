@@ -54,7 +54,7 @@ export function BatchesPage() {
     ...PRESET[show],
     ...(payerId ? [{ field: 'payer_id', op: 'eq' as const, value: payerId }] : []),
     ...(range ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(range[0]).startOf('day'), tz), fromAgencyWall(dayjs(range[1]).endOf('day'), tz)] }] : []),
-  ], [show, payerId, range]);
+  ], [show, payerId, range, tz]);
   const list = useRecords('billing_batch', { q: search || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 25 }, canView);
   const counts = {
     prepared: useRecords('billing_batch', { filters: PRESET.prepared, pageSize: 1 }, canView).data?.total,

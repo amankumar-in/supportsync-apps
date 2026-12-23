@@ -102,6 +102,8 @@ describe.skipIf(!url)('migration', () => {
     await act(lead, 'run_migration', { mode: 'dry' }); await runs.drainMigrations(); const run = (await act(lead, 'get_migration')).detail.runs[0]; const rows = await db.query<any>(`select object, external_id, member_key, state, detail from mig_result where run_id = $1`, [run.id]);
     expect(rows.find((r) => r.object === 'member' && r.external_id === kept[0].external_id)).toMatchObject({ state: 'updated', detail: 'Already here under the same ID' });
     const unsettled = rows.filter((r) => r.object === 'member' && ['quarantined', 'failed'].includes(r.state)).map((r) => r.external_id); for (const r of rows.filter((x) => x.object !== 'member' && unsettled.includes(x.member_key))) expect(['held', 'skipped', 'quarantined']).toContain(r.state); expect(await n('member')).toBe(before);
+    // What stayed after the rollback does not lock the prior system to this migration.
+    await expect(runs.oneProject(agencyId, 'ZZTEST OldEHR')).resolves.toBeUndefined();
   });
 
   it('sends a health summary to the outside records queue, finds records by their old ID, and never shows a password', async () => {
