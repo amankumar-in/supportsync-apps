@@ -10,11 +10,11 @@ import { Problem } from '../bits';
 import { DayInput } from '../DayInput';
 import { useSave } from '../useSave';
 
-interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: string; reason?: string | null }
+interface Grant { on: boolean; from?: string | null; to?: string | null; orderRef?: string | null; source?: string; reason?: string | null; closed?: string | null }
 export interface Entitlements { packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant>; next?: { from: string; packageKey?: string | null; packageVersion?: string | null; modules: Record<string, Grant> } | null }
-interface Ending { module: string; name: string; stays: string; stops: string; open: Array<{ label: string; n: number }> }
+interface Ending { module: string; name: string; stays: string; stops: string; open: Array<{ label: string; n: number; duty: boolean }> }
 type Row_ = Module & { grant?: Grant };
-const stateOf = (r: Row_, held: Entitlements | null): [string, string | undefined] => (r.neverGated ? ['Always included', undefined] : !held || r.grant?.on ? ['Included', 'green'] : r.grant?.to ? ['Ended, readable', 'gold'] : ['Not included', undefined]);
+const stateOf = (r: Row_, held: Entitlements | null): [string, string | undefined] => (r.neverGated ? ['Always included', undefined] : !held || r.grant?.on ? ['Included', 'green'] : r.grant?.to ? [r.grant.closed || !r.finishable ? 'Ended, readable' : 'Ended, open work being finished', 'gold'] : ['Not included', undefined]);
 
 export function PackageTab({ id, held, manage }: { id: string; held: Entitlements | null; manage: boolean }) {
   const options = useOptions().data; const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState(false); const [one, setOne] = useState<Row_ | null>(null); const pack = options?.packages.find((p) => p.key === held?.packageKey); const next = held?.next; const nextPack = options?.packages.find((p) => p.key === next?.packageKey);
@@ -33,7 +33,7 @@ export function PackageTab({ id, held, manage }: { id: string; held: Entitlement
 }
 function ChangePackage({ id, held, onClose }: { id: string; held: Entitlements | null; onClose: () => void }) {
   const options = useOptions().data; const { save, busy, problem } = useSave(); const [form] = Form.useForm(); const key = Form.useWatch('packageKey', form) as string | undefined; const from = Form.useWatch('from', form) as string | undefined;
-  const preview = useQuery({ queryKey: ['console', 'agency', id, 'preview', key, from], queryFn: () => capi<{ gained: string[]; lost: Ending[] }>(`/api/console/agencies/${id}/package/preview?package=${encodeURIComponent(key!)}${from ? `&from=${from}` : ''}`), enabled: Boolean(key), retry: false });
+  const preview = useQuery({ queryKey: ['console', 'agency', id, 'preview', key, from], queryFn: () => capi<{ from: string; last_day: string; gained: string[]; lost: Ending[] }>(`/api/console/agencies/${id}/package/preview?package=${encodeURIComponent(key!)}${from ? `&from=${from}` : ''}`), enabled: Boolean(key), retry: false });
   const submit = async (v: Record<string, unknown>) => { if (await save(`/api/console/agencies/${id}/package`, 'POST', Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x || null])), from ? 'Package change saved' : 'Package changed')) onClose(); };
   return (
     <Modal open title="Change package" okText="Change" width={720} confirmLoading={busy} okButtonProps={{ disabled: preview.isFetching, danger: Boolean(preview.data?.lost.length) }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
@@ -41,23 +41,24 @@ function ChangePackage({ id, held, onClose }: { id: string; held: Entitlements |
       <Form form={form} layout="vertical" initialValues={{ packageKey: held?.packageKey ?? undefined }} onFinish={(v) => void submit(v)}>
         <Form.Item name="packageKey" label="Package" rules={[{ required: true, message: 'Package is required.' }]}><Select options={options?.packages.filter((p) => p.active).map((p) => ({ value: p.key, label: `${p.name}, version ${p.version}` }))} /></Form.Item>
         <Row gutter={16}><Col xs={24} sm={12}><Form.Item name="from" label="Starts"><DayInput /></Form.Item></Col><Col xs={24} sm={12}><Form.Item name="to" label="Ends"><DayInput /></Form.Item></Col></Row>
-        <Form.Item name="orderRef" label="Order reference"><Input maxLength={200} /></Form.Item><Form.Item name="reason" label="Reason" rules={held ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
+        <Form.Item name="orderRef" label="Order reference"><Input maxLength={200} /></Form.Item><Form.Item name="reason" label="Reason" rules={held || preview.data?.lost.length ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input maxLength={1000} /></Form.Item>
       </Form>
+      {preview.data && <Typography.Paragraph>New package starts <strong>{formatDate(preview.data.from)}</strong>{preview.data.lost.length > 0 && <>. Last day of the modules below: <strong>{formatDate(preview.data.last_day)}</strong></>}</Typography.Paragraph>}
       {preview.data && preview.data.gained.length > 0 && <Typography.Paragraph>Added: {preview.data.gained.join(', ')}</Typography.Paragraph>}
-      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <strong>{l.name}</strong> }, { title: 'Open work', render: (_, l) => l.open.map((o) => <div key={o.label}>{formatNumber(o.n)} {o.label}</div>) }, { title: 'What happens', render: (_, l) => <>{l.stays} {l.stops}</> }]} />}
+      {preview.data && preview.data.lost.length > 0 && <DataTable<Ending> rowKey="module" size="small" pagination={false} opens={null} dataSource={preview.data.lost} columns={[{ title: 'Ends', render: (_, l) => <><strong>{l.name}</strong><div><Typography.Text type="secondary">{l.stays} {l.stops}</Typography.Text></div></> }, { title: 'Open work', render: (_, l) => (l.open.length ? l.open.map((o) => <div key={o.label}>{o.label[0]!.toUpperCase() + o.label.slice(1)}: {formatNumber(o.n)}{o.duty && <> <Tag>Must be finished</Tag></>}</div>) : 'None') }]} />}
     </Modal>
   );
 }
 function ModuleDialog({ id, row, onClose }: { id: string; row: Row_; onClose: () => void }) {
-  const { save, busy, problem } = useSave(); const [form] = Form.useForm(); const on = Form.useWatch('on', form) as boolean | undefined;
+  const { save, busy, problem } = useSave(); const [form] = Form.useForm(); const on = Form.useWatch('on', form) as boolean | undefined; const to = Form.useWatch('to', form) as string | undefined; const ends = on === false || Boolean(to);
   const submit = async (v: Record<string, unknown>) => { if (await save(`/api/console/agencies/${id}/modules/${row.key}`, 'POST', { ...Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x || null])), on: v.on }, 'Module changed')) onClose(); };
   return (
     <Modal open title={row.name} okText="Save" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Problem error={problem} /><Typography.Paragraph type="secondary">{row.description}</Typography.Paragraph>
       <Form form={form} layout="vertical" initialValues={{ on: !row.grant?.on, to: undefined }} onFinish={(v) => void submit(v)}>
-        <Form.Item name="on"><Radio.Group options={[{ value: true, label: 'Included' }, { value: false, label: 'Ended' }]} /></Form.Item>
+        <Form.Item name="on"><Radio.Group options={[{ value: true, label: 'Included' }, { value: false, label: 'Ends today' }]} /></Form.Item>
         {on && <Space wrap><Form.Item name="from" label="Starts"><DayInput /></Form.Item><Form.Item name="to" label="Ends"><DayInput /></Form.Item></Space>}
-        <Form.Item name="orderRef" label="Order reference"><Input maxLength={200} /></Form.Item><Form.Item name="reason" label="Reason" dependencies={['orderRef']} rules={[({ getFieldValue }) => ({ validator: (_, v) => (String(v ?? '').trim() || String(getFieldValue('orderRef') ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Order reference or reason is required.'))) })]}><Input maxLength={1000} /></Form.Item>
+        <Form.Item name="orderRef" label="Order reference"><Input maxLength={200} /></Form.Item><Form.Item name="reason" label="Reason" required={ends} dependencies={['orderRef']} rules={ends ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : [({ getFieldValue }) => ({ validator: (_, v) => (String(v ?? '').trim() || String(getFieldValue('orderRef') ?? '').trim() ? Promise.resolve() : Promise.reject(new Error('Order reference or reason is required.'))) })]}><Input maxLength={1000} /></Form.Item>
       </Form>
     </Modal>
   );

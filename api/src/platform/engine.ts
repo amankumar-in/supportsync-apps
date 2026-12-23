@@ -492,14 +492,16 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
 }
 
 /** Which of these records this person may open, under their role and caseload. One query, for screens that show many at once. */
-export async function visibleIds(ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> {
-  if (!ids.length) return new Set();
+export const visibleIds = async (ctx: Ctx, key: string, ids: string[]): Promise<Set<string>> => new Set((await visibleNames(ctx, key, ids)).keys());
+/** The same, with the name of each record. */
+export async function visibleNames(ctx: Ctx, key: string, ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
   const object = await resolveObject(ctx.agency.id, key);
-  if (!ctx.can(`${object.key}.view`)) return new Set();
+  if (!ctx.can(`${object.key}.view`)) return new Map();
   const sql = new Sql();
   const where = whereSql(ctx, object, {}, sql);
-  const rows = await query<{ id: string }>(`select t.id from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
-  return new Set(rows.map((r) => r.id));
+  const rows = await query<{ id: string; _name: string | null }>(`select t.id, ${nameExpr(object.base)} as _name from ${tableOf(object.base)} t where ${where} and t.id = any(${sql.p(ids)}::uuid[])`, sql.params);
+  return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
 export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean } = {}): Promise<RecordRow> {
