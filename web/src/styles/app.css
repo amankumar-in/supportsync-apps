@@ -464,6 +464,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 
 /* Sort marks: one arrow, shown only on the sorted column (and faintly on hover), instead of the stacked double carets. */
 /* An empty part of a record page is one quiet line with its button, not a page of its own. */
+td .pg-nothing p { margin-inline: auto; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing { padding: var(--ss-8) 0; }
 :is(.ss-list-embedded, .crm-tab) > .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .ant-table-wrapper .ant-table-column-sorter { display: none; }
