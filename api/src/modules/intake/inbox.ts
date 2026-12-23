@@ -24,12 +24,14 @@ export { missingElements };
 export type View = 'open' | 'new' | 'mine' | 'backup' | 'waiting' | 'duplicates' | 'late' | 'decided' | 'all';
 const OPEN = ['new', 'in_review', 'waiting'];
 
-export interface IntakeSettings { notOpenedHours: number | null }
+export interface IntakeSettings { notOpenedHours: number | null; staleDays: number }
 export const intakeSettings = (ctx: Pick<Ctx, 'agency'>): IntakeSettings => {
   const raw = (ctx.agency.settings as { intake?: Partial<IntakeSettings> } | null)?.intake ?? {};
   const hours = Number(raw.notOpenedHours);
   // The research leaves the time to the agency; until it sets one, one working day is used and the screen says so.
-  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24 };
+  const days = Number(raw.staleDays);
+  // How long a status may stand before its owner is reminded is the agency's choice; a month is a default no plan has confirmed.
+  return { notOpenedHours: Number.isFinite(hours) && hours > 0 ? hours : 24, staleDays: Number.isFinite(days) && days > 0 ? days : 30 };
 };
 
 /** Other open referrals or members that look like the same person (same CIN, or same last name and birth date). */
@@ -326,7 +328,15 @@ export async function escalateUnopened(): Promise<number> {
   const agencies = await query<{ id: string; settings: Record<string, unknown> | null }>(`select id, settings from agency where status <> 'suspended'`);
   let sent = 0;
   for (const agency of agencies) {
-    const hours = intakeSettings({ agency } as unknown as Ctx).notOpenedHours;
+    const { notOpenedHours: hours, staleDays } = intakeSettings({ agency } as unknown as Ctx);
+    const stale = await query<{ id: string; owner_id: string | null }>(
+      `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and status_reminded_at is null and owner_id is not null
+          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, received_at::date) <= $3::timestamptz::date - $4::int returning id, owner_id`,
+      [agency.id, OPEN, now(), staleDays]);
+    for (const r of stale) {
+      await notify(agency.id, r.owner_id!, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });
+      sent++;
+    }
     if (!hours) continue;
     const late = await query<{ id: string; backup_owner_id: string | null; owner_id: string | null }>(
       `update o_referral set escalated_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and opened_at is null and escalated_at is null
