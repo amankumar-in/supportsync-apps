@@ -6,6 +6,7 @@ import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js'
 import '../modules/messaging/agreement-actions.js';
 import '../modules/messaging/number-actions.js';
 import '../modules/messaging/member-files.js';
+import '../modules/messaging/mailboxes.js';
 import { openSecureEmail, secureFile, secureShape } from '../modules/messaging/secure-email.js';
 import { textNumbers } from '../modules/messaging/numbers.js';
 import { noteBadSignature, receiveText } from '../modules/messaging/text-in.js';

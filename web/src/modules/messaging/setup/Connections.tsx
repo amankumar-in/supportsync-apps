@@ -5,6 +5,7 @@ import { Icon } from '../../../ui/Icon';
 import { Facts, Fold, Folds, Notice, Section, Status } from '../../../ui/Page';
 import type { Connection } from '../data';
 import type { SettingsData } from './data';
+import { Mailboxes } from './Mailboxes';
 
 const NEEDED: Record<string, string> = { TWILIO_ACCOUNT_SID: 'Texting provider account', TWILIO_AUTH_TOKEN: 'Texting provider key', TWILIO_FROM: 'The agency’s texting number', RESEND_API_KEY: 'Email provider key', MAIL_FROM: 'The address email is sent from' };
 
@@ -28,5 +29,6 @@ function One({ c, data }: { c: Connection; data: SettingsData }) {
 const OUTBOX: Array<[string, string]> = [['delivered', 'Delivered'], ['sent', 'Sent'], ['queued', 'Waiting'], ['blocked', 'Not sent'], ['failed', 'Not delivered']];
 export function Connections({ data }: { data: SettingsData }) {
   return <>{data.connections.map((c) => <One key={c.channel} c={c} data={data} />)}
+    <Mailboxes />
     <Section title="Last 7 days"><Facts items={[...OUTBOX.map(([k, label]) => [label, String(data.outbox.find((o) => o.status === k)?.count ?? 0)] as [string, string]), ['Browser notifications', data.push.configured ? 'On' : 'Not set up']]} /></Section></>;
 }

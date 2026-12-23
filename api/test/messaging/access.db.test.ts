@@ -202,4 +202,18 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     await db.query(`delete from msg_participant where thread_id = $1`, [thread.id]);
     await expect(svc.threadFor(admin, thread.id)).rejects.toMatchObject({ statusCode: 404 });
   });
+
+  it('takes an email of a team mailbox into its inbox, once', async () => {
+    const engine = await import('../../src/platform/engine.js'); const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/messaging/mailboxes.js');
+    const admin = await ctxOf('agency_admin');
+    const queue = await engine.createRecord(admin, 'message_queue', { name: 'ZZTEST Mail inbox', member_ids: [] });
+    const { id } = await runAction(admin, 'add_mailbox', { provider: 'google', address: `zz.team.${Date.now()}@example.test`, purpose: 'team', queue_id: queue.id }) as { id: string };
+    const email = 'From: ZZTEST Sender <zz.sender@example.test>\nTo: team@example.test\nSubject: ZZTEST by hand\nMessage-ID: <zz-1@example.test>\n\nHello there.\n';
+    const first = await runAction(admin, 'add_mailbox_email', { id, email }) as { added: boolean; threadId: string };
+    expect(first.added).toBe(true);
+    expect((await runAction(admin, 'add_mailbox_email', { id, email }) as { added: boolean }).added).toBe(false);
+    const [t] = await db.query<{ queue_id: string }>(`select queue_id from o_conversation where id = $1`, [first.threadId]);
+    expect(t!.queue_id).toBe(queue.id);
+  });
 });
