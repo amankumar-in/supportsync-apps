@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { ResultTag } from './remitShared';
 import { DataTable } from '../../platform/DataTable';
 import { useRecord } from '../../lib/records';
 import { Choose } from '../../ui/Choose';
@@ -103,7 +104,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           charge.contract_id && ['Contract', <Link key="c" to={paths.setupAt('contracts', String(charge.contract_id))}>{label(charge, 'contract_id', 'Open')}</Link>], charge.claim_id && ['Claim', <Link key="cl" to={paths.claim(charge.claim_id)}>{label(charge, 'claim_id', 'Open')}</Link>], ...(charge.claim_id || !charge.filing_deadline ? [] : steps.length > 1 ? steps.map((s): [string, React.ReactNode] => [s.reduce_percent ? `Paid ${s.reduce_percent}% less if sent by` : 'Paid in full if sent by', <DeadlineTag key={s.until} date={s.until} />]) : [['Filing deadline', <DeadlineTag key="d" date={charge.filing_deadline} />] as [string, React.ReactNode]]),
         ]} />
       </Section>
-      <Section title="Amounts"><Facts items={[...money, Number(charge.balance) !== Number(charge.charge) && ['Balance', <Money key="b" value={charge.balance} strong />], charge.charge_source && ['Price from', pick('charge_source', charge.charge_source)], charge.result && ['Result', charge.result]]} /></Section>
+      <Section title="Amounts"><Facts items={[...money, Number(charge.balance) !== Number(charge.charge) && ['Balance', <Money key="b" value={charge.balance} strong />], charge.charge_source && ['Price from', pick('charge_source', charge.charge_source)], charge.result && ['Result', <ResultTag key="r" value={charge.result} />]]} /></Section>
       <SameDay charge={charge} />
       {accepted.length > 0 && <Section title="Accepted checks" count={accepted.length}><ul className="bl-plain-list">{accepted.map((o) => <li key={`${o.code}-${o.at}`}><b>{said(o.code) ?? 'Check accepted'}</b><br /><span className="ss-quiet">{[o.reason, o.by_name, o.at && formatDateTime(o.at)].filter(Boolean).join(', ')}</span></li>)}</ul></Section>}
       <Folds>
@@ -130,7 +131,7 @@ function SameDay({ charge }: { charge: Charge }) {
   const q = useSameDay(charge.id); const list = q.data?.services ?? []; if (list.length < 2) return null;
   return (
     <Section title="Services this day" count={list.length}>
-      <DataTable<DayService> size="small" rowKey="id" dataSource={list} pagination={false} cards={['Time', 'Staff', 'Status']} opens={{ to: (s) => `${paths.charges}?tab=all&charge=${s.id}`, when: (s) => s.id !== charge.id }} columns={[
+      <DataTable<DayService> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={list} pagination={false} cards={['Time', 'Staff', 'Status']} opens={{ to: (s) => `${paths.charges}?tab=all&charge=${s.id}`, when: (s) => s.id !== charge.id }} columns={[
         { title: 'Charge', render: (_, s) => <b>{s.id === charge.id ? 'This charge' : s.number}</b> }, { title: 'Time', render: (_, s) => times(s) }, { title: 'Code', render: (_, s) => <Service row={s} short /> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Staff', dataIndex: 'staff' }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
       ]} />
     </Section>

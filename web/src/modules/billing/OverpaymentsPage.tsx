@@ -14,7 +14,7 @@ import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform
 import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
-import { billingPost, useBilling, useBillingRefresh, useSettings } from './data';
+import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
 import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
@@ -80,10 +80,10 @@ export function OverpaymentPage() {
 }
 
 function Case({ c }: { c: RecordRow }) {
-  const { can, meta } = useMeta(); const settings = useSettings(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
+  const { can, meta } = useMeta(); const alone = useAlone(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [ask, setAsk] = useState<'notice' | 'return' | 'edit' | null>(null); const [busy, setBusy] = useState(false);
   const items = useBilling<{ items: Array<{ key: string; label: string }> }>(['overpayment-notice-items'], '/overpayments/notice-items', { staleTime: 3_600_000 }).data?.items ?? [];
   const open = isOpen(c); const canEdit = can('overpayment_case.edit') && open; const canApprove = (can('billing.write_off') || can('setup.agency')) && open; const checked = Array.isArray(c.notice_checklist) ? (c.notice_checklist as string[]) : []; const missing = items.filter((i) => !checked.includes(i.key)); const written = Boolean(c.reason_sent) && items.length > 0 && !missing.length;
-  const mine = c.approved_by === meta.user.id && settings.data?.settings.singlePersonException?.status !== 'on';
+  const mine = c.approved_by === meta.user.id && !alone;
   const at = !open ? 4 : !written && !c.notice_approved_by ? 0 : !c.notice_approved_by ? 1 : !c.approved_by ? 2 : 3;
   const approve = (what: 'notice' | 'return') => modal.confirm({ title: what === 'notice' ? 'Approve the notice?' : `Approve the return of ${money(size(c))}?`, content: what === 'notice' ? 'You confirm that the notice is complete and its reason is correct.' : 'Another person then records that the money went back.', okText: 'Approve', onOk: async () => {
     setBusy(true); try { await billingPost(`/overpayments/${c.id}/${what === 'notice' ? 'notice/approve' : 'approve-return'}`); refresh(); message.success(what === 'notice' ? 'Notice approved' : 'Return approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }

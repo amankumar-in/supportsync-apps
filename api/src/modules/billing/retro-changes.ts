@@ -1,6 +1,6 @@
 // A change of a rate or of contract terms that takes effect in the past (BILL-019). Charges already sent keep the values they were sent with; this
 // lists them with the price they have and the price the change gives, and a person decides for each: leave it, correct the claim, or bill it again, as the
-// plan instructs. Nothing is rebilled by itself: a correction starts a draft that somebody checks, approves and sends. Precedent: the leading products' retroactive
+// plan instructs. Nothing is sent by itself: a correction or a new claim is a draft that somebody checks, approves and sends. Precedent: the leading products' retroactive
 // contract maintenance, which queues affected accounts for review.
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
@@ -57,7 +57,7 @@ defineAction({
   },
 });
 defineAction({
-  name: 'decide_retro_charges', title: 'Decide on sent charges after a setup change', effect: 'change', permission: ['service_line.edit', 'claim.edit'], description: 'Records for sent charges what the plan instructs after a retroactive change: leave them as sent, correct their claims, or bill them again. Correct starts a draft replacement of each claim with the new price; a person still approves and sends it. Bill again makes a to-do.',
+  name: 'decide_retro_charges', title: 'Decide on sent charges after a setup change', effect: 'change', permission: ['service_line.edit', 'claim.edit'], description: 'Records for sent charges what the plan instructs after a retroactive change: leave them as sent, correct their claims, or bill them again. Correct starts a draft replacement of each claim with the new price; bill again starts a draft of a new first claim, unless the plan paid the old one. A person still approves and sends it.',
   input: z.object({ change_id: z.uuid().describe('The billing setup change.'), charge_ids: z.array(z.uuid()).min(1, 'Choose at least one charge.').max(500).describe('The charges.'), decision: DECISION.describe('leave, correct or rebill.'), instruction: z.string().trim().min(3, 'Plan’s instruction is required.').max(500).describe('What the plan said, who said it and when, or why the charges stay as they are.') }),
   run: async (ctx, i) => {
     const change = await get(ctx, 'billing_change', i.change_id);
@@ -65,17 +65,16 @@ defineAction({
       const list = await query<Row>(`select r.line_id, r.claim_id, l.claim_id as claim_now, c.number, c.payer_claim_number, c.status from billing_retro_charge r join o_service_line l on l.id = r.line_id join o_claim c on c.id = r.claim_id where r.agency_id = $1 and r.change_id = $2 and r.line_id = any($3::uuid[]) and r.decision is null for update of r`, [ctx.agency.id, i.change_id, i.charge_ids]);
       if (!list.length) throw badRequest('These charges were already decided.');
       const results = new Map<string, string>(); const failed: string[] = [];
-      if (i.decision === 'correct') for (const id of new Set(list.map((r) => String(r.claim_id)))) {
+      if (i.decision !== 'leave') for (const id of new Set(list.map((r) => String(r.claim_id)))) {
         const own = list.filter((r) => String(r.claim_id) === id);
-        if (!own[0]!.payer_claim_number) throw fieldError('charge_ids', `Claim ${String(own[0]!.number)} has no payer claim number yet. Record it on the claim first; a corrected claim must name it.`);
-        if (String(own[0]!.claim_now) !== id) { results.set(id, 'A replacement was already started.'); continue; }
-        const [r] = await rebillMany(ctx, [{ claimId: id, type: 'corrected' }], `Change ${String(change.number)}: ${i.instruction}`); if (!r?.ok || !r.newClaimId) { failed.push(`${String(own[0]!.number)}: ${r?.message ?? 'not started'}`); continue; }
+        if (i.decision === 'correct' && !own[0]!.payer_claim_number) throw fieldError('charge_ids', `Claim ${String(own[0]!.number)} has no payer claim number yet. Record it on the claim first; a corrected claim must name it.`);
+        if (String(own[0]!.claim_now) !== id) { results.set(id, 'A new claim was already started.'); continue; }
+        const [r] = await rebillMany(ctx, [{ claimId: id, type: i.decision === 'correct' ? 'corrected' : 'new_claim' }], `Change ${String(change.number)}: ${i.instruction}`); if (!r?.ok || !r.newClaimId) { failed.push(`${String(own[0]!.number)}: ${r?.message ?? 'not started'}`); continue; }
         for (const l of own) await repriceLine(ctx, String(l.line_id)); await recomputeClaim(ctx, r.newClaimId); results.set(id, r.message);
       }
-      const done = i.decision === 'correct' ? list.filter((r) => results.has(String(r.claim_id))) : list;
+      const done = i.decision !== 'leave' ? list.filter((r) => results.has(String(r.claim_id))) : list;
       for (const r of done) await query(`update billing_retro_charge set decision = $3, instruction = $4, result = $5, decided_by = $6, decided_by_name = $7, decided_at = $8 where change_id = $1 and line_id = $2`, [i.change_id, r.line_id, i.decision, i.instruction, results.get(String(r.claim_id)) ?? null, ctx.user.id, ctx.user.name, now()]);
-      if (i.decision === 'rebill' && done.length) await createTask(ctx, { subject: `Bill ${count(done.length, 'charge')} again after change ${String(change.number)}`, description: `The plan’s instruction: ${i.instruction}\nClaims: ${[...new Set(done.map((r) => String(r.number)))].join(', ')}.`, assignee_id: ctx.user.id, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `billing_change:${i.change_id}:rebill` });
-      if (done.length) await logBilling(ctx, `${count(done.length, 'sent charge')} after change ${String(change.number)}: ${{ leave: 'left as sent', correct: 'corrected claims started', rebill: 'to be billed again' }[i.decision]}`, 'billing_change', i.change_id, i.instruction);
+      if (done.length) await logBilling(ctx, `${count(done.length, 'sent charge')} after change ${String(change.number)}: ${{ leave: 'left as sent', correct: 'corrected claims started', rebill: 'new claims started' }[i.decision]}`, 'billing_change', i.change_id, i.instruction);
       const [left] = await query<{ n: number }>(`select count(*)::int as n from billing_retro_charge where agency_id = $1 and change_id = $2 and decision is null`, [ctx.agency.id, i.change_id]); if (!left!.n) await closeTask(ctx, key(i.change_id));
       return { done: done.length, failed, left: left!.n };
     });

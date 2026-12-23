@@ -57,7 +57,7 @@ function GroupPanel({ group: g, onClose }: { group: RejectionGroup; onClose: () 
     <Drawer open size={960} rootClassName="bl-phone-drawer" onClose={close} title={results ? `${count(results.filter((r) => r.ok).length, 'claim')} corrected` : `${count(g.claims.length, 'rejected claim')}`}
       footer={<div className="bl-dialog-foot"><span />{results ? <><Button onClick={onClose}>Close</Button>{passed.length > 0 && can('billing.submit') && <Button type="primary" loading={busy} onClick={() => void approve()}>Approve {count(passed.length, 'claim')}</Button>}</> : <><Button onClick={close}>Cancel</Button>{canCorrect && <Button type="primary" loading={busy} disabled={!chosen.length} onClick={() => void run()}>{g.field ? 'Correct' : 'Return'} {count(chosen.length, 'claim')}{g.field ? '' : ' to draft'}</Button>}</>}</div>}>
       {results ? (
-        <DataTable<Result> rowKey="id" size="small" pagination={false} dataSource={results} opens={{ to: (r) => paths.claim(r.id) }} cards={['Result', 'What is left']} columns={[
+        <DataTable<Result> scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={false} dataSource={results} opens={{ to: (r) => paths.claim(r.id) }} cards={['Result', 'What is left']} columns={[
           { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Result', key: 'r', render: (_, r) => (r.ok ? 'Ready to approve' : <Status tone="bad">Needs work</Status>) }, { title: 'What is left', key: 'm', render: (_, r) => (r.ok ? (r.warnings ? count(r.warnings, 'warning') : 'Nothing') : r.message) },
         ]} />
       ) : (
@@ -68,7 +68,7 @@ function GroupPanel({ group: g, onClose }: { group: RejectionGroup; onClose: () 
             <ReasonField label="What was wrong" />
           </Form>}
           <FormError>{error}</FormError>
-          <DataTable<Rejected> rowKey="id" size="small" pagination={{ pageSize: 50, hideOnSinglePage: true }} dataSource={g.claims} opens={{ to: (c) => paths.claim(c.id) }} cards={['Member', 'Amount', 'Filing deadline', 'Last sent']}
+          <DataTable<Rejected> scroll={{ x: 'max-content' }} rowKey="id" size="small" pagination={{ pageSize: 50, hideOnSinglePage: true }} dataSource={g.claims} opens={{ to: (c) => paths.claim(c.id) }} cards={['Member', 'Amount', 'Filing deadline', 'Last sent']}
             rowSelection={canCorrect ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (c) => ({ 'aria-label': `Select claim ${c.number}` }) as unknown as Record<string, unknown> } : undefined} columns={[
               { title: 'Claim', key: 'n', render: (_, c) => <b className="ss-keep">{c.number}</b> }, { title: 'Member', dataIndex: 'member' },
               ...(each ? [{ title: 'Correct on', key: 'f', render: (_: unknown, c: Rejected) => <span className="bl-row">{c.fixes.filter((f, i) => c.fixes.findIndex((o) => o.object === f.object && o.id === f.id) === i).map((f) => <Link key={f.object + f.id} to={f.object === 'service_line' || f.object === 'claim' ? paths.claim(c.id) : placeOf(f.object, f.id, f.field)}>{placeName(f.object)}</Link>)}</span> }] : []),

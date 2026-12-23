@@ -484,7 +484,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post('/api/billing/claims/rebill', async (request) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ reason, rows: z.array(z.object({ claimId: id, type: z.enum(['corrected', 'resend', 'void', 'next_payer']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sendBy: z.enum(['edi_837p', 'paper', 'portal']).nullable().optional() })).min(1).max(200) }).parse(request.body);
+    const body = z.object({ reason, rows: z.array(z.object({ claimId: id, type: z.enum(['corrected', 'new_claim', 'resend', 'void', 'next_payer']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sendBy: z.enum(['edi_837p', 'paper', 'portal']).nullable().optional() })).min(1).max(200) }).parse(request.body);
     return { results: await claims.rebillMany(ctx, body.rows, body.reason) };
   });
 

@@ -262,7 +262,7 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
   const payerProviderNumber = enrolled?.provider_number ?? null;
   const sex = member?.sex_at_birth === 'F' || member?.sex_at_birth === 'M' ? member.sex_at_birth : 'U';
   const doc: ClaimDoc = {
-    claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: (original?.payer_claim_number as string) ?? null,
+    claimId: claim.id, claimNumber: String(claim.number), frequency: (['7', '8'].includes(claim.frequency) ? claim.frequency : '1') as ClaimDoc['frequency'], originalPayerClaimNumber: ['7', '8'].includes(claim.frequency) ? (original?.payer_claim_number as string) ?? null : null,
     billingProvider: {
       name: String(provider?.legal_name ?? ''), clia: (provider?.clia_number as string) ?? null, npi: String(provider?.npi ?? ''), taxId: (provider?.tax_id as string) ?? null, taxonomy: provider?.taxonomy ?? null, street: provider?.street ?? null, unit: provider?.unit ?? null,
       city: provider?.city ?? null, state: provider?.state ?? null, zip: provider?.zip ?? null, phone: provider?.phone ?? null, contactName: provider?.contact_name ?? null, payerProviderNumber,
@@ -654,10 +654,10 @@ async function makeBatch(ctx: Ctx, input: BatchInput): Promise<RecordRow> {
 /** Follow-up on a replaced claim moves with the correction: "being worked" once a replacement is started, "corrected and
  * resent" once it is sent. It stays open until the payer pays or settles the replacement (BILL-207). */
 async function noteCorrection(ctx: Ctx, replacement: Row, step: 'started' | 'sent'): Promise<void> {
-  if (replacement.frequency !== '7' || !replacement.original_claim_id) return;
+  if (replacement.frequency === '8' || !replacement.original_claim_id) return;
   const open = await rows(ctx, 'work_item', `t.claim_id = $2 and t.status in ('open', 'working')`, [replacement.original_claim_id]);
   for (const item of open) {
-    const action = step === 'started' ? `${replacement.number} ${String(replacement.notes ?? '').replace(/^Replaces/, 'replaces')}`.trim() : `${replacement.number} sent to the payer`;
+    const action = step === 'started' ? `${replacement.number} ${String(replacement.notes ?? '').replace(/^(Replaces|Billed)/, (w) => w.toLowerCase())}`.trim() : `${replacement.number} sent to the payer`;
     await update(ctx, 'work_item', item.id, { status: step === 'started' ? 'working' : 'resubmitted', action_taken: logged(ctx, item, 'Corrected the claim', action) }, action);
   }
 }
@@ -807,25 +807,29 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
 // ---------- Corrections ----------
 
 /** Starts a replacement (claim frequency 7). The original is kept as sent and marked replaced. */
-export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> {
-  const original = await get(ctx, 'claim', claimId);
+export async function replaceClaim(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> { return startOver(ctx, claimId, reason, '7'); }
+/** The same charges on a new first claim (frequency 1), for a plan that wants a new claim instead of a replacement. Not while the plan's money is on the old one: both would be paid. */
+export async function billAgain(ctx: Ctx, claimId: string, reason: string): Promise<RecordRow> { return startOver(ctx, claimId, reason, '1'); }
+async function startOver(ctx: Ctx, claimId: string, reason: string, frequency: '1' | '7'): Promise<RecordRow> {
+  const fresh = frequency === '1'; const original = await get(ctx, 'claim', claimId);
   if (!SENT.includes(String(original.status))) throw badRequest(original.status === 'rejected' ? 'A rejected claim was never accepted by the payer. Return it to draft, correct it and send it again.' : 'Only a claim that was sent can be replaced.');
   if (original.frequency === '8') throw badRequest('A void cannot be replaced.');
   if (original.primary_claim_id) throw badRequest('Replace the claim to the first payer; the claim to the next payer is rebuilt from it.');
+  if (fresh && n(original.total_paid) > 0) throw badRequest(`The plan paid $${n(original.total_paid).toFixed(2)} on ${original.number}. Send a replacement, or bill it again after the plan has taken its payment back.`);
   const lines = await loadClaimLines(ctx, original);
   const replacement = await create(ctx, 'claim', {
     member_id: original.member_id, payer_id: original.payer_id, coverage_id: original.coverage_id ?? null, billing_provider_id: original.billing_provider_id ?? null, contract_id: original.contract_id ?? null, form: original.form ?? '837p', facility: original.facility ?? null, ...Object.fromEntries(EXTRA_FIELDS.map((k) => [k, original[k] ?? null])),
-    frequency: '7', rebilled: true, original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
-    authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `Replaces ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
+    frequency, rebilled: true, original_claim_id: original.id, status: 'draft', payer_rank: original.payer_rank ?? 1, prepared_by: ctx.user.id, claim_period: original.claim_period ?? null, diagnosis_codes: original.diagnosis_codes ?? null,
+    authorization_number: original.authorization_number ?? null, place_of_service: original.place_of_service ?? null, notes: `${fresh ? 'Billed again after' : 'Replaces'} ${original.number}: ${reason}`.slice(0, 2000), owner_id: ctx.user.id,
   });
-  for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to replacement claim ${replacement.number}`);
+  for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: replacement.id, status: 'on_claim' }, `Moved to ${fresh ? 'new' : 'replacement'} claim ${replacement.number}`);
   await update(ctx, 'claim', original.id, { status: 'superseded', balance: 0 }, reason);
   await noteCorrection(ctx, replacement, 'started');
   await recomputeClaim(ctx, replacement.id);
   return (await scrub(ctx, replacement.id)).claim;
 }
 
-export interface RebillRow { claimId: string; type: 'corrected' | 'resend' | 'void' | 'next_payer'; payerClaimNumber?: string | null; /** How the new claim will go, when not by the payer's usual route. */ sendBy?: 'edi_837p' | 'paper' | 'portal' | null }
+export interface RebillRow { claimId: string; type: 'corrected' | 'new_claim' | 'resend' | 'void' | 'next_payer'; payerClaimNumber?: string | null; /** How the new claim will go, when not by the payer's usual route. */ sendBy?: 'edi_837p' | 'paper' | 'portal' | null }
 export interface RebillResult { claimId: string; number: string; ok: boolean; message: string; newClaimId: string | null; newNumber: string | null }
 
 /**
@@ -850,6 +854,9 @@ export async function rebillMany(ctx: Ctx, input: RebillRow[], reason: string): 
         if (!payerNumber && !claim.payer_claim_number) throw badRequest('Enter the payer’s claim number for the original; a corrected claim must name it.');
         made = await replaceClaim(ctx, claim.id, reason);
         message = `Corrected claim ${String(made.number)} started; it replaces ${number}.`;
+      } else if (row.type === 'new_claim') {
+        made = await billAgain(ctx, claim.id, reason);
+        message = `New claim ${String(made.number)} started for the charges of ${number}.`;
       } else if (row.type === 'resend') {
         made = await returnToDraft(ctx, claim.id, reason);
         message = `${number} is a draft again, to fix and send.`;
@@ -879,8 +886,8 @@ export async function voidClaim(ctx: Ctx, claimId: string, reason: string): Prom
   const at = now().toISOString();
   if (!SENT.includes(String(claim.status))) {
     await notWaiting(ctx, claimId);
-    if (claim.frequency === '7' && claim.original_claim_id) {
-      // Dropping an unsent replacement puts the charges back on the original claim.
+    if (claim.frequency !== '8' && claim.original_claim_id) {
+      // Dropping an unsent replacement or new claim puts the charges back on the original claim.
       for (const l of lines) await update(ctx, 'service_line', l.id, { claim_id: claim.original_claim_id });
       const original = await get(ctx, 'claim', String(claim.original_claim_id));
       await update(ctx, 'claim', original.id, { status: original.adjudicated_at ? 'adjudicated' : original.payer_claim_number ? 'accepted' : 'submitted' }, 'Replacement discarded');
@@ -989,7 +996,7 @@ export async function refreshFilingDeadlines(ctx: Ctx, scope: { contractId?: str
 
 function assertSplittable(claim: Row): void {
   if (claim.status !== 'draft') throw badRequest('Only a draft claim can be split or have lines combined. Return an approved claim to draft first.');
-  if (claim.frequency === '7' || claim.frequency === '8') throw badRequest('A replacement or a void must carry the same lines as the claim it corrects, so it cannot be split.');
+  if (claim.original_claim_id) throw badRequest('A claim that corrects or follows another must carry the same lines as the claim it corrects, so it cannot be split.');
   if (claim.primary_claim_id) throw badRequest('A claim to the next payer follows the first payer’s claim; split that one instead.');
 }
 
@@ -1099,11 +1106,11 @@ export async function claimDetail(ctx: Ctx, claimId: string) {
     rows(ctx, 'remittance_line', 't.claim_id = $2', [claimId], 'order by t.created_at asc'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2 or t.id = $3 or t.id = $4)', [claimId, claim.original_claim_id ?? null, claim.primary_claim_id ?? null]),
   ]);
   // A correction shows what it changes against the claim it replaces, as approved and sent (BILL-207).
-  const original = claim.frequency === '7' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
+  const original = claim.frequency !== '8' && claim.original_claim_id ? await find(ctx, 'claim', String(claim.original_claim_id)) : null;
   const difference = original?.snapshot ? { against: { id: original.id, number: original.number }, changes: diffClaimDocs(original.snapshot as ClaimDoc, (claim.snapshot as ClaimDoc | null) ?? doc) } : null;
   return {
     claim, way, route_missing: await routeMissing(ctx, claim, way.way), findings: await placedFindings(ctx, claim, doc), rejection: placedRejection(submissions, claim, doc), attachments: await attachmentsOf(ctx, claimId), sources: await claimSources(ctx, claim, lines), document: doc, facility: await facilityForm(ctx, claim).then((f) => f && { ...f, needed_for: NEEDED_FOR }), lines, difference, submissions: await named(ctx, submissions.map(({ file_content: _file, ...s }) => s), ['sent_by', 'answered_by']), ledger: await named(ctx, transactions, ['approved_by', 'created_by']), workItems: await named(ctx, workItems, ['assignee_id']), remittanceLines: await named(ctx, remittanceLines, []),
-    related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : 'replacement') : 'later_payer' })),
+    related: related.map((c) => ({ id: c.id, number: c.number, status: c.status, frequency: c.frequency, relation: c.id === claim.original_claim_id ? 'original' : c.id === claim.primary_claim_id ? 'earlier_payer' : c.original_claim_id === claimId ? (c.frequency === '8' ? 'void' : c.frequency === '1' ? 'new_claim' : 'replacement') : 'later_payer' })),
   };
 }
 

@@ -169,7 +169,7 @@ function ClaimList() {
       <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />
       {tagging && <TagDialog claims={chosen} options={listed('claim_tag')} onClose={() => setTagging(false)} onDone={() => { refresh(); setChosen([]); }} />}
       {checked && <Modal open width={640} title={`${count(checked.length, 'claim')} checked`} onCancel={() => setChecked(null)} footer={<Button onClick={() => setChecked(null)}>Close</Button>}>
-        <DataTable<Checked> size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
+        <DataTable<Checked> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
           columns={[{ title: 'Claim', render: (_, x) => <b className="ss-keep">{x.number}</b> }, { title: 'Result', render: (_, x) => (x.state === 'errors' ? <Status tone="bad">{count(x.errors, 'error')}</Status> : x.state === 'warnings' ? <Status tone="warn">{count(x.warnings, 'warning')}</Status> : x.state === 'sent' ? 'Already sent' : 'Passed') }, { title: 'First finding', render: (_, x) => <span className="bl-needs">{x.first}</span> }]} />
       </Modal>}
     </Page>

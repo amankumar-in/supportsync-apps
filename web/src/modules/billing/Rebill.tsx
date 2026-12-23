@@ -10,14 +10,14 @@ import { count, errorText, FormError, label, Money, paths } from './shared';
 import type { Claim } from './types';
 import { DataTable } from '../../platform/DataTable';
 
-type Kind = 'corrected' | 'resend' | 'void' | 'next_payer';
+type Kind = 'corrected' | 'new_claim' | 'resend' | 'void' | 'next_payer';
 type SendBy = 'usual' | 'edi_837p' | 'paper' | 'portal';
 interface RowState { type: Kind | null; payerClaimNumber: string; sendBy: SendBy }
 interface Result { claimId: string; number: string; ok: boolean; message: string; newClaimId: string | null; newNumber: string | null }
 
 const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 const KINDS: Array<{ value: Kind; label: string }> = [
-  { value: 'corrected', label: 'Replacement claim' }, { value: 'resend', label: 'Resubmit' },
+  { value: 'corrected', label: 'Replacement claim' }, { value: 'new_claim', label: 'New claim' }, { value: 'resend', label: 'Resubmit' },
   { value: 'next_payer', label: 'Bill secondary payer' }, { value: 'void', label: 'Void claim' },
 ];
 /** What can be done with a claim in its present state. */
@@ -25,7 +25,7 @@ function allowed(claim: Claim): Kind[] {
   if (claim.frequency === '8' || ['voided', 'superseded'].includes(claim.status)) return [];
   if (claim.status === 'rejected') return ['resend', 'void'];
   if (claim.status === 'approved') return ['resend', 'void'];
-  if (SENT.includes(claim.status)) return [...(claim.primary_claim_id ? [] : ['corrected' as Kind]), ...(['adjudicated', 'closed'].includes(claim.status) ? ['next_payer' as Kind] : []), 'void'];
+  if (SENT.includes(claim.status)) return [...(claim.primary_claim_id ? [] : ['corrected' as Kind, ...(Number(claim.total_paid ?? 0) > 0 ? [] : ['new_claim' as Kind])]), ...(['adjudicated', 'closed'].includes(claim.status) ? ['next_payer' as Kind] : []), 'void'];
   return [];
 }
 export const rebillable = (claim: Claim) => allowed(claim).length > 0;
@@ -60,7 +60,7 @@ function Rebill({ claims, onClose, onDone }: { claims: Claim[]; onClose: () => v
           <DataTable<Claim> rowKey="id" dataSource={list} pagination={false} scroll={{ x: 'max-content' }} opens={null} cards={['Charged', 'Step', 'Payer claim number', 'Goes by']}
             columns={[
               { title: 'Claim', render: (_, c) => <><b className="ss-keep">{c.number}</b><span className="bl-under">{label(c, 'member_id', '')}</span></> }, { title: 'Charged', align: 'right', render: (_, c) => <Money value={c.total_charge} /> },
-              { title: 'Step', render: (_, c) => (!rebillable(c) ? <span className="ss-quiet">Can’t be rebilled</span> : allowed(c).length === 1 ? KINDS.find((k) => k.value === allowed(c)[0])?.label : <Select aria-label={`Step for ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />) },
+              { title: 'Step', render: (_, c) => (!rebillable(c) ? <span className="ss-quiet">Can’t be rebilled</span> : allowed(c).length === 1 ? KINDS.find((k) => k.value === allowed(c)[0])?.label : <Select popupMatchSelectWidth={false} aria-label={`Step for ${c.number}`} className="bl-rebill-kind" value={state(c).type} onChange={(v) => set(c, { type: v })} options={KINDS.filter((k) => allowed(c).includes(k.value))} />) },
               { title: 'Payer claim number', render: (_, c) => (['corrected', 'void'].includes(String(state(c).type)) ? <Form.Item className="bl-cell-item" validateStatus={tried && needsNumber(c) ? 'error' : undefined} help={tried && needsNumber(c) ? 'A replacement needs it.' : undefined}><Input aria-label={`Payer claim number for ${c.number}`} value={state(c).payerClaimNumber} onChange={(e) => set(c, { payerClaimNumber: e.target.value })} maxLength={50} /></Form.Item> : null) },
               { title: 'Goes by', render: (_, c) => (!rebillable(c) ? null : state(c).type === 'resend' ? 'As before' : <Select aria-label={`How ${c.number} goes`} className="bl-rebill-kind" value={state(c).sendBy} onChange={(v) => set(c, { sendBy: v })} options={WAYS} />) },
             ]} />

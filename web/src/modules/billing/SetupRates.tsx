@@ -3,7 +3,7 @@
 import { App, Button, Form, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -13,14 +13,15 @@ import { Choose } from '../../ui/Choose';
 import { MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
 import { useDone } from './memberShared';
-import { count, errorText, FormDialog, LoadError, Money, required, saveCsv, usePickLabel } from './shared';
-import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, type Contract, type Period, type Rate } from './setupData';
+import { count, errorText, FormDialog, LoadError, Money, paths, required, saveCsv, usePickLabel } from './shared';
+import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, type Contract, type Period, type Rate, type ServiceCode } from './setupData';
 import { CODE_RULE, endAfterStart, modifierFields, mods, MODIFIERS_RULE } from './SetupFeeSchedule';
 import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
 import { None, PanelForm, useSetupSave } from './setupShared';
 
 const TABS: Array<[Period, string, string]> = [['current', 'In effect', 'No rates in effect'], ['future', 'Starting later', 'No rates that start later'], ['ended', 'Ended', 'No ended rates']];
 export const rateCode = (r: Rate) => [r.service_code ?? (r.revenue_code ? `Revenue ${r.revenue_code}` : ''), mods(r)].filter(Boolean).join(' ');
+const sameCode = (r: Parameters<typeof mods>[0], code: unknown) => [code, ...mods(r).split(' ').sort()].join(' ').trim();
 export const dayBefore = (day: string) => dayjs(day).subtract(1, 'day').format('YYYY-MM-DD');
 const NOT_PAID = ['encounter_only']; const unpaid = (r: { payment_basis?: string | null }) => NOT_PAID.includes(String(r.payment_basis));
 
@@ -95,13 +96,17 @@ export function SetupRates({ contract }: { contract: Contract }) {
   const add = can('rate.create'); const edit = can('rate.edit'); const drop = can('rate.delete'); const show = (TABS.some(([k]) => k === params.get('show')) ? params.get('show') : 'current') as Period;
   const all = useMemo(() => [...(query.data ?? [])].sort((a, b) => rateCode(a).localeCompare(rateCode(b)) || b.effective_from.localeCompare(a.effective_from)), [query.data]); const groups = [...new Set(all.map((r) => r.service_group).filter((g): g is string => Boolean(g)))].sort(); const need = q.trim().toUpperCase();
   const rows = all.filter((r) => periodOf(r) === show && (!group || r.service_group === group) && (!need || `${rateCode(r)} ${r.description ?? ''} ${r.service_group ?? ''}`.toUpperCase().includes(need))); const noRate = all.filter((r) => periodOf(r) === 'current' && !unpaid(r) && !hasAmount(r.amount)).length;
+  // A charge is refused when Service codes do not list its code with these modifiers, so a rate for such a code cannot be used yet.
+  const codes = useAll<ServiceCode>('service_code', {}, can('service_code.view')); const listed = new Set((codes.data ?? []).filter((c) => c.status === 'active').map((c) => sameCode(c, c.code)));
+  const unlisted = codes.data ? [...new Set(all.filter((r) => r.service_code && periodOf(r) !== 'ended' && !listed.has(sameCode(r, r.service_code))).map(rateCode))] : [];
   const remove = (row: Rate) => modal.confirm({ title: `Remove rate ${rateCode(row)}?`, okText: 'Remove', okButtonProps: { danger: true }, content: 'Only for a rate entered by mistake. To end a rate, give it a last day.', onOk: async () => {
     try { const pending = pendingOf(await api(`/api/o/rate/${row.id}`, { method: 'DELETE', json: { _source: `Removed as a row entered by mistake${row.contract_clause ? ` (it cited ${row.contract_clause})` : ''}` } })); if (pending) message.info(pending, 8); else message.success('Rate removed'); refresh(); setPanel(null); } catch (e) { message.error(errorText(e)); }
   } });
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
     <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? [{ key: 'out', label: 'Export CSV', onClick: () => saveCsv(`rates-${contract.number ?? 'contract'}.csv`, RATE_CSV_HEADER, rows.map(rateCsvRow)) }] : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
-      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one wait and are left out of totals.' }]} />
+      <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one wait and are left out of totals.' },
+        unlisted.length > 0 && { tone: 'warn', title: `${count(unlisted.length, 'rate')} ${unlisted.length === 1 ? 'has a code that is' : 'have codes that are'} not in Service codes`, why: `${unlisted.slice(0, 6).join(', ')}${unlisted.length > 6 ? ` and ${unlisted.length - 6} more` : ''}. No charge can be saved with ${unlisted.length === 1 ? 'it' : 'them'} until ${unlisted.length === 1 ? 'it is' : 'they are'} added there.`, action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('codes')}>Service codes</Link> }]} />
       <div className="ss-list-toolbar">
         <Select className="bl-filter" aria-label="When the rates apply" value={show} onChange={(k: Period) => setParams((now) => { const next = new URLSearchParams(now); if (k === 'current') next.delete('show'); else next.set('show', k); return next; }, { replace: true })} options={TABS.map(([value, name]) => ({ value, label: `${name} (${all.filter((r) => periodOf(r) === value).length})` }))} />
         {groups.length > 0 && <Select allowClear className="bl-filter" placeholder="Service group" aria-label="Service group" value={group} onChange={setGroup} options={groups.map((g) => ({ value: g, label: g }))} />}
