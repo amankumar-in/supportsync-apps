@@ -11,6 +11,7 @@ import { RecordForm } from '../../../platform/RecordForm';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { usePick } from './helpers';
 import { AccessTab } from './access';
+import { ClearanceCard } from './Clearance';
 import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
@@ -203,6 +204,7 @@ export function StaffPage() {
           {!p.gates.training.allowed && <Notice of={[{ tone: 'warn', title: p.gates.training.message }]} />}
         </div>
       )}
+      <ClearanceCard userId={userId} />
       <div className="wf-profile">
         <aside className="wf-profile-side" aria-label="Profile">
           <div className="wf-profile-name">

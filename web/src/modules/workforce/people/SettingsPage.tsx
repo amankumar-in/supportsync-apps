@@ -1,6 +1,7 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
+import { ClearanceRules } from './Clearance';
 import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
@@ -65,6 +66,7 @@ function Body({ data }: { data: Data }) {
   const options = (list: string) => (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
     <div className="wf-stack">
+      <ClearanceRules />
       <Card size="small" title="Credentials">
         {row('Reminder days before expiration', <Select mode="tags" aria-label="Reminder days before expiration" disabled={!canEdit} value={s.reminderDays.map(String)} tokenSeparators={[',', ' ']} open={false} onChange={(v) => days('reminderDays', v)} />, 'reminderDays')}
         {row('Months between recredentialing reviews', number('Months between recredentialing reviews', 'recredentialMonths', s.recredentialMonths, { min: 1, max: 120, nullable: true }), 'recredentialMonths', s.recredentialMonths != null)}

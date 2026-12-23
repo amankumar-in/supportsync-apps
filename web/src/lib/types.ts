@@ -38,6 +38,7 @@ export interface Meta {
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };
+  /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   permissions: string[];
   objects: ObjectDef[];
   picklists: Picklist[];

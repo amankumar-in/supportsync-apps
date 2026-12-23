@@ -60,7 +60,8 @@ export function expiryStatus(expiry: string | null | undefined, today: string, l
 export function normalizeLeadDays(leadDays: number[] | null | undefined): [number, number, number] {
   const clean = [...new Set((leadDays ?? []).map((n) => Math.trunc(Number(n))).filter((n) => Number.isFinite(n) && n > 0 && n <= 730))].sort((a, b) => b - a);
   const list = clean.length ? clean : DEFAULT_LEAD_DAYS;
-  return [list[0]!, list[1] ?? list[0]!, list[list.length - 1]!];
+  // The register shows three buckets: the three longest lead times. A shorter one, such as 7 days, only adds a reminder.
+  return [list[0]!, list[1] ?? list[0]!, list[Math.min(2, list.length - 1)]!];
 }
 
 /** Which reminder (if any) is owed today: the smallest lead time the item has entered and not yet been reminded for. */

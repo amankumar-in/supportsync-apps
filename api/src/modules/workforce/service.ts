@@ -953,6 +953,10 @@ export async function runWorkforceReminders(): Promise<number> {
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
       const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
       for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, title, `Expiration date ${expiry}. Upload the renewal.`, '/workforce/credentials'); sent += 1; }
+      // One task for its owner per expiry date, from the first warning on (WORK-037).
+      const owner = (c.item_owner_id ?? c.user_id) as string | null;
+      if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
+        [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
     }
     const assigns = await query<Record<string, unknown>>(
       `select a.id, a.user_id, a.course_title, a.due_date, p.supervisor_id from o_training_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.user_id and p.deleted_at is null

@@ -1,0 +1,83 @@
+// The screens' questions about clearance, and the agency's rules for it (clearance.ts).
+import { z } from 'zod';
+import { query } from '../../db/client.js';
+import type { Ctx } from '../../lib/context.js';
+import { badRequest, forbidden } from '../../lib/errors.js';
+import { defineAction } from '../../platform/actions.js';
+import { audit } from '../../platform/audit.js';
+import { onRecordEvent } from '../../platform/engine.js';
+import { agencyToday } from '../../lib/agency-date.js';
+import { closeTask, createTask } from '../clinical/common.js';
+import { clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
+import { saveWorkforceSettings, workforceSettings } from './settings.js';
+
+// A possible match on an exclusion list becomes work for a person; nothing else changes by itself (WORK-043).
+onRecordEvent(async ({ type, ctx, object, record }) => {
+  if (object !== 'exclusion_screening' || type === 'deleted') return;
+  const key = `exclusion:${record.id}:review`;
+  if (record.result !== 'possible_match') return closeTask(ctx, key);
+  const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'credentialing.manage' = any(r.permissions) order by (r.key = 'agency_admin') desc limit 1`, [ctx.agency.id, record.user_id]);
+  if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who.user_id, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
+});
+
+const manages = (ctx: Ctx) => ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr');
+/** Who may read one person's clearance: the person, their supervisor, and who manages staff or credentials. */
+async function mayRead(ctx: Ctx, userId: string): Promise<boolean> {
+  if (userId === ctx.user.id || manages(ctx)) return true;
+  return (await query(`select 1 from o_staff_profile where agency_id = $1 and user_id = $2 and supervisor_id = $3 and deleted_at is null`, [ctx.agency.id, userId, ctx.user.id])).length > 0;
+}
+
+defineAction({
+  name: 'get_staff_clearance', title: 'Read whether a staff member is cleared to work with members', effect: 'read', permission: [],
+  description: 'Yes or no, and what is still missing, from the person’s credentials, exclusion checks and training.',
+  input: z.object({ user_id: z.string().min(1, 'Choose a staff member.').describe('The staff member.') }),
+  run: async (ctx, i) => {
+    if (!await mayRead(ctx, i.user_id)) throw forbidden('You can see your own clearance and that of the people you supervise.');
+    const c = (await clearanceFor(ctx.agency.id, [i.user_id])).get(i.user_id);
+    if (!c) throw badRequest('That person does not work here.');
+    return { ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
+  },
+});
+
+defineAction({
+  name: 'list_staff_clearance', title: 'List who is cleared to work with members', effect: 'read', permission: [],
+  description: 'For each staff member the reader may see: whether they are cleared, and how many requirements are missing.',
+  input: z.object({}),
+  run: async (ctx) => {
+    const staff = await query<{ user_id: string }>(manages(ctx) ? `select user_id from membership where agency_id = $1` : `select user_id from o_staff_profile where agency_id = $1 and supervisor_id = $2 and deleted_at is null`, manages(ctx) ? [ctx.agency.id] : [ctx.agency.id, ctx.user.id]);
+    const all = await clearanceFor(ctx.agency.id, staff.map((s) => s.user_id));
+    return { people: [...all].filter(([, c]) => c.needed).map(([user_id, c]) => ({ user_id, cleared: c.cleared, missing: c.missing.length })), enforced: clearanceRules(workforceSettings(ctx.agency)).on };
+  },
+});
+
+defineAction({
+  name: 'get_clearance_rules', title: 'Read the clearance rules', effect: 'read', permission: ['workforce.manage'],
+  description: 'Whether clearance is enforced, which roles need it and what each missing requirement does.',
+  input: z.object({}),
+  run: async (ctx) => ({
+    ...clearanceRules(workforceSettings(ctx.agency)), items: CLEARANCE_ITEMS.map((x) => ({ key: x.key, label: x.label, roles: x.roles ?? null })),
+    roleChoices: await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
+  }),
+});
+
+defineAction({
+  name: 'set_clearance_rules', title: 'Change the clearance rules', effect: 'final', permission: ['workforce.manage'],
+  description: 'Turns enforcement on or off, chooses the roles that need clearance and whether each missing requirement blocks, warns or is not asked.',
+  input: z.object({
+    on: z.boolean().describe('Enforce: a person who is not cleared cannot be assigned members or open their records.'),
+    roles: z.array(z.string()).describe('Keys of the roles that need clearance.'),
+    modes: z.record(z.string(), z.enum(['block', 'warn', 'off'])).describe('For each requirement: block, warn or off.'),
+  }),
+  run: async (ctx, i) => {
+    // Turning it on must not lock out the person who is doing it.
+    if (i.on) {
+      const before = ctx.agency.settings; ctx.agency.settings = { ...before, workforce: { ...(before?.workforce as object), clearance: { on: true, roles: i.roles, modes: i.modes } } };
+      const mine = (await clearanceFor(ctx.agency.id, [ctx.user.id], ctx.agency)).get(ctx.user.id); ctx.agency.settings = before;
+      if (mine && !mine.cleared) throw badRequest('Your own role would need clearance you do not have. Record your requirements first, or leave your role out.');
+    }
+    const value = { on: i.on, roles: i.roles, modes: i.modes };
+    await saveWorkforceSettings(ctx.agency.id, { clearance: value });
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, summary: `Clearance rules changed: ${i.on ? 'enforced' : 'not enforced'}`, changes: { clearance: { from: clearanceRules(workforceSettings(ctx.agency)), to: value } } });
+    return { saved: true };
+  },
+});

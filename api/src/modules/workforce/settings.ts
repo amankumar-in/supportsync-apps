@@ -36,12 +36,14 @@ export interface WorkforceSettings {
   /** Which procedure codes a license level may deliver. A level that is not listed has no limit. */
   scope: Record<string, string[]>;
   timeOffNeedsApproval: boolean;
+  /** Clearance to work with members (clearance.ts): whether it is enforced, which roles need it, and what each missing item does. */
+  clearance?: { on?: boolean; roles?: string[]; modes?: Record<string, 'block' | 'warn' | 'off'> };
   /** Which settings a named person has confirmed, and against what source. */
   confirmations: Record<string, Confirmation>;
 }
 
 export const DEFAULT_WORKFORCE_SETTINGS: WorkforceSettings = {
-  reminderDays: [90, 60, 30], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14,
+  reminderDays: [90, 60, 30, 7], credentialRules: {}, trainingReminderDays: [30, 14, 7, 1], pendingCertificateGraceDays: 14,
   caqhAttestationDays: null, recredentialMonths: 36, screeningEveryDays: 30, screeningLists: ['oig_leie', 'sam', 'medi_cal_suspended'],
   supervisionCategories: ['individual_supervision', 'group_supervision'], minSupervisionHoursPerWeek: null, maxWorkHoursPerWeek: null, supervisionRules: {}, supervisionSetting: null, scope: {}, timeOffNeedsApproval: true, confirmations: {},
 };

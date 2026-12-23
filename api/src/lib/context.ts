@@ -29,6 +29,7 @@ export interface Ctx {
   membership: { id: string; role_id: string; team_id: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: 'own' | 'team' | 'all' };
   permissions: Set<string>;
+  /** Why member records are closed to this person: they are not cleared to work with members. */ notCleared?: string | null;
   /** Permissions of the role that the agency's package, its status or an off switch took away, and why. */
   withheld?: Map<string, Why>;
   can: (permission: string) => boolean;
@@ -87,7 +88,9 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
   if (row.seat_out) throw new HttpError(403, 'no_seat', 'You have no seat in this agency. Your agency administrator can assign one.');
   if (agency.status === 'closed') throw new HttpError(403, 'agency_closed', 'This agency’s workspace is closed. Contact SupportSync.');
   // Work the assistant does for this person: their access without the restricted records, which never go to an AI provider.
-  const { permissions, withheld } = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  const held = heldPermissions(agency, (row.permissions as string[]).filter((p) => !assistantScope() || !CLOSED_TO_ASSISTANT.includes(p)), (await switchedOff('read_only', agency.id))?.message);
+  // A person not yet cleared to work with members keeps their own pages and loses member records (workforce/clearance.ts).
+  const { permissions, notCleared } = await (await import('../modules/workforce/clearance.js')).accessAfterClearance(agency, user.id, held.permissions); const withheld = held.withheld;
   const refused = routeRefusal(agency, request.method, request.url); if (refused) { noteDenied(agency.id, '', row.r_key as string, moduleOfRoute(request.url)); throw new HttpError(refused.code === 'not_in_package' ? 404 : 403, refused.code, refused.message); }
   if (/\/export(\/|\?|$)/.test(request.url) && !request.url.startsWith('/api/actions/')) await assertNotOff('exports', agency.id);
   // Two-step verification required by the agency: until it is set up, only the screens needed to set it up work.
@@ -113,6 +116,7 @@ async function memberOf(request: FastifyRequest): Promise<Ctx> {
     role: { id: row.role_id as string, key: row.r_key as string, name: row.r_name as string, record_access: row.record_access as 'own' | 'team' | 'all' },
     permissions,
     withheld,
+    notCleared,
     can: (permission) => permissions.has(permission),
     ip: request.ip,
     userAgent: String(request.headers['user-agent'] ?? '').slice(0, 300),

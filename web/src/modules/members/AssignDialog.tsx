@@ -8,15 +8,15 @@ import { useMeta } from '../../lib/meta';
 
 
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-interface Person { user_id: string; name: string; title: string | null; languages: string[]; cases: number; backup: number; limit: number | null; in_program: boolean }
+interface Person { user_id: string; name: string; title: string | null; languages: string[]; cases: number; backup: number; limit: number | null; in_program: boolean; not_cleared: string | null }
 
 export function AssignDialog({ episodeId, member, onClose }: { episodeId: string; member: string; onClose: (changed: boolean) => void }) {
   const { message } = App.useApp(); const { option } = useMeta(); const client = useQueryClient();
   const q = useQuery({ queryKey: ['care-manager-choices', episodeId], queryFn: () => act<{ people: Person[]; lead: string | null; backup: string | null }>('list_care_manager_choices', { episode_id: episodeId }) });
   const [form] = Form.useForm<{ role: 'lead' | 'backup'; user_id: string; note?: string }>(); const [busy, setBusy] = useState(false);
   const language = (v: string) => option('language', v)?.label ?? v;
-  const words = (p: Person) => [p.name, `${many(p.cases, 'open case')}${p.limit ? ` of ${p.limit}` : ''}`, p.languages.map(language).join(', '), p.user_id === q.data?.lead ? 'leads now' : p.user_id === q.data?.backup ? 'backup now' : '', p.in_program ? '' : 'not in this program'].filter(Boolean).join(' · ');
-  const choices = (q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program }));
+  const words = (p: Person) => [p.name, `${many(p.cases, 'open case')}${p.limit ? ` of ${p.limit}` : ''}`, p.languages.map(language).join(', '), p.user_id === q.data?.lead ? 'leads now' : p.user_id === q.data?.backup ? 'backup now' : '', p.not_cleared ? 'not cleared' : '', p.in_program ? '' : 'not in this program'].filter(Boolean).join(' · ');
+  const choices = (q.data?.people ?? []).map((p) => ({ value: p.user_id, label: words(p), disabled: !p.in_program || Boolean(p.not_cleared) }));
   const save = async () => {
     const values = await form.validateFields().catch(() => null); if (!values) return;
     setBusy(true);

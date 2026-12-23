@@ -1,0 +1,118 @@
+// "Cleared to work with members: yes, or no and what is missing", one answer per person (WORK-035 to 043, 046, 080). Precedent: HHAeXchange and
+// Rippling compliance holds, where a missing or lapsed item stops assignment until it is on file. Worked out from the records the product already
+// keeps (credentials, exclusion screening, training completions); nothing is stored about the answer itself. A missing item counts as not cleared.
+import { dayIn } from '../../lib/agency-date.js';
+import { query } from '../../db/client.js';
+import { allObjects } from '../../platform/registry.js';
+import { now } from '../../lib/clock.js';
+import { addDays, dayOf, daysBetween, readableDay } from './logic.js';
+import { workforceSettings, type WorkforceSettings } from './settings.js';
+
+export type ClearanceMode = 'block' | 'warn' | 'off';
+interface ItemDef {
+  key: string; label: string;
+  /** The credential type that proves it, or the exclusion list, or the training category. */
+  from: { credential: string } | { list: string } | { training: string };
+  /** Health items are named only to HR and the person. */ health?: boolean;
+  /** Only these roles need it; otherwise every role that needs clearance. */ roles?: string[];
+  /** Only for a person who uses their own computer. */ ownComputer?: boolean;
+}
+
+export const CLEARANCE_ITEMS: ItemDef[] = [
+  { key: 'background', label: 'Background check, cleared to start', from: { credential: 'background_check' } },
+  { key: 'fingerprint', label: 'Fingerprint clearance', from: { credential: 'fingerprint_clearance' } },
+  { key: 'tb', label: 'TB test', from: { credential: 'tb_test' }, health: true },
+  { key: 'license', label: 'Professional license', from: { credential: 'professional_license' }, roles: ['clinician'] },
+  { key: 'oig', label: 'OIG exclusion list checked', from: { list: 'oig_leie' } },
+  { key: 'sam', label: 'SAM exclusion list checked', from: { list: 'sam' } },
+  { key: 'medi_cal', label: 'Medi-Cal suspended list checked', from: { list: 'medi_cal_suspended' } },
+  { key: 'hipaa', label: 'HIPAA privacy and security training', from: { training: 'hipaa_privacy_and_security' } },
+  { key: 'confidentiality', label: 'Signed confidentiality agreement', from: { credential: 'confidentiality_agreement' } },
+  { key: 'encryption', label: 'Own computer confirmed encrypted', from: { credential: 'device_encryption' }, ownComputer: true },
+];
+/** The roles that need clearance unless the agency chooses others: those who work with members. */
+export const CLEARANCE_ROLES = ['supervisor', 'care_manager', 'clinician', 'intake_coordinator', 'trainee'];
+
+export const clearanceRules = (settings: WorkforceSettings) => ({
+  on: settings.clearance?.on === true, roles: settings.clearance?.roles ?? CLEARANCE_ROLES,
+  modes: Object.fromEntries(CLEARANCE_ITEMS.map((i) => [i.key, settings.clearance?.modes?.[i.key] ?? 'block'])) as Record<string, ClearanceMode>,
+});
+
+export interface ClearanceItem { key: string; label: string; mode: ClearanceMode; health: boolean; ok: boolean; /** What is wrong, or null. */ why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
+export interface Clearance { needed: boolean; cleared: boolean; enforced: boolean; items: ClearanceItem[]; /** Blocking items that are not met and not overridden. */ missing: ClearanceItem[] }
+
+/** The answer for each person asked about. `agency` may be passed by a caller that has it, so a request reads the settings once. */
+export async function clearanceFor(agencyId: string, userIds: string[], agency?: { settings: unknown; timezone: string }): Promise<Map<string, Clearance>> {
+  const [row] = agency ? [agency] : await query<{ settings: unknown; timezone: string }>(`select settings, timezone from agency where id = $1`, [agencyId]);
+  const settings = workforceSettings({ settings: (row?.settings ?? {}) as Record<string, unknown> });
+  const rules = clearanceRules(settings); const today = dayIn(row?.timezone ?? 'America/Los_Angeles', now());
+  const answer = new Map<string, Clearance>(); if (!userIds.length) return answer;
+  const args = [agencyId, userIds];
+  const [people, creds, checks, trainings, overrides] = await Promise.all([
+    query<{ user_id: string; role_key: string; own_computer: boolean | null }>(`select m.user_id, r.key as role_key, p.own_computer from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = any($2::text[])`, args),
+    query<{ user_id: string; type: string; expiry_date: unknown; verification_status: string | null; cleared_to_start: boolean | null }>(`select user_id, type, expiry_date, verification_status, cleared_to_start from o_staff_credential where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null`, args),
+    query<{ user_id: string; list: string; result: string; checked_on: unknown }>(`select distinct on (user_id, list) user_id, list, result, checked_on from o_exclusion_screening where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null order by user_id, list, checked_on desc, created_at desc`, args),
+    query<{ user_id: string; category: string; expires_on: unknown }>(`select t.user_id, c.category, t.expires_on from o_training_completion t join o_training_course c on c.id = t.course_id and c.agency_id = t.agency_id where t.agency_id = $1 and t.user_id = any($2::text[]) and t.deleted_at is null and t.status = 'verified' and t.passed is not false`, args),
+    query<{ user_id: string; item: string; reason: string; ends_on: unknown; by: string }>(`select o.user_id, o.item, o.reason, o.ends_on, u.name as by from o_clearance_override o join "user" u on u.id = o.approved_by where o.agency_id = $1 and o.user_id = any($2::text[]) and o.deleted_at is null and o.ends_on >= $3::date order by o.ends_on`, [...args, today]),
+  ]);
+  for (const person of people) {
+    const needed = rules.roles.includes(person.role_key);
+    const items = CLEARANCE_ITEMS.filter((def) => needed && rules.modes[def.key] !== 'off' && (!def.roles || def.roles.includes(person.role_key)) && (!def.ownComputer || person.own_computer === true)).map((def): ClearanceItem => {
+      let why: string | null = 'Not on file'; let until: string | null = null;
+      if ('credential' in def.from) {
+        const type = def.from.credential;
+        const mine = creds.filter((c) => c.user_id === person.user_id && c.type === type).map((c) => ({ ...c, expiry: dayOf(c.expiry_date) }));
+        const good = mine.filter((c) => c.verification_status === 'verified' && (!c.expiry || c.expiry >= today) && (type !== 'background_check' || c.cleared_to_start === true));
+        if (good.length) { why = null; until = good.some((c) => !c.expiry) ? null : good.map((c) => c.expiry!).sort().at(-1)!; }
+        else if (mine.length) {
+          const last = mine.map((c) => c.expiry).filter((x): x is string => Boolean(x) && x! < today).sort().at(-1);
+          why = last ? `Expired ${readableDay(last)}` : mine.some((c) => c.verification_status !== 'verified') ? 'Waiting to be verified' : 'Not cleared to start';
+        }
+      } else if ('list' in def.from) {
+        const list = def.from.list; const last = checks.find((c) => c.user_id === person.user_id && c.list === list); const on = dayOf(last?.checked_on);
+        if (last && on) {
+          if (last.result === 'possible_match') why = 'Possible match, waiting for review';
+          else if (last.result === 'confirmed_match') why = 'Confirmed match';
+          else if (daysBetween(on, today) >= settings.screeningEveryDays) why = `Last checked ${readableDay(on)}`;
+          else { why = null; until = addDays(on, settings.screeningEveryDays - 1); }
+        }
+      } else {
+        const category = def.from.training; const mine = trainings.filter((t) => t.user_id === person.user_id && t.category === category).map((t) => dayOf(t.expires_on));
+        const good = mine.filter((x) => !x || x >= today);
+        if (good.length) { why = null; until = good.some((x) => !x) ? null : (good as string[]).sort().at(-1)!; }
+        else if (mine.length) why = `Expired ${readableDay((mine as string[]).sort().at(-1)!)}`;
+      }
+      const o = why ? overrides.filter((x) => x.user_id === person.user_id && x.item === def.key).at(-1) : undefined;
+      return { key: def.key, label: def.label, mode: rules.modes[def.key]!, health: def.health === true, ok: why === null, why, until, override: o ? { reason: o.reason, until: dayOf(o.ends_on)!, by: o.by } : null };
+    });
+    const missing = items.filter((i) => i.mode === 'block' && !i.ok && !i.override);
+    answer.set(person.user_id, { needed, enforced: rules.on, items, missing, cleared: missing.length === 0 });
+  }
+  return answer;
+}
+
+/** Health items are named only to HR and to the person: everyone else reads that a health requirement is open. */
+export function forViewer(c: Clearance, seesHealth: boolean): Clearance {
+  if (seesHealth) return c;
+  const hide = (i: ClearanceItem): ClearanceItem => (i.health ? { ...i, label: 'A health requirement', why: i.ok ? null : 'Not complete', until: null, override: i.override && { ...i.override, reason: 'Recorded by HR' } } : i);
+  return { ...c, items: c.items.map(hide), missing: c.missing.map(hide) };
+}
+
+/** The words for why a person may not be given a member, or null when they may. */
+export function notClearedWords(c: Clearance | undefined, seesHealth = false): string | null {
+  if (!c || !c.enforced || c.cleared) return null;
+  return `Not cleared to work with members. Missing: ${forViewer(c, seesHealth).missing.map((i) => i.label.replace(/^A health/, 'a health')).join('; ')}.`;
+}
+
+/** The record types about a member: what a person who is not cleared may not open (WORK-035). Their own staff page, credentials and training stay. */
+export function withoutMemberRecords(permissions: Set<string>): Set<string> {
+  const closed = new Set(allObjects().filter((o) => o.key === 'member' || o.fields.some((f) => f.key === 'member_id')).map((o) => o.key));
+  return new Set([...permissions].filter((p) => !closed.has(p.slice(0, p.indexOf('.')))));
+}
+
+/** A person's access as clearance leaves it. Nothing is asked of the database while the agency does not enforce clearance. */
+export async function accessAfterClearance(agency: { id: string; settings: unknown; timezone: string }, userId: string, permissions: Set<string>): Promise<{ permissions: Set<string>; notCleared: string | null }> {
+  if (!clearanceRules(workforceSettings({ settings: (agency.settings ?? {}) as Record<string, unknown> })).on) return { permissions, notCleared: null };
+  const words = notClearedWords((await clearanceFor(agency.id, [userId], agency)).get(userId), true);
+  return words ? { permissions: withoutMemberRecords(permissions), notCleared: words } : { permissions, notCleared: null };
+}

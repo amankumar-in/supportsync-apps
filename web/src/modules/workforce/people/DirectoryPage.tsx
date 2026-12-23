@@ -1,5 +1,6 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
 // search and filters.
+import { useClearanceList } from './Clearance';
 import { Button, Input, Select, Skeleton, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
@@ -32,6 +33,7 @@ export function DirectoryPage() {
     const text = q.trim().toLowerCase();
     return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
   });
+  const clearance = useClearanceList();
   const columns: ColumnsType<Person> = [
     { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell own person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</> },
     { title: 'Role', dataIndex: 'role_name', sorter: (a, b) => a.role_name.localeCompare(b.role_name), responsive: ['md'] },
@@ -42,6 +44,7 @@ export function DirectoryPage() {
     { title: 'Email', key: 'email', responsive: ['xl'], render: (_, p) => <a href={`mailto:${p.work_email ?? p.email}`}>{p.work_email ?? p.email}</a> },
     { title: 'Start date', key: 'start', responsive: ['xl'], sorter: (a, b) => String(a.start_date ?? '').localeCompare(String(b.start_date ?? '')), render: (_, p) => formatDate(p.start_date) },
     { title: 'Status', key: 'status', render: (_, p) => <StatusTag status={statusOf(p)} /> },
+    ...(clearance.data?.people.length ? [{ title: 'Cleared', key: 'cleared', render: (_: unknown, p: Person) => { const c = clearance.data!.people.find((x) => x.user_id === p.user_id); return !c ? '' : c.cleared ? <Status tone="good">Yes</Status> : <Status tone={clearance.data!.enforced ? 'bad' : 'warn'}>{`No, ${c.missing} missing`}</Status>; } }] : []),
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (

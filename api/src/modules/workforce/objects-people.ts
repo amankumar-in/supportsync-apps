@@ -3,6 +3,7 @@
 // of record and hour logs, time off, onboarding and offboarding checklists, check-in notes and targets.
 // Agencies can rename labels, add fields and change dropdown values for all of them in Setup.
 import { now } from '../../lib/clock.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import './identity.js';
 import { defineObject, definePicklist as list } from '../../platform/registry.js';
@@ -33,7 +34,7 @@ list('wf_credential_type', 'Credential type', [
   c('professional_license', 'Professional license'), c('certification', 'Certification'), c('board_certification', 'Board certification'), c('dea', 'DEA registration'),
   c('medi_cal_enrollment', 'Medi-Cal provider enrollment'), c('liability_insurance', 'Liability insurance certificate'), c('background_check', 'Background check'),
   c('fingerprint_clearance', 'Fingerprint clearance'), c('tb_test', 'TB test'), c('immunization', 'Immunization'), c('cpr', 'CPR and first aid'),
-  c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('other', 'Other'),
+  c('drivers_license', 'Driver’s license'), c('auto_insurance', 'Auto insurance'), c('motor_vehicle_record', 'Motor vehicle record'), c('confidentiality_agreement', 'Signed confidentiality agreement'), c('device_encryption', 'Encrypted computer confirmation'), c('other', 'Other'),
 ]);
 // The license types a decision can ask for, and the standings. Which of them count is said where the decision is made (license.ts).
 list('wf_override_license', 'License type', [c('physician', 'Licensed Physician'), c('np', 'Nurse Practitioner'), c('psych_np', 'Psychiatric Nurse Practitioner'), c('pa', 'Physician Assistant'), c('psych_pa', 'Psychiatric Physician Assistant'), c('rn', 'Registered Nurse'), c('lvn', 'Licensed Vocational Nurse'), c('pharmacist', 'Licensed Pharmacist'), c('lcsw', 'Licensed Clinical Social Worker'), c('lpcc', 'Licensed Professional Clinical Counselor'), c('lmft', 'Licensed Marriage and Family Therapist'), c('psychologist', 'Licensed Psychologist'), c('lep', 'Licensed Educational Psychologist'), c('other', 'Other')], true);
@@ -82,7 +83,7 @@ defineObject({
     user('supervisor_id', 'Supervisor'), bool('can_supervise', 'Supervisor of record eligible', { help: 'Required to be a supervisor of record.' }),
     text('supervising_license', 'Supervising license'), text('can_supervise_set_by', 'Supervisor status set by', { readOnly: true }), datetime('can_supervise_set_at', 'Supervisor status date', { readOnly: true }),
     text('credential_suffix', 'Credential suffix', { }), text('npi', 'NPI', { format: 'npi' }), text('taxonomy_code', 'Taxonomy code', { maxLength: 20 }),
-    pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
+    pick('staff_classification', 'Staff classification', 'wf_staff_classification'), bool('is_external', 'External'), bool('own_computer', 'Uses their own computer'), text('external_organization', 'Organization', { visibleWhen: { field: 'is_external', in: [true] } }),
     multi('languages', 'Languages', 'language'), tags('specialties', 'Specialties'), tags('populations', 'Populations served'), text('availability_note', 'Availability'),
     json('program_ids', 'Programs', { readOnly: true }),
     phone('work_phone', 'Work phone'), text('work_phone_extension', 'Extension', { maxLength: 10 }), email('work_email', 'Work email'), url('photo_url', 'Photo URL'), area('about', 'About'),
@@ -91,7 +92,7 @@ defineObject({
     date('recredential_due', 'Recredentialing due date'),
   ],
   sections: [
-    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization'] },
+    { key: 'main', label: 'Job', columns: 3, fields: ['user_id', 'legal_name', 'preferred_name', 'pronouns', 'job_title', 'department', 'site_id', 'employment_type', 'status', 'start_date', 'end_date', 'fte', 'is_external', 'external_organization', 'own_computer'] },
     { key: 'team', label: 'Supervisor and team', columns: 3, fields: ['supervisor_id', 'can_supervise', 'supervising_license', 'caseload_capacity'] },
     { key: 'skills', label: 'Credentials and languages', columns: 3, fields: ['credential_suffix', 'staff_classification', 'npi', 'taxonomy_code', 'languages', 'specialties', 'populations', 'availability_note'] },
     { key: 'contact', label: 'Work contact', columns: 3, fields: ['work_phone', 'work_phone_extension', 'work_email', 'photo_url', 'about'] },
@@ -138,6 +139,30 @@ defineObject({
 });
 
 // ----- Credentials -----
+list('wf_clearance_item', 'Clearance item', [c('background', 'Background check'), c('fingerprint', 'Fingerprint clearance'), c('tb', 'TB test'), c('license', 'Professional license'), c('oig', 'OIG exclusion check'), c('sam', 'SAM exclusion check'), c('medi_cal', 'Medi-Cal suspended list check'), c('hipaa', 'HIPAA training'), c('confidentiality', 'Confidentiality agreement'), c('encryption', 'Encrypted computer')], true);
+// Letting somebody work before an item is in (clearance.ts): a named approver, a reason and an end date. Kept, never edited.
+defineObject({
+  key: 'clearance_override', label: 'Clearance override', plural: 'Clearance overrides', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'CO', addOnly: true, kept: true, writePermission: 'credentialing.manage', route: '/workforce/credentials',
+  description: 'An approval to work with members before a requirement is met',
+  nameTemplate: '{number}',
+  fields: [
+    user('user_id', 'Staff member', { required: true }), pick('item', 'Requirement', 'wf_clearance_item', { required: true }), area('reason', 'Reason', { required: true }), date('ends_on', 'Ends on', { required: true }),
+    user('approved_by', 'Approved by', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Override', columns: 3, fields: ['number', 'user_id', 'item', 'ends_on', 'approved_by', 'reason'] }],
+  listColumns: ['number', 'user_id', 'item', 'ends_on', 'approved_by'],
+  defaultSort: { field: 'ends_on', dir: 'desc' },
+  rowFilter: (ctx, param) => (ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null : `t.user_id = ${param(ctx.user.id)}`),
+  hooks: {
+    beforeSave: async (ctx, next) => {
+      if (next.user_id === ctx.userId) throw badRequest('Another staff member approves an override for you.');
+      const [agency] = await ctx.query<{ timezone: string }>('select timezone from agency where id = $1', [ctx.agencyId]);
+      if (String(next.ends_on) < dayIn(agency?.timezone ?? 'America/Los_Angeles', now())) throw badRequest('Choose an end date that is not in the past.');
+      next.approved_by = ctx.userId;
+    },
+  },
+});
+
 defineObject({
   key: 'staff_credential', label: 'Credential', plural: 'Credentials', group: 'workforce', icon: 'safety-certificate', hidden: true, numberPrefix: 'CR', dateField: 'expiry_date', route: '/workforce/credentials',
   description: 'Licenses, certifications and other expiring items',
