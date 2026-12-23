@@ -1,6 +1,7 @@
 // Reporting vaccines to the state immunization registry: which doses, what is missing, sending, and the answer kept on the dose.
 // Off until the agency records its enrollment. Law and message rules: Health and Safety Code 120440, AB 1797, and the
 // CAIR implementation guide named in vxu.ts. Transport: the CDC web service (submitSingleMessage), which CAIR uses.
+import { beforeLeaving } from '../platform-console/outside.js';
 import { sendGate } from '../platform-console/send-gate.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { randomBytes } from 'node:crypto';
@@ -102,7 +103,7 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
   for (const [key, reports] of groups) {
     const [memberId, org] = key.split('|') as [string, string]; const ids = reports.map((r) => r.immunization_id); const controlId = `SS${randomBytes(8).toString('hex').toUpperCase()}`.slice(0, 20); const body = await messageFor(ctx.agency, memberId, org, reports, controlId);
     let answer: string | null = null; let problem: string | null = null;
-    try { const r = await via(s.endpoint!, soapOf(body, who, s.facility!)); const a = soapAnswer(r.text); answer = a.message; problem = a.fault; } catch (e) { problem = `The registry could not be reached (${(e as Error).message}).`; }
+    try { await beforeLeaving(ctx.agency.id, 'registry'); const r = await via(s.endpoint!, soapOf(body, who, s.facility!)); const a = soapAnswer(r.text); answer = a.message; problem = a.fault; } catch (e) { problem = `The registry could not be reached (${(e as Error).message}).`; }
     const ack = answer ? readAck(answer) : null; if (ack && ack.controlId && ack.controlId !== controlId) problem = 'The answer belongs to another message.';
     const [saved] = await query<{ id: string }>(`insert into immunization_message (agency_id, member_id, control_id, body, answer, code, problem, sent_by, sent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, memberId, controlId, body, answer, ack?.code ?? null, problem, ctx.user.id.startsWith('system') ? null : ctx.user.id, now()]);
     if (problem || !ack) { await query(`update immunization_report set state = 'ready', messages = $2, message_id = $3 where immunization_id = any($1::uuid[]) and state = 'sending'`, [ids, JSON.stringify([{ level: 'warning', about: 'settings', message: problem }]), saved!.id]); out.failed += ids.length; continue; }

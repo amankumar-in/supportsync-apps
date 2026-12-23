@@ -12,6 +12,8 @@
 @media (min-width: 601px) and (max-width: 900px) { .pg-actions { flex-shrink: 0; max-width: 60%; } }
 /* A button beside the name keeps its picture and count where there is no room for its word. */
 @media (max-width: 900px) { .pg-word { display: none; } }
+/* A tab starts with its first heading: the tabs already leave the room above it. */
+.ant-tabs-tabpane > .pg-section:first-child { margin-top: 0; }
 /* What a record must be told on arrival: compact, one under the other, under its head. */
 .rc-notices { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .rc-notices:empty { display: none; }
@@ -68,7 +70,9 @@
 .pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .pg-nothing { padding: var(--ss-32) 0; }
 .pg-nothing p { max-width: 60ch; margin: 3px 0 var(--ss-16); color: var(--ant-color-text-secondary); }
-.pg-nothing > .ant-btn, .pg-nothing > a { margin-top: var(--ss-12); }
+.pg-nothing > :is(.ant-btn, a, .ant-space) { display: inline-flex; margin-top: var(--ss-12); }
+/* A lead right under a page's head keeps its distance from the line about the page. */
+.ss-page-head + .pg-lead { margin-top: var(--ss-24); }
 
 /* Where something stands: a line of steps */
 .pg-stages { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); margin: 0 0 var(--ss-24); padding: 0; list-style: none; }

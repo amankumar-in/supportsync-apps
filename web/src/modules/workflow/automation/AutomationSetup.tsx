@@ -234,7 +234,7 @@ function MessagesTab() {
   const { data: templates } = useTemplates();
   const { object: getObject, personName } = useMeta();
   if (error) return <LoadError error={error} retry={() => void refetch()} />;
-  const statusInfo: Record<string, { label: string; color: string }> = { queued: { label: 'Queued', color: 'blue' }, held: { label: 'Held', color: 'orange' }, sent: { label: 'Sent', color: 'green' }, failed: { label: 'Failed', color: 'red' }, cancelled: { label: 'Cancelled', color: 'default' } };
+  const statusInfo: Record<string, { label: string; color: string }> = { queued: { label: 'Queued', color: 'blue' }, held: { label: 'Held', color: 'orange' }, sent: { label: 'Sent', color: 'green' }, failed: { label: 'Failed', color: 'red' }, cancelled: { label: 'Canceled', color: 'default' } };
   return (
     <>
       <div className="ss-list-toolbar">

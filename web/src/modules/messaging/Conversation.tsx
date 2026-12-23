@@ -149,7 +149,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const viewing = others.filter((o) => o.state === 'viewing');
   const onAction = async (action: 'task' | 'cancel' | 'retry', m: Message) => {
     if (action === 'task') { setTaskMessage(m.id); setDialog('task'); return; }
-    try { await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message cancelled' : 'Retrying'); await changed(); }
+    try { await api(`/api/messaging/messages/${m.id}/${action}`, { json: {} }); message.success(action === 'cancel' ? 'Message canceled' : 'Retrying'); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
   const simulate = async () => {

@@ -1,5 +1,6 @@
 // One care plan version: needs, goals, objectives, actions, care team, member participation and signature,
 // approval, review cycle and versions. Used by the full page (/care-plans/:id) and inside the member chart.
+import { quoted } from '../../../lib/quote';
 import { CarePlanDraft, useDrafts } from '../../ai/Drafts';
 import {
   ArrowDownOutlined, ArrowUpOutlined, BookOutlined, CheckCircleFilled, CheckOutlined, DeleteOutlined, DiffOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, LockOutlined,
@@ -57,7 +58,7 @@ function AboutCard({ view, run }: { view: PlanView; run: Run }) {
         </Form>
       ) : (
         <div className="cl-stack">
-          {plan.member_words && <blockquote className="clp-quote">“{plan.member_words}”</blockquote>}
+          {plan.member_words && <blockquote className="clp-quote">{quoted(plan.member_words)}</blockquote>}
           {empty && <Typography.Text type="secondary">No summary</Typography.Text>}
           {plan.summary && <div><div className="clp-cap">Summary</div><div className="cl-pre">{plan.summary}</div></div>}
           {(plan.strengths || plan.barriers) && (
@@ -190,7 +191,7 @@ function GoalCard({ goal, index, siblings, view, run, onEdit, onProgress, onAddA
       {goal.steps_to_review && view.can.edit && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Objectives and interventions were made for “${goal.steps_for}”`} action={<Button size="small" onClick={() => setSteps(true)}>Review</Button>} />}
       {steps && <GoalSteps episodeId={view.plan.episode_id} goal={{ text: goal.goal, domain: goal.domain, problem: goal.problem, measurable: goal.measurable }} objectives={(goal.objectives ?? []) as StepObjective[]} interventions={goal.interventions.filter((a) => a.status !== 'cancelled')} madeFor={goal.steps_for} onClose={() => setSteps(false)}
         onSave={async (s) => { const ok = await run(() => act('set_goal_steps', { goal_id: goal.id, objectives: s.objectives.map((o) => ({ text: o.text, target_date: o.target_date ?? null, status: o.status ?? null, days: o.days ?? null })), add_actions: s.interventions.filter((a) => !a.id).map((a) => ({ description: a.description, responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })), remove_action_ids: s.removed.map((a) => a.id!) }), 'Saved'); if (!ok) throw new Error('Not saved.'); }} />}
-      {goal.member_words && <blockquote className="clp-quote">“{goal.member_words}”</blockquote>}
+      {goal.member_words && <blockquote className="clp-quote">{quoted(goal.member_words)}</blockquote>}
       {goal.problem && <div><span className="clp-cap">Problem</span><div className="cl-pre">{goal.problem}</div></div>}
       {(goal.core_services ?? []).length > 0 && <div className="clp-meta"><span className="clp-cap">ECM core services</span>{(goal.core_services ?? []).map((s) => <Tag key={s} variant="filled">{label('ecm_core_service', s)}</Tag>)}</div>}
       {goal.diagnosis_id && <div className="clp-meta"><span className="clp-cap">Diagnosis</span><span>{goal._labels?.diagnosis_id ?? 'On problem list'}</span></div>}

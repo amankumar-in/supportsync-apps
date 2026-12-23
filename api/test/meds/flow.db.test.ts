@@ -86,7 +86,9 @@ describe.skipIf(!url)('medications and orders', () => {
   it('warns about an allergy and asks for authority for a child', async () => {
     await engine.createRecord(nurse, 'allergy', { member_id: child, allergen: 'Zztestapine', reaction: 'Rash', status: 'active' }); const o = base({ member_id: child, name: 'Zztestapine 5 mg', med_class: 'psychotropic', method: 'family' });
     await expect(med.createMedOrder(nurse, o)).rejects.toThrow(/Authorization/); await expect(med.createMedOrder(nurse, { ...o, authorization: 'court_order', authorization_on: '2026-10-01' })).rejects.toThrow(/Allergy on the chart/);
-    const made = await med.createMedOrder(nurse, { ...o, authorization: 'emergency', authorization_on: '2026-10-05', override_reason: 'Prescriber confirmed' }); expect(await task(`med_order:${made.id}:authorization`)).toMatchObject({ status: 'open' }); await step(nurse, made.id, 'cancel', { reason: 'Entered by mistake' }); expect(await get('med_order', made.id)).toMatchObject({ status: 'cancelled' });
+    const made = await med.createMedOrder(nurse, { ...o, authorization: 'emergency', authorization_on: '2026-10-05', override_reason: 'Prescriber confirmed' }); expect(await task(`med_order:${made.id}:authorization`)).toMatchObject({ status: 'open' }); // Given at home: shown to staff, never late or due for them.
+    await db.query(`update o_med_order set status = 'active' where id = $1`, [made.id]); const now_ = clock.now(); time('2026-10-09T06:00:00Z'); const home = (await doses.pass(nurse, { day: '2026-10-08', program_id: null })).members.find((m) => m.id === child); expect(home).toMatchObject({ overdue: 0, due: 0 }); expect(new Set(home!.scheduled.map((x) => x.state))).toEqual(new Set(['home'])); time(now_.toISOString()); await db.query(`update o_med_order set status = $2 where id = $1`, [made.id, made.status]);
+    await step(nurse, made.id, 'cancel', { reason: 'Entered by mistake' }); expect(await get('med_order', made.id)).toMatchObject({ status: 'cancelled' });
   });
 
   it('counts a controlled substance with a second person who confirms it', async () => {

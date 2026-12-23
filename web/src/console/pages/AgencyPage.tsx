@@ -1,4 +1,5 @@
 // One agency: its record, onboarding, questionnaire, health plans, legal drafts, package and history.
+import { Back } from '../../ui/Page';
 import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Row, Select, Space, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
@@ -35,6 +36,7 @@ export function AgencyPage() {
   const keys = useOperator().data?.keys ?? [];
   return (
     <div className="ss-page">
+      <Back to="/console/agencies" label="Agencies" />
       <QueryState query={query}>
         {(d) => (
           <>

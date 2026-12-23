@@ -451,7 +451,7 @@ export function PlanFormPage() {
       </Modal>
 
       <Modal open={dialog === 'cancel'} title="Cancel draft" okText="Cancel draft" okButtonProps={{ danger: true }} cancelText="Keep draft" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
-        onOk={() => void form.validateFields().then((values: { reason: string }) => run('Draft cancelled.', () => cancelForm(id, values.reason)).then((result) => { if (result) navigate(back.to); }))}>
+        onOk={() => void form.validateFields().then((values: { reason: string }) => run('Draft canceled.', () => cancelForm(id, values.reason)).then((result) => { if (result) navigate(back.to); }))}>
         {problem && <Alert className="pf-alert" type="error" showIcon title={problem} />}
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item name="reason" label="Cancellation reason" rules={[{ required: true, whitespace: true, message: 'Cancellation reason is required.' }]}><Input.TextArea rows={2} maxLength={1000} /></Form.Item>

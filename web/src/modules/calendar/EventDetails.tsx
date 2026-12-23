@@ -228,7 +228,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
                 {series.exceptions!.map((x) => (
                   <li key={x.occurrence}>
                     <span>{x.original_start ? shortDate(dayOf(x.original_start, tz), true) : x.occurrence.slice(0, 8)}</span>
-                    <Typography.Text type="secondary">{x.kind === 'removed' ? 'Removed from the series' : x.kind === 'cancelled' ? 'Cancelled' : x.kind === 'moved' && x.start_at ? `Moved to ${shortDate(dayOf(x.start_at, tz), true)}, ${clock(minuteOf(x.start_at, tz), format)}` : 'Changed'}</Typography.Text>
+                    <Typography.Text type="secondary">{x.kind === 'removed' ? 'Removed from the series' : x.kind === 'cancelled' ? 'Canceled' : x.kind === 'moved' && x.start_at ? `Moved to ${shortDate(dayOf(x.start_at, tz), true)}, ${clock(minuteOf(x.start_at, tz), format)}` : 'Changed'}</Typography.Text>
                     {x.id && x.id !== event.id && <a onClick={() => void openOther(x.id!)}>Open</a>}
                   </li>
                 ))}

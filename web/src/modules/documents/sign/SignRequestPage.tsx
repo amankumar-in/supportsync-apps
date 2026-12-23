@@ -159,8 +159,8 @@ function Builder({ detail, onChanged }: { detail: RequestDetail; onChanged: () =
     setBusy(null);
   };
   const discard = () => modal.confirm({
-    title: 'Cancel draft?', content: 'The draft is kept on file as cancelled.', okText: 'Cancel draft', okButtonProps: { danger: true }, cancelText: 'Keep draft',
-    onOk: async () => { try { await api(`/api/esign/requests/${request.id}/void`, { json: { reason: 'Draft cancelled before sending' } }); navigate('/documents/signing'); } catch (e) { message.error(errorText(e)); } },
+    title: 'Cancel draft?', content: 'The draft is kept on file as canceled.', okText: 'Cancel draft', okButtonProps: { danger: true }, cancelText: 'Keep draft',
+    onOk: async () => { try { await api(`/api/esign/requests/${request.id}/void`, { json: { reason: 'Draft canceled before sending' } }); navigate('/documents/signing'); } catch (e) { message.error(errorText(e)); } },
   });
 
   const overlay = (page: PageInfo) => (

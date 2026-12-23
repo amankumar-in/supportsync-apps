@@ -10,7 +10,7 @@ export interface Dose {
   id: string; order_id: string; due_at: string | null; at: string; outcome: string; given_by_name: string; given_by: string; dose: string; site: string | null; reason: string | null; notified: string | null; observed: string | null; symptoms: string | null; follow_up_at: string | null; effect: string | null; effect_note: string | null;
   late_entry: boolean; paper: boolean; witness: string | null; witness_status: string | null; created_at: string; corrected?: boolean; correct_reason?: string | null;
 }
-export interface Slot { order: RecordRow; due_at: string; held: boolean; state: 'later' | 'due' | 'overdue' | 'held' | 'recorded'; dose: Dose | null }
+export interface Slot { order: RecordRow; due_at: string; held: boolean; state: 'later' | 'due' | 'overdue' | 'held' | 'recorded' | 'home'; dose: Dose | null }
 export interface AsNeeded { order: RecordRow; open: boolean; next: string | null; last: string | null; doses: Dose[] }
 export interface FollowUp { dose: Dose; order: RecordRow; state: 'due' | 'later' }
 export interface PassMember { id: string; name: string; number: string; date_of_birth: string | null; allergies: string[]; no_known_allergies: boolean; scheduled: Slot[]; prn: AsNeeded[]; follow_ups: FollowUp[]; overdue: number; due: number; later: number; checks: number }

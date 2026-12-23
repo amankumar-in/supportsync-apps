@@ -54,7 +54,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect(made.statusCode).toBe(201);
     expect(made.json()).toMatchObject({ kind: 'link', emailed: true });
     start = made.json().path as string;
-    expect(start).toMatch(/^\/my\/start\/[A-Za-z0-9_-]{30,}$/);
+    expect(start).toMatch(/^\/my\/start\/[A-Za-z0-9_-]{30,}\?agency=zztest-portal-\d+$/);
     // The email says an account is ready, with the link, and nothing about care.
     const [mail] = await db.query<{ to_address: string; body: string; subject: string }>(`select to_address, body, subject from outbox_message where kind = 'portal_invite' and member_id = $1`, [memberId]);
     expect(mail).toMatchObject({ to_address: memberEmail, subject: 'Set up your account with ZZTEST Portal Agency' });
@@ -63,7 +63,7 @@ describe.skipIf(!url)('member app journey', () => {
   });
 
   it('sets the account up only with the link, the right date of birth and the terms', async () => {
-    const token = start.split('/').pop()!;
+    const token = start.split('/').pop()!.split('?')[0]!;
     expect((await call('GET', '/api/portal/invite/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', {})).json().message).toMatch(/expired/i);
     expect((await call('GET', `/api/portal/invite/${token}`, {})).json()).toMatchObject({ ok: true, kind: 'link', needs_date_of_birth: true, min_password: 12 });
     // "I'd rather talk to someone": one call, however often it is pressed, with what staff need before they dial.

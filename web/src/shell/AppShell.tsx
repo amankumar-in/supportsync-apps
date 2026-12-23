@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
-import { setPageTitle } from '../lib/title';
+import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
@@ -120,7 +120,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const admin = isAdmin(can);
   const where = locate(location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
-  const place = where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? (location.pathname === '/admin' ? 'Admin' : 'Home');
+  const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
+  const place = nameOf(location.pathname) ?? (kind ? (kindId ? kind.label : kind.plural) : where.kind === 'settings' ? 'Settings' : where.page?.label ?? where.area?.label ?? where.group?.label ?? null);
   useLayoutEffect(() => { setPageTitle(place); }, [place, location.pathname]);
   const [quickFind, setQuickFind] = useState('');
 

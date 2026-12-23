@@ -115,7 +115,7 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
     for (const [key, value] of Object.entries(authHeaders())) xhr.setRequestHeader(key, value);
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
     xhr.onerror = () => reject(new ApiError(0, 'offline', 'The upload was interrupted. Check your connection and try again.'));
-    xhr.onabort = () => reject(new ApiError(0, 'cancelled', 'Upload cancelled.'));
+    xhr.onabort = () => reject(new ApiError(0, 'cancelled', 'Upload canceled.'));
     xhr.onload = () => {
       let body: Record<string, unknown> | null = null;
       try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }

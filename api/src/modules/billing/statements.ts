@@ -3,6 +3,7 @@
 // of the balance and a message chosen by that age. Only charges that may be billed to the member appear; a Medi-Cal
 // service never does. Follows the patient statement runs of practice billing products (cycle, minimum balance,
 // aging messages, hold, preview before sending).
+import { memberLink } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -143,12 +144,12 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
     reference = to;
   }
   if (how === 'email') {
-    if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it in the member portal.');
+    if (member.no_email_statements) throw badRequest('This member is never emailed a statement. Print it or put it on the member website.');
     if (!member.ok_email || !member.email) throw badRequest('The member has not agreed to email, or has no email address on file.');
     // The email says a statement is ready and nothing else: no amount, no service, no date of service.
-    reference = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: String(member.email), subject: `A statement from ${ctx.agency.name}`, body: `You have a new statement from ${ctx.agency.name}. Sign in to the member portal to read it, or call us${ctx.agency.phone ? ` at ${ctx.agency.phone}` : ''} and we will go through it with you.`, memberId: member.id, userId: ctx.user.id, kind: 'member_statement', at: now() });
+    reference = await queueOutbox({ agencyId: ctx.agency.id, channel: 'email', to: String(member.email), subject: `A statement from ${ctx.agency.name}`, body: `You have a new statement from ${ctx.agency.name}. Sign in to read it: ${memberLink(ctx.agency, '/bills')}\n\nOr call us${ctx.agency.phone ? ` at ${ctx.agency.phone}` : ''} and we will go through it with you.`, memberId: member.id, userId: ctx.user.id, kind: 'member_statement', at: now() });
   }
-  if (how === 'portal') note = 'Shown to the member in the member portal.';
+  if (how === 'portal') note = 'Shown on the member website.';
   const deliveries = [...((statement.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, reference, note }];
   return update(ctx, 'member_statement', id, { status: 'sent', sent_at: statement.sent_at ?? now().toISOString(), deliveries }, `Statement sent (${how.replace('_', ' ')})`);
 }

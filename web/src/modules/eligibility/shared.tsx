@@ -70,7 +70,7 @@ const BATCH_KINDS: Record<string, string> = { members: 'Selected members', appoi
 export const batchKindLabel = (kind: string) => BATCH_KINDS[kind] ?? kind;
 const BATCH_STATUS: Record<string, { label: string; color: string }> = {
   queued: { label: 'Queued', color: 'default' }, running: { label: 'Running', color: 'blue' }, completed: { label: 'Completed', color: 'green' },
-  completed_with_problems: { label: 'Completed with errors', color: 'orange' }, cancelled: { label: 'Cancelled', color: 'default' },
+  completed_with_problems: { label: 'Completed with errors', color: 'orange' }, cancelled: { label: 'Canceled', color: 'default' },
 };
 export function BatchStatusTag({ status }: { status: string }) {
   const meta = BATCH_STATUS[status] ?? { label: status, color: 'default' };

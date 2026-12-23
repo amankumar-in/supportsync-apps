@@ -1,6 +1,7 @@
 // The actions a workflow step, an automation rule or an approval can take, and how "assign to" rules
 // become a person. One implementation so a task created by a rule and one created by a workflow
 // behave the same way.
+import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { env } from '../../env.js';
@@ -277,6 +278,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       // Only identifiers leave the system. The receiver reads the record through the API with its own access, so no member details travel in the call.
       const payload = JSON.stringify({ event: action.event ?? `${object}.${actionEnv.source.kind}`, agency_id: agencyId, object, record_id: record.id, changed_fields: Object.keys(scope.changes ?? {}), source: actionEnv.source, sent_at: now().toISOString() });
       if (dryRun) return done(`Would call ${url.host}.`, { payload: JSON.parse(payload) as Record<string, unknown> });
+      if (!(await reachesOutside(agencyId, 'webhook'))) return { ...base, status: 'skipped', detail: `This agency holds fictional records only, so ${url.host} was not called.` };
       const signature = signPayload(await webhookSecret(agencyId, ctx.user.id), payload, now());
       try {
         const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-supportsync-signature': signature }, body: payload, signal: AbortSignal.timeout(8000), redirect: 'error' });

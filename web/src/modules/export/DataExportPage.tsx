@@ -15,7 +15,7 @@ import '../../styles/export.css';
 
 type State = 'waiting' | 'queued' | 'running' | 'ready' | 'failed' | 'declined' | 'cancelled' | 'expired';
 interface Row { id: string; kind: 'agency' | 'bulk'; state: State; parts: string[]; reason: string | null; requested_name: string | null; requested_at: string; decided_name: string | null; decided_at: string | null; decline_reason: string | null; progress: string | null; problem: string | null; finished_at: string | null; expires_at: string | null; group_name: string | null; app_name: string | null; files: Array<{ name: string; type: string; count: number; size: number }> | null; mine: boolean; can_decide: boolean }
-const STATE: Record<State, [string, string | undefined]> = { waiting: ['Waiting for approval', 'gold'], queued: ['In line', 'blue'], running: ['Running', 'blue'], ready: ['Ready', 'green'], failed: ['Stopped', 'red'], declined: ['Declined', 'red'], cancelled: ['Cancelled', undefined], expired: ['Expired', undefined] };
+const STATE: Record<State, [string, string | undefined]> = { waiting: ['Waiting for approval', 'gold'], queued: ['In line', 'blue'], running: ['Running', 'blue'], ready: ['Ready', 'green'], failed: ['Stopped', 'red'], declined: ['Declined', 'red'], cancelled: ['Canceled', undefined], expired: ['Expired', undefined] };
 const errorText = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Try again.');
 
 export function DataExportPage() {

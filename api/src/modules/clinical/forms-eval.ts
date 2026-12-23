@@ -714,6 +714,18 @@ export interface FormEvaluation {
   complete: boolean;
 }
 
+/** Questions the person saw and left open, that the form does not insist on. Free text is left out: an empty "anything else" says nothing was added. */
+export interface OpenQuestion { field: string; label: string; section: string }
+const ASKED = new Set<FormFieldType>(['single_choice', 'multi_choice', 'dropdown', 'yes_no', 'scale', 'matrix', 'date', 'number']);
+export function openQuestions(def: FormDefinition, evaluation: Pick<FormEvaluation, 'values' | 'visible' | 'required' | 'stop'>, lang: Lang = 'en'): OpenQuestion[] {
+  if (evaluation.stop) return [];
+  const noAnswer = (f: FormField) => { const v = evaluation.values[f.key]; return isEmpty(v) || (f.type === 'matrix' && typeof v === 'object' && v !== null && Object.values(v).every(isEmpty)); };
+  return def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.filter((f) => ASKED.has(f.type) && evaluation.visible[f.key] && !evaluation.required[f.key] && noAnswer(f)).map((f) => ({ field: f.key, label: tr(f.label, lang), section: tr(s.title ?? p.title ?? '', lang) }))));
+}
+/** Why an open question has no answer. */
+export interface Unanswered { field: string; state: 'declined' | 'not_asked'; reason?: string | null }
+export const unansweredWords = (u: Unanswered | undefined): string => (!u ? 'Not answered' : `${u.state === 'declined' ? 'Declined' : 'Not asked'}${u.reason ? `: ${u.reason}` : ''}`);
+
 export function evaluateForm(def: FormDefinition, input: Answers, context: EvalContext = {}): FormEvaluation {
   const lang = context.lang ?? 'en';
   const fields = allFields(def);

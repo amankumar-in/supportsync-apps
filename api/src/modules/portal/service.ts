@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { memberPath } from './links.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { fromNodeHeaders } from 'better-auth/node';
@@ -195,7 +196,7 @@ export async function describeMe(request: FastifyRequest) {
   if (!account.last_seen_at || now().getTime() - new Date(account.last_seen_at).getTime() > 5 * 60_000) await query(`update portal_account set last_seen_at = $2 where id = $1`, [account.id, now()]);
   return {
     signed_in: true, nothing: false, name: view.actorName, kind: account.kind, lang: account.lang,
-    agency: { name: view.agency.name, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
+    agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
@@ -529,7 +530,7 @@ export async function createInvite(ctx: Ctx, memberId: string, input: { kind: 'l
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: `${input.kind === 'assisted' ? 'Started assisted set-up of the member website' : 'Created a member website invitation'}${contact ? ' for a helper' : ''}`, ip: ctx.ip, userAgent: ctx.userAgent });
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'invite_created', detail: { invite: row!.id, kind: input.kind, helper: Boolean(contact), identity_method: input.identity_method ?? null } });
   // The token is returned once and never stored. The link carries nothing about the person.
-  return { id: row!.id, path: `/my/start/${token}`, expires_at: expires, kind: input.kind };
+  return { id: row!.id, path: memberPath(ctx.agency, `/start/${token}`), expires_at: expires, kind: input.kind };
 }
 
 /** One sign-in identifier belongs to one person (PORT-001). */
@@ -546,9 +547,17 @@ async function inviteByToken(token: string): Promise<InviteRow & { agency: Agenc
   return invite;
 }
 
+/** Whose member website this is, for the pages before sign-in: the agency named in the address, or the only one here. An agency without a member website, a closed one
+ *  and a name nobody has give the same answer: nothing. */
+export async function faceOf(slug: string | null) {
+  const rows = await query<AgencyRow>(`select * from agency a where a.status <> 'closed' and ($1::text is null or a.slug = $1) and (exists (select 1 from portal_account p where p.agency_id = a.id) or exists (select 1 from portal_invite i where i.agency_id = a.id)) order by a.created_at limit 2`, [slug?.toLowerCase() ?? null]);
+  return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
+}
+const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, phone: agency.phone, logo: (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, quick_exit_url: portalSettings(agency).quick_exit_url });
+
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */

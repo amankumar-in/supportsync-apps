@@ -580,7 +580,7 @@ export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[]
   return [...new Set(problems)];
 }
 
-const PLAIN = new Set(['a', 'an', 'the', 'and', 'or', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'into', 'be', 'is', 'are', 'their', 'his', 'her', 'its', 'that', 'this', 'have', 'has']);
+const PLAIN = new Set(['a', 'an', 'the', 'and', 'or', 'to', 'of', 'in', 'on', 'at', 'for', 'with', 'by', 'from', 'be', 'is', 'are', 'their', 'his', 'her', 'its', 'that', 'this', 'have', 'has']);
 const goalWords = (s: string): Set<string> => new Set((s.toLowerCase().replace(/[’']/g, '').match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !PLAIN.has(w)).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w)));
 /** Two wordings of one goal: only small words, punctuation or plurals differ. Any other word may change what the goal is. */
 export const sameGoal = (a: string, b: string): boolean => { const x = goalWords(a); const y = goalWords(b); return x.size === y.size && [...x].every((w) => y.has(w)); };

@@ -9,7 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { enrollmentGaps } from './gates.js';
-import { assessmentWork, lastContact, nextStep, planWork } from './next-step.js';
+import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
 import { asksCoverage, rulesFor } from './program-rules.js';
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -22,6 +22,11 @@ const STAGES = [
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().catch(ifMissing(fallback)); /* what the role may not see is left out; a fault is said, not shown as nothing */
 
+/** A task whose day has passed comes before the step the records ask for. One answer for the member's page and for the assistant. */
+async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<NextStep | null> {
+  const t = tasks.find((x) => x.due_date && String(day(x.due_date)) < today); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
+  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${day(t.due_date)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
+}
 export async function caseOverview(ctx: Ctx, memberId: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const today = agencyToday(ctx);
@@ -92,7 +97,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, lead: episode ? await nextStep(ctx, episode, today, work!) : null, steps,
+    next, lead: await lateTask(ctx, tasks.records, today) ?? (episode ? await nextStep(ctx, episode, today, work!) : null), steps,
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {

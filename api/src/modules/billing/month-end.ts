@@ -71,7 +71,7 @@ defineAction({
     if (status !== 'closed') throw badRequest('Close the month before exporting it.');
     const totals = await monthTotals(ctx, i.period); const last = new Date(Date.parse(`${next(i.period)}-01T00:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
     let lines: unknown[][];
-    if (i.format === 'totals') lines = [['Month', 'Payer', 'Program', 'Billed', 'Paid', 'Contractual adjustments', 'Other adjustments', 'Written off', 'Outstanding'], ...totals.map((t) => [i.period, t.payer, t.program, t.billed.toFixed(2), t.paid.toFixed(2), t.contractual.toFixed(2), t.other.toFixed(2), t.written_off.toFixed(2), t.outstanding.toFixed(2)])];
+    if (i.format === 'totals') lines = [['Month', 'Payer', 'Program', 'Billed', 'Paid', 'Contractual adjustments', 'Other adjustments', 'Written off', 'Ledger balance'], ...totals.map((t) => [i.period, t.payer, t.program, t.billed.toFixed(2), t.paid.toFixed(2), t.contractual.toFixed(2), t.other.toFixed(2), t.written_off.toFixed(2), t.outstanding.toFixed(2)])];
     else {
       const map = ((billingSettings(ctx) as unknown as { accounts?: AccountMap }).accounts ?? {});
       const missing = ACCOUNTS.filter((a) => !map[a]?.trim());

@@ -68,9 +68,13 @@ const settled = (doc: Node, taken: boolean) => settle(bare(doc), taken)?.doc ?? 
 export const ifAccepted = (doc: Node) => settled(doc, true);
 export const ifRejected = (doc: Node) => settled(doc, false);
 
+/** One block as it reads once its suggestions are accepted, or nothing when they take it away. */
+const settledBlock = (block: Node): Node | null => { const type = block.type.schema.topNodeType; const alone = ifAccepted(type.create(null, block)); return alone.childCount === 1 ? alone.child(0) : null; };
+
 /** The changed blocks struck, the new ones beside them, under one id. */
 function asWholeBlocks(state: EditorState, wanted: Node, id: SuggestionId): Transaction {
-  const old = state.doc; const { insertion, deletion } = marksOf(old.type.schema); const target = ifAccepted(wanted);
+  // Only the blocks this change touched: the suggestions in all the others stay as they are.
+  const old = state.doc; const { insertion, deletion } = marksOf(old.type.schema); const target = wanted;
   let first = 0; while (first < old.childCount && first < target.childCount && old.child(first).eq(target.child(first))) first += 1;
   let tail = 0; while (tail < old.childCount - first && tail < target.childCount - first && old.child(old.childCount - 1 - tail).eq(target.child(target.childCount - 1 - tail))) tail += 1;
   let from = 0; for (let i = 0; i < first; i += 1) from += old.child(i).nodeSize;
@@ -80,7 +84,7 @@ function asWholeBlocks(state: EditorState, wanted: Node, id: SuggestionId): Tran
     // A block that was itself only suggested is replaced, not struck: rejecting must not bring it back.
     if (!block.marks.some((m) => m.type.name === 'insertion')) kept.push(block.mark(deletion.create({ id }).addToSet(block.marks.filter((m) => !isSuggestionMark(m)))));
   }
-  const fresh: Node[] = []; for (let i = first; i < target.childCount - tail; i += 1) fresh.push(target.child(i).mark([insertion.create({ id })]));
+  const fresh: Node[] = []; for (let i = first; i < target.childCount - tail; i += 1) { const block = settledBlock(target.child(i)); if (block) fresh.push(block.mark([insertion.create({ id })])); }
   return state.tr.replaceWith(from, to, Fragment.from([...kept, ...fresh]));
 }
 const marksOf = (schema: Schema) => ({ insertion: schema.marks.insertion!, deletion: schema.marks.deletion! });
@@ -90,8 +94,34 @@ function leadsBack(made: Node, before: Node, wanted: Node): boolean {
   try { return reads(ifAccepted(made)) === reads(ifAccepted(wanted)) && reads(ifRejected(made)) === reads(ifRejected(before)); } catch { return false; }
 }
 
+/** A line break that was only suggested, taken back with Backspace (at the start of the second line) or Delete (at the end of the first):
+ *  the two lines are one again. The library would hold on to its invisible mark and suggest the change of a change. */
+export const joinOwnBreak = (forward: boolean): Command => (state, dispatch) => {
+  const { $from, empty } = state.selection; if (!empty || !$from.parent.isTextblock || !isSuggesting(state)) return false;
+  const here = $from.parent.textContent; const beside = forward ? here.slice($from.parentOffset) : here.slice(0, $from.parentOffset); if (beside.replaceAll(HOLD, '')) return false;
+  let from = -1; let to = -1;
+  if (forward) { const end = $from.end(); state.doc.nodesBetween(end, state.doc.content.size, (n, pos) => { if (to < 0 && n.isTextblock && pos >= end) to = pos + 1; return to < 0; }); from = end; }
+  else { const start = $from.start(); state.doc.nodesBetween(0, start - 1, (n, pos) => { if (n.isTextblock && pos + n.nodeSize < start) from = pos + n.nodeSize - 1; return !n.isTextblock; }); to = start; }
+  if (from < 0 || to < 0) return false;
+  while (from > 0 && state.doc.textBetween(from - 1, from) === HOLD) from -= 1; while (state.doc.textBetween(to, Math.min(to + 1, state.doc.content.size)) === HOLD) to += 1;
+  let tr: Transaction; try { tr = state.tr.delete(from, to); if (reads(ifRejected(tr.doc)) !== reads(ifRejected(state.doc))) return false; } catch { return false; }
+  dispatch?.(tr.setMeta(suggestChangesKey, { skip: true }).scrollIntoView()); return true;
+};
+
+/** A phone's keyboard sends no Backspace key: it takes away the letter beside the caret, and at a suggested line break that is the
+ *  invisible mark. What the person meant is the break, so the break goes. */
+function meantBreak(tr: Transaction, state: EditorState): Transaction | null {
+  const was = state.doc.textContent; const is = tr.doc.textContent;
+  if (is.length >= was.length || was.replaceAll(HOLD, '') !== is.replaceAll(HOLD, '') || state.doc.childCount !== tr.doc.childCount) return null;
+  const at = state.doc.content.findDiffStart(tr.doc.content); if (at === null) return null;
+  let joined: Transaction | null = null; joinOwnBreak(at >= state.selection.from)(state, (t) => { joined = t.setMeta('phoneJoin', true); }); return joined;
+}
+
 /** The transaction a person made, as a suggestion. */
 export function asSuggestion(tr: Transaction, state: EditorState, id: SuggestionId): Transaction {
+  const joined = meantBreak(tr, state); if (joined) return joined;
+  // Taking back what was itself only suggested leaves the document as it was: it needs no new suggestion.
+  try { if (reads(ifRejected(tr.doc)) === reads(ifRejected(state.doc))) return tr; } catch { /* decided below */ }
   let made: Transaction | null = null;
   try { made = transformToSuggestionTransaction(tr, state, () => id); } catch { made = null; }
   if (made && leadsBack(made.doc, state.doc, tr.doc)) return made;

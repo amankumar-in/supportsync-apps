@@ -439,6 +439,8 @@ describe.skipIf(!url)('plan data files with a database', () => {
   });
 
   it('collects and sends by SFTP through the saved connection, never overwriting a file', async () => {
+    // A real agency on record for this test: a demo one never opens a connection to a plan (outside.db.test.ts).
+    const { patchPlatformInfo } = await import('../../src/modules/platform-console/tenant-info.js'); await patchPlatformInfo(ctx.agency.id, { kind: 'production', baaReference: 'ZZTEST BAA' });
     const remote = new Map<string, Buffer>([['/in/MIF_ZZTEST_3.csv', await mifFile([mifRow(7)])], ['/in/readme.pdf', Buffer.from('x')]]);
     sftp.setSftpConnector(async (s) => {
       if (s.secret !== 'zztest-not-a-real-password') throw new Error('All configured authentication methods failed');
@@ -467,6 +469,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const missing = await make('exchange_connection', { name: 'ZZTEST no secret', payer_id: payer.id, host: 'sftp.example.invalid', username: 'zztest', secret_name: 'EXCHANGE_SFTP_NOT_SET' });
     expect(await sftp.testConnection(ctx, missing.id)).toMatchObject({ ok: false });
     sftp.setSftpConnector(null);
+    await patchPlatformInfo(ctx.agency.id, { kind: 'demo', baaReference: null });
   });
 
   it('changing a confirmed setup marks it not confirmed again', async () => {

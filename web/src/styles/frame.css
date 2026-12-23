@@ -111,3 +111,5 @@
 .fr-more-own { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8); padding: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .fr-more-own :is(.ant-btn, a) { width: 100%; justify-content: flex-start; }
 @media print { .fr-menu, .fr-top, .fr-bottom { display: none !important; } }
+/* While somebody types on a phone, the bar gives its room to the words (lib/typing.ts). */
+@media (max-width: 600px) { :root[data-typing] { --ss-bottom: 0px; } :root[data-typing] :is(.fr-bottom, .pt-bottom) { display: none; } }

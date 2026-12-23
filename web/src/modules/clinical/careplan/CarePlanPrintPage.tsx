@@ -1,4 +1,5 @@
 // The member's copy of the care plan, in plain language, laid out for paper (/care-plans/:id/print).
+import { quoted } from '../../../lib/quote';
 import { Typography } from 'antd';
 import { useParams } from 'react-router';
 import { formatDate, formatPhone } from '../../../lib/format';
@@ -26,7 +27,7 @@ export function CarePlanPrintPage() {
     return (
       <section key={goal.id} className="cl-print-section clp-print-goal">
         <h4>Goal {index + 1}: {goal.goal}</h4>
-        {goal.member_words && <p className="clp-print-quote">In my words: “{goal.member_words}”</p>}
+        {goal.member_words && <p className="clp-print-quote">In my words: {quoted(goal.member_words)}</p>}
         <dl className="cl-print-rows">
           {goal.problem && <div className="cl-print-row"><dt>Why this matters</dt><dd>{goal.problem}</dd></div>}
           {goal.measurable && <div className="cl-print-row"><dt>How we will know it is working</dt><dd>{goal.measurable}</dd></div>}
@@ -45,7 +46,7 @@ export function CarePlanPrintPage() {
       sub={<><span>{plan._labels?.member_id}</span><span>Plan {plan.number}, version {plan.version}</span><span>Started {formatDate(plan.start_date)}</span>{plan.review_due && <span>We will look at it together again by {formatDate(plan.review_due)}</span>}</>}
     >
       <p>This plan was made with you. It lists what you want to work on, what you will do and what your care team will do. You can ask to change it at any time.</p>
-      {plan.member_words && <section className="cl-print-section"><h4>What I want</h4><p className="clp-print-quote">“{plan.member_words}”</p></section>}
+      {plan.member_words && <section className="cl-print-section"><h4>What I want</h4><p className="clp-print-quote">{quoted(plan.member_words)}</p></section>}
       {plan.strengths && <section className="cl-print-section"><h4>My strengths</h4><p className="cl-pre">{plan.strengths}</p></section>}
       {plan.barriers && <section className="cl-print-section"><h4>What gets in the way</h4><p className="cl-pre">{plan.barriers}</p></section>}
       <Typography.Title level={4} className="clp-print-h">My goals</Typography.Title>

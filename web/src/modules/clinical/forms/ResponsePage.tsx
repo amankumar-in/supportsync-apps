@@ -14,6 +14,8 @@ import { Phrases } from '../notes/phrases';
 import { FormRenderer, focusFormField, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
 import { tr, type Answers, type Lang } from '../forms-eval';
 import { LoadError, MemberLink, PageHead, SeverityTag, useAsk } from '../shared';
+import { openQuestions, unansweredWords, type Unanswered } from '../forms-eval';
+import { OpenQuestions } from './OpenQuestions';
 import { DocumentPage, useDocumentPen } from '../../../ui/document/pen';
 
 const STATUS: Record<string, { label: string; color?: string }> = { draft: { label: 'In progress', color: 'gold' }, completed: { label: 'Completed', color: 'blue' }, signed: { label: 'Signed', color: 'green' }, amended: { label: 'Amended', color: 'purple' } };
@@ -102,8 +104,14 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     } finally { setBusy(null); }
   };
 
-  const complete = async () => {
+  const goTo = (field: string) => {
+    const key = field.split('.')[0]!; const target = reachable.findIndex((p) => def.pages.find((dp) => dp.key === p.key)?.sections.some((s) => s.fields.some((f) => f.key === key)));
+    if (target >= 0) setPageIndex(target); window.setTimeout(() => focusFormField('ff', key), 60);
+  };
+  const [listing, setListing] = useState(false); const open = evaluation && r.category === 'assessment' && r.fill_source !== 'member' ? openQuestions(def, evaluation, lang) : [];
+  const complete = async (unanswered?: Unanswered[]) => {
     setShowErrors(true);
+    if (!unanswered && r.category === 'assessment' && evaluation && (open.length > 0 || !evaluation.complete)) { setListing(true); return; }
     if (evaluation && !evaluation.complete) {
       const first = evaluation.errors[0];
       if (first) {
@@ -114,7 +122,8 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
       void message.warning(`${evaluation.errors.length} ${evaluation.errors.length === 1 ? 'answer needs' : 'answers need'} correction before you can complete the form.`);
       return;
     }
-    const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers }), 'Form completed');
+    const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers, unanswered: unanswered ?? [] }), 'Form completed');
+    if (result) setListing(false);
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
   };
   const sign = () => modal.confirm({
@@ -169,9 +178,11 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
     </Space>
   );
 
+  const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
   return (
     <div className="ss-page cl-response">
+      {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
       <PageHead
         kind={<span>{r.number} · <MemberLink id={r.member_id} name={memberName} /></span>}
         title={tr(def.title, lang) || r.form_name}
@@ -185,12 +196,12 @@ function ResponseScreen({ initial, reading }: { initial: ResponseView; /** Anoth
       <div className="cl-response-grid">
         <div className="cl-response-main">
           {reachable.length > 1 && editable && (
-            <Steps size="small" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} className="cl-response-steps"
+            <Steps size="small" titlePlacement="vertical" current={Math.min(pageIndex, reachable.length - 1)} onChange={setPageIndex} className="cl-response-steps"
               items={reachable.map((p) => ({ title: tr(def.pages.find((x) => x.key === p.key)?.title, lang) || 'Page' }))} />
           )}
           {editable && evaluation && <Progress percent={evaluation.progress.percent} size="small" format={() => `${evaluation.progress.answered} of ${evaluation.progress.total} answered`} className="cl-response-progress" />}
           <Card className="cl-response-card">
-            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
+            <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} pageKey={editable && reachable.length > 1 ? page?.key : undefined} staffNotes marks={marks} openWords={words} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
             {editable && reachable.length > 1 && (
               <div className="cl-response-nav">
                 <Button disabled={pageIndex === 0} onClick={() => { setPageIndex(pageIndex - 1); window.scrollTo({ top: 0 }); }}>Back</Button>

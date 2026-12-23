@@ -13,7 +13,7 @@ import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
 import '../styles/portal.css';
-import { acting, papi, PortalError, setScreenLanguage, type Me } from './api';
+import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
 import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
@@ -21,7 +21,7 @@ import { HealthPage } from './health';
 import { BookPage } from './booking';
 import { AppointmentsPage, BillsPage, CarePlanPage, DocumentsPage, HomePage, MessagesPage, SettingsPage } from './pages';
 import { ProfilePage } from './profile';
-import { SignInPage, StartPage } from './setup';
+import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
@@ -47,12 +47,12 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  // Leaving quickly replaces this page in the history, so the Back button does not return to it.
-  const leave = () => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(me.quick_exit_url || 'https://www.google.com/search?q=weather'); };
+  const leave = () => leaveQuickly(me.quick_exit_url); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
   // every page at every width: it is a safety control.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
+  const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || pathname.startsWith(`${x.to}/`))?.label; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/care-plan'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={lang} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
   const out = <Button icon={<Icon name="signout" />} onClick={() => void signOut()}>{t.signOut}</Button>;
@@ -61,7 +61,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     <div className="pt-app">
       <header className="pt-head">
         <div className="pt-head-in">
-          <div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
             {!phone && language}{!phone && out}
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>
@@ -139,6 +139,8 @@ export function PortalApp() {
         <Routes>
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
+          <Route path="forgot-password" element={<ForgotPage />} />
+          <Route path="new-password" element={<NewPasswordPage />} />
           <Route path="connect/:id" element={<ConnectAppPage />} />
           <Route path="sign/:token" element={<PublicSignPage />} />
           <Route path="*" element={<SignedIn />} />

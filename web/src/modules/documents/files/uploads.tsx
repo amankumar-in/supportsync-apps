@@ -86,7 +86,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
       else patch(item.key, { status: 'done', percent: 100, result, message: result.status === 'new_version' ? `Saved as version ${result.document?.version ?? ''}` : undefined });
     }).catch((error: unknown) => {
       const cancelled = (error as { code?: string }).code === 'cancelled';
-      patch(item.key, { status: cancelled ? 'cancelled' : 'failed', message: cancelled ? 'Cancelled' : errorText(error) });
+      patch(item.key, { status: cancelled ? 'cancelled' : 'failed', message: cancelled ? 'Canceled' : errorText(error) });
     }).finally(() => {
       running.current = Math.max(0, running.current - 1);
       setTimeout(pump, 0);
@@ -139,7 +139,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   };
   const answerAll = (choice: 'new_version' | 'keep_both' | 'skip') => { for (const item of itemsRef.current.filter((i) => i.status === 'duplicate')) answer(item, choice); };
   const retry = (item: Item) => { patch(item.key, { status: 'waiting', percent: 0, message: undefined }); itemsRef.current = itemsRef.current.map((i) => (i.key === item.key ? { ...i, status: 'waiting' } : i)); setTimeout(pump, 0); };
-  const cancelAll = () => { for (const item of itemsRef.current) { if (item.status === 'uploading') item.cancel?.(); } setItems((list) => list.map((i) => (i.status === 'waiting' ? { ...i, status: 'cancelled', message: 'Cancelled' } : i))); };
+  const cancelAll = () => { for (const item of itemsRef.current) { if (item.status === 'uploading') item.cancel?.(); } setItems((list) => list.map((i) => (i.status === 'waiting' ? { ...i, status: 'cancelled', message: 'Canceled' } : i))); };
   const close = () => { if (items.some((i) => i.status === 'uploading' || i.status === 'waiting')) cancelAll(); setItems([]); };
 
   const value = useMemo(() => ({ add, addEntries }), [add, addEntries]);
@@ -192,7 +192,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                       {item.status === 'duplicate' && <ExclamationCircleFilled className="dx-warn" aria-label="Duplicate" />}
                       {(item.status === 'failed' || item.status === 'cancelled') && (
                         <Space size={2}>
-                          <CloseCircleFilled className="dx-bad" aria-label={item.status === 'failed' ? 'Failed' : 'Cancelled'} />
+                          <CloseCircleFilled className="dx-bad" aria-label={item.status === 'failed' ? 'Failed' : 'Canceled'} />
                           <Tooltip title="Retry"><Button size="small" type="text" aria-label={`Retry ${item.file.name}`} icon={<ReloadOutlined />} onClick={() => retry(item)} /></Tooltip>
                         </Space>
                       )}

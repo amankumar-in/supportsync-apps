@@ -137,6 +137,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   records are read and exported (`read_only`). A new kind of open work is one line in `OUTCOME`; what finishing may still add is in `CLOSING`.
 - A job over all agencies filters with `moduleOn(id, module)`, or `moduleOpen` when it watches over open work. An action that is a legal or contract duty sets `duty: true`.
 - Everything that leaves for a payer, plan or registry asks `sendGate` first and handles `real`, `simulate` and `stop`. Stopped and simulated work says so in every list and is never counted as sent.
+- The last check at every door to the outside is `platform-console/outside.ts` (`beforeLeaving`, `reachesOutside`), asked right before the connection opens. An agency without a mark counts as a demo and
+  sends nothing. A new file that opens a connection fails `outside.db.test.ts` until it asks. A demo's own staff still get their sign-in emails.
+- When no Operator can sign in, `OPERATOR_GRANT` in the server's configuration adds one with named permissions, once (`server-operator.ts`). Never write an Operator into the database.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
@@ -179,6 +182,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
 - **Handing over**: the screen where a step ends offers the next one by name (accepted referral to outreach, signed
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
+- **Open balances** are defined once (`billing/open-balance.ts`): only what a payer has, or what is billed to the member. **The next step** of a member is `lead` of the case overview, on the page and in the assistant.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
   What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
   agrees unless the agency turns on automatic posting. Payer money on no charge is a credit (`billing/payer-credit.ts`); every move is a ledger entry and a refund needs a second person. National coding edits are shared tables loaded by script; each payer says whether they apply.
@@ -259,6 +263,8 @@ Every consent goes through `modules/consents`: the form, its wording in each lan
 the consent record. Do not build a second signing or consent path. Wording that nobody approved is refused for real members
 (`wordingProblem`), and changed wording needs a new approval. State forms keep the state's words; their Spanish is only the state's own edition.
 Never write a translation of consent, safety or notice wording and mark it approved: a named translator or reviewer does that on the form.
+
+Every address of the member website that we send names the agency (`portal/links.ts`, `memberLink`), so that the pages before sign-in say whose it is.
 
 The member app sends its language as `x-language`; the server answers in it (`View.lang`) and says when something exists only in English,
 so that the screen can offer a call. Use `BirthDate`, `LanguageSwitch`, `ReadAloud` and `FormText` instead of new ones. A Spanish label is

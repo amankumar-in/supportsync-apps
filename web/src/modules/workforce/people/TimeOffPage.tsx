@@ -63,7 +63,7 @@ function Mine({ overview }: { overview: Overview }) {
     { title: 'Status', key: 's', render: (_, r) => <StatusTag status={r.status} /> },
     { title: 'Decision', key: 'n', responsive: ['md'], render: (_, r) => [r.decided_by, r.decision_note].filter(Boolean).join(' · ') },
     { title: '', key: 'a', align: 'right', render: (_, r) => ((r.status === 'pending' || r.status === 'approved') && r.end_date >= today ? (
-      <Popconfirm title="Cancel this request?" okText="Cancel request" cancelText="Keep" onConfirm={() => void act.save(() => api(`/api/workforce/time-off/${r.id}/cancel`, { json: {} }), 'Request cancelled').then((ok) => ok && refresh())}><Button size="small" type="link" danger>Cancel</Button></Popconfirm>
+      <Popconfirm title="Cancel this request?" okText="Cancel request" cancelText="Keep" onConfirm={() => void act.save(() => api(`/api/workforce/time-off/${r.id}/cancel`, { json: {} }), 'Request canceled').then((ok) => ok && refresh())}><Button size="small" type="link" danger>Cancel</Button></Popconfirm>
     ) : null) },
   ];
   return (

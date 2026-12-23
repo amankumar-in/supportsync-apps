@@ -255,6 +255,10 @@
   .msg-composer { max-height: 72dvh; overflow-y: auto; scroll-padding-bottom: 64px; }
   .msg-composer-foot { flex-wrap: nowrap; position: sticky; z-index: 1; bottom: -12px; margin-bottom: -12px; padding: var(--ss-8) 0 12px; background: inherit; }
   .msg-scroll { min-height: 80px; }
+  /* Half the screen is the keyboard while a reply is written: who it is for stays, the subject and the thread's own buttons step aside, and the text box is never cut. */
+  :root[data-typing] .msg-conversation:has(.msg-composer :focus) :is(.msg-conv-subject, .msg-conv-sub, .msg-conv-actions) { display: none; }
+  :root[data-typing] .msg-composer { flex: none; }
+  :root[data-typing] .msg-scroll { min-height: 0; }
 }
 
 /* Compose window (Front and Gmail): docked bottom right, minimizable, larger on request. */

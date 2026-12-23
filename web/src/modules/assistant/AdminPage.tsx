@@ -18,7 +18,7 @@ interface Run { id: string; person: string | null; started_at: string; ended_at:
 
 const millions = (n: number) => `${(n / 1_000_000).toFixed(n < 10_000_000 ? 1 : 0)} million`;
 const RUN: Record<string, { label: string; color?: string }> = { done: { label: 'Answered' }, asked: { label: 'Asked a question' }, waiting: { label: 'Waited for confirmation' }, stopped: { label: 'Stopped', color: 'gold' }, failed: { label: 'Failed', color: 'red' }, running: { label: 'Working', color: 'blue' } };
-const STEP: Record<string, { label: string; color?: string }> = { done: { label: 'Done' }, failed: { label: 'Refused or failed', color: 'red' }, waiting: { label: 'Not confirmed', color: 'gold' }, cancelled: { label: 'Cancelled' }, expired: { label: 'Not confirmed' }, running: { label: 'Working', color: 'blue' } };
+const STEP: Record<string, { label: string; color?: string }> = { done: { label: 'Done' }, failed: { label: 'Refused or failed', color: 'red' }, waiting: { label: 'Not confirmed', color: 'gold' }, cancelled: { label: 'Canceled' }, expired: { label: 'Not confirmed' }, running: { label: 'Working', color: 'blue' } };
 
 export function AssistantAdminPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const setup = can('setup.agency'); const log = can('audit.view'); const tab = params.get('tab') === 'activity' && log ? 'activity' : setup ? 'settings' : 'activity';

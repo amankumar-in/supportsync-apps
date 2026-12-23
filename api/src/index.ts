@@ -26,6 +26,7 @@ await import('./modules/casework/program-repair.js').then((m) => m.repairProgram
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));
 await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
+await import('./modules/platform-console/server-operator.js').then((m) => m.grantFromServer()).then((r) => { if (r !== 'none') app.log.info(`OPERATOR_GRANT: ${r}`); }).catch((error: unknown) => app.log.error(error, 'The Operator of the server setting could not be added'));
 await import('./modules/platform-console/sales/company.js').then((m) => m.translateDemoPage()).catch((error: unknown) => app.log.error(error));
 await import('./modules/compliance/member-app.js').then((m) => m.adoptPortalRequests()).catch((error: unknown) => app.log.error(error, 'Records requests from the member website could not be moved'));
 // The diagnosis codes that ship with the product, once per edition. The server does not wait for them.

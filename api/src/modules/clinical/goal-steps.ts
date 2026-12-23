@@ -22,7 +22,7 @@ interface Fits { title: string; goal: string; source: string; objectives: Array<
 export async function libraryFor(ctx: Ctx, goal: { text: string; domain: string }): Promise<Fits[]> {
   const own = await query<Row>(`select title, text, domain, objectives, interventions from o_care_plan_template where agency_id = $1 and kind = 'goal' and status = 'active' and deleted_at is null`, [ctx.agency.id]);
   const all: Row[] = own.length ? own : LIBRARY_GOALS;
-  return all.filter((g) => planArea(g.domain) === planArea(goal.domain)).map((g) => ({ g, score: sharedWords(goal.text, `${g.title} ${g.text}`) })).sort((a, b) => b.score - a.score).slice(0, 4)
+  return all.filter((g) => planArea(g.domain) === planArea(goal.domain)).map((g) => ({ g, score: sharedWords(goal.text, `${g.title} ${g.text}`) })).sort((a, b) => b.score - a.score || String(a.g.title).localeCompare(String(b.g.title))).slice(0, 4)
     .map(({ g }) => ({ title: String(g.title), goal: String(g.text), source: 'Goal library', objectives: ((g.objectives ?? []) as Row[]).filter((o) => o?.text).map((o) => ({ text: String(o.text), days: o.days ?? null })), interventions: ((g.interventions ?? []) as Row[]).filter((a) => a?.description).map((a) => ({ description: String(a.description), responsible_type: a.responsible_type ?? 'staff', frequency: a.frequency ?? null })) }));
 }
 

@@ -1,7 +1,7 @@
 // Assistant catalog: routes on one member: case, contact, authorization, timeline and member app (/api/members).
 import { route, skip } from '../catalog.js';
 
-route('GET /api/members/:id/case', 'get_member_case_overview', 'Get a member\'s case overview', 'read', 'Returns the case overview for a member. id: the member.');
+route('GET /api/members/:id/case', 'get_member_case_overview', 'Get a member\'s case overview', 'read', 'Returns the case overview for a member: stage, what is missing, tasks, consents, authorizations, contacts. “lead” is the member’s next step, the same one their page shows first. Use it whenever someone asks what is next for a member. id: the member.');
 route('GET /api/members/:id/timeline', 'get_member_timeline', 'Get a member\'s timeline', 'read', 'Lists what has happened for a member, newest first. id: the member.', { fields: { before: 'only entries before this', objects: 'comma-separated record types' } });
 route('GET /api/members/:id/contact', 'get_member_contact_log', 'Get how to contact a member', 'read', 'Returns safe contact details and earlier contact attempts. id: the member.');
 route('POST /api/members/:id/contact', 'log_member_contact', 'Log a contact attempt', 'change', 'Records an outreach or contact attempt and its outcome. It does not call or message anyone. id: the member.', { fields: { attemptedAt: 'ISO date and time', contactUsed: 'the number or address used', agreed: 'yes or not_yet to services' } });

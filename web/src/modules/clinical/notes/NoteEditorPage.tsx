@@ -3,7 +3,7 @@
 import { NoteChargeBanner } from '../../billing/RecordExtras';
 import { useRecords } from '../../../lib/records';
 import { BookOutlined, CheckCircleFilled, CheckOutlined, CloudSyncOutlined, DeleteOutlined, DownOutlined, EditOutlined, ExclamationCircleFilled, HistoryOutlined, LockOutlined, PrinterOutlined, RollbackOutlined, SafetyCertificateOutlined, TeamOutlined, SendOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Card, Dropdown, Input, InputNumber, Select, Skeleton, Switch, Tooltip, Typography, ConfigProvider } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { ApiError, api } from '../../../lib/api';
@@ -38,6 +38,7 @@ function SaveIndicator({ state, savedAt, error, onRetry }: { state: SaveState; s
 }
 
 function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string }) {
+  const off = ConfigProvider.useConfig().componentDisabled === true;
   const kept = useKeptWords();
   const { meta, can } = useMeta();
   const { message, modal } = App.useApp();
@@ -306,7 +307,7 @@ function NoteEditor({ view, reload, tab, writing, stopped }: { view: NoteView; r
         <SaveIndicator state={saveState} savedAt={savedAt} error={saveError} onRetry={retry} />
         <span className="cl-grow" />
         {problems.length > 0 && showErrors && <span className="cln-bar-problems">{problems.length} incomplete item{problems.length === 1 ? '' : 's'}</span>}
-        <Tooltip title={stopped ?? signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={!view.can.sign || unsaved || !writing} onClick={openSign}>Sign note</Button></Tooltip>
+        <Tooltip title={stopped ?? signTip}><Button type="primary" size="large" icon={<SafetyCertificateOutlined />} disabled={off || !view.can.sign || unsaved || !writing} onClick={openSign}>Sign note</Button></Tooltip>
       </div>
 
       <SignDialog open={signOpen && writing} onClose={() => setSignOpen(false)} view={{ ...view, note }} template={template} problems={problems} cosign={cosign} flush={(extra) => save(false, extra)} onSigned={() => { setSignOpen(false); afterServerChange(); }} />

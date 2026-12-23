@@ -12,7 +12,7 @@ export const errorText = (error: unknown, fallback = 'Something went wrong. Plea
 const STATUS: Record<string, { label: string; color: string }> = {
   received: { label: 'Received', color: 'default' }, checked: { label: 'Checked', color: 'blue' }, blocked: { label: 'Unreadable', color: 'red' }, applied: { label: 'Applied', color: 'green' },
   draft: { label: 'Draft', color: 'default' }, awaiting_approval: { label: 'Pending approval', color: 'gold' }, approved: { label: 'Approved', color: 'blue' }, generated: { label: 'Generated', color: 'cyan' },
-  sent: { label: 'Sent', color: 'green' }, acknowledged: { label: 'Acknowledged', color: 'green' }, replaced: { label: 'Replaced', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
+  sent: { label: 'Sent', color: 'green' }, acknowledged: { label: 'Acknowledged', color: 'green' }, replaced: { label: 'Replaced', color: 'default' }, cancelled: { label: 'Canceled', color: 'default' },
 };
 export const statusLabel = (status: string) => STATUS[status]?.label ?? status;
 export const statusOptions = Object.entries(STATUS).map(([value, s]) => ({ value, label: s.label }));

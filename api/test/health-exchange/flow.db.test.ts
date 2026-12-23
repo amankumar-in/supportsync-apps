@@ -30,6 +30,11 @@ describe.skipIf(!url)('health record exchange', () => {
   }, 180_000);
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); });
 
+  it('says whose member website it is before anyone signs in, and no more than that', async () => {
+    const face = await call('GET', `/api/portal/face?agency=${slug}`); expect(face.status).toBe(200); expect(face.body.agency).toMatchObject({ slug, name: 'ZZTEST Exchange Agency' }); expect(Object.keys(face.body.agency).sort()).toEqual(['logo', 'name', 'phone', 'quick_exit_url', 'slug']);
+    expect((await call('GET', '/api/portal/face?agency=zztest-nobody')).body).toEqual({ agency: null }); expect((await call('GET', '/api/portal/face?agency=%27%20or%201')).status).toBe(400);
+  });
+
   it('keeps a record it cannot match, and asks the care team who it is about', async () => {
     const text = bundle({ name: [{ family: 'Zztesthie', given: ['Mila'] }], birthDate: '1988-08-08' }, [{ resourceType: 'Condition', code: { text: 'Hypertension', coding: [{ system: 'http://hl7.org/fhir/sid/icd-10-cm', code: 'I10' }] }, clinicalStatus: { coding: [{ code: 'active' }] } }, { resourceType: 'MedicationStatement', status: 'active', medicationCodeableConcept: { text: 'Zztestformin 500 mg' }, dosage: [{ doseAndRate: [{ doseQuantity: { value: 2, unit: 'tablets' } }] }] }, { resourceType: 'AllergyIntolerance', clinicalStatus: { coding: [{ code: 'active' }] }, code: { text: 'Zztestcillin' }, patient: { reference: 'Patient/p' } }]);
     expect((await upload(biller, text)).status).toBe(403); const got = await upload(manager, text); expect(got.status).toBe(200); const id = got.body.records[0].id as string; expect(got.body.records[0]).toMatchObject({ status: 'unmatched', member_id: null, to_review: 3 }); expect((await upload(manager, text)).status).toBe(409); expect((await tasks(`outside_record:${id}:match`))[0]).toMatchObject({ status: 'open' });
