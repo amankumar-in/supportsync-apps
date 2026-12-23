@@ -103,12 +103,16 @@ export function searchQuery(q: string): string {
   return (q.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).slice(0, 8).map((word) => `${word}:*`).join(' & ');
 }
 
+/** The newest copy stands for a document: a signed copy for its unsigned original, a final form for its draft. The earlier ones are in its history. */
+export const CURRENT_COPY = `(d.superseded_by_id is null or not exists (select 1 from o_document n where n.id = d.superseded_by_id and n.agency_id = d.agency_id and n.deleted_at is null and coalesce(n.sensitive, false) = coalesce(d.sensitive, false)))`;
+
 export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
   const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord });
   where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
+  if (!input.trash && !input.ids) where.push(CURRENT_COPY);
   if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
   if (input.ownerId) where.push(`coalesce(d.owner_id, d.created_by) = ${params.p(input.ownerId)}`);
   if (input.from) where.push(`agency_day(d.agency_id, d.updated_at) >= ${params.p(input.from)}::date`);
@@ -133,7 +137,7 @@ export async function listDocuments(ctx: Ctx, input: ListQuery) {
   if (input.starred) where.push('d.starred = true');
   if (input.mine) where.push(`(d.owner_id = ${params.p(ctx.user.id)} or d.created_by = ${params.p(ctx.user.id)})`);
   if (input.sensitive) where.push('d.sensitive = true');
-  if (input.signature) where.push(`d.signature_status = ${params.p(input.signature)}`);
+  if (input.signature) where.push(`d.signature_status = ${params.p(input.signature === 'sent' ? 'out' : input.signature)}`);
   if (input.fileType === 'pdf') where.push(`d.mime = 'application/pdf'`);
   else if (input.fileType === 'image') where.push(`d.mime like 'image/%'`);
   else if (input.fileType === 'office') where.push(`(d.mime like 'application/vnd.%' or d.mime in ('application/msword', 'application/rtf'))`);

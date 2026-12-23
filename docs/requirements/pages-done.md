@@ -15,7 +15,11 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | `/forms/responses`, one form’s responses and summary | 2026-12-23 | Drop-downs, Filter, export menu, columns, calendar (web, phone; light, dark) | |
 | One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR (web, phone) | Print view looked at in light only |
 | `/setup/forms` and the form builder | 2026-12-23 | Menus, new form, form settings, question library, import, publish, field panels, all six tabs (web, phone) | Scoring, Logic, and Versions seen with no rules or one version |
-| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | Dark: the loaded list was not seen; one dark opening showed “This link is not working” once and loaded on the next try |
 | `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
 
+| `/documents/signing` | 2026-12-23 | Menu, send to many, my signature, settings, request signature and their drop-downs (web, phone) | Dark seen on the phone list only |
+| `/documents/signing/:id`, draft and sent | 2026-12-23 | Menus, recipient and record-paper panels, drop-downs, refusal details (web, phone) | Correct-fields canvas, void, transfer, verbal and verify dialogs not looked at after the last change |
+| `/documents/signing/reports` | 2026-12-23 | Dates (web, phone) | |
+| `/sign/:token`, handed-over device | 2026-12-23 | Hand-over, consent, explain, text, choice, tap, done, unlock (phone, Spanish and English) | Code, birth date and password checks, approver, witness, attachments, questions and the open link not looked at |

@@ -50,6 +50,15 @@ describe.skipIf(!url)('document library', () => {
     await sharing.decideAccess(ana.user.id === doc.owner_id ? ana : admin, asked.id, 'viewer'); expect(await seen(cam, doc.id)).toBe(true);
   });
 
+  it('shows the signed copy in place of its unsigned original, and finds what is out for signature', async () => {
+    const original = await add(ana, 'visit agreement.pdf', await pdfOf('Agreement')); const signed = await add(ana, 'visit agreement (signed).pdf', await pdfOf('Agreement signed'));
+    const listed = async (input: any) => (await files.listDocuments(ana, input)).documents.map((d: any) => d.id);
+    await db.query(`update o_document set signature_status = 'out' where id = $1`, [original.id]); expect(await listed({ signature: 'sent' })).toEqual([original.id]);
+    await db.query(`update o_document set signature_status = 'completed', superseded_by_id = $2 where id = $1`, [original.id, signed.id]);
+    expect(await listed({ q: 'agreement' })).toEqual([signed.id]); expect(await listed({ ids: [original.id] })).toEqual([original.id]);
+    // When the signed copy is in Trash, the original stands for itself again.
+    await db.query(`update o_document set deleted_at = now() where id = $1`, [signed.id]); expect(await listed({ q: 'agreement' })).toEqual([original.id]);
+  });
   it('moves the earlier folder limits into sharing', async () => {
     const folder = await make('document_folder', { name: 'ZZ Old limit' });
     await db.query(`update o_document_folder set allowed_users = $2 where id = $1`, [folder.id, JSON.stringify([ana.user.id])]);

@@ -88,7 +88,7 @@ export async function portalRoutes(app: FastifyInstance) {
     try {
       // The document says which request it answers.
       const todos = await portal.listTodos(view); const asked = [...todos.open, ...todos.waiting].find((t) => t.id === id.parse(request.params).id);
-      const file = await wired.storeUpload(view, part.filename || 'Upload', received, asked?.title);
+      const file = await wired.storeUpload(view, part.filename || 'Upload', received, { asked: asked?.title });
       return await portal.respondTodo(view, id.parse(request.params).id, { file });
     } finally { await discard(received); }
   });

@@ -31,6 +31,8 @@ import { DataTable } from '../../../platform/DataTable';
 const TYPES = [{ value: 'pdf', label: 'PDFs' }, { value: 'image', label: 'Images' }, { value: 'office', label: 'Word, Excel, PowerPoint' }, { value: 'text', label: 'Text' }, { value: 'media', label: 'Audio and video' }];
 const SIGNATURES = [{ value: 'sent', label: 'Out for signature' }, { value: 'completed', label: 'Signed' }, { value: 'declined', label: 'Declined' }, { value: 'expired', label: 'Expired' }];
 const EMPTY: Record<Scope['view'], string> = { folder: 'No documents', all: 'No documents', recent: 'No recent documents', starred: 'No starred documents', mine: 'No documents', shared: 'No shared documents', expiring: 'No documents expiring in 60 days', trash: 'Trash is empty' };
+/** Where a document stands with its signers, beside its name. A signed copy says so in its name. */
+const signing = (doc: DocumentRow) => ({ draft: { tone: 'none' as const, label: 'Draft for signature' }, out: { tone: 'info' as const, label: 'Out for signature' }, declined: { tone: 'bad' as const, label: 'Signature declined' }, expired: { tone: 'warn' as const, label: 'Signature expired' } })[doc.signature_status ?? ''] ?? null;
 export const DRAG_TYPE = 'application/x-supportsync-documents';
 const VIEW_KEY = 'ss.documents.view';
 
@@ -247,6 +249,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       <button type="button" className="dx-name" onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
         <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}
       </button>
+      {((!compact && signing(row)) || phone) && <span className="dx-line">{!compact && signing(row) && <Status tone={signing(row)!.tone}>{signing(row)!.label}</Status>}{phone && <small>{[row.member_name, row.category && (option('document_category', row.category)?.label ?? row.category), formatDate(trash ? row.deleted_at : row.updated_at)].filter(Boolean).join(' · ')}</small>}</span>}
       {snippet(row)}
     </div>
   ));
@@ -356,8 +359,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
       {layout === 'list' ? (
         <RowMenus.Provider value={(key) => { const row = rows.find((r) => r.id === key); return row ? menuOf(row) ?? null : null; }}>
-          <DataTable<BrowserRow> opens={{ run: openRow }} cards={['Category', trash ? 'Date deleted' : 'Date modified']}
-            className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={columns} dataSource={rows} loading={list.isLoading}
+          <DataTable<BrowserRow> opens={{ run: openRow }} cards={[]}
+            className="dx-table" scroll={{ x: 'max-content' }} size={compact ? 'small' : 'middle'} rowKey="id" columns={phone ? [columns[0]!, ...(compact ? [columns[1]!] : []), columns.at(-1)!] : columns} dataSource={rows} loading={list.isLoading}
             components={{ body: { row: MenuRow } }} onRow={(row) => drag(row)}
             onChange={onTable} showSorterTooltip={false}
             rowSelection={phone ? undefined : { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), getCheckboxProps: (row) => ({ disabled: row.rowType === 'folder', 'aria-label': `Select ${row.name}` }) }}

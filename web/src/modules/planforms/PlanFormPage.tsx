@@ -110,7 +110,7 @@ export function PlanFormPage() {
     <DocumentPage pen={pen} me={meta.user.id}>
       <Page className="pf-page">
         <Head tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>}
-          about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{draft && v.can.edit && <span className={`pf-saved${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}{v.member && <MemberFacts id={v.member.id} />}</>}
+          about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{v.member && <MemberFacts id={v.member.id} />}</>}
           actions={<><MoreActions items={items}>{second}</MoreActions>{step}</>} />
         <Notice of={situations} />
         {v.status !== 'cancelled' && v.status !== 'superseded' && <div className="pf-stages"><Stages label="Where this form stands" items={stages} at={at} /></div>}
@@ -130,6 +130,7 @@ export function PlanFormPage() {
             <Segmented<'pages' | 'list'> value={mode} onChange={setShow} options={[{ label: 'Pages', value: 'pages' }, { label: 'List', value: 'list' }]} aria-label="Show as" />
             {mode === 'pages' ? <Segmented value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" /> : draft && missing.length > 0 && <Segmented value={only} onChange={(x) => setOnly(Boolean(x))} options={[{ label: 'All', value: false }, { label: 'Missing', value: true }]} aria-label="Boxes shown" />}
             {toCheck.length > 0 && <Button icon={<Icon name="ai" />} onClick={nextCheck}>{focus && toCheck.includes(focus) ? `Answer ${toCheck.indexOf(focus) + 1} of ${toCheck.length}` : `Check ${plural(toCheck.length, 'AI answer')}`}</Button>}
+            {draft && v.can.edit && <span className={`pf-saved${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
           </div>
           {mode === 'pages' ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} />}
           <Folds>

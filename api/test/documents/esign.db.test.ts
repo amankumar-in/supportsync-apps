@@ -52,6 +52,22 @@ describe.skipIf(!url)('signature requests', () => {
   const box = (signer: number, type: string, y: number, more: Record<string, unknown> = {}) => ({ signer, type, page: 1, x: 0.1, y, w: 0.3, h: 0.04, ...more });
   const helperOf = async (m: any, data: Record<string, unknown>) => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_verified_on: '2026-01-05', ...data }); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
 
+  describe('taking electronic consent back through staff', () => {
+    it('logs who, how and when, and sends later documents to paper', async () => {
+      const m = await person({ ok_email: true }); const agreement = await import('../../src/modules/consents/agreement.js'); const { recordWithdrawal } = await import('../../src/modules/consents/withdraw.js');
+      await agreement.recordAgreement(ctx, { memberId: m.id as string, name: 'ZZTEST', language: 'english' });
+      const waiting = await draft(m); await esign.sendRequest(ana, waiting.id);
+      const give = { memberId: m.id as string, givenBy: 'The member', how: 'phone' as const, on: (await import('../../src/lib/agency-date.js')).dayIn('America/Los_Angeles', (await import('../../src/lib/clock.js')).now()) };
+      await expect(recordWithdrawal(ana, { ...give, on: '2999-01-01' })).rejects.toThrow('future');
+      await recordWithdrawal(ana, give);
+      expect((await agreement.agreementOf(ana.agency, m.id as string)).state).toBe('withdrawn');
+      expect((await db.query<any>(`select notes from o_consent where member_id = $1 and type = 'electronic_records'`, [m.id]))[0].notes).toContain('by phone, recorded by Ana Ortiz');
+      expect((await db.query<any>(`select wants_paper_at from sig_signer where request_id = $1`, [waiting.id]))[0].wants_paper_at).toBeTruthy();
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('took back their agreement');
+      await expect(recordWithdrawal(ana, give)).rejects.toThrow('no agreement');
+    });
+  });
+
   describe('who may sign', () => {
     const tryHelper = async (m: any, data: Record<string, unknown>) => { const h = await helperOf(m, data); const r = await draft(m, [h as any]); return esign.sendRequest(ana, r.id, { quiet: true }); };
     it('asks a parent or guardian for a child, and the child only for care they agreed to alone', async () => {

@@ -99,3 +99,5 @@ export function useMemberEpisodes(memberId: string | undefined) {
     queryFn: () => api<{ records: RecordRow[] }>(`/api/o/episode/query`, { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 50 } }).then((r) => r.records),
   });
 }
+/** The languages a form exists in, in words. */
+export const languagesOf = (f: { languages: string[] | null }) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ');
