@@ -40,7 +40,7 @@ definePicklist('document_template_kind', 'Template type', [
 definePicklist('document_template_status', 'Template status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 definePicklist('signature_status', 'Signature status', [
   c('draft', 'Draft', 'default'), c('sent', 'Sent', 'blue'), c('viewed', 'Opened', 'blue'), c('partly_signed', 'Partly signed', 'orange'),
-  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Canceled', 'default', true),
+  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Voided', 'default', true),
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
@@ -248,7 +248,7 @@ defineObject({
       if (!existing && !own) throw badRequest('Start a signature request from a document or a template.');
       if (existing && !own && existing.status !== 'draft') {
         const allowed = new Set(['remind_every_days', 'owner_id', 'category']);
-        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, void it and send a new one.');
       }
     },
   },

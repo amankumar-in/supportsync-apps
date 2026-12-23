@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { API_URL } from '../../../config';
 import { buildTheme } from '../../../theme';
+import { useDark } from '../../../lib/appearance';
 import { FormText } from '../../../platform/FormText';
 import { ReadAloud } from '../../../platform/ReadAloud';
 import { saveBytes } from '../api';
@@ -418,7 +419,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
           : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       {(state.wants ?? []).length > 0 && (
-        <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} onAdded={(name) => setFiles((f) => ({ ...f, [w.key]: name }))} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>
+        <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} onAdded={(name) => { setFiles((f) => ({ ...f, [w.key]: name })); setProblem(null); }} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>
       )}
       {(state.questions ?? []).length > 0 && (
         <section className="ss-sign-block"><h2>{t.questions}</h2><ul className="ss-sign-asked">{state.questions!.map((q) => <li key={q.id}><b>{q.question}</b><span>{q.answer ? `${q.answered_name ?? state.agency.name}: ${q.answer}` : t.noAnswer}</span></li>)}</ul></section>
@@ -531,6 +532,7 @@ function Unlock({ t }: { t: Strings }) {
 /** The page behind a template's open link: the person gives their name and goes on to read and sign. */
 function LinkStart({ token }: { token: string }) {
   const navigate = useNavigate();
+  const dark = useDark();
   const { data, error, isLoading } = useQuery({ queryKey: ['sign-link', token], retry: false, queryFn: () => api<{ agency: NonNullable<PublicState['agency']>; title: string; language: Lang }>(`/api/public/sign-link/${encodeURIComponent(token)}`) });
   const [chosen, setChosen] = useState<Lang | null>(null);
   const [who, setWho] = useState({ name: '', email: '' });
@@ -543,7 +545,7 @@ function LinkStart({ token }: { token: string }) {
     catch (e) { setProblem(e instanceof Error ? e.message : t.offline); setBusy(false); }
   };
   return (
-    <ConfigProvider theme={buildTheme(data?.agency.color ?? undefined, false, false)}>
+    <ConfigProvider theme={buildTheme(data?.agency.color ?? undefined, dark, false)}>
       <Frame agency={data?.agency} lang={lang} setLang={setChosen} t={t}>
         {isLoading ? <div className="ss-center-screen"><Spin size="large" /></div> : error || !data ? <Card className="ss-sign-card"><Result status="warning" title={t.linkDead} /></Card> : (
           <Card className="ss-sign-card">
@@ -577,6 +579,7 @@ export function PublicSignPage() {
 
 function SignSession({ token }: { token: string }) {
   const navigate = useNavigate();
+  const dark = useDark();
   const location = useLocation();
   const carried = (location.state ?? {}) as Carried;
   const client = useQueryClient();
@@ -594,7 +597,7 @@ function SignSession({ token }: { token: string }) {
   useEffect(() => { document.title = data?.agency.name ? `${data.agency.name}` : 'SupportSync'; }, [data?.agency.name]);
   const reload = () => { void client.invalidateQueries({ queryKey: ['public-sign', token] }); };
   const frame = (children: ReactNode, wide = false, agency = data?.agency ?? finished?.agency) => (
-    <ConfigProvider theme={buildTheme(agency?.color ?? undefined, false, false)}>
+    <ConfigProvider theme={buildTheme(agency?.color ?? undefined, dark, false)}>
       <Frame agency={agency} lang={lang} setLang={setChosen} t={t} wide={wide}>{children}</Frame>
     </ConfigProvider>
   );
@@ -624,7 +627,7 @@ function SignSession({ token }: { token: string }) {
   if (isLoading) return frame(<div className="ss-center-screen"><Spin size="large" description={t.loading} /></div>);
   if (error || !data) {
     const notFound = error instanceof PublicError && error.status === 404;
-    return frame(<Card className="ss-sign-card"><Result status="warning" title={notFound ? t.problemTitle.not_found : t.offline} subTitle={notFound ? t.problemText.not_found : undefined} extra={notFound ? undefined : <Button size="large" type="primary" loading={isFetching} onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>);
+    return frame(<Card className="ss-sign-card"><Result status="warning" title={notFound ? t.problemTitle.not_found : say(error, t)} subTitle={notFound ? t.problemText.not_found : undefined} extra={notFound ? undefined : <Button size="large" type="primary" loading={isFetching} onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>);
   }
   // A device that was handed over stays locked until staff unlock it, however the signer's part ended.
   const unlock = data.in_person ? <Unlock t={t} /> : null;

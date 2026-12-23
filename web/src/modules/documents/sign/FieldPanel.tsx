@@ -14,9 +14,10 @@ export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onE
   const set = (p: Partial<FieldProps>) => onPatch({ props: { ...box.props, ...p } });
   const others = boxes.filter((b) => b.name && b.local !== box.local);
   const fixed = box.type === 'signature' || box.type === 'date' || box.type === 'note';
+  /** The answers a box can give, when it can only give some: nobody types a stored value to set a condition. */
+  const answersOf = (name?: string) => { const b = others.find((o) => o.name === name); return b?.type === 'checkbox' ? [{ value: 'true', label: 'Ticked' }] : b?.type === 'approval' ? ['Approved', 'Not approved'].map((v) => ({ value: v, label: v })) : b?.type === 'radio' || b?.type === 'dropdown' ? (b.props.options ?? []).map((v) => ({ value: v, label: v })) : null; };
   return (
     <div className="sg-props" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
-      <b>{FIELD_LABEL[box.type]}</b>
       <label>For<Select size="small" value={box.signer} onChange={(v) => onPatch({ signer: v })} options={recipients} /></label>
       {!fixed && <>
         <label>Label<Input size="small" value={box.label} maxLength={120} onChange={(e) => onPatch({ label: e.target.value })} /></label>
@@ -39,12 +40,16 @@ export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onE
         </>}
       </>}
       {box.type !== 'signature' && others.length > 0 && <>
-        <label>Show only when<Select size="small" allowClear value={box.props.showWhen?.field} onChange={(v) => set({ showWhen: v ? { field: v, value: box.props.showWhen?.value ?? '' } : null })} options={others.map((b) => ({ value: b.name, label: b.label || b.name }))} /></label>
-        {box.props.showWhen && <label>Equals<Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} /></label>}
+        <label>Show only when<Select size="small" allowClear value={box.props.showWhen?.field} onChange={(v) => set({ showWhen: v ? { field: v, value: answersOf(v)?.[0]?.value ?? '' } : null })} options={others.map((b) => ({ value: b.name, label: b.label || b.name }))} /></label>
+        {box.props.showWhen && <label>{answersOf(box.props.showWhen.field) ? 'Is' : 'Equals'}{answersOf(box.props.showWhen.field)
+          ? <Select size="small" value={box.props.showWhen.value || undefined} onChange={(v) => set({ showWhen: { field: box.props.showWhen!.field, value: v } })} options={answersOf(box.props.showWhen.field)!} />
+          : <Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} />}</label>}
       </>}
-      <Button size="small" onClick={onCopy}>Copy</Button>
-      {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
-      <Button size="small" danger onClick={onRemove}>Remove</Button>
+      <div className="sg-props-acts">
+        <Button size="small" onClick={onCopy}>Copy</Button>
+        {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
+        <Button size="small" danger onClick={onRemove}>Remove</Button>
+      </div>
     </div>
   );
 }

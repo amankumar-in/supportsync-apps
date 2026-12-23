@@ -123,7 +123,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
-  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Canceled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
+  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
   corrected: 'Recipient or fields corrected', transferred: 'Handed to another sender', passed_on: 'Passed to another person', question_asked: 'Asked a question', question_answered: 'Question answered', attached: 'Attached a file',
   sample_opened: 'Opened the sample record', record_updated: 'Answers saved to the member’s record',
   agreement_on_file: 'Agreement to electronic records already on file', paper_requested: 'Asked for a paper copy', call_requested: 'Asked for a call about the document', paper_recorded: 'Paper signature recorded by staff',
@@ -159,6 +159,15 @@ export async function queueMessage(agencyId: string, signer: SignerRow, subject:
 
 export const signingUrl = (token: string) => `${env.WEB_ORIGINS[0] ?? ''}/sign/${token}`;
 
+// ---------- Paper only ----------
+
+export const PAPER_ONLY = 'This member takes documents on paper: they took back their agreement to electronic documents. Print it and record the paper signature.';
+export const paperError = () => new HttpError(409, 'paper_only', PAPER_ONLY);
+/** Whether this signer is a member who took the agreement back. It holds until the member agrees again, and every door asks here. */
+export async function paperOnly(agency: Pick<AgencyRow, 'id' | 'timezone'>, signer: { kind: string; member_id: string | null }): Promise<boolean> {
+  return signer.kind === 'member' && Boolean(signer.member_id) && (await agreementOf(agency, signer.member_id!)).state === 'withdrawn';
+}
+
 // ---------- Suggested signers ----------
 
 export async function suggestSigners(ctx: Ctx, memberId: string | null) {
@@ -182,7 +191,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
     }
   }
   out.push({ kind: 'staff', name: ctx.user.name, email: ctx.user.email, user_id: ctx.user.id, language: 'en', note: 'You' });
-  return { signers: out, safetyHold, why: authority?.why ?? null, paper: true, verbal: documentSettings(ctx.agency).verbal_consent_allowed };
+  return { signers: out, safetyHold, why: authority?.why ?? null, short: authority?.short ?? null, paper: true, verbal: documentSettings(ctx.agency).verbal_consent_allowed };
 }
 
 /** Why this person may not sign for the member on this request, or null. */
@@ -268,7 +277,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
   } else if (input.text) {
     const page = input.text;
     const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
-    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: page.body, agencyName: ctx.agency.name, footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
+    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
@@ -319,7 +328,7 @@ export interface SetupInput {
 export async function saveSetup(ctx: Ctx, id: string, input: SetupInput): Promise<void> {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const request = await getRequest(ctx, id);
-  if (request.status !== 'draft') throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+  if (request.status !== 'draft') throw badRequest('This request has been sent. To change it, void it and send a new one.');
   const settings = documentSettings(ctx.agency);
   if (input.verbal_allowed && !settings.verbal_consent_allowed) throw badRequest('Recording verbal consent is switched off for your agency. An administrator can switch it on in Documents settings after confirming that your plans accept it.');
   if (input.require_explanation && !request.explanation?.question) throw badRequest('“Explain before signing” needs a template that has an explanation and a question. This document has none.');
@@ -446,11 +455,12 @@ export async function requestDetail(ctx: Ctx, id: string) {
   const member = request.member_id ? await getRecord(ctx, 'member', request.member_id).catch(ifMissing(null)) : null;
   return {
     questions,
-    authority: member ? authorityFor(member, todayIn(ctx.agency.timezone)).why : null,
+    authority: member ? (({ why, short }) => ({ why, short }))(authorityFor(member, todayIn(ctx.agency.timezone))) : null,
     request: { ...request, explanation: { ...explanation, has_question: Boolean(request.explanation?.question) } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
     signers: signers.map((s) => publicSigner(s, active)),
     fields,
+    paper_only: (await Promise.all(signers.map(async (s) => (s.status !== 'signed' && await paperOnly(ctx.agency, s) ? s.id : null)))).filter(Boolean),
     events: events.map((e) => ({ at: e.at, kind: e.kind, label: eventLabel(e.kind), who: e.signerId ? names.get(e.signerId) ?? 'A signer' : String(e.body.by_name ?? 'SupportSync'), hash: e.hash, detail: eventDetail(e) })),
     settings: documentSettings(ctx.agency),
   };
@@ -478,6 +488,10 @@ export async function issueToken(signer: SignerRow, expires: Date, host: string 
 interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string }
 export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestRow, signer: SignerRow, reminder = false): Promise<Notified> {
   if (signer.role === 'copy') return { signer_id: signer.id, url: null, delivered: true };
+  if (await paperOnly(ctx.agency, signer)) {
+    await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
+    return { signer_id: signer.id, url: null, delivered: false, refused: PAPER_ONLY };
+  }
   // Someone who signs in person is handed the device; nothing is sent to them.
   if (signer.role === 'in_person') {
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
@@ -516,7 +530,7 @@ function progressText(signers: Array<{ status: string }>): string {
 }
 
 /** `quiet` sends no message (the signer is told another way). `inPerson` means the signer is with staff, who hand them the device. */
-export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; inPerson?: boolean } = {}) {
+export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; inPerson?: boolean; /** To be printed and signed in ink: nothing goes on a screen. */ paper?: boolean } = {}) {
   if (!ctx.can('signature_request.create') && !ctx.can('signature_request.edit')) throw forbidden();
   const request = await getRequest(ctx, id);
   if (request.status !== 'draft') throw badRequest('This request was already sent.');
@@ -526,8 +540,8 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   const today = todayIn(ctx.agency.timezone);
   let member: RecordRow | null = null;
   if (request.member_id) member = await getRecord(ctx, 'member', request.member_id, { system: true }).catch(ifMissing(null));
-  const agreement = request.member_id && signers.some((s) => s.kind === 'member') ? await agreementOf(ctx.agency, request.member_id) : null;
-  if (agreement?.state === 'withdrawn' && !how.inPerson) throw badRequest('This member took back their agreement to electronic documents. Print the document and record the paper signature.');
+  // Signing on a device beside staff is electronic too.
+  if (!how.paper) for (const signer of signers) if (await paperOnly(ctx.agency, signer)) throw paperError();
   if (!signers.some((s) => s.role !== 'copy' && s.role !== 'viewer')) throw badRequest('Add at least one person who signs or approves.');
   for (const signer of signers) {
     if (signs(signer.role) && !fields.some((f) => f.signer_id === signer.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${signer.name}.`);
@@ -552,7 +566,8 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   const sent = { ...request, status: 'sent' as RequestStatus };
   const active = new Set(activeSigners(turns(signers), request.order_mode));
   const links = [];
-  for (const signer of signers) if (active.has(signer.id) && !how.quiet && !how.inPerson) links.push({ ...(await notifySigner(ctx, sent, signer)), name: signer.name });
+  if (how.paper) await query(`update sig_signer set wants_paper_at = coalesce(wants_paper_at, $3), status = case when status = 'waiting' then 'sent' else status end where agency_id = $1 and request_id = $2 and role <> 'copy'`, [ctx.agency.id, id, now()]);
+  for (const signer of signers) if (active.has(signer.id) && !how.quiet && !how.inPerson && !how.paper) links.push({ ...(await notifySigner(ctx, sent, signer)), name: signer.name });
   return { links, request: await getRequest(ctx, id) };
 }
 
@@ -595,6 +610,7 @@ export async function startInPerson(ctx: Ctx, id: string, signerId: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const { signer } = await staffSigner(ctx, id, signerId);
   if (signer.kind === 'staff') throw badRequest('Staff sign from their own signing inbox after signing in.');
+  if (await paperOnly(ctx.agency, signer)) throw paperError();
   const token = await issueToken(signer, new Date(now().getTime() + 30 * 60_000), ctx.user.id);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end where id = $1`, [signer.id]);
   await record(ctx.agency.id, id, signerId, 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip });
@@ -655,6 +671,8 @@ export async function remind(ctx: Ctx, id: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const request = await getRequest(ctx, id);
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status)) throw badRequest('This request is not waiting for signatures.');
+  const waiting = await loadSigners(ctx.agency.id, id);
+  for (const signer of waiting) if (activeSigners(turns(waiting), request.order_mode).includes(signer.id) && await paperOnly(ctx.agency, signer)) throw paperError();
   const count = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
   if (!count) throw badRequest('Nobody could be reminded: the people whose turn it is have no address on file, have not agreed to messages, or are under a safety hold. They can sign on the member website, in person or on paper.');
   return { reminded: count };
@@ -675,9 +693,9 @@ async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<
 
 export async function voidRequest(ctx: Ctx, id: string, reason: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  if (!reason.trim()) throw badRequest('Say why you are canceling this request.');
+  if (!reason.trim()) throw badRequest('Reason is required to void a request.');
   const request = await getRequest(ctx, id);
-  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be canceled. The signed copy stays on file.' : 'This request was already canceled.');
+  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be voided. The signed copy stays on file.' : 'This request was already voided.');
   await updateRecord(ctx, 'signature_request', id, internal({ status: 'voided', voided_at: now().toISOString(), void_reason: reason.trim() }), { system: true });
   await query(`update sig_signer set token_hash = null where request_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
@@ -733,10 +751,11 @@ export async function verifyRequest(ctx: Ctx, id: string) {
 // ---------- The signer's side (reached by a private link; no account) ----------
 
 export class SigningProblem extends HttpError {
-  constructor(public readonly problem: TokenProblem | 'not_found', message: string) { super(problem === 'not_found' ? 404 : 409, `signing_${problem}`, message); }
+  constructor(public readonly problem: TokenProblem | 'not_found' | 'paper', message: string) { super(problem === 'not_found' ? 404 : 409, `signing_${problem}`, message); }
 }
 
-const PROBLEM_TEXT: Record<TokenProblem | 'not_found', string> = {
+const PROBLEM_TEXT: Record<TokenProblem | 'not_found' | 'paper', string> = {
+  paper: 'You asked for paper, so this cannot be signed on a screen. We will give you a paper copy to sign.',
   not_found: 'This link is not valid. Check that you opened the whole link, or ask the person who sent it for a new one.',
   expired: 'This link has expired. Ask the person who sent it for a new one.',
   voided: 'This request was canceled. You do not need to do anything.',
@@ -746,7 +765,7 @@ const PROBLEM_TEXT: Record<TokenProblem | 'not_found', string> = {
   locked: 'Too many wrong answers. For your safety this link is locked. Ask the person who sent it for a new one.',
 };
 
-interface Session { request: RequestRow; signer: SignerRow; signers: SignerRow[]; agency: AgencyRow; problem: TokenProblem | null }
+interface Session { request: RequestRow; signer: SignerRow; signers: SignerRow[]; agency: AgencyRow; problem: TokenProblem | 'paper' | null }
 
 async function session(token: string): Promise<Session> {
   if (typeof token !== 'string' || token.length < 20 || token.length > 100) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
@@ -757,7 +776,8 @@ async function session(token: string): Promise<Session> {
   if (!request || !agency) throw new SigningProblem('not_found', PROBLEM_TEXT.not_found);
   const signers = await loadSigners(signer.agency_id, request.id);
   const copy = signer.role === 'copy' && request.status === 'completed';
-  const problem = copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
+  const paper = signer.status !== 'signed' && await paperOnly(agency, signer);
+  const problem = paper ? 'paper' as const : copy ? (signer.token_expires_at && now().getTime() >= new Date(signer.token_expires_at).getTime() ? 'expired' as const : null) : tokenProblem({
     now: now(), tokenExpiresAt: signer.token_expires_at, requestExpiresAt: request.expires_at ? new Date(request.expires_at) : null, requestStatus: request.status, signerStatus: signer.status,
     isActive: activeSigners(turns(signers), request.order_mode).includes(signer.id), identityAttempts: signer.identity_attempts, maxAttempts: MAX_IDENTITY_ATTEMPTS,
   });
@@ -810,7 +830,7 @@ export async function publicState(token: string) {
   const step = !signer.consent_at ? 'consent' : signer.staff_explain_needed ? 'staff_explain' : explanation && !signer.explained_at ? 'explain' : 'sign';
   return {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, role: signer.role, questions, wants: signer.wants ?? [], attached: (signer.attached ?? []).map((a) => ({ key: a.key, name: a.name })),
-    meaning_required: signer.kind === 'staff' && documentSettings(agency).require_meaning, saved_signature: saved ? `data:image/png;base64,${saved.image.toString('base64')}` : null, may_pass_on: Boolean(request.may_pass_on) && signer.kind === 'outside', sample_opened: Boolean(signer.sample_at),
+    meaning_required: signer.kind === 'staff' && documentSettings(agency).require_meaning, saved_signature: saved ? `data:image/png;base64,${saved.image.toString('base64')}` : null, may_pass_on: canPassOn(request, signer), sample_opened: Boolean(signer.sample_at),
     others_values: all.filter((f) => f.signer_id !== signer.id && f.name && f.value).map((f) => ({ name: f.name, value: f.value })),
     message: signer.message ?? request.message, number: request.number, expires_at: request.expires_at,
     terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, words: s.signers.length === 1 && !signer.sees ? request.explanation?.words ?? null : null, wants_paper: Boolean(signer.wants_paper_at),
@@ -818,6 +838,9 @@ export async function publicState(token: string) {
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id).map((o) => ({ name: o.name, status: o.status })),
   };
 }
+
+/** Only an outside party, only when the sender allowed it, and never on a member's consent or release (FORM-215). */
+export const canPassOn = (request: RequestRow, signer: SignerRow) => Boolean(request.may_pass_on) && signer.kind === 'outside' && !(request.member_id && ['consent', 'release'].includes(String(request.category)));
 
 /** The signer behind a private link who may act now, for the other things their page can do. */
 export async function publicContext(token: string) {
@@ -1189,7 +1212,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), completedAt: formatWhen(completedAt, tz), timezone: tz,
     signers: signers.filter((s) => s.role !== 'copy').map((s) => ({
       name: s.name, role: `${s.role === 'signer' ? '' : `${ROLE_LABEL[s.role]}, `}${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed',
-      meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.ip, email: s.email,
+      meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.method === 'paper' || s.method === 'verbal' ? null : s.ip, email: s.email,
       method: `${METHOD_LABEL[(s.method ?? '').replace(/^in_person_/, '')] ?? s.method ?? ''}${s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
       note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : null,
     })),

@@ -89,7 +89,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.startResponse(manager, { formKey: 'dast10', memberId: member.id }))).message).toMatch(/wording is not loaded/);
       expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/No license is recorded|wording of this form is not loaded/);
       expect(byKey.pcl5).toMatchObject({ status: 'draft', license_status: 'not_recorded' });
-      expect((await error(() => forms.publishForm(admin, String(byKey.pcl5!.id)))).message).toMatch(/No license is recorded/);
+      expect((await error(() => forms.publishForm(admin, String(byKey.pcl5!.id)))).message).toMatch(/Record the license/);
     });
 
     it('brings a new edition to an agency that never changed the form, and leaves a changed one alone', async () => {

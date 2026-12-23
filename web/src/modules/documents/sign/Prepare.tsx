@@ -1,11 +1,11 @@
 // Preparing a request: who receives it and in what order, and the boxes on the pages. The same canvas corrects the boxes of people
 // who have not signed after it is sent. Precedent: the DocuSign prepare page.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Switch, type MenuProps } from 'antd';
+import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Tooltip, type MenuProps } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { api } from '../../../lib/api';
+import { api, ApiError } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
@@ -45,10 +45,12 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const [busy, setBusy] = useState<'save' | 'send' | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [links, setLinks] = useState<LinkResult[] | null>(null);
+  // A member who takes paper: the request can still go out, to be printed and recorded.
+  const [paper, setPaper] = useState(false);
   const [pages, setPages] = useState<PageInfo[]>([]);
   const drag = useRef<{ id: string; mode: 'move' | 'resize'; startX: number; startY: number; orig: Box; width: number; height: number } | null>(null);
   const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Preparing a signature request' }))).data });
-  const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
+  const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
 
   const touch = () => setDirty(true);
   const colorOf = useMemo(() => new Map(recipients.map((s, i) => [s.local, i % 6])), [recipients]);
@@ -132,8 +134,14 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
         const result = await api<{ links: LinkResult[] }>(`/api/esign/requests/${request.id}/send`, { json: {} });
         message.success('Sent for signature');
         if (result.links.some((l) => l.url || l.refused)) setLinks(result.links); else onChanged();
-      } catch (e) { setProblem(errorText(e)); onChanged(); }
+      } catch (e) { if (e instanceof ApiError && e.code === 'paper_only') setPaper(true); setProblem(errorText(e)); }
     }
+    setBusy(null);
+  };
+  const sendOnPaper = async () => {
+    setBusy('send');
+    try { await api(`/api/esign/requests/${request.id}/send`, { json: { paper: true } }); message.success('Ready for paper'); onChanged(); }
+    catch (e) { setProblem(errorText(e)); }
     setBusy(null);
   };
   const discard = () => modal.confirm({
@@ -198,6 +206,19 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     </g>
   );
 
+  // The chosen box's settings stand beside the page, so that choosing a box never moves the page under the pointer.
+  const fieldSide = preview ? null : many.length > 1 ? (
+    <Side title={`${many.length} fields`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
+      <div className="sg-props" role="group" aria-label="Chosen fields"><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
+    </Side>
+  ) : current && !locked.has(current.signer) ? (
+    <Side title={`${FIELD_LABEL[current.type]} field`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
+      <FieldPanel box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
+        onCopy={() => put([{ ...current, local: localId(), name: '', choice: null, y: clamp(current.y + current.h + 0.01, 0, 1 - current.h) }])}
+        onEveryPage={() => put(pages.filter((p) => p.number !== current.page && !boxes.some((x) => x.signer === current.signer && x.type === current.type && x.page === p.number)).map((p) => ({ ...current, local: localId(), page: p.number, name: '' })))} />
+    </Side>
+  ) : null;
+
   const set = <K extends keyof typeof settings>(key: K, value: (typeof settings)[K]) => { setSettings((s) => ({ ...s, [key]: value })); touch(); };
   const identityWords = option('signer_identity_check', settings.identity_check)?.label ?? settings.identity_check;
   const paletteMore: MenuProps['items'] = (Object.keys(FIELD_LABEL) as FieldType[]).filter((t) => !FIRST.includes(t)).map((t) => ({ key: t, label: FIELD_LABEL[t], onClick: () => setTool(t) }));
@@ -205,15 +226,15 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
 
   return (
     <Page className="sg-page">
-      <Head title={correcting ? 'Correct fields' : request.title} tab="Signature request" back={correcting ? { label: 'Request', onBack: onClose } : { to: '/documents/signing', label: 'Signing' }}
+      <Head title={correcting ? 'Correct fields' : request.title} tab="Signature request" back={correcting ? { label: 'Request', onBack: onClose } : { to: '/documents/signing', label: 'Signature requests' }}
         status={correcting ? undefined : <Status tone="none">Draft</Status>} about={[request.number, correcting ? request.title : detail.document?.name].filter(Boolean).join(' · ')}
         actions={preview ? <Button type="primary" onClick={() => setPreview(null)}>Close preview</Button> : correcting ? (
           <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save fields</Button></>
         ) : (
           <><MoreActions items={menu} /><Button loading={busy === 'save'} disabled={!dirty} onClick={() => void saveOnly()}>Save draft</Button><Button type="primary" loading={busy === 'send'} onClick={() => void send()}>Send for signature</Button></>
         )} />
-      <Notice of={[problem && { tone: 'bad', title: problem }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
-      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : (
+      <Notice of={[problem && { tone: 'bad', title: problem, action: paper ? <Button loading={busy === 'send'} onClick={() => void sendOnPaper()}>Send for paper signature</Button> : undefined }, preview && { tone: 'info', title: `This is what ${shownTo?.name ?? ''} sees` }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign, and nothing is sent to them.' }]} />
+      <Columns side={preview ? <Side title="Message">{shownTo?.message || settings.message || 'No message'}</Side> : fieldSide ? <div className="sg-fieldside">{fieldSide}</div> : (
         <>
           <Side title="Recipients" extra={!correcting && <Dropdown menu={{ items: addItems }} trigger={['click']}><Button size="small" icon={<Icon name="plus" />}>Add</Button></Dropdown>}>
             {!recipients.length && <Nothing title="No recipients" />}
@@ -226,7 +247,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 </li>
               ))}
             </ul>
-            {suggestions.data?.why && <p className="sg-quiet">{suggestions.data.why}</p>}
+            {suggestions.data?.why && <p className="sg-quiet">May sign: <Tooltip title={suggestions.data.why}><span tabIndex={0}>{suggestions.data.short}</span></Tooltip></p>}
           </Side>
           {!correcting && steps.length > 1 && (
             <Side title="Signing order">
@@ -246,9 +267,9 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 {days('First reminder after (days)', 'first_reminder_days', 60)}
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
-                {request.explanation.has_question && <Form.Item label="Explain before signing"><Switch checked={settings.require_explanation} onChange={(v) => set('require_explanation', v)} aria-label="Explain before signing" /></Form.Item>}
-                {detail.settings.verbal_consent_allowed && <Form.Item label="Allow verbal consent"><Switch checked={settings.verbal_allowed} onChange={(v) => set('verbal_allowed', v)} aria-label="Allow verbal consent" /></Form.Item>}
-                {recipients.some((r) => r.kind === 'outside') && !['consent', 'release'].includes(request.category ?? '') && <Form.Item label="They may pass it on"><Switch checked={settings.may_pass_on} onChange={(v) => set('may_pass_on', v)} aria-label="They may pass it on" /></Form.Item>}
+                {request.explanation.has_question && <Form.Item><Checkbox checked={settings.require_explanation} onChange={(e) => set('require_explanation', e.target.checked)}>Explain before signing</Checkbox></Form.Item>}
+                {detail.settings.verbal_consent_allowed && <Form.Item><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
+                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>They may pass it on</Checkbox></Form.Item>}
               </Form>
             </Fold>
           )}
@@ -263,14 +284,6 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
           </div>
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
-        {!preview && many.length > 1 && (
-          <div className="sg-props"><b>{many.length} fields</b><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
-        )}
-        {!preview && current && !locked.has(current.signer) && (
-          <FieldPanel box={current} boxes={boxes} pages={pages.length} recipients={eligible.map((s) => ({ value: s.local, label: s.name || 'Unnamed' }))} onPatch={(p) => patch(current.local, p)} onRemove={() => remove([current.local])}
-            onCopy={() => put([{ ...current, local: localId(), name: '', choice: null, y: clamp(current.y + current.h + 0.01, 0, 1 - current.h) }])}
-            onEveryPage={() => put(pages.filter((p) => p.number !== current.page && !boxes.some((x) => x.signer === current.signer && x.type === current.type && x.page === p.number)).map((p) => ({ ...current, local: localId(), page: p.number, name: '' })))} />
-        )}
         {pdf.error ? <Nothing title="Document could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing>
           : <div className="ss-pdf-scroll"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>

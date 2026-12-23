@@ -98,7 +98,7 @@ export function PlanFormPage() {
   const items = [
     { key: 'open', label: draft ? 'Preview or print' : 'Open final copy', onClick: () => void file('pdf', false) }, { key: 'save', label: 'Download', onClick: () => void file('pdf?download=1', true) }, ...(v.path !== 'copy' || !draft ? [{ key: 'sheet', label: 'Copy sheet', onClick: () => void file('copy-sheet', false) }] : []),
     ...(draft && v.can.edit && v.form.kind === 'care_plan' && !/DII/.test(v.form.id) ? [{ key: 'goals', label: 'Import care plan goals', disabled: pen.reading, onClick: () => void bring() }] : []), ...(draft && v.can.finalize && !toReview && v.review?.status !== 'pending' && v.form.hasSignature && v.esign && !signedHere ? [{ key: 'signed', label: 'Add signed copy', disabled: Boolean(stopped), onClick: () => void open('finalize') }] : []),
-    ...(v.status === 'finalized' && v.can.resolve && v.route ? [{ key: 'way', label: 'Approve another way to send', onClick: () => void open('other_way') }] : []), ...(!draft && v.can.act && !onFile ? [{ key: 'asked', label: 'Record a request from the plan', onClick: () => void open('request') }] : []), ...(['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act ? [{ key: 'correct', label: 'Correct form', onClick: () => void open('correct') }] : []),
+    ...(v.status === 'finalized' && v.can.resolve && v.route ? [{ key: 'way', label: 'Approve another way to send', onClick: () => void open('other_way') }] : []), ...(v.status === 'sent' && v.can.finalize && !onFile ? [{ key: 'answer', label: 'Record answer', onClick: () => void open('answer') }] : []), ...(!draft && v.can.act && !onFile ? [{ key: 'asked', label: 'Record a request from the plan', onClick: () => void open('request') }] : []), ...(['finalized', 'sent', 'acknowledged'].includes(v.status) && v.can.act ? [{ key: 'correct', label: 'Correct form', onClick: () => void open('correct') }] : []),
     ...(draft && v.can.edit ? [{ type: 'divider' as const }, { key: 'cancel', label: 'Cancel draft', danger: true, onClick: () => void open('cancel') }] : []),
   ];
   const status = statusOf(v); const stages = [{ key: 'draft', label: 'Draft' }, ...(v.review ? [{ key: 'review', label: 'Review' }] : []), { key: 'final', label: v.form.hasSignature ? 'Signed' : 'Final' }, ...(onFile ? [] : [{ key: 'sent', label: 'Sent' }, { key: 'received', label: 'Received' }, { key: 'answer', label: 'Answer' }])];
@@ -110,7 +110,7 @@ export function PlanFormPage() {
     <DocumentPage pen={pen} me={meta.user.id}>
       <Page className="pf-page">
         <Head tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>}
-          about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{draft && v.can.edit && <span className={`pf-saved${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}{v.member && <MemberFacts id={v.member.id} />}</>}
+          about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{v.member && <MemberFacts id={v.member.id} />}</>}
           actions={<><MoreActions items={items}>{second}</MoreActions>{step}</>} />
         <Notice of={situations} />
         {v.status !== 'cancelled' && v.status !== 'superseded' && <div className="pf-stages"><Stages label="Where this form stands" items={stages} at={at} /></div>}
@@ -130,6 +130,7 @@ export function PlanFormPage() {
             <Segmented<'pages' | 'list'> value={mode} onChange={setShow} options={[{ label: 'Pages', value: 'pages' }, { label: 'List', value: 'list' }]} aria-label="Show as" />
             {mode === 'pages' ? <Segmented value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" /> : draft && missing.length > 0 && <Segmented value={only} onChange={(x) => setOnly(Boolean(x))} options={[{ label: 'All', value: false }, { label: 'Missing', value: true }]} aria-label="Boxes shown" />}
             {toCheck.length > 0 && <Button icon={<Icon name="ai" />} onClick={nextCheck}>{focus && toCheck.includes(focus) ? `Answer ${toCheck.indexOf(focus) + 1} of ${toCheck.length}` : `Check ${plural(toCheck.length, 'AI answer')}`}</Button>}
+            {draft && v.can.edit && <span className={`pf-saved${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
           </div>
           {mode === 'pages' ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} />}
           <Folds>

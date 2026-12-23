@@ -37,6 +37,8 @@ export async function gate(given: string, proof: string | undefined): Promise<vo
   const link = await linkRow(splitToken(given).token);
   if (!link || link.identity_check === 'none') return;
   if (link.attempts >= MAX_TRIES) throw new HttpError(410, 'link_locked', 'This link is locked after too many tries. Ask your care team for a new one.');
+  // Said before anyone is asked who they are.
+  if (link.expires_at.getTime() < now().getTime()) throw new HttpError(410, 'link_expired', 'This link has expired. Ask your care team for a new one.');
   if (proof && link.session_hash && timingSafeEqual(Buffer.from(sha(proof)), Buffer.from(link.session_hash))) return;
   throw new HttpError(403, link.identity_check === 'dob' ? 'needs_birth_date' : 'needs_code', link.identity_check === 'dob' ? 'Enter your date of birth to open this form.' : 'Enter the code your care team gave you.');
 }
@@ -58,7 +60,8 @@ export async function proveIdentity(given: string, input: { date_of_birth?: stri
   if (!ok) {
     await query(`update form_link set attempts = attempts + 1 where token_hash = $1`, [link.token_hash]);
     const left = MAX_TRIES - link.attempts - 1;
-    throw badRequest(left > 0 ? `That does not match our records. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : 'This link is locked after too many tries. Ask your care team for a new one.');
+    if (left <= 0) throw new HttpError(410, 'link_locked', 'This link is locked after too many tries. Ask your care team for a new one.');
+    throw badRequest(`That does not match our records. You have ${left} ${left === 1 ? 'try' : 'tries'} left.`);
   }
   const proof = randomBytes(24).toString('base64url');
   await query(`update form_link set session_hash = $2, attempts = 0 where token_hash = $1`, [link.token_hash, sha(proof)]);

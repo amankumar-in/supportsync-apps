@@ -8,7 +8,7 @@ import { formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cGet, errorText, type FormCompare, type FormDetail, type FormRow, type FormVersionRow } from '../api';
 import { FormRenderer } from '../FormRenderer';
-import { diffDefinitions, displayValue, fieldMap, missingTranslations, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
+import { allFields, diffDefinitions, displayValue, fieldMap, missingTranslations, type DefinitionDiff, type FormDefinition, type FormField } from '../forms-eval';
 import { uniqueKey } from './defs';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
@@ -52,7 +52,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
         </div>
       </Section>
       <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
-        {closings.length === 0 ? <Nothing title="No closing messages" /> : closings.map((c, i) => (
+        {closings.map((c, i) => (
           <div key={c.key} className="clb-rule-box">
             <header><b>Message {i + 1}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove message ${i + 1}`} onClick={() => setClosings((list) => list.filter((x) => x.key !== c.key))} />}</header>
             <Row label="Shown when"><ConditionEditor def={def} value={c.when} disabled={disabled} emptyText="Always. The first message that applies is shown." onChange={(when) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, when: when ?? { all: [] } } : x)))} /></Row>
@@ -129,6 +129,8 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
     ...diff.removed.map((key) => ({ key, change: 'Removed', color: 'red', before: describeField(a.get(key)), after: '', what: '' })),
     ...diff.changed.map((c) => ({ key: c.key, change: 'Changed', color: 'gold', before: describeField(a.get(c.key)), after: describeField(b.get(c.key)), what: c.what.map(changeWord).join(', ') })),
   ];
+  const labels = new Map([...allFields(before), ...allFields(after)].map((f) => [f.key, text(f.label)]));
+  const labelOf = (key: string) => labels.get(key) || '';
   return (
     <div className="cl-stack-sm">
       <p>{diff.added.length} added · {diff.removed.length} removed · {diff.changed.length} changed{diff.other.length > 0 ? ` · also changed: ${diff.other.map(changeWord).join(', ')}` : ''}</p>
@@ -136,7 +138,7 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
         <div className="cl-table">
           <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
-              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="clb-mono cl-small">{key}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
+              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="cl-small">{labelOf(key)}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
               { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not there</span>) },
               { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not there</span>) },
             ]}

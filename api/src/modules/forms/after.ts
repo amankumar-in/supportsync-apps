@@ -65,6 +65,9 @@ export async function afterMember(agencyId: string, responseId: string, def: For
   // In the name of the person who started the form, so that a signature request has someone who asked for it.
   const [who] = await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [response.created_by]);
   const ctx = who ? { ...system, user: who } : system;
+  // An alert does not wait for someone to check the answers: its task is there the moment the member sends the form.
+  const { raiseFollowUps } = await import('../clinical/forms.js');
+  await raiseFollowUps(ctx, response, evaluation, String(response.created_by)).catch(logFailure('The follow-up for a member’s form was not created'));
   const saved = await afterComplete(ctx, response, def, evaluateForm(def, evaluation.values, { today: todayOf(ctx) }));
   if (!saved.signature_request_id) return { sign: null };
   return { sign: await signNow(ctx, String(saved.signature_request_id), 'member').catch((e) => (logFailure('The member’s signing page could not be opened')(e), null)) };
@@ -73,7 +76,8 @@ export async function afterMember(agencyId: string, responseId: string, def: For
 /** Puts the signing page in front of the signer: on the member's own session, or on a device a staff member hands over. */
 export async function signNow(ctx: Ctx, requestId: string, kind: 'member' | 'helper'): Promise<string> {
   const [request] = await query<{ status: string }>(`select status from o_signature_request where agency_id = $1 and id = $2`, [ctx.agency.id, requestId]);
-  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true });
+  // A member who takes paper still gets the request, to be printed and recorded; nothing opens on a screen.
+  if (request?.status === 'draft') await sendRequest(ctx, requestId, { inPerson: true }).catch(async (error: unknown) => { if ((error as { code?: string }).code === 'paper_only') await sendRequest(ctx, requestId, { paper: true }); throw error; });
   const [signer] = await query<{ id: string }>(`select id from sig_signer where agency_id = $1 and request_id = $2 and kind = $3 and status <> 'signed'`, [ctx.agency.id, requestId, kind]);
   return (await startInPerson(ctx, requestId, signer!.id)).url;
 }

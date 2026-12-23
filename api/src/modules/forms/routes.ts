@@ -105,6 +105,9 @@ const oneFile = async <T>(request: FastifyRequest, work: (name: string, received
   try { return await work(part.filename || 'Upload', received); } finally { await discard(received); }
 };
 
+/** What a member sends from either screen. */
+const fillInput = z.object({ answers: answersInput, submit: z.boolean().default(false), confirmed: z.array(z.string().max(120)).max(400).optional() });
+
 // A link is tried from anywhere, so each address gets only so many tries an hour.
 const tries = new Map<string, { n: number; until: number }>();
 function limit(request: FastifyRequest, max: number) {
@@ -165,14 +168,15 @@ export async function formsRoutes(app: FastifyInstance) {
     }
     const { row, def } = await byToken(token);
     const [a] = await query<{ name: string; settings: Record<string, unknown>; rules: unknown }>(`select a.name, a.settings, f.rules from agency a join o_form_definition f on f.id = $2 where a.id = $1`, [row.agency_id, row.form_id]);
-    return { ...formFor(row, def), agency: a!.name, theme: themeOf((await import('./governance.js')).formSettings(a!.settings), rulesOf(a!)) };
+    return { ...formFor(row, def, Boolean(link && link.identity_check !== 'none')), agency: a!.name, theme: themeOf((await import('./governance.js')).formSettings(a!.settings), rulesOf(a!)) };
   });
   app.post('/api/public/forms/:token', async (r) => {
     limit(r, 600);
     const token = await gated(r);
-    const body = z.object({ answers: answersInput, submit: z.boolean().default(false) }).parse(r.body);
+    const body = fillInput.parse(r.body);
     const { row, def } = await byToken(token);
-    return saveFor(row, def, body.answers, body.submit, 'link');
+    const link = await linkRow(splitToken(token).token);
+    return saveFor(row, def, body.answers, body.submit, 'link', { known: Boolean(link && link.identity_check !== 'none'), confirmed: body.confirmed });
   });
   app.post('/api/public/forms/:token/identity', async (r) => { limit(r, 30); return proveIdentity(tokenOf(r), z.object({ date_of_birth: z.string().max(10).optional(), code: z.string().max(12).optional() }).parse(r.body)); });
   app.post('/api/public/forms/:token/files/:field', async (r) => {
@@ -186,13 +190,13 @@ export async function formsRoutes(app: FastifyInstance) {
     const view = await requireView(r); memberMay(view, false);
     const { row, def } = await memberRow(view, idParam(r));
     const settings = await settingsNow(view.agency.id);
-    return { ...formFor(row, def), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
+    return { ...formFor(row, def, true), ctx: { member: { first_name: view.member.first_name } }, theme: themeOf(settings) };
   });
   app.post('/api/portal/forms/:id', async (r) => {
     const view = await requireView(r); memberMay(view, true);
-    const body = z.object({ answers: answersInput, submit: z.boolean().default(false) }).parse(r.body);
+    const body = fillInput.parse(r.body);
     const { row, def } = await memberRow(view, idParam(r));
-    return saveFor(row, def, body.answers as Answers, body.submit, 'member_website');
+    return saveFor(row, def, body.answers as Answers, body.submit, 'member_website', { known: true, confirmed: body.confirmed });
   });
   app.post('/api/portal/forms/:id/files/:field', async (r) => {
     const view = await requireView(r); memberMay(view, true);

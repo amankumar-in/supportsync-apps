@@ -345,7 +345,7 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
       // The document service answers with the new record, so this write may read back what it filed (and only that: nothing here is shown to the member).
       const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id, ['document.view', 'member.view', 'phi.sensitive']), {
         name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.${about.asked ? ` Request: ${about.asked}` : ''}`,
-        tags: ['member reported', 'member-supplied'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive: view.member.is_minor_consent,
+        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive: view.member.is_minor_consent,
       });
       documentId = doc.id;
     } catch (error) { console.error('Member website: the upload was kept but could not be filed as a document', error); }

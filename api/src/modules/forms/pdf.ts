@@ -3,7 +3,6 @@
 import { PDFCheckBox, PDFDocument, PDFRadioGroup, PDFDropdown, PDFTextField, StandardFonts, rgb, type PDFFont, type PDFPage } from '@cantoo/pdf-lib';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import { allFields, isSignature, tr, type FormDefinition, type FormField, type PrintPayload } from '../clinical/forms-eval.js';
@@ -127,7 +126,7 @@ const tall = (f: FormField) => (['long_text', 'table', 'matrix', 'grid', 'addres
 /** A blank copy to fill in by hand or on screen, with a box for every question of the published version. */
 export async function blankPdf(ctx: Ctx, formId: string, lang: 'en' | 'es' = 'en'): Promise<{ name: string; bytes: Buffer }> {
   const form = await getRecord(ctx, 'form_definition', formId);
-  assertLicensed(form);
+  assertLicensed(form, 'print');
   const { definition: def }: { definition: FormDefinition } = await publishedForm(ctx, formId);
   const w = await writer(ctx.agency.name, tr(def.title, lang), themeOf(await settingsNow(ctx.agency.id), rulesOf(form)));
   const boxes = w.doc.getForm();

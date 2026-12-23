@@ -84,3 +84,4 @@
 .cl-filters-pop { display: flex; flex-direction: column; gap: var(--ss-8); width: calc(var(--ss-48) * 5); max-width: 80vw; }
 .cl-wrap-popup { max-width: calc(100vw - var(--ss-32)); }
 .cl-wrap-popup .ant-select-item-option-content { white-space: normal; }
+.cl-ff-mark-carried { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }

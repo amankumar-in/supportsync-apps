@@ -27,6 +27,7 @@ await import('./modules/billing/remittance-dates.js').then((m) => m.repairRemitt
 await import('./modules/casework/program-repair.js').then((m) => m.repairProgramRequirements()).catch((error: unknown) => app.log.error(error, 'Requirements of other programs could not be corrected'));
 // Agencies with no appointment type get the starter set (a failure here never stops the server from starting).
 await import('./modules/scheduling/starter.js').then((m) => m.ensureStarterAppointmentTypes()).catch((error: unknown) => app.log.error(error, 'Starter appointment types could not be made'));
+await import('./modules/consents/forms.js').then((m) => m.ensureStarterConsentForms()).catch((error: unknown) => app.log.error(error, 'Starter consent forms could not be added'));
 await import('./modules/workforce/access.js').then((m) => m.adoptOpenInvitations()).catch((error: unknown) => app.log.error(error, 'Open invitations could not be given staff records'));
 await import('./modules/platform-console/first-operator.js').then((m) => m.ensureFirstOperator()).catch((error: unknown) => app.log.error(error, 'The first Operator could not be set'));
 await import('./modules/platform-console/server-operator.js').then((m) => m.grantFromServer()).then((r) => { if (r !== 'none') app.log.info(`OPERATOR_GRANT: ${r}`); }).catch((error: unknown) => app.log.error(error, 'The Operator of the server setting could not be added'));

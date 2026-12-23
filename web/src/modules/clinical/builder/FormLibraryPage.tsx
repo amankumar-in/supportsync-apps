@@ -11,7 +11,8 @@ import { DataTable } from '../../../platform/DataTable';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Page, Status } from '../../../ui/Page';
-import { cPost, errorText, useClinical, useRefreshClinical, type FormDetail, type FormRow } from '../api';
+import { useSize } from '../../../ui/size';
+import { cPost, errorText, languagesOf, useClinical, useRefreshClinical, type FormDetail, type FormRow } from '../api';
 import type { FormDefinition } from '../forms-eval';
 import { Loadable } from '../shared';
 import { toKey } from './defs';
@@ -26,7 +27,7 @@ const LICENSE_WORDS: Record<string, string> = { public_domain: 'Public domain', 
 export function FormLibraryPage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
-  const { can, option } = useMeta();
+  const { can, option } = useMeta(); const phone = useSize() === 'phone';
   const refresh = useRefreshClinical();
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') ?? 'forms';
@@ -77,7 +78,7 @@ export function FormLibraryPage() {
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
       <div className="clb-filters">
         <Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} />
-        {tab !== 'templates' && <Select allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}
+        {tab !== 'templates' && <Select virtual={false} allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}
       </div>
       <Loadable query={query}>
         {() => (tab === 'templates' ? (
@@ -88,15 +89,12 @@ export function FormLibraryPage() {
               { title: '', key: 'act', align: 'right', render: (_, t) => (!t.standard && build ? <MoreActions items={[{ key: 'remove', label: 'Remove template', danger: true, onClick: () => modal.confirm({ title: `Remove ${t.name}?`, content: 'Forms made from it are not changed.', okText: 'Remove', okButtonProps: { danger: true }, onOk: () => act('remove_form_block', { id: t.id }).then(() => blocks.refetch()).catch(fail) }) }]} /> : null) },
             ]} />
         ) : (
-          <DataTable<FormRow> opens={{ to: (f) => `/setup/forms/${f.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status', 'Category']}
+          <DataTable<FormRow> opens={{ to: (f) => `/setup/forms/${f.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={['Status']}
             columns={[
-              { title: 'Form', key: 'name', render: (_, f) => <b>{f.name}</b>, sorter: (a, b) => a.name.localeCompare(b.name) },
-              { title: 'Category', key: 'cat', render: (_, f) => categoryLabel(f.category) },
+              { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryLabel(f.category), languagesOf(f), f.published_at && formatDate(f.published_at)].filter(Boolean).join(' · ')}</small></div>}</>, sorter: (a, b) => a.name.localeCompare(b.name) },
+              ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: FormRow) => categoryLabel(f.category) }]),
               { title: 'Status', key: 'status', render: (_, f) => (f.wording_pending ? <Status tone="warn">Wording not loaded</Status> : f.license_confirm_needed && !f.license_confirmed_at ? <Status tone="warn">License not confirmed</Status> : <Status tone={f.status === 'published' ? 'good' : 'none'}>{f.status === 'published' ? `Version ${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Status>) },
-              { title: 'License', key: 'license', render: (_, f) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' },
-              { title: 'Source', key: 'source', render: (_, f) => [f.source_name, f.source_edition].filter(Boolean).join(', ') },
-              { title: 'Languages', key: 'lang', render: (_, f) => (f.languages ?? ['en']).map((l) => (l === 'es' ? 'Spanish' : 'English')).join(', ') },
-              { title: 'Published', key: 'pub', render: (_, f) => formatDate(f.published_at) },
+              ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
               { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
                 ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
                 ...(build && f.license_status !== 'not_recorded' ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),

@@ -52,6 +52,75 @@ describe.skipIf(!url)('signature requests', () => {
   const box = (signer: number, type: string, y: number, more: Record<string, unknown> = {}) => ({ signer, type, page: 1, x: 0.1, y, w: 0.3, h: 0.04, ...more });
   const helperOf = async (m: any, data: Record<string, unknown>) => { const h = await make('member_contact', { member_id: m.id, first_name: 'ZZTEST', last_name: `Kin${++serial}`, may_sign: true, authority_verified_on: '2026-01-05', ...data }); return { kind: 'helper' as const, name: `ZZTEST Kin${serial}`, contact_id: h.id as string, member_id: m.id as string }; };
 
+  describe('taking electronic consent back through staff', () => {
+    it('logs who, how and when, and sends later documents to paper', async () => {
+      const m = await person({ ok_email: true }); const agreement = await import('../../src/modules/consents/agreement.js'); const { recordWithdrawal } = await import('../../src/modules/consents/withdraw.js');
+      await agreement.recordAgreement(ctx, { memberId: m.id as string, name: 'ZZTEST', language: 'english' });
+      const waiting = await draft(m); await esign.sendRequest(ana, waiting.id);
+      const give = { memberId: m.id as string, givenBy: 'The member', how: 'phone' as const, on: (await import('../../src/lib/agency-date.js')).dayIn('America/Los_Angeles', (await import('../../src/lib/clock.js')).now()) };
+      await expect(recordWithdrawal(ana, { ...give, on: '2999-01-01' })).rejects.toThrow('future');
+      await recordWithdrawal(ana, give);
+      expect((await agreement.agreementOf(ana.agency, m.id as string)).state).toBe('withdrawn');
+      expect((await db.query<any>(`select notes from o_consent where member_id = $1 and type = 'electronic_records'`, [m.id]))[0].notes).toContain('by phone, recorded by Ana Ortiz');
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).rejects.toThrow('takes documents on paper');
+      await expect(recordWithdrawal(ana, give)).rejects.toThrow('no agreement');
+    });
+  });
+
+  describe('after electronic consent is taken back, every door offers paper', () => {
+    const today = async () => (await import('../../src/lib/agency-date.js')).dayIn('America/Los_Angeles', (await import('../../src/lib/clock.js')).now());
+    let m: any; let out: { id: string }; let token: string; let outSigner: string;
+    const modules = async () => ({ agreement: await import('../../src/modules/consents/agreement.js'), withdraw: await import('../../src/modules/consents/withdraw.js'), after: await import('../../src/modules/documents/sign-after.js') });
+    const refused = (promise: Promise<unknown>) => expect(promise).rejects.toMatchObject({ code: 'paper_only' });
+    beforeAll(async () => {
+      const { agreement, withdraw } = await modules();
+      m = await person({ ok_email: true }); await agreement.recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' });
+      out = await draft(m); await esign.sendRequest(ana, out.id, { quiet: true });
+      const [s] = await db.query<any>(`select id from sig_signer where request_id = $1`, [out.id]); outSigner = s.id;
+      token = (await esign.startInPerson(ana, out.id, outSigner)).token;
+      await withdraw.recordWithdrawal(ana, { memberId: m.id, givenBy: 'The member', how: 'in_person', on: await today() });
+    });
+    it('a request already out stops taking a screen signature and says so to staff, who can record paper', async () => {
+      expect(await esign.publicState(token)).toMatchObject({ step: 'problem', problem: 'paper' });
+      await expect(esign.publicConsent(token, true, '', 't')).rejects.toThrow('asked for paper');
+      await expect(esign.publicSign(token, { method: 'tap' }, '', 't')).rejects.toThrow('asked for paper');
+      await expect(esign.publicDocument(token, '', 't')).rejects.toThrow('asked for paper');
+      expect((await esign.requestDetail(ana, out.id)).paper_only).toEqual([outSigner]);
+    });
+    it('send, sign in person, remind, resend and correct are refused', async () => {
+      const fresh = await draft(m);
+      await refused(esign.sendRequest(ana, fresh.id)); await refused(esign.sendRequest(ana, fresh.id, { inPerson: true })); await refused(esign.sendRequest(ana, fresh.id, { quiet: true }));
+      await refused(esign.remind(ana, out.id)); await refused(esign.startInPerson(ana, out.id, outSigner));
+      await expect(esign.issueLink(ana, out.id, outSigner)).rejects.toThrow('takes documents on paper');
+      const { after } = await modules(); expect(await after.correctSigner(ana, out.id, outSigner, { language: 'es' })).toMatchObject({ delivered: false, refused: expect.stringContaining('on paper') });
+      const before = (await sent(out.id)).length; await db.query(`update o_signature_request set sent_at = now() - interval '10 days', last_reminded_at = null where id = $1`, [out.id]); await esign.signatureSweep(); expect(await sent(out.id)).toHaveLength(before);
+    });
+    it('send to many leaves them out by name, and makes no draft for them', async () => {
+      const { after } = await modules(); const t = await template();
+      const result = await after.sendMany(ana, { template_id: t.id as string, member_ids: [m.id] });
+      expect(result.results).toMatchObject([{ request_id: null, problem: esign.PAPER_ONLY }]);
+    });
+    it('a consent can be given on paper only, and so can a form that asks for a signature', async () => {
+      const forms = await import('../../src/modules/consents/forms.js'); const send = await import('../../src/modules/consents/send.js');
+      const key = (await forms.saveForm(ctx, { name: `ZZTEST paper consent ${++serial}`, consent_type: 'services', body: 'I agree.' })).form.key;
+      await expect(send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'send' })).rejects.toThrow('On paper');
+      await expect(send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'in_person' })).rejects.toThrow('On paper');
+      const paper = await send.sendConsents(ana, { member_id: m.id, forms: [key], delivery: 'paper' });
+      expect(await db.query(`select 1 from sig_signer where request_id = $1 and wants_paper_at is not null`, [paper.requests[0]!.id])).toHaveLength(1);
+      expect(await sent(paper.requests[0]!.id)).toEqual([]);
+      await refused(send.signInPerson(ana, paper.requests[0]!.id));
+      const asked = await draft(m); const { signNow } = await import('../../src/modules/forms/after.js');
+      await refused(signNow(ana, asked.id, 'member'));
+      expect((await esign.requestDetail(ana, asked.id)).request.status).toBe('sent');
+    });
+    it('opens again when the member agrees anew', async () => {
+      const { agreement } = await modules(); await agreement.recordAgreement(ctx, { memberId: m.id, name: 'ZZTEST', language: 'english' });
+      expect((await esign.requestDetail(ana, out.id)).paper_only).toEqual([]);
+      expect((await esign.publicState((await esign.startInPerson(ana, out.id, outSigner)).token)).step).not.toBe('problem');
+      await expect(esign.sendRequest(ana, (await draft(m)).id)).resolves.toBeTruthy();
+    });
+  });
+
   describe('who may sign', () => {
     const tryHelper = async (m: any, data: Record<string, unknown>) => { const h = await helperOf(m, data); const r = await draft(m, [h as any]); return esign.sendRequest(ana, r.id, { quiet: true }); };
     it('asks a parent or guardian for a child, and the child only for care they agreed to alone', async () => {
@@ -192,6 +261,29 @@ describe.skipIf(!url)('signature requests', () => {
       expect(await esign.anchorChains()).toBeGreaterThanOrEqual(0); expect(await esign.anchorChains()).toBe(0);
       expect(await db.query(`select 1 from audit_log where agency_id = $1 and summary like 'Signing trail anchor:%'`, [agencyId])).toHaveLength(1);
     });
+  });
+
+  describe('one office, many signers', () => {
+    it('lets ten people sign at once from one address, and still limits a single link', async () => {
+      const app = await (await import('../../src/app.js')).buildApp();
+      try {
+        const tpl = (await template()).id as string;
+        const links: string[] = [];
+        for (let i = 0; i < 10; i++) { const r = await esign.createRequest(ana, { templateId: tpl, signers: [outsider(`Office ${i}`) as any] }); await esign.sendRequest(ana, r.id); links.push(await open(r.id, `Office ${i}`)); }
+        const get = (url: string) => app.inject({ method: 'GET', url }); const post = (url: string, payload: unknown = {}) => app.inject({ method: 'POST', url, payload: payload as Record<string, unknown> });
+        // What the signing page asks for while one person goes through it, with a few reloads.
+        const one = async (t: string) => {
+          const at = `/api/public/sign/${t}`; const codes: number[] = [];
+          for (const call of [() => get(at), () => get(`${at}/sample`), () => post(`${at}/consent`, { agree: true }), () => get(at), () => get(`${at}/document`), () => get(at), () => get(at), () => get(at), () => post(`${at}/sign`, { method: 'tap' }), () => get(at), () => get(`${at}/copy`)]) codes.push((await call()).statusCode);
+          return codes;
+        };
+        const all = (await Promise.all(links.map(one))).flat();
+        expect(all).toHaveLength(110); expect(all.filter((c) => c === 429)).toEqual([]);
+        let last = 0; for (let i = 0; i < 60; i++) last = (await get(`/api/public/sign/${links[0]}`)).statusCode;
+        expect(last).toBe(429);
+        expect((await get(`/api/public/sign/${links[1]}`)).statusCode).not.toBe(429);
+      } finally { await app.close(); }
+    }, 60_000);
   });
 
   describe('a device handed to a signer', () => {
