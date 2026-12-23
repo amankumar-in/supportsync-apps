@@ -9,7 +9,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask } from '../clinical/common.js';
+import { closeTask, createTask } from '../clinical/common.js';
 import { addBusinessDays, addCalendarDays, addMonths, calendarDaysBetween, type BusinessCalendar } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
 import { notify, systemCtx } from '../workflow/store.js';
@@ -287,6 +287,11 @@ export async function askForAmendment(ctx: Ctx, itemId: string, what: string): P
   const saved = await update(ctx, 'work_item', itemId, { status: item.status === 'open' ? 'working' : item.status, action_taken: logged(ctx, item, 'Asked the care team for a fix', `Asked the author of note ${note.number} for an amendment: ${what.trim()}`) }, 'Amendment requested from the note’s author');
   await notify(ctx.agency.id, note.author_id, { title: `Billing needs an amendment to note ${note.number}`, body: 'A task with what is needed is in your list.', link: `/notes/${note.id}`, kind: 'action' });
   return { task, item: saved };
+}
+
+/** The fix is no longer waited for once the follow-up item is settled: its open amendment task closes with it. */
+export async function closeAmendments(ctx: Ctx, itemId: string): Promise<void> {
+  for (const t of await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and deleted_at is null and source_key like $2 and status not in ('done', 'cancelled')`, [ctx.agency.id, `amend:${itemId}:%`])) await closeTask(ctx, t.source_key);
 }
 
 // ----- The agency's playbook: what to do for a reason code, per payer -----

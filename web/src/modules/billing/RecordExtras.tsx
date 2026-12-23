@@ -42,7 +42,7 @@ function FindingList({ charge }: { charge: Charge }) {
 }
 
 // ----- Member: Billing tab -----
-interface MemberBalance { balance: number; owed: number; paid: number; notice: string }
+interface MemberBalance { balance: number; owed: number; unapplied: number; not_billable: number }
 interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; balance: number; by: string | null }
 interface MemberLedger { balance: number; accountBalance: number; lines: LedgerLine[] }
 
@@ -78,9 +78,8 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
           { label: 'Billed', value: <Money value={sum(open, 'total_charge')} /> }, { label: 'Paid', value: <Money value={sum(claimRows, 'total_paid')} />, hint: 'Includes replaced claims, net of reversals' },
           { label: 'Payer balance', value: <Money value={sum(open, 'balance')} strong /> },
         ] : []),
-        ...(balance.data ? [{ label: 'Member balance', value: <Money value={balance.data.balance} />, hint: balance.data.paid ? <>Member paid <Money value={balance.data.paid} /></> : undefined }] : []),
+        ...(balance.data ? [{ label: 'Member balance', value: <Money value={balance.data.balance} />, hint: balance.data.not_billable ? <><Money value={balance.data.not_billable} /> cannot be billed to the member</> : balance.data.unapplied ? <><Money value={balance.data.unapplied} /> unapplied credit</> : undefined }] : []),
       ]} />
-      {balance.data?.notice && <Alert type="info" showIcon title={balance.data.notice} />}
       {memberBilling && (
         <>
           <Link to={`/billing/member-accounts?tab=accounts&member=${member.id}`}>Member account</Link>

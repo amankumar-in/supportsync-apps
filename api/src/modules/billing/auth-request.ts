@@ -3,6 +3,7 @@
 // For ECM, CenCal sends authorizations for the members it assigns in its member file, so most agencies will not send a 278;
 // the request is for services the plan expects the provider to ask for. Until a clearinghouse or plan connection is set up,
 // the answer comes from a simulator (simulate278). The request and the answer are always stored as they are.
+import { resolveCoverage } from './lines.js';
 import { count } from '../../lib/words.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -100,7 +101,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
   const payer = await find(ctx, 'payer', auth.payer_id);
   if (!payer) throw badRequest('Choose the plan on the authorization first.');
   const member = await get(ctx, 'member', String(auth.member_id));
-  const coverage = (await rows(ctx, 'coverage', `t.member_id = $2 and t.payer_id = $3`, [auth.member_id, auth.payer_id], 'order by coalesce(t.rank, 1) asc limit 1'))[0] ?? null;
+  const coverage = await resolveCoverage(ctx, String(auth.member_id), input.startDate, String(auth.payer_id)); if (!coverage) throw badRequest(`The member has no coverage with ${String(payer.name)} on ${input.startDate}. Check the coverage first.`);
   const provider = (await rows(ctx, 'billing_provider', 'true', [], 'order by coalesce(t.is_default, false) desc, t.created_at asc limit 1'))[0] ?? null;
   if (!provider?.npi) throw badRequest('Enter the billing provider’s NPI in Billing setup before sending an authorization request.');
   const diagnosis = input.diagnosis ?? (auth.diagnosis_code as string) ?? null;
@@ -110,7 +111,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
   const env = await envelope(ctx, payer, { name: String(provider.legal_name ?? ''), npi: String(provider.npi), taxId: null } as never, provider, trace, 1);
   const request = build278({
     payerName: String(payer.name), payerId: String(payer.payer_id ?? ''), providerName: String(provider.legal_name ?? ''), providerNpi: String(provider.npi),
-    member: { lastName: String(member.last_name ?? ''), firstName: String(member.first_name ?? ''), memberId: String(coverage?.member_number_text ?? member.cin ?? ''), dob: isoDate(member.date_of_birth), sex: (member.sex_at_birth as string) ?? null },
+    member: { lastName: String(member.last_name ?? ''), firstName: String(member.first_name ?? ''), memberId: String(coverage.member_number_text ?? member.cin ?? ''), dob: isoDate(member.date_of_birth), sex: (member.sex_at_birth as string) ?? null },
     diagnosis, serviceCode, modifiers, units: input.units, startDate: input.startDate, endDate: input.endDate, trace,
   }, env);
   const submitted = () => update(ctx, 'authorization', String(auth.id), { status: 'submitted', requested_on: today(ctx), units_requested: input.units, submitted_via: 'Electronic request (278)', ...(diagnosis && !auth.diagnosis_code ? { diagnosis_code: diagnosis } : {}) });

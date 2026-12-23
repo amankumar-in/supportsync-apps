@@ -338,9 +338,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   // Inside a streamlined period the service is covered by the plan's coming decision: the charge waits for the plan's own number.
   const [streamlined] = payer ? await rows(ctx, 'authorization', `t.member_id = $2 and t.payer_id = $3 and t.status = 'approved' and t.type = 'presumptive' and t.plan_reference is null and t.start_date <= $4 and t.end_date >= $4`, [line.member_id, payer.id, date], 'limit 1') : [];
   const covering = auths.filter((a) => !(a.type === 'presumptive' && !a.plan_reference)).filter((a) => (!a.start_date || a.start_date <= date) && (!a.end_date || a.end_date >= date));
-  let chosen: Row | null = null; let usedByOthers = 0;
+  let chosen: Row | null = null; let usedByOthers = 0; // Units used in the prior system count, as recomputeAuthorization counts them.
   for (const a of covering) {
-    const used = await query<{ used: number }>(`select coalesce(sum(units), 0)::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`, [ctx.agency.id, a.id, line.id]);
+    const used = await query<{ used: number }>(`select (coalesce(sum(units), 0) + ${Number(a.units_used_prior ?? 0)})::float as used from o_service_line where agency_id = $1 and deleted_at is null and authorization_id = $2 and coalesce(auth_counted, false) and status <> 'non_billable' and id <> $3`, [ctx.agency.id, a.id, line.id]);
     const room = a.units_authorized === null || a.units_authorized === undefined || used[0]!.used + units <= Number(a.units_authorized);
     if (!chosen || room) { chosen = a; usedByOthers = used[0]!.used; }
     if (room) break;
@@ -867,6 +867,9 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
   const { ctx, object, record, changes, type } = event;
   if (type === 'deleted') return;
   switch (object) {
+    case 'work_item':
+      if (changes.status && ['resolved', 'written_off'].includes(String(record.status))) await (await import('./denials.js')).closeAmendments(ctx, String(record.id));
+      break;
     case 'note': {
       const signed = ['signed', 'amended'].includes(String(record.status));
       if (signed && record.billable && !record.service_line_id && (type === 'created' || changes.status || changes.billable)) await captureFromNote(ctx, record.id);
