@@ -68,7 +68,7 @@ function SettingsForm({ start }: { start: Settings }) {
       </Form>
       <Section title="Leads by owner" extra={<Link to="/setup/automation">Assignment rules</Link>}>
         {shares.error ? <Nothing title="Leads by owner could not load" action={<Button onClick={() => void shares.refetch()}>Try again</Button>} /> : (
-          <DataTable<Share> opens={{ to: (r) => `/o/lead?owner=${r.user_id}` }} rowKey="user_id" loading={shares.isLoading} dataSource={shares.data?.people ?? []} pagination={false} cards={['Last 30 days', 'Open']} locale={{ emptyText: <Nothing title="No leads with an owner" /> }}
+          <DataTable<Share> opens={{ to: (r) => `/o/lead?f=owner_id:${r.user_id}` }} rowKey="user_id" loading={shares.isLoading} dataSource={shares.data?.people ?? []} pagination={false} cards={['Last 30 days', 'Open']} locale={{ emptyText: <Nothing title="No leads with an owner" /> }}
             columns={[{ title: 'Owner', dataIndex: 'name', render: (v: string) => <b>{v}</b> }, { title: 'Last 30 days', dataIndex: 'given', align: 'right' }, { title: 'Open', dataIndex: 'open', align: 'right' }]} />
         )}
       </Section>

@@ -100,7 +100,7 @@ function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
   );
 }
 
-export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead }
+export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; side?: ReactNode }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams();
@@ -162,6 +162,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,
     banner: parts.some((p) => p.banner) ? parts.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>) : undefined,
+    side: parts.some((p) => p.side) ? parts.map((p, i) => <Fragment key={i}>{p.side}</Fragment>) : undefined,
     tabs: parts.flatMap((p) => p.tabs ?? []),
     head: parts.find((p) => p.head)?.head,
   };
@@ -230,6 +231,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         <>
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} /></Side>}
+          {extra.side}
           <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>
         </>
       )}>
@@ -269,7 +271,8 @@ function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: stri
       activeKey={group.key}
       onChange={(key) => onChange(key === filled[0]!.key ? null : key, null)}
       items={filled.map((g) => ({
-        key: g.key, label: g.label,
+        // A group that is one tab keeps that tab's own label, with its count.
+        key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
         children: g.items.length === 1 ? g.items[0]!.children : (
           <Tabs size="small" type="card" className="ss-subtabs" activeKey={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} destroyOnHidden />
         ),

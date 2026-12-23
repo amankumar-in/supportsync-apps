@@ -123,12 +123,17 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [viewId, setViewId] = useState<string>((linked ? 'linked' : urlState && urlParams.get('view')) || 'all');
   const activeView = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
 
+  // A link from another page can ask for part of the list: ?f=owner_id:<id>. It stands in the filters, where it can be changed.
+  const [asked, setAsked] = useState<Filter[]>(() => (embedded ? [] : urlParams.getAll('f').flatMap((x) => { const [field = '', ...rest] = x.split(':'); const type = fieldOf(def, field)?.type; return type && rest.length ? [type === 'picklist' ? { field, op: 'in' as const, value: rest.join(':').split(',') } : { field, op: 'eq' as const, value: rest.join(':') }] : []; })));
+  // Which columns a related list shows is remembered per person and list.
+  const kept = embedded ? `ss.related.${object}.${fixedFilters?.[0]?.field ?? ''}` : '';
+  const ownColumns = () => { try { const c = kept ? JSON.parse(localStorage.getItem(kept) ?? 'null') as unknown : null; return Array.isArray(c) && c.length ? c.filter((k): k is string => typeof k === 'string' && Boolean(fieldOf(def, k))) : null; } catch { return null; } };
   const [q, setQ] = useState((urlState && urlParams.get('q')) || '');
   const [searchText, setSearchText] = useState(q);
-  const [filters, setFilters] = useState<Filter[]>(activeView.config.filters ?? []);
+  const [filters, setFilters] = useState<Filter[]>([...(activeView.config.filters ?? []), ...asked]);
   const [match, setMatch] = useState<'and' | 'or'>(activeView.config.match ?? 'and');
   const [sort, setSort] = useState<Sort[]>(activeView.config.sort ?? []);
-  const [columns, setColumns] = useState<string[]>(activeView.config.columns ?? def.listColumns);
+  const [columns, setColumns] = useState<string[]>(() => ownColumns() ?? activeView.config.columns ?? def.listColumns);
   const [layout, setLayout] = useState<'table' | 'board'>(activeView.config.layout === 'board' && def.stageField ? 'board' : 'table');
   const [boardField, setBoardField] = useState<string>(activeView.config.boardField ?? def.stageField ?? '');
   const [page, setPage] = useState(Number((urlState && urlParams.get('page')) || 1));
@@ -147,10 +152,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // Switching view (or record type) loads that view's settings.
   useEffect(() => {
     const view = allViews.find((v) => v.id === viewId) ?? allViews[0]!;
-    setFilters(view.config.filters ?? []);
+    setFilters([...(view.config.filters ?? []), ...asked]);
     setMatch(view.config.match ?? 'and');
     setSort(view.config.sort ?? []);
-    setColumns(view.config.columns ?? def.listColumns);
+    setColumns(ownColumns() ?? view.config.columns ?? def.listColumns);
     setLayout(view.config.layout === 'board' && def.stageField ? 'board' : 'table');
     setBoardField(view.config.boardField ?? def.stageField ?? '');
     setPageSize(view.config.pageSize ?? (embedded ? 10 : 25));
@@ -164,8 +169,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     if (viewId !== 'all' && viewId !== 'linked') next.set('view', viewId);
     if (q) next.set('q', q);
     if (page > 1) next.set('page', String(page));
+    if (asked.every((a) => filters.some((f) => JSON.stringify(f) === JSON.stringify(a)))) for (const a of asked) next.append('f', `${a.field}:${String(a.value)}`);
     setUrlParams(next, { replace: true, state: location.state });
-  }, [viewId, q, page, urlState, setUrlParams, location.state]);
+  }, [viewId, q, page, urlState, setUrlParams, location.state, asked, filters]);
 
   useEffect(() => {
     const timer = setTimeout(() => { if (searchText !== q) { setQ(searchText); setPage(1); } }, 300);
@@ -188,7 +194,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const cardTitle = (record: RecordRow) => record._labels?.member_id || record._name;
   // A person is one column, the name in bold with the record's number under it, not three.
   const pair = NAMES.find((p) => p.every((k) => columns.includes(k)));
-  const shown = pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns;
+  // Inside a record, the column that would name that record on every row says nothing.
+  const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
+  const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : columns).filter((k) => !same.includes(k));
   const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const tableColumns: ColumnsType<RecordRow> = shown.map((key, index) => {
@@ -315,16 +323,20 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   const more = <MoreActions items={items}>{!noCreate && !embedded && listActionFor(object)}</MoreActions>;
-  const create = !noCreate && can(`${object}.create`) && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
-  const toolbar = (
+  // Inside a record the solid button belongs to the record.
+  const create = !noCreate && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
+  const plain = Boolean(embedded && !q && !searchText && !filterCount && !filterOpen); const total = data?.total ?? 0;
+  const few = plain && total <= pageSize; const none = plain && Boolean(data) && total === 0 && !error;
+  const toolbar = none ? null : (
     <div className="ss-list-toolbar">
-      <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
+      {/* A handful of rows needs no search. */}
+      {!few && <><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={`Search ${def.plural.toLowerCase()}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />
       <Popover
         trigger="click" placement="bottomLeft" open={filterOpen} onOpenChange={setFilterOpen} title="Filters"
         content={<FilterBuilder object={object} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); setPage(1); }} />}
       >
         <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
-      </Popover>
+      </Popover></>}
       {dirty && urlState && (
         <Space.Compact>
           {!isStandard && <Button icon={<Icon name="save" />} onClick={() => void saveView({ name: activeView.name }, true)}>Save view</Button>}
@@ -335,9 +347,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      {layout === 'table' && <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={setColumns} />}>
+      {layout === 'table' && <Popover trigger="click" placement="bottomRight" title="Columns" content={<ColumnChooser def={def} columns={columns} onChange={(next) => { setColumns(next); if (kept) try { localStorage.setItem(kept, JSON.stringify(next)); } catch { /* Private browsing: kept for this visit only. */ } }} />}>
         <Tooltip title="Choose columns"><Button icon={<Icon name="columns" />} aria-label="Choose columns" /></Tooltip>
       </Popover>}
+      {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
       {embedded && more}
       {embedded && create}
     </div>
@@ -362,7 +375,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         <Tabs
           className="ss-view-tabs"
           activeKey={activeView.id}
-          onChange={(key) => { setViewId(key); setPage(1); }}
+          onChange={(key) => { setAsked([]); setViewId(key); setPage(1); }}
           items={allViews.map((v, i) => ({ key: v.id, label: <>{v.name}{counts[i]?.data !== undefined && <Badge count={counts[i].data} showZero overflowCount={99999} />}</> }))}
         />
       )}
@@ -370,6 +383,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {bulkBar}
       {error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
+      ) : none ? (
+        <Nothing title={`No ${def.plural.toLowerCase()}`} action={create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} />
       ) : (

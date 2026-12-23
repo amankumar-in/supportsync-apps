@@ -8,7 +8,8 @@ import { applyAnswer } from './apply.js';
 import { belongsTo, identityDifferences } from './match.js';
 import { escalateChanges } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
+import { openCoverage } from '../billing/lines.js';
 import { count } from '../../lib/words.js';
 import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -379,7 +380,7 @@ export async function carryLeadChecks(ctx: Ctx, leadId: string, memberId: string
   const checks = await query<Row>(`update o_eligibility_check set member_id = $3 where agency_id = $1 and lead_id = $2 and member_id is null and deleted_at is null returning *`, [ctx.agency.id, leadId, memberId]);
   const last = checks.filter((c) => DEFINITIVE.includes(str(c.status)) && c.test_check !== true).sort((a, b) => new Date(String(b.run_at)).getTime() - new Date(String(a.run_at)).getTime())[0]; if (!last) return;
   const [member, payer] = await Promise.all([rawRecord('o_member', ctx.agency.id, memberId), rawRecord('o_payer', ctx.agency.id, String(last.payer_id))]);
-  const [coverage] = await query<Row>(`select * from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null order by created_at limit 1`, [ctx.agency.id, memberId, last.payer_id]);
+  const coverage = await openCoverage(ctx, memberId, String(last.payer_id), dateOnly(last.service_date) ?? agencyToday(ctx));
   if (!member || !payer) return;
   await applyAnswer(ctx, member, coverage ?? null, payer, { check: last as unknown as RecordRow, status: str(last.status), summary: last.summary as never, changes: [], differences: [], source: 'payer', serviceDate: dateOnly(last.service_date), fallbackAssigneeId: eligibilitySettings(ctx).fallbackAssigneeId });
 }

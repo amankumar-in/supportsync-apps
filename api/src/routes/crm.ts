@@ -72,11 +72,12 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
     const columns = (rules.emails ?? []).map((k) => `lower(t."${k}") = lower($2)`).join(' or ');
     add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, String(email)]), 'Same email', 60);
   }
+  // Colleagues share an office line: at work a phone number only counts together with a name or an email.
   for (const key of rules.phones ?? []) {
     const phone = values[key] ? normalizePhone(String(values[key])) : null;
     if (!phone) continue;
     const columns = (rules.phones ?? []).map((k) => `t."${k}" = $2`).join(' or ');
-    add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, phone]), 'Same phone number', 45);
+    add(await query(`${base} and (${columns}) limit 10`, [ctx.agency.id, phone]), 'Same phone number', objectKey === 'contact' || objectKey === 'organization' ? 30 : 45);
   }
   if (rules.fuzzyName && rules.fuzzyName.every((k) => values[k])) {
     const nameValue = rules.fuzzyName.map((k) => String(values[k])).join(' ');
@@ -96,6 +97,11 @@ export async function findDuplicates(ctx: Ctx, objectKey: string, values: Record
   // A name the person had before counts too: the same date of birth with that name in the other record's former names.
   if (objectKey === 'member' && values.last_name && values.date_of_birth) {
     add(await query(`${base} and t.date_of_birth = $2::date and strpos(lower(coalesce(t.former_names, '')), lower($3)) > 0 limit 10`, [ctx.agency.id, String(values.date_of_birth).slice(0, 10), String(values.last_name)]), 'Former name and same date of birth', 70);
+  }
+  // The parent and the branches of an organization often carry its name and phone number: they are known, not doubles.
+  if (objectKey === 'organization' && found.size && (excludeId || values.parent_id)) {
+    const parent = values.parent_id ? String(values.parent_id) : null;
+    for (const r of await query<{ id: string }>(`select id from o_organization where agency_id = $1 and id = any($2::uuid[]) and (parent_id = $3 or id = $4 or parent_id = $4)`, [ctx.agency.id, [...found.keys()], excludeId ?? null, parent])) found.delete(r.id);
   }
   return [...found.values()].filter((c) => c.score >= 40).sort((a, b) => b.score - a.score).slice(0, 10);
 }

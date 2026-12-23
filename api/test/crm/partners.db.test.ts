@@ -67,9 +67,14 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     const second = await engine.createRecord(outreach, 'organization', { name: 'ZZTEST Second Clinic', parent_id: org.id });
     expect((await act(outreach, 'save_relationship', { object: 'organization', record_id: second.id, other_object: 'contact', other_id: person1.id, role: 'works_at' })).status).toBe(200);
     expect((await act(outreach, 'save_relationship', { object: 'organization', record_id: second.id, other_object: 'contact', other_id: person1.id, role: 'works_at' })).status).toBe(400);
-    expect((await act(outreach, 'list_relationships', { object: 'organization', record_id: second.id })).body.relationships).toMatchObject([{ label: 'Works at', name: 'ZZTEST Dana Planner' }]);
-    expect((await act(outreach, 'list_relationships', { object: 'contact', record_id: person1.id })).body.relationships).toMatchObject([{ label: 'Staff', name: 'ZZTEST Second Clinic' }]);
+    expect((await act(outreach, 'list_relationships', { object: 'organization', record_id: second.id })).body.relationships).toMatchObject([{ label: 'Staff', name: 'ZZTEST Dana Planner' }]);
+    expect((await act(outreach, 'list_relationships', { object: 'contact', record_id: person1.id })).body.relationships).toMatchObject([{ label: 'Works at', name: 'ZZTEST Second Clinic' }]);
     expect((await act(outreach, 'get_organization_tree', { organization_id: second.id })).body.organizations).toHaveLength(2);
+    // A branch carries its parent's name and is not a duplicate of it; another organization with that name is.
+    const branch = await engine.createRecord(outreach, 'organization', { name: `${String((org as { name?: string }).name)} E`, parent_id: org.id }); const twin = await engine.createRecord(outreach, 'organization', { name: `${String((org as { name?: string }).name)} F` });
+    const { findDuplicates } = await import('../../src/routes/crm.js'); const found = (await findDuplicates(admin, 'organization', org, org.id)).map((c) => c.id); expect(found).toContain(twin.id); expect(found).not.toContain(branch.id);
+    const desk = { phone: '(805) 555-0177', organization_id: org.id }; const one = await engine.createRecord(outreach, 'contact', { first_name: 'ZZTEST Uma', last_name: 'Frost', ...desk }); await engine.createRecord(outreach, 'contact', { first_name: 'ZZTEST Ben', last_name: 'Okoye', ...desk });
+    expect(await findDuplicates(admin, 'contact', one, one.id)).toEqual([]);
   });
 
   it('shows referral volume as a range to people without care access', async () => {
@@ -127,6 +132,11 @@ describe.skipIf(!url)('partners, stages and scores', () => {
     expect(await db.query(`select method, outcome, duration_minutes, billable, source, referral_id from o_outreach_attempt where member_id = $1`, [done.body.memberId])).toEqual([{ method: 'phone', outcome: 'left_message', duration_minutes: expect.anything(), billable: false, source: 'lead', referral_id: done.body.referralId }]);
     expect((await db.query(`select type from activity where object = 'member' and record_id = $1 and type in ('note', 'call')`, [done.body.memberId]))).toEqual([{ type: 'note' }]);
     expect(await db.query(`select 1 from o_eligibility_check where lead_id = $1 and member_id = $2`, [lead.id, done.body.memberId])).toHaveLength(1);
+    // Someone who returns after the coverage ended gets coverage again; someone still covered, or waiting for the dates, gets no second one.
+    const covers = async () => (await db.query<{ n: number }>(`select count(*)::int as n from o_coverage where member_id = $1 and payer_id = $2 and deleted_at is null`, [old.id, plan]))[0]!.n;
+    const again = async () => { const l = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Rosa', last_name: 'Twin', date_of_birth: '1970-05-05', source: 'phone_call' }); const r = await call(admin, 'POST', `/api/crm/leads/${l.id}/convert`, { mode: 'member', programId: program, payerId: plan, existingMemberId: old.id }); expect(r.status, JSON.stringify(r.body)).toBe(200); return covers(); };
+    await engine.createRecord(admin, 'coverage', { member_id: old.id, payer_id: plan, status: 'active', rank: 1, effective_date: '2020-01-01', end_date: '2020-12-31' }, { system: true });
+    expect(await again()).toBe(2); expect(await again()).toBe(2);
     expect(await db.query(`select assignee_id from o_task where source_key = $1`, [`crm_duplicate:member:${done.body.memberId}`])).toEqual([{ assignee_id: supervisor.user.id }]);
   });
 });

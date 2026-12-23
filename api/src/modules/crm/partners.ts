@@ -66,7 +66,7 @@ export async function relationshipsOf(ctx: Ctx, object: string, id: string) {
   return rows.flatMap((r) => {
     const mine = r.from_id === id; const other = mine ? { object: r.to_object, id: r.to_id } : { object: r.from_object, id: r.from_id }; if (!names.has(other.id)) return [];
     const role = roles.find((o) => o.value === r.role); const label = role?.label ?? r.role;
-    return [{ id: r.id, role: r.role, label: mine ? role?.reverse || label : label, object: other.object, record_id: other.id, name: names.get(other.id)!, starts_on: r.starts_on, ends_on: r.ends_on, note: r.note, ended: Boolean(r.ends_on && r.ends_on < today) }];
+    return [{ id: r.id, role: r.role, label: mine ? label : role?.reverse || label, object: other.object, record_id: other.id, name: names.get(other.id)!, starts_on: r.starts_on, ends_on: r.ends_on, note: r.note, ended: Boolean(r.ends_on && r.ends_on < today) }];
   });
 }
 

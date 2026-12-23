@@ -9,6 +9,7 @@ import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord }
 import { defineAction } from '../../platform/actions.js';
 import { getObject } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
+import { openCoverage } from '../billing/lines.js';
 import { createTask } from '../clinical/common.js';
 import { carryLeadChecks, runCheck } from '../eligibility/service.js';
 import { carryAttempts } from './contact-log.js';
@@ -55,8 +56,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   const [checked] = await query<{ payer_id: string }>(`select payer_id from o_eligibility_check where agency_id = $1 and lead_id = $2 and deleted_at is null and status = 'active' and test_check is not true order by run_at desc limit 1`, [ctx.agency.id, lead.id]);
   body = { ...body, payerId: body.payerId ?? checked?.payer_id };
   if (body.payerId && getObject('coverage')) {
-    const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null limit 1`, [ctx.agency.id, memberId, body.payerId]);
-    if (!has) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
+    if (!(await openCoverage(ctx, memberId, body.payerId, agencyToday(ctx)))) await createRecord(ctx, 'coverage', { member_id: memberId, payer_id: body.payerId, status: 'active', rank: 1 }, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
   }
   const masked = (member._masked as string[] | undefined) ?? [];
   const wanted = ORIGIN[String(lead.source)]; const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
