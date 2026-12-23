@@ -208,6 +208,7 @@ export async function portalRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/portal/care-plan', async (request) => wired.carePlan(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/care-plan/steps/:id/done', async (request) => wired.reportStepDone(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/health', async (request) => health(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/health/medications/:id/refill', async (request) => askRefill(await portal.requireView(request), id.parse(request.params).id, z.object({ left: z.string().max(100).nullable().optional(), note: z.string().max(1000).nullable().optional() }).parse(request.body ?? {})));
   app.get('/api/portal/care-team', async (request) => wired.careTeam(await portal.requireView(request)));
@@ -221,7 +222,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/records-requests', async (request) => rights.listRecordsRequests(await portal.requireView(request)));
   app.post('/api/portal/records-requests', async (request) => rights.askForRecords(await portal.requireView(request),
-    z.object({ want: z.enum(['inspect', 'copies']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
+    z.object({ want: z.enum(['inspect', 'copies', 'amendment']), format: z.string().max(60).nullable().optional(), for_benefits_claim: z.boolean().optional(), note: z.string().max(2000).nullable().optional() }).parse(request.body)));
   app.post<{ Params: { id: string } }>('/api/portal/records-requests/:id/second-review', async (request) => rights.askSecondReview(await portal.requireView(request), id.parse(request.params).id));
   const words = z.string().trim().min(3, 'Tell us what happened.').max(5000); const wanted = z.string().max(2000).nullable().optional();
   app.get('/api/portal/grievances', async (request) => rights.listGrievances(await portal.requireView(request)));

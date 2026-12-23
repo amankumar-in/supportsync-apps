@@ -12,7 +12,7 @@ import { say } from './say';
 export function RecordsCard() {
   const { t, lang } = usePortal(); const { message, modal } = App.useApp();
   const q = useQuery({ queryKey: ['portal-requests'], queryFn: () => papi<{ requests: RecordsRequest[]; inspect_days: number; copies_days: number }>('/api/portal/records-requests') });
-  const [want, setWant] = useState<'inspect' | 'copies'>('copies');
+  const [want, setWant] = useState<'inspect' | 'copies' | 'amendment'>('copies');
   const [format, setFormat] = useState<'electronic' | 'paper'>('electronic');
   const [claim, setClaim] = useState(false); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false);
   const send = async () => {
@@ -24,12 +24,12 @@ export function RecordsCard() {
   return (
     <Card title={t.records}>
       {q.data && <p className="pt-quiet">{t.recordsClock(q.data.inspect_days, q.data.copies_days)}</p>}
-      <Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }]} className="pt-choices" />
+      <Radio.Group value={want} onChange={(e) => setWant(e.target.value as 'inspect' | 'copies' | 'amendment')} options={[{ value: 'copies', label: t.copies }, { value: 'inspect', label: t.look }, { value: 'amendment', label: t.recordsAmend }]} className="pt-choices" />
       {want === 'copies' && <Radio.Group value={format} onChange={(e) => setFormat(e.target.value as 'electronic' | 'paper')} options={[{ value: 'electronic', label: t.electronic }, { value: 'paper', label: t.paper }]} className="pt-choices" />}
-      <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>
-      <label className="pt-label" htmlFor="pt-records-note">{t.noteOptional}</label>
+      {want !== 'amendment' && <Checkbox checked={claim} onChange={(e) => setClaim(e.target.checked)}>{t.forClaim}</Checkbox>}
+      <label className="pt-label" htmlFor="pt-records-note">{want === 'amendment' ? t.amendWhat : t.noteOptional}</label>
       <Input.TextArea id="pt-records-note" rows={2} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} />
-      <Button type="primary" size="large" loading={busy} onClick={() => void send()}>{t.askRecords}</Button>
+      <Button type="primary" size="large" loading={busy} disabled={want === 'amendment' && !note.trim()} onClick={() => void send()}>{t.askRecords}</Button>
       {(q.data?.requests.length ?? 0) > 0 && (
         <>
           <h3 className="pt-sub">{t.recordsPast}</h3>

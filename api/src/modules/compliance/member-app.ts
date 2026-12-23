@@ -48,10 +48,12 @@ export async function listRecordsRequests(view: View) {
   };
 }
 
-export async function askForRecords(view: View, input: { want: 'inspect' | 'copies'; format?: string | null; for_benefits_claim?: boolean; note?: string | null }) {
+export async function askForRecords(view: View, input: { want: 'inspect' | 'copies' | 'amendment'; format?: string | null; for_benefits_claim?: boolean; note?: string | null }) {
   write(view);
   await assertAllowed(view, { scope: 'documents' }, 'records_requests');
   const contact = view.viewer.kind === 'helper' ? view.viewer.contact?.id ?? null : null;
+  // A correction has to say what is wrong, or there is nothing to decide (45 CFR 164.526).
+  if (input.want === 'amendment' && !input.note?.trim()) throw badRequest(view.lang === 'es' ? 'Escriba qué está mal y qué debe decir.' : 'Write what is wrong and what it should say.');
   const row = await sysCreate(appCtx(view), 'records_request', {
     member_id: view.member.id, kind: input.want, requester: view.self ? 'member' : 'representative', ...(view.self ? {} : { requester_name: view.actorName, contact_id: contact }),
     received_on: agencyToday(appCtx(view)), method: view.self ? 'member_app' : 'through_a_helper', format: input.want === 'copies' ? (input.format === 'paper' ? 'paper' : 'electronic') : null,

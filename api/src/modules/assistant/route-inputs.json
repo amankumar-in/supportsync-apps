@@ -1094,6 +1094,7 @@
 {"method":"PUT","path":"/api/portal/booking/favorites/:id"},
 {"method":"POST","path":"/api/portal/booking/start"},
 {"method":"GET","path":"/api/portal/care-plan"},
+{"method":"POST","path":"/api/portal/care-plan/steps/:id/done"},
 {"method":"GET","path":"/api/portal/care-team"},
 {"method":"GET","path":"/api/portal/consents"},
 {"method":"POST","path":"/api/portal/consents/:id/stop"},
