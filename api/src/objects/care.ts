@@ -208,6 +208,10 @@ defineObject({
       } else if ((next.confidential_address ?? existing?.confidential_address) !== true && (next.confidential_phone ?? existing?.confidential_phone) !== true && (existing?.confidential_address === true || existing?.confidential_phone === true)) {
         next.confidential_reason = null; next.confidential_by = null; next.confidential_on = null;
       }
+      // A confidential address needs the address that stands for it (COMP-154).
+      if (!ctx.system && marks.includes('confidential_address') && !String(next.mailing_street ?? existing?.mailing_street ?? '').trim()) throw fieldError('mailing_street', 'Enter the substitute mailing address that stands for the confidential one.');
+      // "Unsafe to text" is the member's word: texts are not turned back on over it (COMP-162).
+      if (!ctx.system && next.ok_text === true && existing?.ok_text !== true && (next.unsafe_to_text ?? existing?.unsafe_to_text) === true) throw fieldError('ok_text', 'The member is marked “Unsafe to text”. Clear that first if the member says it is safe now.');
       // Declining an email is an answer: the address is cleared and nothing is sent by email.
       if (next.email_declined === true) { next.email = null; next.ok_email = false; }
       else if (typeof next.email === 'string' && next.email && existing?.email_declined === true && next.email_declined === undefined) next.email_declined = false;
