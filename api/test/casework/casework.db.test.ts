@@ -176,6 +176,10 @@ describe.skipIf(!url)('case engine', () => {
     const made = (await (await import('../../src/platform/actions.js')).runAction(admin, 'record_case_conference', { episode_id: episode.id, held_on: '2027-03-10', attendees: 'ZZTEST nurse and care manager', decisions: 'Ask for a new wheelchair', actions: [{ what: 'Call the equipment supplier', owner_id: admin.user.id, due_date: '2027-03-17' }] })) as { note_id: string; tasks: number };
     expect(await engine.getRecord(admin, 'note', made.note_id)).toMatchObject({ type: 'case_conference', billable: false });
     expect((await db.query(`select 1 from o_task where source_key = $1`, [`conference:${made.note_id}:0`])).length).toBe(1);
+    // The documents a program asks for stand on its cases as on file, declined, expired or missing.
+    await engine.updateRecord(admin, 'program', episode.program_id as string, { required_documents: ['privacy_notice', 'photo_id'] });
+    const needed = await (await import('../../src/modules/casework/case-documents.js')).caseDocuments(admin, await engine.getRecord(admin, 'episode', episode.id));
+    expect(needed.map((d) => [d.key, d.state])).toEqual([['privacy_notice', 'missing'], ['photo_id', 'missing']]);
     // One case, one person, one word, one day: each narrows the list.
     const ofCase = await memberTimeline(admin, member.id, { episodeId: episode.id });
     expect(ofCase.entries.map((e) => e.object)).toEqual(expect.arrayContaining(['episode', 'authorization', 'note']));

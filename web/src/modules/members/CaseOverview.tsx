@@ -48,6 +48,7 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
   );
 }
 
+const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
@@ -128,6 +129,12 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         {(ep.key_dates?.length ?? 0) > 0 && (
           <Fold title="Key dates" summary={`${ep.key_dates!.at(-1)!.label} ${formatDate(ep.key_dates!.at(-1)!.on)}`}>
             <Facts items={ep.key_dates!.map((d) => [d.label, formatDate(d.on)])} />
+          </Fold>
+        )}
+        {(ep.documents?.length ?? 0) > 0 && (
+          <Fold title="Documents needed" summary={ep.documents!.every((x) => x.state === 'present' || x.state === 'declined') ? 'All answered' : `${ep.documents!.filter((x) => x.state === 'missing' || x.state === 'expired').length} missing or expired`}>
+            {ep.documents!.map((x) => <p key={x.key}>{x.label} <Status tone={x.state === 'present' ? 'good' : x.state === 'declined' ? 'none' : 'warn'}>{DOC_STATE[x.state]}</Status>{x.on ? ` ${formatDate(x.on)}` : ''}</p>)}
+            <Link to={`/o/member/${member.id}?tab=documents`}>Open documents</Link>
           </Fold>
         )}
         <Fold title="Consent" summary={`${ascmi ? `ASCMI ${label('consent_status', ascmi.status).toLowerCase()}` : 'No ASCMI consent on file'}, ${d.consent.releases} ${d.consent.releases === 1 ? 'release' : 'releases'} of information`}>

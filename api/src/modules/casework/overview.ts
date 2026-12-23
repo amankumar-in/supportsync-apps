@@ -5,6 +5,7 @@
 import { ifMissing } from '../../lib/errors.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
+import { caseDocuments } from './case-documents.js';
 import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -100,7 +101,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     episode: episode ? {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,
       care_manager_id: episode.care_manager_id ?? null, backup_care_manager_id: episode.backup_care_manager_id ?? null, supervisor_id: episode.supervisor_id ?? null,
-      key_dates: await keyDates(ctx.agency.id, episode),
+      key_dates: await keyDates(ctx.agency.id, episode), documents: await caseDocuments(ctx, episode),
       enrolled_on: day(episode.enrolled_on), outreach_attempts: episode.outreach_attempts ?? 0, outreach_attempts_required: episode.outreach_attempts_required ?? null,
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
