@@ -4,7 +4,7 @@
 import { supervisorFor } from '../workforce/supervisor.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { createHmac, randomBytes } from 'node:crypto';
-import { query } from '../../db/client.js';
+import { query, rehearsing } from '../../db/client.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -18,6 +18,7 @@ import { evaluate, leastLoaded, nextInRotation, readPath, render, renderValues, 
 import { addDuration } from './deadlines.js';
 import { agencyPeople, agencySetup, notify, openTaskLoad, rotate, saveAgencySetup, type Person } from './store.js';
 import type { Action, AssigneeRule, Pool } from './types.js';
+import { fieldName, lengthWords, valueName, workflowName } from './words.js';
 
 export interface ActionEnv {
   ctx: Ctx;
@@ -77,7 +78,8 @@ export async function pickFrom(agencyId: string, candidates: string[], how: 'rou
   if (how === 'first') return [...candidates].sort()[0]!;
   const load = how === 'least_loaded' ? await openTaskLoad(agencyId, candidates) : {};
   const choose = (last: string | null) => (how === 'least_loaded' ? leastLoaded(candidates, load, last) : nextInRotation(candidates, last));
-  if (dryRun) {
+  // A rehearsal only looks at whose turn it is: holding the line would keep live work waiting.
+  if (dryRun || rehearsing()) {
     const [row] = await query<{ last_user_id: string | null }>(`select last_user_id from auto_rotation where agency_id = $1 and key = $2`, [agencyId, rotationKey]);
     return choose(row?.last_user_id ?? null);
   }
@@ -94,7 +96,7 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
     case 'record_owner': return { userId: stringOrNull(env.record.owner_id) };
     case 'record_field': return { userId: stringOrNull(readPath(env.scope, rule.field)) };
     case 'triggering_user': return { userId: env.triggeringUserId ?? null };
-    case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: `"${rule.role}" only means something inside a workflow.` };
+    case 'responsibility': return env.resolveResponsibility ? env.resolveResponsibility(rule.role) : { userId: null, note: 'A responsibility names a person only inside a workflow. Choose the person or group here.' };
     case 'supervisor_of': {
       const inner = await resolveAssignee(rule.of, env, rotationKey);
       const supervisor = inner.userId ? await supervisorOf(agencyId, inner.userId) : null;
@@ -111,12 +113,12 @@ export async function resolveAssignee(rule: AssigneeRule | undefined, env: Pick<
     case 'match': {
       const { people, note } = await readyPool(env.ctx, env.object, rule.pool);
       if (!people.length && !rule.fallback) return { userId: null, note };
-      const wanted = norm(readPath(env.scope, rule.recordField));
+      const raw = readPath(env.scope, rule.recordField); const wanted = norm(raw);
       const matches = wanted ? people.filter((p) => matchValues(p, rule.on).includes(wanted)) : [];
       if (matches.length) return { userId: await pickFrom(agencyId, matches.map((p) => p.user_id), rule.then ?? 'round_robin', `${rotationKey}:${rule.on}:${wanted}:${poolKey(rule.pool)}`, env.dryRun) };
       if (rule.fallback) return resolveAssignee(rule.fallback, env, rotationKey);
       const all = people.map((p) => p.user_id);
-      return { userId: await pickFrom(agencyId, all, rule.then ?? 'round_robin', `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun), note: wanted ? `Nobody in the group matches ${rule.on} "${wanted}", so the next person in turn was chosen.` : undefined };
+      return { userId: await pickFrom(agencyId, all, rule.then ?? 'round_robin', `${rotationKey}:${poolKey(rule.pool)}`, env.dryRun), note: wanted ? `Nobody in the group has the ${rule.on} ${await valueName(agencyId, env.object, rule.recordField, raw)}, so the next person in turn was chosen.` : undefined };
     }
   }
 }
@@ -168,6 +170,22 @@ export function signPayload(secret: string, body: string, at: Date): string {
 /** The rule that decided who works on a record is named on it, where the record type keeps that. */
 const ruleNamed = (object: string, env: ActionEnv): Record<string, unknown> => (env.source.kind === 'automation' && getObject(object)?.fields.some((f) => f.key === 'assigned_by') ? { assigned_by: (env.source.label.match(/“(.+)”/)?.[1] ?? env.source.label).slice(0, 200) } : {});
 
+/** What an update sets, in words: "Status to In review and Priority to High". A person or a text is not repeated, because it can name somebody. */
+async function settingWords(agencyId: string, object: string, values: Record<string, unknown>): Promise<string> {
+  const def = getObject(object);
+  const said = await Promise.all(Object.entries(values).map(async ([key, value]) => {
+    const label = await fieldName(agencyId, object, key); const type = def?.fields.find((f) => f.key === key)?.type;
+    if (value === null || value === '') return `${label} to empty`;
+    return type && ['picklist', 'multipicklist', 'boolean', 'date', 'datetime', 'number', 'currency'].includes(type) ? `${label} to ${await valueName(agencyId, object, key, value)}` : label;
+  }));
+  return said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said[said.length - 1]!}` : said[0]!;
+}
+/** The record behind an alias such as "referral", as people call it. */
+async function aliasName(agencyId: string, object: string, alias: string): Promise<string> {
+  const label = getObject(object)?.fields.find((f) => f.key === `${alias}_id`)?.label ?? getObject(alias)?.label;
+  return label ? label.toLowerCase() : 'linked record';
+}
+
 async function runOne(action: Action, index: number, actionEnv: ActionEnv): Promise<ActionResult> {
   const { ctx, object, record, scope, options, dryRun } = actionEnv;
   const agencyId = ctx.agency.id;
@@ -197,7 +215,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const alias = action.target && action.target !== 'record' && action.target !== 'subject' ? action.target : null;
       if (alias) {
         const related = actionEnv.relatedObjects?.[alias];
-        if (!related) return { ...base, status: 'skipped', detail: `There is no "${alias}" record to change.` };
+        if (!related) return { ...base, status: 'skipped', detail: `There is no ${await aliasName(agencyId, object, alias)} to change.` };
         targetObject = related.object; targetId = related.id;
       }
       let values: Record<string, unknown>;
@@ -211,9 +229,10 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
         for (const [key, value] of Object.entries(action.values)) if (typeof value === 'string' && /^\{\{.*\}\}$/.test(value) && (values[key] === null || values[key] === '')) delete values[key];
         if (!Object.keys(values).length) return { ...base, status: 'skipped', detail: 'There was nothing to fill in.' };
       }
-      if (dryRun) return done(`Would set ${Object.keys(values).join(', ')}.`, { values });
+      const said = await settingWords(agencyId, targetObject, values);
+      if (dryRun) return done(`Would set ${said}.`, { values });
       await updateRecord(ctx, targetObject, targetId, values, { system: true, reason: actionEnv.source.label });
-      return done(`Set ${Object.keys(values).join(', ')}.`, { values });
+      return done(`Set ${said}.`, { values });
     }
     case 'assign_owner': {
       const who = await resolveAssignee(action.rule, actionEnv, rotationKey);
@@ -251,22 +270,31 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       return { ...base, ...answer, ...(answer.status === 'done' && dryRun ? { status: 'would_do' as const } : {}) };
     }
     case 'create_record': {
-      if (!getObject(action.object)) return { ...base, status: 'failed', detail: `There is no record type "${action.object}".`, error: 'unknown_object' };
+      if (!getObject(action.object)) return { ...base, status: 'failed', detail: 'The record type this makes no longer exists. Choose it again.', error: 'unknown_object' };
       const values = renderValues(action.values, scope, options);
       if (dryRun) return done(`Would create a ${getObject(action.object)!.label.toLowerCase()}.`, { values });
       const created = await createRecord(ctx, action.object, values, { system: true });
       return done(`Created a ${getObject(action.object)!.label.toLowerCase()}.`, { id: created.id });
     }
     case 'start_workflow': {
-      if (dryRun) return done(`Would start the workflow "${action.definitionKey}".`);
+      const name = await workflowName(agencyId, action.definitionKey);
+      if (!name) return { ...base, status: 'failed', detail: 'The workflow this starts no longer exists. Choose it again.', error: 'unknown_workflow' };
+      if (dryRun) return done(`Would start the workflow “${name}”.`);
       const { startByKey } = await import('./runtime.js');
       const started = await startByKey(agencyId, action.definitionKey, object, String(record.id), { actorId: ctx.user.id, actorName: ctx.user.name });
-      return started.started ? done(`Started the workflow "${action.definitionKey}".`, { instance_id: started.instanceId }) : { ...base, status: 'skipped', detail: started.reason ?? 'The workflow was not started.' };
+      return started.started ? done(`Started the workflow “${name}”.`, { instance_id: started.instanceId }) : { ...base, status: 'skipped', detail: started.reason ?? 'The workflow was not started.' };
     }
     case 'generate_document': {
-      if (dryRun) return done(`Would ask for the document "${action.templateKey}".`);
-      await query(`insert into wf_document_request (agency_id, template_key, title, object, record_id, source, created_at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, action.templateKey, action.title ? render(action.title, scope, options) : null, object, record.id, JSON.stringify(actionEnv.source), now()]);
-      return done(`Asked for the document "${action.templateKey}".`);
+      // The letter is made from one of the agency's document templates and filed on the member, like one that a person makes.
+      const [template] = await query<{ id: string; name: string; status: string | null; kind: string | null }>(`select id, name, status, kind from o_document_template where agency_id = $1 and deleted_at is null and (id::text = $2 or lower(name) = lower($3)) order by (id::text = $2) desc limit 1`, [agencyId, action.templateId ?? '', action.templateKey ?? '']);
+      if (!template) return { ...base, status: 'failed', detail: 'Choose a document template. The one this used no longer exists.', error: 'template_missing' };
+      if (template.kind === 'pdf_form') return { ...base, status: 'failed', detail: `“${template.name}” is a PDF form that a person completes. Choose a letter.`, error: 'template_kind' };
+      if (template.status === 'retired') return { ...base, status: 'failed', detail: `The document template “${template.name}” is retired.`, error: 'template_retired' };
+      const memberId = object === 'member' ? String(record.id) : stringOrNull(record.member_id); const episodeId = object === 'episode' ? String(record.id) : stringOrNull(record.episode_id);
+      if (dryRun) return done(`Would make the document “${template.name}”.`);
+      const { generateLetter } = await import('../documents/templates.js');
+      const { document, missing } = await generateLetter(ctx, template.id, { memberId, episodeId, object, recordId: String(record.id), ...(action.title ? { name: render(action.title, scope, options) } : {}) });
+      return done(`Made the document “${template.name}”.${missing.length ? ` Not on file yet: ${missing.join(', ')}.` : ''}`, { document_id: document.id });
     }
     case 'webhook': {
       let url: URL;
@@ -286,12 +314,14 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       }
     }
     case 'wait':
-      return { ...base, status: 'waiting', detail: `Wait ${action.duration.amount} ${action.duration.unit.replace('_', ' ')}.` };
+      return { ...base, status: 'waiting', detail: `Waits ${lengthWords(action.duration.amount, action.duration.unit)}, then continues.` };
   }
 }
 
 /** Runs actions in order from an index. Stops at a wait (to be resumed later) and carries on past a failed action so one bad step does not hide the rest. */
-export async function executeActions(actions: Action[], actionEnv: ActionEnv, startIndex = 0): Promise<ActionsOutcome> {
+export async function executeActions(actions: Action[], given: ActionEnv, startIndex = 0): Promise<ActionsOutcome> {
+  // In a rehearsal nothing may leave the database, so every action only says what it would do.
+  const actionEnv: ActionEnv = rehearsing() ? { ...given, dryRun: true } : given;
   const results: ActionResult[] = [];
   let failed = false;
   for (let index = startIndex; index < actions.length; index++) {
@@ -305,7 +335,7 @@ export async function executeActions(actions: Action[], actionEnv: ActionEnv, st
     results.push(result);
     if (result.status === 'failed') failed = true;
     if (result.status === 'waiting' && action.type === 'wait') {
-      if (actionEnv.dryRun) { result.status = 'would_do'; result.detail = `Would wait ${action.duration.amount} ${action.duration.unit.replace('_', ' ')}, then continue.`; continue; }
+      if (actionEnv.dryRun) { result.status = 'would_do'; result.detail = `Would wait ${lengthWords(action.duration.amount, action.duration.unit)}, then continue.`; continue; }
       return { results, failed, waiting: { resumeAt: addDuration(now(), action.duration, actionEnv.calendar, actionEnv.timezone).at, nextIndex: index + 1 } };
     }
   }

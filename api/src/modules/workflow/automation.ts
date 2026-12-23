@@ -15,6 +15,10 @@ import type { Filter } from '../../platform/types.js';
 import { executeActions, type ActionEnv, type ActionResult } from './actions.js';
 import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './calendar.js';
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
+import { conditionWords, fieldName, lengthWords, typeName, valueName } from './words.js';
+import { count } from '../../lib/words.js';
+import { actionWords, type Said } from './describe.js';
+import { recordSetupChange, sameState, type SetupSource } from '../../platform/setup-history.js';
 import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from './store.js';
 import { messageProblems, ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
 
@@ -52,7 +56,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
   const body = ruleBodySchema.parse(raw) as RuleBody;
   const fields = new Set([...def.fields.map((f) => f.key), 'owner_id', 'created_at', 'updated_at', 'created_by', 'updated_by']);
   const trigger = body.trigger;
-  if (trigger.type === 'field_changed' && !fields.has(trigger.field)) throw badRequest(`${def.label} has no field "${trigger.field}".`);
+  if (trigger.type === 'field_changed' && !fields.has(trigger.field)) throw badRequest(`The field this rule waits for no longer exists on ${def.plural.toLowerCase()}. Choose it again.`);
   if (trigger.type === 'stage_changed' && !def.stageField) throw badRequest(`${def.plural} do not have stages.`);
   if (trigger.type === 'date_reached') {
     const field = def.fields.find((f) => f.key === trigger.field) ?? (['created_at', 'updated_at'].includes(trigger.field) ? { type: 'datetime' } : null);
@@ -63,14 +67,15 @@ export function checkRule(object: string, raw: unknown): RuleBody {
   return body;
 }
 
-export async function saveRule(ctx: Ctx, id: string | null, input: { name: string; description?: string | null; object: string; category?: string; enabled?: boolean; body: unknown; seedKey?: string }): Promise<RuleRow> {
+export async function saveRule(ctx: Ctx, id: string | null, input: { name: string; description?: string | null; object: string; category?: string; enabled?: boolean; body: unknown; seedKey?: string }, source: SetupSource = 'change'): Promise<RuleRow> {
   const body = checkRule(input.object, input.body);
   const at = now();
-  let rule: RuleRow;
+  let rule: RuleRow; let before: Said | null = null;
   if (id) {
     const current = await getRule(ctx.agency.id, id);
     if (current.object !== input.object) throw badRequest('A rule stays on its record type. Create a new rule for another one.');
-    const changed = JSON.stringify(current.body) !== JSON.stringify(body) || current.name !== input.name;
+    before = await ruleStates(current);
+    const changed = !sameState(current.body, body) || current.name !== input.name;
     const version = changed ? current.version + 1 : current.version;
     [rule] = await query<RuleRow>(`update auto_rule set name = $3, description = $4, category = $5, enabled = $6, body = $7, version = $8, updated_at = $9, updated_by = $10 where agency_id = $1 and id = $2 returning *`, [ctx.agency.id, id, input.name, input.description ?? null, input.category ?? current.category, input.enabled ?? current.enabled, JSON.stringify(body), version, at, ctx.user.id]) as [RuleRow];
     if (changed) await query(`insert into auto_rule_version (agency_id, rule_id, version, name, body, created_at, created_by) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, [ctx.agency.id, id, version, input.name, JSON.stringify(body), at, ctx.user.id]);
@@ -79,8 +84,33 @@ export async function saveRule(ctx: Ctx, id: string | null, input: { name: strin
     await query(`insert into auto_rule_version (agency_id, rule_id, version, name, body, created_at, created_by) values ($1,$2,1,$3,$4,$5,$6)`, [ctx.agency.id, rule.id, input.name, JSON.stringify(body), at, ctx.user.id]);
   }
   forgetRules(ctx.agency.id);
+  await recordSetupChange(ctx, { kind: 'automation', item: rule.id, label: rule.name, before, after: await ruleStates(rule), source });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: rule.id, recordLabel: rule.name, summary: `${id ? 'Changed' : 'Created'} the automation rule ${rule.name}`, ip: ctx.ip });
   return rule;
+}
+
+/** A rule as its screen says it, for the setup history (PROG-029). */
+async function ruleStates(rule: RuleRow): Promise<Said> {
+  const told = { agencyId: rule.agency_id, object: rule.object };
+  const steps = Object.fromEntries(await Promise.all(rule.body.actions.map(async (a, i) => [`Step ${i + 1}`, await actionWords(told, a)] as const)));
+  return { Name: rule.name, Description: rule.description ?? '', 'Record type': await typeName(rule.agency_id, rule.object), Starts: await describeTrigger(rule.agency_id, rule.body.trigger, rule.object), 'Only if': (await conditionWords(rule.agency_id, rule.object, rule.body.conditions)) || 'Always', ...steps, On: rule.enabled ? 'Yes' : 'No' };
+}
+
+export async function switchRule(ctx: Ctx, id: string, enabled: boolean): Promise<RuleRow> {
+  const rule = await getRule(ctx.agency.id, id); if (rule.enabled === enabled) return rule;
+  await query(`update auto_rule set enabled = $3, updated_at = $4, updated_by = $5 where agency_id = $1 and id = $2`, [ctx.agency.id, id, enabled, now(), ctx.user.id]);
+  forgetRules(ctx.agency.id);
+  await recordSetupChange(ctx, { kind: 'automation', item: id, label: rule.name, before: { On: rule.enabled ? 'Yes' : 'No' }, after: { On: enabled ? 'Yes' : 'No' } });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: id, recordLabel: rule.name, summary: `Turned ${enabled ? 'on' : 'off'} the automation rule ${rule.name}`, ip: ctx.ip });
+  return { ...rule, enabled };
+}
+
+export async function deleteRule(ctx: Ctx, id: string): Promise<void> {
+  const rule = await getRule(ctx.agency.id, id);
+  await query(`update auto_rule set deleted_at = $3, enabled = false where agency_id = $1 and id = $2`, [ctx.agency.id, id, now()]);
+  forgetRules(ctx.agency.id);
+  await recordSetupChange(ctx, { kind: 'automation', item: id, label: rule.name, before: await ruleStates(rule), after: null });
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'automation_rule', recordId: id, recordLabel: rule.name, summary: `Deleted the automation rule ${rule.name}`, ip: ctx.ip });
 }
 
 // ---------- The record a rule works on ----------
@@ -236,7 +266,7 @@ export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordI
   const { scope, relatedObjects } = await buildScope(system, object, record, body);
   const conditions = explain(body.conditions, scope, options);
   const conditionsMet = evaluate(body.conditions, scope, options);
-  const triggerNote = describeTrigger(body.trigger, object);
+  const triggerNote = await describeTrigger(ctx.agency.id, body.trigger, object);
   if (!conditionsMet) return { runId: null, status: 'conditions_not_met', conditionsMet, conditions, results: [], triggerNote };
   const setup = await agencySetup(ctx.agency.id);
   const env: ActionEnv = { ctx: system, object, record: { ...record }, scope, options, calendar: setup.calendar, timezone: ctx.agency.timezone, dryRun: true, triggeringUserId: ctx.user.id, relatedObjects, source: { kind: 'automation', key: `rule:${stand.id}`, label: `Automation rule “${stand.name}”` } };
@@ -245,20 +275,21 @@ export async function testRule(ctx: Ctx, object: string, body: RuleBody, recordI
   return { runId, status: 'dry_run', conditionsMet, conditions, results: outcome.results, triggerNote };
 }
 
-export function describeTrigger(trigger: Trigger, object: string): string {
-  const def = getObject(object);
-  const one = def?.label.toLowerCase() ?? 'record';
-  const label = (key: string) => def?.fields.find((f) => f.key === key)?.label ?? key;
+export async function describeTrigger(agencyId: string, trigger: Trigger, object: string): Promise<string> {
+  const def = getObject(object); const one = (await typeName(agencyId, object)).toLowerCase();
+  const field = (key: string) => fieldName(agencyId, object, key); const value = (key: string, v: unknown) => valueName(agencyId, object, key, v);
   switch (trigger.type) {
     case 'record_created': return `When a ${one} is created`;
     case 'record_updated': return `When a ${one} is changed`;
-    case 'field_changed': return `When “${label(trigger.field)}” changes${trigger.to !== undefined ? ` to ${String(trigger.to)}` : ''}`;
-    case 'stage_changed': return `When the ${def?.stageField ? label(def.stageField).toLowerCase() : 'stage'} changes${trigger.to ? ` to ${trigger.to}` : ''}`;
-    case 'date_reached': return trigger.offset && trigger.offset.amount ? `${trigger.offset.amount} ${trigger.offset.unit.replace('_', ' ')} ${trigger.offset.direction} “${label(trigger.field)}”` : `On the date in “${label(trigger.field)}”`;
-    case 'schedule': return trigger.frequency === 'daily' ? `Every day at ${trigger.time}` : `Every week on ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][trigger.weekday ?? 1]} at ${trigger.time}`;
-    case 'inactivity': return `When a ${one} has not changed for ${trigger.days} ${trigger.days === 1 ? 'day' : 'days'}`;
+    case 'field_changed': return `When “${await field(trigger.field)}” changes${trigger.from !== undefined ? ` from ${await value(trigger.field, trigger.from)}` : ''}${trigger.to !== undefined ? ` to ${await value(trigger.field, trigger.to)}` : ''}`;
+    case 'stage_changed': { const key = def?.stageField; if (!key) return 'When the stage changes'; return `When “${await field(key)}” changes${trigger.from ? ` from ${await value(key, trigger.from)}` : ''}${trigger.to ? ` to ${await value(key, trigger.to)}` : ''}`; }
+    case 'date_reached': return trigger.offset && trigger.offset.amount ? `${lengthWords(trigger.offset.amount, trigger.offset.unit)} ${trigger.offset.direction} “${await field(trigger.field)}”` : `On the date in “${await field(trigger.field)}”`;
+    case 'schedule': return trigger.frequency === 'daily' ? `Every day at ${clockWords(trigger.time)}` : `Every ${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][trigger.weekday ?? 1]} at ${clockWords(trigger.time)}`;
+    case 'inactivity': return `When a ${one} has not changed for ${count(trigger.days, 'day')}`;
   }
 }
+/** "17:30" as people say it: 5:30 PM. */
+const clockWords = (time: string) => { const [h, m] = time.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 
 // ---------- Time-based triggers ----------
 
@@ -332,7 +363,7 @@ async function freshCandidates(ctx: Ctx, rule: RuleRow, extra: Filter[], sortFie
 export async function tickAutomation(agencyId?: string): Promise<{ dateRuns: number; scheduleRuns: number; inactivityRuns: number; resumed: number }> {
   const result = { dateRuns: 0, scheduleRuns: 0, inactivityRuns: 0, resumed: 0 };
   result.resumed = await resumeWaiting(agencyId);
-  const rules = await query<RuleRow>(`select * from auto_rule where enabled and deleted_at is null and ${moduleOn('agency_id', 'workflow')} and body->'trigger'->>'type' = any($1::text[]) ${agencyId ? 'and agency_id = $2' : ''}`, agencyId ? [TIMED, agencyId] : [TIMED]);
+  const rules = await query<RuleRow>(`select * from auto_rule where enabled and deleted_at is null and ${moduleOn('agency_id', 'workflow')} and body->'trigger'->>'type' = any($1::text[]) ${agencyId ? 'and agency_id = $2' : ''} order by agency_id, position, created_at`, agencyId ? [TIMED, agencyId] : [TIMED]);
   for (const rule of rules) {
     const trigger = rule.body.trigger;
     const def = getObject(rule.object);

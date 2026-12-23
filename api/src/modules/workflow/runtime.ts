@@ -2,9 +2,10 @@
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
 import { moduleOn } from '../platform-console/holdings.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { query } from '../../db/client.js';
+import { query, rehearsing } from '../../db/client.js';
+import { sameState } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -240,7 +241,7 @@ export class Run {
 
   async resolveRole(roleKey: string, seen = new Set<string>()): Promise<{ userId: string | null; note?: string; via?: string }> {
     const role = this.body.responsibilities.find((r) => r.key === roleKey);
-    if (!role || seen.has(roleKey)) return { userId: null, note: `Nobody could be found for "${role?.label ?? roleKey}".` };
+    if (!role || seen.has(roleKey)) return { userId: null, note: role ? `Nobody could be found for ${role.label}.` : 'The responsibility this step names was removed.' };
     seen.add(roleKey);
     const { scope } = await this.context();
     const people = await this.people();
@@ -275,7 +276,7 @@ export class Run {
         }
         case 'responsibility': {
           const inner = await this.resolveRole(resolver.role, seen);
-          const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? resolver.role;
+          const other = this.body.responsibilities.find((r) => r.key === resolver.role)?.label ?? 'next in line';
           if (inner.userId) return { userId: inner.userId, via: 'fallback', note: `Nobody is named as ${role.label} yet, so this went to the ${other.toLowerCase()}.` };
           break;
         }
@@ -426,7 +427,8 @@ export class Run {
   private versionName(): string { return `${this.def.name}, version ${this.def.version}`; }
 
   private needsTask(def: StepDef): boolean {
-    return !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
+    // The test of a draft walks the steps; it makes no work for anybody.
+    return !rehearsing() && !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
   }
 
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
@@ -435,8 +437,8 @@ export class Run {
     const deadline = row.deadline;
     const lines = [def.description];
     if (def.kind === 'decision' || def.exclusive) lines.push(`Answer on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' / ')}.`);
-    if (deadline?.date && deadline.confirmed) lines.push(`Due ${deadline.date}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
-    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${deadline.date}.` : ''}`);
+    if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
+    else if (deadline && !deadline.confirmed) lines.push(`Deadline not confirmed.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
     if (row.owner_note) lines.push(row.owner_note);
     if (def.evidence?.some((e) => e.required)) lines.push(`Needed to finish: ${def.evidence.filter((e) => e.required).map((e) => e.label).join('; ')}.`);
@@ -832,7 +834,7 @@ export class Run {
         if (state.status === 'active' && [...this.rows.values()].some((r) => r.phase_key === phase.key && isOpen(r))) continue;
         triggers[key] = date;
         await this.saveInstance();
-        await this.startPhase(phase.key, `${clock?.name ?? 'A date'}: ${date}${clock && !clock.confirmed ? ' (lead time not confirmed; used as a reminder)' : ''}.`).catch(logFailure('Starting a workflow phase'));
+        await this.startPhase(phase.key, `${clock?.name ?? 'A date'}: ${usDay(date)}${clock && !clock.confirmed ? ' (lead time not confirmed; used as a reminder)' : ''}.`).catch(logFailure('Starting a workflow phase'));
       }
     }
   }
@@ -961,7 +963,7 @@ export class Run {
     for (const row of [...this.rows.values()]) {
       const def = this.def.steps.get(row.step_key); const old = before.get(row.step_key);
       if (!def || !old || row.status !== 'done' || row.completed_via !== 'record' || def.completion.mode !== 'field_value' || def.kind === 'decision') continue;
-      if (JSON.stringify(old.completion.field) === JSON.stringify(def.completion.field) || !def.completion.field || evaluate(def.completion.field, scope, options)) continue;
+      if (sameState(old.completion.field, def.completion.field) || !def.completion.field || evaluate(def.completion.field, scope, options)) continue;
       const phase = this.def.phases.get(def.phase)!;
       if (phase.mode !== 'once') continue;
       this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
@@ -1082,7 +1084,7 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
         row.due_date = next;
         await query(`update wf_step set due_date = $2, updated_at = $3 where id = $1`, [row.id, next, now()]);
         const late = Boolean(next && row.deadline?.confirmed && row.deadline.date && next > row.deadline.date);
-        await run.log('step_due_changed', stepKey, { from: previous, to: next, via: 'task', ...(late ? { message: `Moved past the deadline of ${row.deadline!.date} (${row.deadline!.text}).` } : {}) });
+        await run.log('step_due_changed', stepKey, { from: previous, to: next, via: 'task', ...(late ? { message: `Moved past the deadline of ${usDay(row.deadline!.date!)} (${row.deadline!.text}).` } : {}) });
       }
     }
     if (!status || !isOpen(row) || row.status === 'blocked') {
@@ -1127,7 +1129,7 @@ export interface DefinitionRow {
   template_version: string | null; status: string; auto_start: boolean; published_version: number | null; created_at: Date; updated_at: Date;
 }
 
-async function insertStepRows(inst: Pick<InstanceRow, 'id' | 'agency_id'>, steps: StepDef[]): Promise<void> {
+export async function insertStepRows(inst: Pick<InstanceRow, 'id' | 'agency_id'>, steps: StepDef[]): Promise<void> {
   if (!steps.length) return;
   await query(
     `insert into wf_step (agency_id, instance_id, step_key, phase_key, title, kind, role_key, wait_mode, routine)
@@ -1163,8 +1165,8 @@ export async function startInstance(definition: DefinitionRow, subjectId: string
 
 export async function startByKey(agencyId: string, definitionKey: string, object: string, recordId: string, by: { actorId: string; actorName: string }): Promise<{ started: boolean; instanceId?: string; reason?: string }> {
   const [definition] = await query<DefinitionRow>(`select * from wf_definition where agency_id = $1 and key = $2`, [agencyId, definitionKey]);
-  if (!definition) return { started: false, reason: `There is no workflow "${definitionKey}".` };
-  if (definition.subject_object !== object) return { started: false, reason: `That workflow runs on ${getObject(definition.subject_object)?.plural.toLowerCase() ?? definition.subject_object}.` };
+  if (!definition) return { started: false, reason: `The workflow it starts no longer exists.` };
+  if (definition.subject_object !== object) return { started: false, reason: `That workflow runs on ${getObject(definition.subject_object)?.plural.toLowerCase() ?? 'a record type that no longer exists'}.` };
   const start = () => startInstance(definition, recordId, { id: by.actorId, name: by.actorName });
   return start();
 }
@@ -1357,8 +1359,8 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           const told: string[] = [];
           // The backup on the case hears first, together with the supervisor.
           const backup = run.inst.subject_object === 'episode' ? (await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [run.inst.subject_id, row.agency_id]))[0]?.id ?? null : null;
-          if (backup && backup !== row.owner_id && backup !== to.userId && (await notify(row.agency_id, backup, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You are the backup on this case and can finish the step.', link, kind: 'escalation' }))) told.push(backup);
-          if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
+          if (backup && backup !== row.owner_id && backup !== to.userId && (await notify(row.agency_id, backup, { title: `Overdue by ${count(daysLate, 'day')}: ${row.title}${about}`, body: 'You are the backup on this case and can finish the step.', link, kind: 'escalation' }))) told.push(backup);
+          if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${count(daysLate, 'day')}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
           if (row.owner_id && (await notify(row.agency_id, row.owner_id, { title: `Overdue: ${row.title}${about}`, body: to.userId && to.userId !== row.owner_id ? 'Your supervisor has been told.' : null, link, kind: 'escalation' }))) told.push(row.owner_id);
           await run.log('step_escalated', row.step_key, { due: row.due_date, daysLate, told });
         });

@@ -37,6 +37,9 @@ describe.skipIf(!url)('programs and health plans', () => {
       expect(await at(id.plan!, today)).toMatchObject({ value: '5', confirmed: true, from: 'plan', source: 'ZZTEST Contract, page 12', confirmed_by: ctx.user.id }); expect(await at(id.other!, today)).toMatchObject({ value: '3', from: 'start' });
       const later = addDays(today, 30); await act('set_program_rule', { program_id: id.ecm, payer_id: id.plan, rule_key: 'outreach_attempts', value: '6', confirmed: true, source_document: 'ZZTEST Amendment', effective_from: later });
       expect((await at(id.plan!, addDays(later, -1)))!.value).toBe('5'); expect((await at(id.plan!, later))!.value).toBe('6');
+      // The setup history has the old value beside the new one, with who set it (PROG-029).
+      const said = (await db.query(`select before, after, user_name from setup_change where agency_id = $1 and kind = 'program_rule' and item = $2 order by number desc limit 1`, [ctx.agency.id, `${id.ecm}:${id.plan}:outreach_attempts`]))[0] as any;
+      expect(said).toMatchObject({ before: { Confirmed: 'Yes', Source: 'ZZTEST Contract, 12' }, after: { Source: 'ZZTEST Amendment' }, user_name: ctx.user.name }); expect(said.before.Value).toMatch(/5/); expect(said.after.Value).toMatch(/6/);
     });
     it('the outreach minimum of a case follows its plan, and different methods count where the plan asks for them', async () => {
       const e = await caseIn('ecm'); const { onOutreach } = await import('../../src/modules/casework/engine.js'); const call = async (method: string) => onOutreach(ctx, await make('outreach_attempt', { member_id: e.member_id, episode_id: e.id, attempted_at: `${addDays(today, -2)}T18:00:00Z`, method, outcome: 'no_answer' }, false));
