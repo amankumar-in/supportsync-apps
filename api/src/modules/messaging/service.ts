@@ -16,7 +16,7 @@ import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
 import { langOf, type MergeData,
-  type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
+  type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, reasonsOf, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
@@ -519,21 +519,21 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;
     check.message = `This ${channel === 'sms' ? 'number' : 'address'} is not matched to a person. Link the conversation to a member, helper or contact first.`;
-    decision.reasons = decision.checks.filter((c) => !c.passed).map((c) => c.message!);
+    decision.reasons = reasonsOf(decision.checks);
   }
   if (input.wordingNote) {
     const check = decision.checks.find((c) => c.code === 'wording' && !c.passed);
-    if (check) { check.message = input.wordingNote; decision.reasons = decision.checks.filter((c) => !c.passed).map((c) => c.message!); }
+    if (check) { check.message = input.wordingNote; decision.reasons = reasonsOf(decision.checks); }
   }
   const connectionReason = outsideChannel && !adapterFor(channel) ? `${channel === 'sms' ? 'Texting' : 'Email'} is not connected yet. Ask your administrator to connect it in Setup.` : null;
   return { decision, outside, address, connectionReason, settings, sharedWith: state.sharedWith };
 }
 
-export async function logBlocked(entry: { agencyId: string; channel: string; address: string | null; person: Person | null; threadId?: string | null; messageId?: string | null; broadcastId?: string | null; purpose: string; outcome: 'blocked' | 'held'; reasons: string[]; checks: unknown[]; userId: string | null }): Promise<void> {
+export async function logBlocked(entry: { agencyId: string; channel: string; address: string | null; person: Person | null; threadId?: string | null; messageId?: string | null; broadcastId?: string | null; purpose: string; outcome: 'blocked' | 'held'; reasons: string[]; checks: unknown[]; userId: string | null; about?: { object: string; id: string } | null; templateId?: string | null }): Promise<void> {
   await query(
-    `insert into msg_block_log (agency_id, channel, to_address, person_object, person_id, member_id, thread_id, message_id, broadcast_id, purpose, outcome, reasons, checks, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+    `insert into msg_block_log (agency_id, channel, to_address, person_object, person_id, member_id, thread_id, message_id, broadcast_id, purpose, outcome, reasons, checks, created_by, created_at, related_object, related_id, template_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [entry.agencyId, entry.channel, entry.address, entry.person?.object ?? null, entry.person?.id ?? null, entry.person?.memberId ?? null, entry.threadId ?? null, entry.messageId ?? null, entry.broadcastId ?? null, entry.purpose, entry.outcome,
-      JSON.stringify(entry.reasons), JSON.stringify(entry.checks), entry.userId, now()]);
+      JSON.stringify(entry.reasons), JSON.stringify(entry.checks), entry.userId, now(), entry.about?.object ?? null, entry.about?.id ?? null, entry.templateId ?? null]);
 }
 
 // ---------- Templates ----------

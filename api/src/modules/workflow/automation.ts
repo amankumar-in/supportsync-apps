@@ -16,7 +16,7 @@ import { executeActions, type ActionEnv, type ActionResult } from './actions.js'
 import { addBusinessDays, addCalendarDays, dateInZone, timeInZone } from './calendar.js';
 import { evaluate, explain, loopCheck, matchesTrigger, type ChainLink, type EvalOptions, type Scope, type TriggerEvent } from './conditions.js';
 import { agencySetup, isSystem, loadAgency, systemCtxFor, SYSTEM_USER_ID } from './store.js';
-import { ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
+import { messageProblems, ruleBodySchema, type Condition, type ConditionGroup, type RuleBody, type Trigger } from './types.js';
 
 export interface RuleRow {
   id: string; agency_id: string; name: string; description: string | null; object: string; category: string; enabled: boolean; version: number; body: RuleBody; seed_key: string | null;
@@ -58,6 +58,7 @@ export function checkRule(object: string, raw: unknown): RuleBody {
     const field = def.fields.find((f) => f.key === trigger.field) ?? (['created_at', 'updated_at'].includes(trigger.field) ? { type: 'datetime' } : null);
     if (!field || !['date', 'datetime'].includes(field.type)) throw badRequest('Choose a date field for the trigger.');
   }
+  const missing = messageProblems(body.actions)[0]; if (missing) throw badRequest(missing);
   if (body.actions.filter((a) => a.type === 'wait').length > 5) throw badRequest('A rule can wait at most five times.');
   return body;
 }
@@ -139,7 +140,7 @@ async function logRun(rule: RuleRow, recordId: string | null, input: RunInput, s
   return rows[0]?.id ?? null;
 }
 
-const statusOf = (results: ActionResult[]) => (results.some((r) => r.status === 'failed') ? (results.some((r) => r.status === 'done') ? 'partial' : 'failed') : 'success');
+const statusOf = (results: ActionResult[]) => (results.some((r) => r.status === 'failed') ? (results.some((r) => r.status === 'done') ? 'partial' : 'failed') : results.length > 0 && results.every((r) => r.status === 'skipped') ? 'no_action' : 'success');
 
 /** Runs one rule on one record: conditions, then actions in order. Returns what happened; also written to the run log. */
 export async function runRule(rule: RuleRow, record: Record<string, unknown>, input: RunInput): Promise<RunOutcome> {

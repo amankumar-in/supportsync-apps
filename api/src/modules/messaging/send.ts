@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
-import { loadPerson } from './people.js';
+import { loadPerson, type PersonObject } from './people.js';
 import { memberLink } from '../portal/links.js';
 import { itemWords, langOf, type Check, type MergeData } from './rules.js';
 import { decide, logBlocked, missingText, renderFor, templatesFor, type TemplateRow } from './service.js';
@@ -15,7 +15,7 @@ import { SEND_USES, type SendUse, type SendUseRule } from './uses.js';
 export type Words = string | { en: string; es?: string };
 export interface SendToPerson {
   agencyId: string; /** Who asked for it; nobody for the software's own work. */ userId: string | null;
-  to: { memberId: string } | { helperId: string };
+  to: { memberId: string } | { helperId: string } | /** Any person on file, also a contact or a lead. */ { person: { object: PersonObject; id: string } };
   /** "either": by text when the rules allow it, else by email. */ channel: 'sms' | 'email' | 'either';
   use: SendUse;
   /** For `member_notice`: how many things wait. The words are the product's own ("You have 1 item to review" with the link to the member website) and never say what it is. */ count?: number;
@@ -37,7 +37,7 @@ const no = (...reasons: string[]): SendAnswer => ({ sent: false, reasons, checks
 export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
   const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [input.agencyId]); if (!agency) throw notFound('Agency');
   const rule: SendUseRule = SEND_USES[input.use]; if (rule.neutral ? input.words || input.templateId : Boolean(input.words) === Boolean(input.templateId)) throw badRequest(rule.neutral ? 'This notice has fixed words. Leave the words and the template out.' : 'Give the words of the message or a template, one of the two.');
-  const who = 'memberId' in input.to ? { object: 'member', id: input.to.memberId } : { object: 'member_contact', id: input.to.helperId }; const person = await loadPerson(agency.id, who.object, who.id); if (!person) throw notFound(who.object === 'member' ? 'Member' : 'Helper');
+  const who = 'person' in input.to ? input.to.person : 'memberId' in input.to ? { object: 'member', id: input.to.memberId } : { object: 'member_contact', id: input.to.helperId }; const person = await loadPerson(agency.id, who.object, who.id); if (!person) throw notFound(who.object === 'member' ? 'Member' : who.object === 'member_contact' ? 'Helper' : 'Person');
   if (input.key && !input.ask) {
     const [before] = await query<{ id: string; channel: 'sms' | 'email' }>(`select id, channel from outbox_message where agency_id = $1 and kind = $2 and meta ->> 'key' = $3 and status in ('queued', 'sent', 'delivered') limit 1`, [agency.id, input.use, input.key]); if (before) return { sent: true, channel: before.channel, messageId: before.id, at: null, waits: null, again: true };
   }
@@ -59,7 +59,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     // The rules are read for the moment it would leave, so a message for tomorrow morning is not held for tonight's quiet hours.
     const d = await decide(agency!, { person, channel, purpose: use.purpose, body, subject, fromApprovedTemplate: approved, at: start, use: input.use, episodeId: input.episodeId ?? null });
     const reasons = [...(d.connectionReason ? [d.connectionReason] : []), ...(d.decision.outcome === 'block' ? d.decision.reasons : [])]; const leaves = d.decision.outcome === 'hold' ? d.decision.sendAt! : start; if (!reasons.length && input.notAfter && leaves > input.notAfter) reasons.push('It could only go out after the time it is for.');
-    const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId };
+    const log = { agencyId: agency!.id, channel, address: d.address, person, purpose: input.use, checks: d.decision.checks, userId: input.userId, about: input.about ?? null, templateId };
     if (reasons.length) { if (!ask) await logBlocked({ ...log, outcome: 'blocked', reasons }); return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
