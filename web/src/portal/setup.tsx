@@ -1,4 +1,5 @@
 // Getting in: setting the account up from an invitation link, and signing in afterwards.
+import { browserSupportsWebAuthn, startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useState } from 'react';
@@ -113,6 +114,15 @@ export function SignInPage() {
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
   };
+  const withPasskey = async () => {
+    setBusy(true); setProblem(null);
+    try {
+      const optionsJSON = await papi<PublicKeyCredentialRequestOptionsJSON>('/api/auth/passkey/generate-authenticate-options');
+      await papi('/api/auth/passkey/verify-authentication', { json: { response: await startAuthentication({ optionsJSON }) } });
+      navigate(after);
+    } catch (e) { if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') setProblem((e as PortalError).status === 0 ? t.offline : t.passkeyNotWorking); }
+    finally { setBusy(false); }
+  };
   return (
     <Frame title={t.signIn}>
       {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
@@ -122,6 +132,7 @@ export function SignInPage() {
         <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.password }]}><Input.Password autoComplete="current-password" /></Form.Item>
         <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
+      {browserSupportsWebAuthn() && <Button size="large" block className="pt-gate-alt" disabled={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>

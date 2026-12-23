@@ -1,7 +1,9 @@
 // Settings: where this person is signed in, signing out everywhere, and asking to stop a service.
 // Precedent: MyChart's Security settings.
+import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button } from 'antd';
+import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { papi } from './api';
 import { clockTime, longDate, usePortal } from './context';
@@ -22,6 +24,46 @@ export function SecurityCard() {
         {q.data.sessions.map((s, i) => <li key={i}><span className="pt-list-main"><strong>{s.device}</strong><span className="pt-meta">{s.current ? t.thisDevice : `${longDate(s.last_active, lang)}, ${clockTime(s.last_active, lang)}`}</span></span></li>)}
       </ul>
       <Button size="large" onClick={out}>{t.signOutAll}</Button>
+    </Card>
+  );
+}
+
+/** Sign-in with face, fingerprint or screen lock: more than one device, each listed and removable, so a lost phone locks nobody out. */
+export function PasskeyCard() {
+  const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false);
+  const q = useQuery({ queryKey: ['portal-passkeys'], queryFn: () => papi<Array<{ id: string; name: string | null; createdAt: string | null }>>('/api/auth/passkey/list-user-passkeys') });
+  const add = async () => {
+    setBusy(true);
+    try {
+      const name = /iPhone|iPad/.exec(navigator.userAgent)?.[0] ?? (/Android/.test(navigator.userAgent) ? 'Android' : /Windows/.test(navigator.userAgent) ? 'Windows' : /Mac OS/.test(navigator.userAgent) ? 'Mac' : t.passkeyOther);
+      const optionsJSON = await papi<PublicKeyCredentialCreationOptionsJSON>('/api/auth/passkey/generate-register-options');
+      const response = await startRegistration({ optionsJSON });
+      await papi('/api/auth/passkey/verify-registration', { json: { response, name } });
+      void message.success(t.passkeyAdded); await q.refetch();
+    } catch (e) {
+      // Closing the phone's own prompt is not a failure to report.
+      if ((e as Error).name !== 'NotAllowedError' && (e as Error).name !== 'AbortError') void message.error(t.passkeyFailed);
+    } finally { setBusy(false); }
+  };
+  const remove = (id: string) => modal.confirm({
+    title: t.passkeyRemoveSure, okText: t.passkeyRemove, cancelText: t.cancel, okButtonProps: { danger: true },
+    onOk: () => papi('/api/auth/passkey/delete-passkey', { json: { id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(say(e, t))),
+  });
+  if (!q.data || !browserSupportsWebAuthn()) return null;
+  return (
+    <Card title={t.passkeys}>
+      <p className="pt-quiet">{t.passkeysWhat}</p>
+      {q.data.length > 0 && (
+        <ul className="pt-list">
+          {q.data.map((k) => (
+            <li key={k.id}>
+              <span className="pt-list-main"><strong>{k.name ?? t.passkeyOther}</strong>{k.createdAt && <span className="pt-meta">{longDate(k.createdAt, lang)}</span>}</span>
+              <Button size="large" onClick={() => remove(k.id)}>{t.passkeyRemove}</Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Button size="large" loading={busy} onClick={() => void add()}>{t.passkeyAdd}</Button>
     </Card>
   );
 }

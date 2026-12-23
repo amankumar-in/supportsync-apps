@@ -9,6 +9,7 @@ export const SEND_USES = {
   signature_request: { label: 'Document to sign', purpose: 'action_prompt', topic: 'todos', afterClose: false },
   form_request: { label: 'Forms to complete', purpose: 'action_prompt', topic: 'todos', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', topic: 'todos', afterClose: true, answers: true },
+  security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
   sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', afterClose: false },
   member_notice: { label: 'Something to review', purpose: 'action_prompt', topic: 'todos', afterClose: false, neutral: true },

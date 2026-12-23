@@ -826,6 +826,18 @@ describe.skipIf(!url)('member app journey', () => {
     expect(task!.n).toBe(1);
   });
 
+  it('offers passkeys to members and helpers only, never to staff', async () => {
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).statusCode).toBe(200);
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
+    expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
+    expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
+    // A new one is recorded and the member is told, by the messaging rules.
+    const [account] = await db.query<{ id: string; user_id: string }>(`select id, user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+    await (await import('../../src/modules/portal/security.js')).passkeyChanged(account!.user_id, 'added');
+    const [event] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where account_id = $1 and action = 'passkey_added'`, [account!.id]);
+    expect(event!.n).toBe(1);
+  });
+
   it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
     const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;

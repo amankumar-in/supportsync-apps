@@ -4,6 +4,7 @@ import { betterAuth } from 'better-auth';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { forgetPasswordExpiry, lockedUntil, lockMessage, passwordProblem, rememberPassword } from './passwords.js';
 import { twoFactor } from 'better-auth/plugins';
+import { passkeyPlugin, passkeyBefore, passkeyAfter } from './passkeys.js';
 import { recordSignIn } from './events.js';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
 import { db, query } from '../db/client.js';
@@ -35,7 +36,7 @@ export const auth = betterAuth({
     enabled: true,
     window: 60,
     max: 100,
-    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
+    customRules: { '/sign-in/email': { window: 60, max: 10 }, '/request-password-reset': { window: 3600, max: 5 }, '/reset-password': { window: 600, max: 10 }, '/passkey/verify-authentication': { window: 60, max: 10 }, '/two-factor/verify-totp': { window: 300, max: 10 }, '/two-factor/verify-backup-code': { window: 300, max: 10 } },
   },
   session: {
     // Health records: every session also ends 12 hours after sign-in and after 30 minutes without the
@@ -45,12 +46,13 @@ export const auth = betterAuth({
     updateAge: 60 * 5,
   },
   // Two-step verification: an authenticator app (TOTP) with one-time backup codes. Agencies can require it (Admin › Security).
-  plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false })],
+  plugins: [twoFactor({ issuer: 'SupportSync', skipVerificationOnEnable: false }), passkeyPlugin()],
   // Every sign-in attempt, success or failure, goes to the agency's sign-in history (Admin › Security).
   hooks: {
     // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
     before: createAuthMiddleware(async (ctx) => {
       const body = (ctx.body ?? {}) as { email?: string; newPassword?: string; token?: string };
+      await passkeyBefore(ctx);
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
         if (!until) return;
@@ -68,6 +70,7 @@ export const auth = betterAuth({
       await rememberPassword(userId); forgetPasswordExpiry(userId);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await passkeyAfter(ctx, visitor(ctx.request));
       if (!['/sign-in/email', '/two-factor/verify-totp', '/two-factor/verify-backup-code'].includes(ctx.path)) return;
       const returned = ctx.context.returned as unknown;
       const failed = returned instanceof Error || (returned && typeof returned === 'object' && 'status' in returned && typeof (returned as { status: unknown }).status === 'number' && Number((returned as { status: number }).status) >= 400);
