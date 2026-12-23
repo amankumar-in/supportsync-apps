@@ -6,6 +6,7 @@ import { App, Button, Collapse, Input, Progress, Radio, Select, Skeleton, Switch
 import { useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
+import { PaymentPlan, Receipts, Superbill } from './bills';
 import { useChoices } from './booking';
 import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
@@ -444,7 +445,7 @@ export function SettingsPage({ me }: { me: Me }) {
 
 // ---------- Bills and payments (only where the agency bills members) ----------
 
-interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ number: string; date: string; amount: number; how: string }>; can_pay?: boolean; test?: boolean }
+interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ id: string; number: string; date: string; amount: number; how: string }>; superbill?: boolean; can_pay?: boolean; test?: boolean }
 interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
 const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
@@ -493,7 +494,7 @@ export function BillsPage({ me }: { me: Me }) {
         {b.can_pay && (
           <div className="pt-pay">
             <label htmlFor="pt-pay-amount">{t.payAmount}</label>
-            <Input id="pt-pay-amount" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
+            <Input id="pt-pay-amount" size="large" inputMode="decimal" prefix="$" value={amount} placeholder={(b.balance ?? 0).toFixed(2)} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.]/g, ''))} />
             <Button type="primary" size="large" block loading={busy} onClick={() => void pay()}>{t.payGo}</Button>
             {b.test && <p className="pt-quiet">{t.payTest}</p>}
           </div>
@@ -503,9 +504,9 @@ export function BillsPage({ me }: { me: Me }) {
       <Card title={t.statements}>
         {(b.statements ?? []).length ? <ul className="pt-bill-list">{b.statements!.map((s) => <li key={s.id}><Button type="link" className="pt-bill-link" onClick={() => setOpen(s.id)}>{longDate(s.date, lang)}</Button><strong>{dollars(s.amount_due)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noStatements}</p>}
       </Card>
-      <Card title={t.receipts}>
-        {(b.receipts ?? []).length ? <ul className="pt-bill-list">{b.receipts!.map((r) => <li key={r.number}><span>{longDate(r.date, lang)} · {r.number}</span><strong>{dollars(r.amount)}</strong></li>)}</ul> : <p className="pt-quiet">{t.noReceipts}</p>}
-      </Card>
+      <PaymentPlan />
+      <Receipts receipts={b.receipts ?? []} />
+      {b.superbill && <Superbill />}
     </>
   );
 }
