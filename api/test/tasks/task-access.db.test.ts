@@ -49,6 +49,23 @@ describe.skipIf(!url)('task access and links', () => {
   const member = async (over: Record<string, unknown>) => engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: `Person${Math.random().toString(36).slice(2, 7)}`, date_of_birth: '1980-01-01', ...over });
   const inbox = async (ctx: Ctx) => (await notices(ctx)).map((n) => `${n.title} | ${n.body ?? ''}`);
 
+  it('gives a task about a member an owner, a backup who can open the member and a due date, and lets none be taken away', async () => {
+    const m = await member({ care_manager_id: ana.user.id });
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest quick call', member_id: m.id });
+    expect(task).toMatchObject({ assignee_id: admin.user.id, backup_assignee_id: ana.user.id });
+    expect(task.due_date).toBeTruthy();
+    expect(String(task.due_date_basis)).toMatch(/^Agency target/);
+    await expect(engine.updateRecord(admin, 'task', task.id, { due_date: null })).rejects.toThrow('needs a due date');
+    await expect(engine.updateRecord(admin, 'task', task.id, { backup_assignee_id: null })).rejects.toThrow('needs a backup');
+    // The backup taking the task over leaves somebody else standing in.
+    const taken = await engine.updateRecord(admin, 'task', task.id, { assignee_id: ana.user.id });
+    expect(taken.backup_assignee_id).not.toBe(ana.user.id);
+    expect(taken.backup_assignee_id).toBeTruthy();
+    // A task about no member is left as written.
+    const own = await engine.createRecord(admin, 'task', { subject: 'Zztest order paper' });
+    expect([own.due_date ?? null, own.backup_assignee_id ?? null]).toEqual([null, null]);
+  });
+
   it('gives a task about a member only to people who can open the member', async () => {
     const m = await member({ care_manager_id: ana.user.id });
     await expect(engine.createRecord(admin, 'task', { subject: 'Zztest call', member_id: m.id, assignee_id: ben.user.id })).rejects.toThrow(/Ben Cho cannot open this member/);
