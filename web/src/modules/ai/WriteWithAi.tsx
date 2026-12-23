@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Tooltip } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { act } from '../cards/data';
+import { SuggestSteps } from './SuggestSteps';
 import { Spark, useAssistant } from '../assistant/Panel';
 import '../../styles/ai.css';
 
@@ -23,6 +24,8 @@ type How = 'write' | 'shorter' | 'again';
 export function WriteWithAi({ place, recordId, memberId, field, name, value, onChange, label, children, around, goals, canStartEmpty, off, className }: Props) {
   const buttons = useAiButtons(); const { message } = App.useApp(); const [busy, setBusy] = useState<How | null>(null); const [wrote, setWrote] = useState<{ words: string; text: string } | null>(null); const [mine, setMine] = useState(false); const now = useRef(value); useEffect(() => { now.current = value; }, [value]);
   const shown = buttons && !off && !isOwnWords(field, name); const words = value ?? '';
+  // A field for next steps takes a list: the AI proposes items there and the person keeps or removes each one.
+  const steps = place === 'note' && Boolean(recordId) && /plan|next.?steps|follow.?up/i.test(`${field} ${name}`); const hasSource = steps && !off && (Object.entries(around?.() ?? {}).some(([k, v]) => k !== name && k !== field && v.trim() !== '') || (goals?.().length ?? 0) > 0);
   const run = async (how: How) => {
     const start = wrote && how !== 'write' ? wrote.words : words; const seen = now.current; setBusy(how);
     try {
@@ -34,7 +37,7 @@ export function WriteWithAi({ place, recordId, memberId, field, name, value, onC
   const undo = () => { if (!wrote) return; onChange(wrote.words); setWrote(null); setMine(false); }; const empty = !words.trim() && !canStartEmpty;
   return (
     <div className={`ai-write${className ? ` ${className}` : ''}`}>
-      <div className="ai-write-head">{label}{shown && !wrote && <Tooltip title={empty ? 'Write or say a few words first' : undefined}><Button size="small" icon={<Spark />} loading={busy === 'write'} disabled={empty} onClick={() => void run('write')}>Write with AI</Button></Tooltip>}</div>
+      <div className="ai-write-head">{label}<div className="ai-write-act">{shown && steps && hasSource && <SuggestSteps recordId={recordId!} field={field} name={name} value={words} onChange={onChange} around={around} goals={goals} />}{shown && !wrote && !(steps && empty) && <Tooltip title={empty ? 'Write or say a few words first' : undefined}><Button size="small" icon={<Spark />} loading={busy === 'write'} disabled={empty} onClick={() => void run('write')}>Write with AI</Button></Tooltip>}</div></div>
       {children}
       {wrote && <div className="ai-write-line" role="status"><span className="ai-spark"><Spark /></span><span>Written with AI{wrote.words.trim() ? ' from your words' : ''}. Check it before you {place === 'message' ? 'send it' : place === 'note' ? 'sign' : 'save'}.</span>
         {wrote.words.trim() && <Button type="link" size="small" onClick={() => setMine(!mine)}>{mine ? 'Hide my words' : 'Show my words'}</Button>}<Button type="link" size="small" loading={busy === 'shorter'} disabled={busy !== null} onClick={() => void run('shorter')}>Shorter</Button><Button type="link" size="small" loading={busy === 'again'} disabled={busy !== null} onClick={() => void run('again')}>Try again</Button><Button type="link" size="small" disabled={busy !== null} onClick={undo}>Undo</Button></div>}

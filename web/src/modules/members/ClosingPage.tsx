@@ -44,7 +44,7 @@ function Step({ n, title, state, children }: { n: number; title: string; state: 
   return (
     <section className={`cz-step is-${state}`} aria-label={title}>
       <header>
-        {state === 'done' ? <CheckCircleFilled className="cs-yes" /> : state === 'waiting' ? <ClockCircleOutlined className="cs-maybe" /> : state === 'todo' ? <CloseCircleFilled className="cs-no" /> : <span className="cz-num">{n}</span>}
+        {state === 'done' ? <CheckCircleFilled className="cs-yes" /> : state === 'waiting' ? <ClockCircleOutlined className="cs-maybe" /> : state === 'todo' ? <CloseCircleFilled className="cs-no" /> : <ClockCircleOutlined className="cz-num" />}
         <Typography.Title level={5}>{n}. {title}</Typography.Title>
       </header>
       <div className="cz-body">{children}</div>

@@ -268,7 +268,7 @@ function NoteEditor({ view, reload }: { view: NoteView; reload: () => void }) {
               <Field label="Member response" id="cln-response" mark={marks.member_response}><PhraseArea id="cln-response" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.member_response ?? ''} onChange={(v) => set({ member_response: v })} /></Field>
             )}
             {!(template && template.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === 'plan')))) && (
-              <Field label="Plan" id="cln-plan" mark={marks.plan} ai={{ ...writer, field: 'plan', value: note.plan ?? '', onChange: (v) => set({ plan: v }), canStartEmpty: Boolean(note.narrative?.trim() || Object.keys(content).length) }}><PhraseArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(v) => set({ plan: v })} /></Field>
+              <Field label="Plan" id="cln-plan" mark={marks.plan} ai={{ ...writer, field: 'plan', value: note.plan ?? '', onChange: (v) => set({ plan: v }) }}><PhraseArea id="cln-plan" autoSize={{ minRows: 2, maxRows: 12 }} spellCheck value={note.plan ?? ''} onChange={(v) => set({ plan: v })} /></Field>
             )}
           </div></Phrases>
         </Card>

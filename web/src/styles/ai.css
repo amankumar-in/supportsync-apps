@@ -30,3 +30,9 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 .ai-tag.ant-tag { margin-inline-end: 8px; }
 .ai-tag.ant-tag::before { display: none; }
 .ai-body { margin: 0; white-space: pre-wrap; }
+.ai-write-act { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.ai-steps { width: min(520px, calc(100vw - 32px)); }
+.ai-steps ul { list-style: none; margin: 0 0 4px; padding: 0; }
+.ai-steps li { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-top: 1px solid var(--ant-color-border-secondary); }
+.ai-steps li > div { flex: 1; min-width: 0; }
+.ai-steps p { margin: 0 0 2px; }

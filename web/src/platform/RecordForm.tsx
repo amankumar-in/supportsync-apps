@@ -150,7 +150,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       size="large"
       className="ss-form-drawer"
       destroyOnHidden
-      maskClosable={!dirty}
+      mask={{ closable: !dirty }}
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
     >
       {dupEnabled && duplicates.data?.candidates.length ? (

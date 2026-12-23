@@ -261,7 +261,7 @@ export function RuleEditor({ ruleId, initial, open, onClose }: { ruleId?: string
 
   return (
     <Drawer
-      open={open} onClose={close} size={wide ? 880 : 'large'} className="au-rule-drawer" destroyOnHidden maskClosable={!dirty}
+      open={open} onClose={close} size={wide ? 880 : 'large'} className="au-rule-drawer" destroyOnHidden mask={{ closable: !dirty }}
       title={ruleId ? 'Edit rule' : 'New rule'}
       extra={<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={loading || Boolean(failed)} onClick={() => void save()}>Save</Button></Space>}
       footer={(

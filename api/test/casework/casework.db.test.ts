@@ -74,10 +74,10 @@ describe.skipIf(!url)('case engine', () => {
     await engine.updateRecord(admin, 'episode', episodeId, { populations: ['homeless_adult'] });
     expect(await get('episode', episodeId)).toMatchObject({ outreach_attempts_required: 4, outreach_minimum_met: false });
 
-    // An active eligibility answer: coverage dates and county, member county, episode milestone.
+    // An active eligibility answer: an empty county is filled and a date on file stays, member county, episode milestone.
     const coverage = await engine.createRecord(admin, 'coverage', { member_id: member.id, payer_id: payer.id, effective_date: '2026-12-01', status: 'active' }, { system: true });
     await engine.createRecord(admin, 'eligibility_check', { member_id: member.id, payer_id: payer.id, coverage_id: coverage.id, service_date: '2027-03-01', active: true, coverage_start: '2027-01-01', county_code: '42', run_at: '2027-03-01T18:00:00Z' }, { system: true });
-    expect(await get('coverage', coverage.id)).toMatchObject({ effective_date: '2027-01-01', county: 'santa_barbara' });
+    expect(await get('coverage', coverage.id)).toMatchObject({ effective_date: '2026-12-01', county: 'santa_barbara' });
     expect((await get('member', member.id)).county).toBe('santa_barbara');
     // The answer lets the case go on, and the task that asked for it is done.
     expect(await get('episode', episodeId)).toMatchObject({ eligibility_verified_on: '2027-03-01', stage: 'outreach' });

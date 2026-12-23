@@ -29,7 +29,7 @@ export function IdleGuard() {
   const minutes = left !== null ? Math.floor(left / 60) : 0;
   const seconds = left !== null ? left % 60 : 0;
   return (
-    <Modal open={left !== null} closable={false} maskClosable={false} keyboard={false} title="Are you still there?" footer={<Button type="primary" onClick={stay} autoFocus>Stay signed in</Button>} destroyOnHidden>
+    <Modal open={left !== null} closable={false} mask={{ closable: false }} keyboard={false} title="Are you still there?" footer={<Button type="primary" onClick={stay} autoFocus>Stay signed in</Button>} destroyOnHidden>
       <Typography.Paragraph>
         For privacy, you will be signed out in <strong className="ss-num">{minutes}:{String(seconds).padStart(2, '0')}</strong> because the app has not been used for a while. Anything not saved yet may be lost.
       </Typography.Paragraph>
