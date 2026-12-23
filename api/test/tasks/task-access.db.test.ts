@@ -66,6 +66,16 @@ describe.skipIf(!url)('task access and links', () => {
     expect([own.due_date ?? null, own.backup_assignee_id ?? null]).toEqual([null, null]);
   });
 
+  it('gives one type of task its own field, asked for only on that type (TASK-007)', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/setup/fields.js');
+    await runAction(admin, 'add_record_field', { object: 'task', label: 'ZZTEST document wanted', type: 'text', settings: { required: true, visibleWhen: { field: 'type', in: ['follow_up'] } } });
+    const key = (await engine.agencyObjects(admin.agency.id)).find((o) => o.key === 'task')!.fields.find((f) => f.label === 'ZZTEST document wanted')!.key;
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'call' })).resolves.toMatchObject({ type: 'call' });
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'follow_up' })).rejects.toThrow('ZZTEST document wanted is required');
+    await expect(engine.createRecord(admin, 'task', { subject: 'Zztest office', type: 'follow_up', [key]: 'ZZTEST pay stub' })).resolves.toMatchObject({ [key]: 'ZZTEST pay stub' });
+  });
+
   it('gives a task about a member only to people who can open the member', async () => {
     const m = await member({ care_manager_id: ana.user.id });
     await expect(engine.createRecord(admin, 'task', { subject: 'Zztest call', member_id: m.id, assignee_id: ben.user.id })).rejects.toThrow(/Ben Cho cannot open this member/);

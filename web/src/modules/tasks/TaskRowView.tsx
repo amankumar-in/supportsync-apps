@@ -1,6 +1,7 @@
 // One task row, as in Asana's list: a round checkbox that completes with Undo, the title, what it is about, the
 // category color, priority and due date (red when overdue). Shared by My tasks and the queues
 // (docs/requirements/tasks-rebuild-precedents.md, "My tasks" rows).
+import { Icon, type IconName } from '../../ui/Icon';
 import { CheckOutlined, RetweetOutlined, UndoOutlined, EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Tag, Tooltip, Dropdown, Input } from 'antd';
@@ -90,7 +91,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
-          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag">{category.label}</Tag>}
+          {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}

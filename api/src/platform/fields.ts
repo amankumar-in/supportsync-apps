@@ -9,7 +9,7 @@ import type { FieldDef, FieldType, Filter, ObjectDef, PicklistOption, SectionDef
 
 export interface FieldRow { key: string; label: string; type: FieldType; config: Record<string, unknown> }
 /** The settings kept with a custom field. A setup pack carries the same ones. */
-export const FIELD_SETTINGS = ['required', 'help', 'sensitive', 'picklist', 'ref', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'decimals', 'pattern', 'dates', 'after', 'dependsOn', 'access', 'formula', 'rollup', 'numbering', 'display'] as const;
+export const FIELD_SETTINGS = ['required', 'help', 'sensitive', 'picklist', 'ref', 'default', 'placeholder', 'unique', 'maxLength', 'min', 'max', 'decimals', 'pattern', 'dates', 'after', 'dependsOn', 'visibleWhen', 'access', 'formula', 'rollup', 'numbering', 'display'] as const;
 /** What an agency may set on a field that comes with the product, besides its name, help and whether it is required. */
 export const STANDARD_SETTINGS = ['placeholder', 'default', 'dependsOn'] as const;
 

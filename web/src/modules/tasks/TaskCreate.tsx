@@ -1,6 +1,7 @@
 // New task, the way the benchmark EHR composes a To Do (M-217): start from a template or a standard subject, pick the
 // category, the agency's own status, a person or a team queue, and the member it is about. Asana's "start from a task
 // template" (TASK-074). A task put in a queue waits there unassigned.
+import { FieldInput } from '../../platform/FieldInput';
 import { useOff } from './taskUtils';
 import { useQuery } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Drawer, Form, Input, Select, Space } from 'antd';
@@ -29,6 +30,9 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ memberRequired: string[] }>('/api/tasks/setup'), enabled: open });
   const category = Form.useWatch('type', form) as string | undefined;
   const queue = Form.useWatch('queue_id', form) as string | undefined;
+  // The agency's own fields; one that belongs to a type of task shows once that type is chosen.
+  const values = Form.useWatch((v: Record<string, unknown>) => v, { form, preserve: true }) ?? {};
+  const own = (meta.objects.find((o) => o.key === 'task')?.fields ?? []).filter((f) => f.custom && !f.readOnly && (!f.visibleWhen || f.visibleWhen.in.includes(values[f.visibleWhen.field] ?? (f.visibleWhen.field === 'type' ? 'to_do' : null))));
   const memberRequired = Boolean(category && setup.data?.memberRequired.includes(category));
   const subjects = (picklist('task_subject')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.label }));
   const dueDay = Form.useWatch('due', form) as dayjs.Dayjs | undefined;
@@ -51,6 +55,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
         status: 'open',
         assignee_id: v.queue_id ? (v.assignee_id ?? null) : (v.assignee_id ?? meta.user.id), queue_id: v.queue_id ?? null, member_id: v.member_id ?? null,
         description: v.description || null, checklist: form.getFieldValue('_checklist') ?? null,
+        ...Object.fromEntries(own.filter((f) => v[f.key] !== undefined && v[f.key] !== '').map((f) => [f.key, v[f.key]])),
       } });
       // The template's subtasks go to the same person and member.
       for (const subject of (form.getFieldValue('_subtasks') as string[] | undefined) ?? []) {
@@ -91,6 +96,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
             <Form.Item label="Team queue" name="queue_id"><Select allowClear placeholder="None" options={(queues.data?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           </div>
           <Form.Item label="Description" name="description"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={5000} /></Form.Item>
+          {own.map((f) => <Form.Item key={f.key} name={f.key} label={f.label} valuePropName={f.type === 'boolean' ? 'checked' : 'value'} rules={f.required ? [{ required: true, message: `${f.label} is required.` }] : undefined}><FieldInput field={f} /></Form.Item>)}
         </div>
         <Form.Item name="_checklist" hidden><Input /></Form.Item>
       </Form>

@@ -1,5 +1,6 @@
 // Picklists: every list with the record types that offer it, and one page for each with its values in order. Precedent: Salesforce Setup, "Picklist Value Sets"
 // (active and inactive values, colors, where a value is used), with the order changed by dragging as in HubSpot's property options.
+import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, Result, Select, Skeleton, Space, Tabs, Tag, type FormInstance } from 'antd';
 import { useState } from 'react';
@@ -23,6 +24,7 @@ interface ListData { key: string; label: string; locked: string | null; own: boo
 interface Uses { records: Array<{ name: string; n: number }>; uses: Array<{ kind: string; name: string; to: string | null }> }
 
 const COLORS: Array<[string, string]> = [['default', 'No color'], ['blue', 'Blue'], ['geekblue', 'Dark blue'], ['cyan', 'Cyan'], ['green', 'Green'], ['lime', 'Lime'], ['gold', 'Gold'], ['orange', 'Orange'], ['volcano', 'Dark orange'], ['red', 'Red'], ['magenta', 'Magenta']];
+const TYPE_ICONS = [['phone', 'Phone'], ['video', 'Video'], ['chat', 'Chat'], ['mail', 'Mail'], ['visit', 'Home visit'], ['group', 'Group'], ['place', 'Place'], ['car', 'Travel'], ['documents', 'Documents'], ['signature', 'Signature'], ['clock', 'Clock'], ['flag', 'Flag']] as const;
 const Named = ({ color, children }: { color?: string | null; children: string }) => <Tag variant="filled" color={color && color !== 'default' ? color : undefined}>{children}</Tag>;
 const days = (o: PicklistOption) => (o.start_date && o.end_date ? `${formatDate(o.start_date)} to ${formatDate(o.end_date)}` : o.start_date ? `From ${formatDate(o.start_date)}` : o.end_date ? `Until ${formatDate(o.end_date)}` : '');
 const pageOf = (l: { key: string; stages: string | null }) => l.stages ?? `/setup/lists/${encodeURIComponent(l.key)}`;
@@ -102,18 +104,19 @@ function NewValues({ data, onClose, onSaved }: PanelProps) {
   </Drawer>;
 }
 
-interface ValueForm { counts_as?: string | null; label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
+interface ValueForm { counts_as?: string | null; icon?: string; label: string; color: string; start_date: string | null; end_date: string | null; reverse?: string }
 function ValuePanel({ data, value: o, onClose, onSaved }: PanelProps & { value: Value }) {
   const [form] = Form.useForm<ValueForm>(); const { save, busy, problem, setDirty, leave } = useSave(form, onSaved); const close = () => leave(onClose); const uses = useQuery({ queryKey: ['picklist-uses', data.key, o.value, data.version], queryFn: () => act<Uses>('get_picklist_value_uses', { key: data.key, value: o.value }) });
   const u = uses.data;
   return <Drawer open size={640} className="ss-form-drawer" title={o.label} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
-    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, counts_as: o.counts_as ?? null }} onValuesChange={() => setDirty(true)}
-      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, color: v.color, start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}) }, 'Value saved')}>
+    <Form form={form} layout="vertical" initialValues={{ label: o.label, color: o.color ?? 'default', icon: o.icon ?? 'none', start_date: o.start_date ?? null, end_date: o.end_date ?? null, reverse: o.reverse, counts_as: o.counts_as ?? null }} onValuesChange={() => setDirty(true)}
+      onFinish={(v) => void save('change_picklist_value', { key: data.key, value: o.value, version: data.version, label: v.label, color: v.color, ...(data.key === 'task_type' ? { icon: v.icon ?? 'none' } : {}), start_date: v.start_date ?? null, end_date: v.end_date ?? null, ...(data.reverse ? { reverse: v.reverse ?? null } : {}), ...(data.counts_as && o.own ? { counts_as: v.counts_as } : {}) }, 'Value saved')}>
       <Form.Item name="label" label="Label" rules={[{ required: true, whitespace: true, message: 'Label is required.' }]}><Input maxLength={120} /></Form.Item>
       {data.reverse && <Form.Item name="reverse" label="Label on the other record"><Input maxLength={120} /></Form.Item>}
       {data.counts_as && o.own && <CountsAs of={data.counts_as} />}
       <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select options={COLORS.map(([value, label]) => ({ value, label: <Named color={value}>{label}</Named> }))} /></Form.Item>
+      {data.key === 'task_type' && <Form.Item name="icon" label="Icon"><Select options={[{ value: 'none', label: 'No icon' }, ...TYPE_ICONS.map(([value, label]) => ({ value, label: <span><Icon name={value} /> {label}</span> }))]} /></Form.Item>}
       <div className="fs-two"><Form.Item name="start_date" label="Start date"><DateInput /></Form.Item><Form.Item name="end_date" label="End date" dependencies={['start_date']} rules={[{ validator: async (_, end) => { const from = form.getFieldValue('start_date') as string | null; if (end && from && end < from) throw new Error('The end date must not be before the start date.'); } }]}><DateInput /></Form.Item></div>
     </Form>
     <Section title="Where used">{uses.error ? <p className="fs-none">{(uses.error as Error).message}</p> : !u ? <Skeleton active paragraph={{ rows: 2 }} title={false} /> : !u.records.length && !u.uses.length ? <p className="fs-none">{data.counted ? 'Not used' : 'Records of this screen are not counted'}</p>

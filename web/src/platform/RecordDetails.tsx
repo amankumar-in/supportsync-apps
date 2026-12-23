@@ -22,7 +22,7 @@ export function sectionsOf(def: ObjectDef, record: RecordRow, can: (permission: 
 const isLong = (field: FieldDef) => field.type === 'textarea' || field.type === 'richtext' || field.type === 'json';
 
 /** One value and its pencil. */
-function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field: FieldDef; record: RecordRow; onOwner: () => void }) {
+export function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field: FieldDef; record: RecordRow; onOwner: () => void }) {
   const [open, setOpen] = useState(false); const start = () => { if (field.key === 'owner_id') onOwner(); else setOpen(true); };
   if (open) return <FieldEditor def={def} field={field} record={record} onClose={() => setOpen(false)} />;
   return (

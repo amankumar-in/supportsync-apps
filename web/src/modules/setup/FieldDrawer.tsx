@@ -68,6 +68,7 @@ export function FieldDrawer({ data, field, onClose, onSaved }: { data: FieldsDat
           <DefaultPart type={type} display={a.display} options={options} />
           {!['boolean', 'date', 'datetime', 'time', 'lookup', 'user', 'tags', ...LISTS].includes(type) && !['rating', 'duration'].includes(a.display ?? '') && <Form.Item name="placeholder" label="Example in the empty field"><Input maxLength={120} /></Form.Item>}
           {LISTS.includes(type) && options.length > 0 && <Dependent others={others} parent={a.parent} options={options} />}
+          {own && <ShownWhen others={others} by={a.showField} />}
         </>}
         {own && a.how !== 'typed' && NUMBERS.includes(type) && a.how === 'formula' && <Form.Item name="decimals" label="Decimals"><InputNumber min={0} max={6} /></Form.Item>}
         {own ? <Access roles={data.roles} access={a.access} sensitive={a.sensitive} worked={Boolean(a.how !== 'typed' || type === 'autonumber' || field?.set_by_product)} plural={data.object.plural.toLowerCase()} /> : <Typography.Paragraph type="secondary" className="ss-gap-top">Access by role can be limited only on fields your agency adds. Everybody whose role opens {data.object.plural.toLowerCase()} sees this field{field?.sensitive ? ', if the role has sensitive access' : ''}.</Typography.Paragraph>}
@@ -91,6 +92,13 @@ function DefaultPart({ type, display, options }: { type: string; display?: strin
   const input = type === 'boolean' ? one([{ value: true, label: 'Yes' }, { value: false, label: 'No' }]) : type === 'date' ? one([{ value: '$today', label: 'Today' }]) : type === 'datetime' ? one([{ value: '$now', label: 'Now' }]) : type === 'user' ? one([{ value: '$me', label: 'The person who adds the record' }]) : LISTS.includes(type) ? one(choices, type === 'multipicklist')
     : NUMBERS.includes(type) ? <InputNumber placeholder="None" suffix={display === 'duration' ? 'min' : undefined} /> : ['text', 'textarea', 'email', 'phone', 'url'].includes(type) ? <Input placeholder="None" maxLength={255} /> : null;
   return input && <Form.Item name="default" label="Default">{input}</Form.Item>;
+}
+/** A field for one kind of record only: it shows, and is asked for, while another answer is one of these. */
+function ShownWhen({ others, by }: { others: SetupField[]; by?: string }) {
+  const { meta } = useMeta(); const parents = others.filter((f) => ['picklist', 'boolean'].includes(f.type) && !f.settings.formula && !f.settings.visibleWhen); const p = parents.find((f) => f.key === by); if (!parents.length) return null;
+  const answers = !p ? [] : p.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (meta.picklists.find((x) => x.key === p.picklist)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+  return <><Form.Item name="showField" label="Show only when"><Select allowClear placeholder="Always shown" showSearch={searchBox(parents.length)} options={parents.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
+    {p && <Form.Item name="showIn" label={`${p.label} is`} rules={[{ required: true, message: `${p.label} is required.` }]}><Select mode="multiple" options={answers} optionFilterProp="label" /></Form.Item>}</>;
 }
 /** Which values go with each answer of another field: one line per answer. */
 function Dependent({ others, parent, options }: { others: SetupField[]; parent?: string; options: PicklistOption[] }) {

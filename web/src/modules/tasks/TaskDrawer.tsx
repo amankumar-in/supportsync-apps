@@ -18,7 +18,9 @@ import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../l
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
 import { phoneNotes } from '../../lib/phone-note';
-import { recordPath } from '../../platform/FieldValue';
+import { FieldValue, recordPath } from '../../platform/FieldValue';
+import { EditableValue, isFilled } from '../../platform/RecordDetails';
+import type { RecordRow } from '../../lib/types';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
 import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
@@ -57,6 +59,7 @@ function Unavailable({ error, retry }: { error: Error | null; retry: () => void 
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
+  const def = meta.objects.find((o) => o.key === 'task');
   const { message, modal } = App.useApp();
   const phone = useSize() === 'phone';
   const client = useQueryClient();
@@ -227,8 +230,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
               { label: 'Blocks', set: false, node: <div><dt>Blocks</dt><dd><LookupSelect object="task" value={null} placeholder="Choose a task that waits on this one" disabled={!editable} onChange={(v) => void blocks(v)} ariaLabel="Blocks" /></dd></div> },
+              // The agency's own fields, those for this type of task among them (TASK-007).
+              ...(def?.fields ?? []).filter((f) => f.custom && (!f.visibleWhen || f.visibleWhen.in.includes((t as unknown as Record<string, unknown>)[f.visibleWhen.field] ?? null))).map((f) => ({ label: f.label, set: Boolean(f.visibleWhen || f.required || isFilled(t as unknown as RecordRow, f)), node: <div><dt>{f.label}</dt><dd>{editable && !f.readOnly ? <EditableValue def={def!} field={f} record={t as unknown as RecordRow} onOwner={() => undefined} /> : <FieldValue field={f} record={t as unknown as RecordRow} />}</dd></div> })),
             ];
-            const here = fields.filter((x) => x.when !== false);
+            const here: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = fields.filter((x) => (x as { when?: boolean }).when !== false);
             const empty = here.filter((x) => !x.set && !added.includes(x.label));
             return (
               <>

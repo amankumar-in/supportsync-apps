@@ -200,6 +200,8 @@ export interface PicklistOption {
   active?: boolean;
   /** A value the agency added to a billing list: the built-in value that rules and reports treat it as. */
   counts_as?: string;
+  /** A small picture shown with the value (task types). */
+  icon?: string;
   /** For stage lists: this value ends the process (won/lost/closed). */
   closed?: boolean;
   /** For opportunity stages: the pipelines that use this stage. Every pipeline uses it when left out. */
