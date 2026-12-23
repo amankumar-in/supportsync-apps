@@ -365,7 +365,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, practice_mode: false }} />} back={back}
+        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={[penSituation]} /><Notice of={notices} />

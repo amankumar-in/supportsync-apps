@@ -14,7 +14,7 @@ export interface Planned { kind: 'task' | 'meeting'; id: string; subject: string
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null); const day = (v: unknown) => (v ? iso(v)!.slice(0, 10) : null);
 const TASK_LINK: Record<string, string> = { lead: 'lead_id', contact: 'contact_id', organization: 'organization_id', opportunity: 'opportunity_id' };
 
-export async function crmTimeline(ctx: Ctx, object: string, id: string): Promise<{ entries: Entry[]; upcoming: Planned[] }> {
+export async function crmTimeline(ctx: Ctx, object: string, id: string, most = 500): Promise<{ entries: Entry[]; upcoming: Planned[] }> {
   if (!CRM_OBJECTS.includes(object)) return { entries: [], upcoming: [] };
   // An organization's page also tells what happened with its people and its opportunities.
   const parts: Array<{ object: string; id: string; name: string | null }> = [{ object, id, name: null }];
@@ -31,7 +31,7 @@ export async function crmTimeline(ctx: Ctx, object: string, id: string): Promise
             (select jsonb_agg(jsonb_build_object('object', l.object, 'id', l.record_id)) from activity_link l where l.activity_id = a.id) as also
        from activity a left join "user" u on u.id = a.user_id
       where a.agency_id = $1 and a.deleted_at is null and ((a.object = any($2) and a.record_id = any($3::uuid[])) or a.id in (select activity_id from activity_link where agency_id = $1 and record_id = any($3::uuid[])))
-      order by a.pinned desc, a.occurred_at desc limit 500`, [ctx.agency.id, [...new Set(parts.map((p) => p.object))], ids]);
+      order by a.pinned desc, a.occurred_at desc limit $4`, [ctx.agency.id, [...new Set(parts.map((p) => p.object))], ids, most]);
   const entries: Entry[] = logged.map(({ record_id, object: from, ...e }) => {
     const at = nameOf.get(record_id); const elsewhere = record_id !== id;
     return readable(ctx, may, { ...e, pinned: elsewhere ? false : e.pinned, meta: { ...(e.meta as object ?? {}), ...(elsewhere ? { from: at?.name ?? null, from_link: `/o/${from}/${record_id}`, elsewhere: true } : {}) } }) as Entry;
@@ -47,7 +47,7 @@ export async function crmTimeline(ctx: Ctx, object: string, id: string): Promise
       else if (t.status !== 'cancelled') { const due = day(t.due_date); upcoming.push({ kind: 'task', id: t.id, subject: String(t.subject), at: due, all_day: true, overdue: Boolean(due && due < today), person: labels(t, 'assignee_id'), link: `/o/task/${t.id}` }); }
     }
   }
-  if (ctx.can('calendar_event.view') && ['lead', 'opportunity'].includes(object)) {
+  if (ctx.can('calendar_event.view')) {
     const { records } = await listRecords(ctx, 'calendar_event', { filters: [{ field: TASK_LINK[object]!, op: 'eq', value: id }], sort: [{ field: 'start_at', dir: 'desc' }], pageSize: 100 });
     for (const e of records) {
       const over = new Date(String(e.end_at ?? e.start_at)) < now(); const off = String(e.status).startsWith('cancel');
@@ -62,10 +62,10 @@ export async function crmTimeline(ctx: Ctx, object: string, id: string): Promise
       const messages = await query<{ id: string; thread_id: string; direction: string; channel: string; subject: string | null; body: string; author_name: string | null; created_at: Date; sent_at: Date | null }>(
         `select id, thread_id, direction, channel, subject, left(body, 400) as body, author_name, created_at, sent_at from msg_message where agency_id = $1 and thread_id = any($2::uuid[]) and deleted_at is null and direction in ('in', 'out') and scheduled_at is null order by created_at desc limit 200`, [ctx.agency.id, threads.map((t) => t.id)]);
       // A message the software noted here itself (an automatic one) stands in the list once.
-      for (const m of messages) entries.push(related('message', m.direction === 'in' ? 'wrote' : `sent ${m.channel === 'sms' ? 'a text' : m.channel === 'email' ? 'an email' : 'a message'}`, m.id, iso(m.sent_at ?? m.created_at)!, m.author_name, m.subject || m.body, `/inbox?c=${m.thread_id}`, { channel: m.channel, body: m.subject ? m.body : null }));
+      for (const m of messages) entries.push(related('message', m.direction === 'in' ? 'wrote' : `sent ${m.channel === 'sms' ? 'a text' : m.channel === 'email' ? 'an email' : 'a message'}`, m.id, iso(m.sent_at ?? m.created_at)!, m.author_name, m.subject || m.body, `/inbox?c=${m.thread_id}`, { channel: m.channel, thread: m.thread_id, incoming: m.direction === 'in', body: m.subject ? m.body : null }));
     }
   }
   entries.sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime());
   upcoming.sort((a, b) => (a.at ?? '9999').localeCompare(b.at ?? '9999'));
-  return { entries: entries.slice(0, 600), upcoming };
+  return { entries, upcoming };
 }

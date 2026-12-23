@@ -76,7 +76,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder }: InputProps<string | string[]> & { multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative }: InputProps<string | string[]> & { /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -92,7 +92,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
       placeholder={placeholder ?? "Select user"}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
-      options={people.map((p) => ({ value: p.id, label: p.id === meta.user.id ? `${p.name} (me)` : p.name }))}
+      options={[...(relative ? [{ value: 'me', label: 'Me' }, ...(meta.membership.team_id || (Array.isArray(value) && value.includes('my_team')) ? [{ value: 'my_team', label: 'My team' }] : [])] : []), ...people.map((p) => ({ value: p.id, label: p.id === meta.user.id && !relative ? `${p.name} (me)` : p.name }))]}
     />
   );
 }

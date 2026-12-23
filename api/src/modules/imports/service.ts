@@ -200,11 +200,12 @@ export async function planRow(w: Work, r: Row): Promise<Pick<Row, 'state' | 'iss
   if (issues.some((i) => i.level === 'error')) return { ...fail(), record_id: id };
   let candidates: Candidate[] = [];
   if (!id && type.key !== 'staff') {
-    const { findDuplicates } = await import('../../routes/crm.js'); const found = await findDuplicates(ctx, type.key, data);
+    const { findDuplicates, identifies } = await import('../../routes/crm.js'); const found = await findDuplicates(ctx, type.key, data);
     // Records this same import has just added or changed were compared with each other in the check.
     const own = found.length ? new Set((await query<{ id: string }>(`select record_id as id from import_row where batch_id = $1 and state in ('created', 'updated') and record_id = any($2::uuid[])`, [b.id, found.map((x) => x.id)])).map((x) => x.id)) : new Set<string>();
-    candidates = found.filter((x) => !own.has(x.id)).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name, reasons }));
-    const { visibleIds } = await import('../../platform/engine.js'); const open = await visibleIds(ctx, type.key, candidates.map((c) => c.id)); candidates = candidates.map((c) => (open.has(c.id) ? c : { ...c, name: `A ${type.label.toLowerCase()} you cannot open` }));
+    // A record this person may not open is told only when the row already says who it is, and never by name (the same rule as for a referral or a scanned card).
+    const { visibleIds } = await import('../../platform/engine.js'); const open = await visibleIds(ctx, type.key, found.map((x) => x.id));
+    candidates = found.filter((x) => !own.has(x.id) && (open.has(x.id) || identifies(x.reasons))).slice(0, 5).map(({ id: cid, name, reasons }) => ({ id: cid, name: open.has(cid) ? name : `A ${type.label.toLowerCase()} you cannot open`, reasons }));
   }
   try {
     const changes = await type.check(ctx, id, data, b.options, reasonOf(b, r.n)); const changed = Object.keys(changes);

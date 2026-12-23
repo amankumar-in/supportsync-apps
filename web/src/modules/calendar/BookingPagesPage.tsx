@@ -2,9 +2,10 @@
 // request, round robin or collective, booking window and notice, buffers, custom hours, intake
 // questions, and what members may change afterwards. Each page has a public link, single-use
 // personal links, and numbers on how it is used.
+import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Modal, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
+import { Alert, App, Button, Tooltip, Card, Checkbox, Col, Collapse, Drawer, Dropdown, Empty, Form, Input, InputNumber, List, Radio, Row, Select, Skeleton, Space, Statistic, Switch, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { EmbedDialog } from './EmbedDialog';
@@ -238,26 +239,5 @@ function StatsDrawer({ page, onClose }: { page: PageRow; onClose: () => void }) 
         </>
       )}
     </Drawer>
-  );
-}
-
-function PersonalLink({ page, onClose }: { page: PageRow; onClose: () => void }) {
-  const { message } = App.useApp();
-  const [kind, setKind] = useState<'member' | 'lead'>('member');
-  const [personId, setPersonId] = useState<string | null>(null);
-  const [days, setDays] = useState(14);
-  const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null);
-  const make = async () => { try { setLink(await cal(`/api/calendar/booking-pages/${page.id}/link`, { json: { [`${kind}_id`]: personId, expires_in_days: days } })); } catch (e) { void message.error(errorText(e)); } };
-  return (
-    <Modal open title="Personal link" onCancel={onClose} footer={<Button onClick={onClose}>Done</Button>} destroyOnHidden>
-      <Space orientation="vertical" className="ss-full">
-        <Radio.Group value={kind} onChange={(e) => { setKind(e.target.value as 'member' | 'lead'); setPersonId(null); }} options={[{ value: 'member', label: 'Member' }, { value: 'lead', label: 'Lead' }]} />
-        <RecordSelect key={kind} purpose="booking" object={kind} value={personId} onChange={(v: never) => setPersonId(v)} placeholder={kind === 'member' ? 'Member' : 'Lead'} />
-        <Space><span>Expires after</span><InputNumber min={1} max={90} value={days} onChange={(n) => setDays(Number(n ?? 14))} /><span>days</span></Space>
-        <Button type="primary" onClick={() => void make()}>Create link</Button>
-        {link && <Input.Search readOnly value={link.url} enterButton={<CopyOutlined />} onSearch={() => { void navigator.clipboard.writeText(link.url); void message.success('Link copied'); }} aria-label="Personal link" />}
-        {link && <Typography.Text type="secondary">Expires {new Date(link.expires_at).toLocaleDateString('en-US')}</Typography.Text>}
-      </Space>
-    </Modal>
   );
 }

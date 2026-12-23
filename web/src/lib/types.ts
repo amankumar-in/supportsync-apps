@@ -31,7 +31,7 @@ export interface Meta {
   user: { id: string; name: string; email: string };
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
   agencies: Array<{ id: string; name: string; slug: string }>;
-  membership: { id: string; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
+  membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };
   permissions: string[];
   objects: ObjectDef[];
@@ -44,7 +44,9 @@ export interface Meta {
 export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }
 export type FilterOp = 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'is_empty' | 'is_not_empty' | 'relative';
 export interface Filter { field: string; op: FilterOp; value?: unknown }
+/** Filters in brackets: they count as one beside the others. */
+export interface FilterSet { filters: Filter[]; match?: 'and' | 'or'; within?: FilterSet[] }
 export interface Sort { field: string; dir: 'asc' | 'desc' }
 export interface ListResult { records: RecordRow[]; total: number; page: number; pageSize: number }
-export interface ViewConfig { filters?: Filter[]; match?: 'and' | 'or'; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
-export interface SavedView { id: string; name: string; config: ViewConfig; shared: boolean; position: number }
+export interface ViewConfig { filters?: Filter[]; match?: 'and' | 'or'; within?: FilterSet[]; /** The field whose values part the table. */ group?: string; sort?: Sort[]; columns?: string[]; layout?: 'table' | 'board' | 'split'; boardField?: string; pageSize?: number; density?: 'middle' | 'small' }
+export interface SavedView { id: string; name: string; config: ViewConfig; /** Everyone at the agency sees it. */ shared: boolean; /** These teams see it. */ team_ids?: string[] | null; mine?: boolean; by_name?: string | null; position: number }

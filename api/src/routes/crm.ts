@@ -116,12 +116,14 @@ export async function duplicatesFor(ctx: Ctx, objectKey: string, values: Record<
   return { candidates, hidden: all.length - candidates.length };
 }
 
+/** Facts that say who somebody is: the same ID, or the name with the date of birth. A name, a phone number or an email alone only makes two people alike. */
+export const identifies = (reasons: string[]): boolean => reasons.some((r) => /date of birth$/.test(r) || (/^Same /.test(r) && !/name|phone|email/i.test(r)));
+
 /** Members on file who may be this person, for matching a referral, a card or an outside record. One outside the caseload is among them only when the facts already identify them: the same ID, or the name with the date of birth.
  *  A name or a phone number alone would tell who else is a member here. `open` says which of them the person may open. */
 export async function memberCandidates(ctx: Ctx, values: Record<string, unknown>): Promise<Array<DuplicateCandidate & { open: boolean }>> {
   const all = await findDuplicates(ctx, 'member', values); const seen = await visibleIds(ctx, 'member', all.map((c) => c.id));
-  const known = (reason: string) => /date of birth$/.test(reason) || (/^Same /.test(reason) && !/name|phone|email/i.test(reason));
-  return all.map((c) => ({ ...c, open: seen.has(c.id) })).filter((c) => c.open || c.reasons.some(known));
+  return all.map((c) => ({ ...c, open: seen.has(c.id) })).filter((c) => c.open || identifies(c.reasons));
 }
 
 /** Every lookup field anywhere that can point at a record of this type. */

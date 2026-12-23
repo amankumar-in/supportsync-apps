@@ -20,12 +20,13 @@ import { HelpButton } from '../modules/help/Help';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
+import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Page } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { buildAdmin, buildAreas, isAdmin, locate, SETTINGS_SECTIONS } from './nav';
-import { useMarked, useTrail } from '../lib/way-back';
+import { useMarked } from '../lib/way-back';
 import { useCalendarAlerts } from './CalendarAlerts';
 import '../styles/nav.css';
 
@@ -129,7 +130,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const closed = useMemo(() => { const paths = (list: typeof areas) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const mine = new Set(paths(areas)); return new Set(paths(buildAreas(meta.objects, () => true, isCompany(meta))).filter((p) => !mine.has(p))); }, [areas, meta]);
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can), [meta.objects, can]);
   const admin = isAdmin(can);
-  useTrail(); const marked = useMarked();
+  const marked = useMarked();
   const where = locate(marked ?? location.pathname, areas, adminGroups, admin);
   // Set before the page's own effects run, so a page that names itself (a record, the inbox) wins.
   const [, kindKey, kindId] = /^\/o\/([^/]+)(?:\/([^/]+))?/.exec(location.pathname) ?? []; const kind = kindKey ? meta.objects.find((o) => o.key === kindKey) : undefined;
@@ -201,7 +202,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
+      mainId="ss-main" going={<RunBar />} menu={menu} brand={brand} search={<GlobalSearch />} create={createMenu} phone={['home', 'tasks', 'calendar', 'members'].flatMap((key) => areas.find((a) => a.key === key) ?? [])}
       phoneMore={(
         <>
           {createMenu}

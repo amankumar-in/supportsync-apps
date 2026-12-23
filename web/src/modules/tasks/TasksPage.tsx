@@ -20,6 +20,7 @@ import { TaskCreate } from './TaskCreate';
 import { TaskDrawer } from './TaskDrawer';
 import { searchBox } from '../../ui/Choose';
 import { useSize } from '../../ui/size';
+import { useRun } from './run';
 import { TaskRowView, useTaskActions } from './TaskRowView';
 import { compareTasks, type TaskRow, useOff } from './taskUtils';
 import '../../styles/tasks.css';
@@ -48,6 +49,10 @@ export function TasksPage() {
   const actions = useTaskActions((id) => open(id));
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000 });
   const myCount = useQuery({ queryKey: ['records', 'task', 'my-count'], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], pageSize: 1 }) });
+  // What is due today or late, in the order a person would take it.
+  const { run, start } = useRun(); const today = agencyToday();
+  const due = useQuery({ queryKey: ['records', 'task', 'due-now', today], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress'] }, { field: 'due_date', op: 'lte', value: today }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }), enabled: view === 'my' && can('task.edit') });
+  const dueNow = ((due.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks).map((t) => t.id);
   const supervisor = Boolean(queues.data?.canRoute);
   const queue = queues.data?.queues.find((q) => q.id === queueId);
 
@@ -74,6 +79,7 @@ export function TasksPage() {
           <>
             {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
               options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }]} />}
+            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({dueNow.length})</Button>}
             {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
           </>
         )}

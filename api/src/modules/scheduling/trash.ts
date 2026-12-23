@@ -11,7 +11,7 @@ import { trash } from './queries.js';
 export const TRASH_DAYS = 30;
 const len = (column: string) => `coalesce(case when jsonb_typeof(${column}) = 'array' then jsonb_array_length(${column}) end, 0)`;
 /** True for a row that must be kept: an appointment, or anything with a member, prospect, note or online booking on it. */
-const KEPT = `(kind = 'appointment' or member_id is not null or lead_id is not null or note_id is not null or booking_page_id is not null or ${len('to_jsonb(member_ids)')} > 0 or ${len('roster')} > 0)`;
+const KEPT = `(kind = 'appointment' or member_id is not null or lead_id is not null or opportunity_id is not null or contact_id is not null or organization_id is not null or note_id is not null or booking_page_id is not null or ${len('to_jsonb(member_ids)')} > 0 or ${len('roster')} > 0)`;
 
 /** The trash as shown, each entry marked with whether it may be deleted forever. */
 export async function trashList(ctx: Ctx) {
