@@ -8,7 +8,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { getRecord, onRecordEvent } from '../../platform/engine.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { allForms } from '../consents/forms.js';
+import { allForms, wordingProblem } from '../consents/forms.js';
 import { sendConsents } from '../consents/send.js';
 import { logEvent, portalCtx, todayIn, type View } from './service.js';
 
@@ -62,7 +62,8 @@ export async function sendReleaseForm(ctx: Ctx, memberId: string, id: string) {
   if (!row) throw notFound('Request');
   if (FINISHED.includes(row.status)) throw conflict('This request is already finished.');
   if (row.signed) throw conflict('The release is already signed.');
-  const form = (await allForms(ctx.agency.id)).find((f) => f.consent_type === 'release_of_information');
+  // The one whose wording is approved, when the agency has several: the starter form may still wait for its lawyer.
+  const forms = (await allForms(ctx.agency.id)).filter((f) => f.active && f.consent_type === 'release_of_information'); const form = forms.find((f) => !wordingProblem(f, 'english', false)) ?? forms[0];
   if (!form) throw badRequest('Your agency has no release of information form yet. Add one in Admin > Consent forms.');
   const sent = await sendConsents(ctx, { member_id: memberId, forms: [form.key], delivery: 'send', release: { categories: row.categories, recipient_name: row.recipient, purpose: row.purpose, expires_on: row.until_on } });
   await sysUpdate(ctx, 'records_request', id, { release_request_id: sent.requests[0]!.id }, 'Release form sent to sign');

@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { requireMember, type Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, ifMissing, notFound } from '../../lib/errors.js';
 import { getRecord, lookupSearch } from '../../platform/engine.js';
 import { allFields, type Answers, type FormDefinition, type FormField } from '../clinical/forms-eval.js';
 
@@ -20,7 +20,7 @@ const find = (ctx: Ctx, object: string, q: string, filters: Parameters<typeof lo
 async function seen(ctx: Ctx, object: string, id: string): Promise<{ id: string; name: string } | null> {
   if (!mayView(ctx, object)) return null;
   if (object === 'user') return (await find(ctx, object, '', [{ field: 'id', op: 'eq', value: id }]).catch(() => []))[0] ?? null;
-  return getRecord(ctx, object, id).then((r) => ({ id: r.id, name: String(r._name ?? '') })).catch(() => null);
+  return getRecord(ctx, object, id).then((r) => ({ id: r.id, name: String(r._name ?? '') })).catch(ifMissing(null));
 }
 
 /** What a save may hold: a record its author can see, under that record's own name. One they can't see and didn't change stays as it was. */
