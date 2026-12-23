@@ -350,7 +350,7 @@ export const dhcs8765Adult = one({
     yn('q14', '14', 'Has alcohol or any other drug or medication caused you to behave in a way that was dangerous to yourself or others (e.g., impaired driving, overdose, aggression, loss of memory, being arrested, etc.)?', undefined, { note: sudNote }),
   ] }] }],
   // Unanswered or refused questions score 0. Points cannot be changed. Maximum 13.
-  scoring: [{ key: 'total', label: 'Total score', method: 'sum', items: ['q4', 'q5', 'q6', 'q7', 'q8', 'q9', 'q10', 'q10a', 'q10b', 'q11', 'q12'], max: 13, bands: dhcsBands }],
+  scoring: [{ key: 'total', label: 'Total score', method: 'sum', items: ['q4', 'q5', 'q6', 'q7', 'q8', 'q9', 'q10', 'q10a', 'q10b', 'q11', 'q12'], max: 13, openIsZero: true, bands: dhcsBands }],
   stops: [
     crisisStop,
     { key: 'already_receiving', when: { all: [yes('q3'), { field: 'q3_where', op: 'in', value: ['mcp', 'mhp'] }] }, outcome: 'already_receiving', severity: 'moderate',
@@ -404,7 +404,7 @@ function youthTool(key: string, version: 'self' | 'behalf', title: string, w: Yo
       yn('q22', '22', w.q22, 2), yn('q23', '23', w.q23, 2),
     ] }] }],
     // Maximum 19. Questions 6, 7 and 9 are not scored: a Yes stops the screening.
-    scoring: [{ key: 'total', label: 'Total score', method: 'sum', items: ['q8', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23'], max: 19, bands: dhcsBands }],
+    scoring: [{ key: 'total', label: 'Total score', method: 'sum', items: ['q8', 'q10', 'q11', 'q12', 'q13', 'q14', 'q15', 'q16', 'q18', 'q19', 'q20', 'q21', 'q22', 'q23'], max: 19, openIsZero: true, bands: dhcsBands }],
     stops: [
       crisisStop,
       { key: 'already_receiving', when: { all: [yes('q4'), { field: 'q4_where', op: 'in', value: ['mcp', 'mhp'] }] }, outcome: 'already_receiving', severity: 'moderate',

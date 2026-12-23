@@ -3,7 +3,7 @@ import { EditOutlined, PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Card, Col, Descriptions, Empty, Form, Input, Modal, Row, Select, Space, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, setDisplayTimeZone } from '../../lib/format';
 import { LegalList } from '../../onboarding/Legal';
 import { Comments, PlanBoard, PlanSummary } from '../../onboarding/PlanBoard';
 import { Blockers, Questionnaire } from '../../onboarding/Questionnaire';
@@ -37,7 +37,7 @@ export function AgencyPage() {
   return (
     <div className="ss-page">
       <QueryState query={query}>
-        {(d) => (
+        {(d) => { setDisplayTimeZone(d.agency.timezone, true); return (
           <>
             <PageHead title={<>{d.agency.name} <Tag color={STATUS[d.agency.status]?.[1]}>{STATUS[d.agency.status]?.[0] ?? d.agency.status}</Tag></>} />
             {d.agency.status !== 'active' && d.info.suspendedReason && <Alert type="warning" showIcon className="ss-gap-bottom" title={d.info.suspendedReason} />}
@@ -53,7 +53,7 @@ export function AgencyPage() {
               ...(keys.includes('audit.view') ? [{ key: 'history', label: 'History', children: <AuditTable agencyId={id} /> }] : []),
             ]} />
           </>
-        )}
+        ); }}
       </QueryState>
     </div>
   );

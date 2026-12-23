@@ -16,6 +16,7 @@ const ES: Record<string, string> = {
   'This email already has a sign-in. Sign in with it first, then open this link again.': 'Este correo ya tiene una cuenta. Primero inicie sesión y luego abra este enlace otra vez.',
   'Use at least 12 characters for your password.': 'Use al menos 12 caracteres en su contraseña.',
   'Use 128 characters or fewer for your password.': 'Use 128 caracteres o menos en su contraseña.',
+  'Messages can no longer be sent here. Please call your care team.': 'Ya no se pueden enviar mensajes aquí. Llame a su equipo de cuidado.',
   'This sign-in already belongs to another person. Each person needs their own sign-in.': 'Esta cuenta ya es de otra persona. Cada persona necesita su propia cuenta.',
   'You can tell us you are here from one hour before an in-person visit. Please tell the front desk.': 'Puede avisarnos que llegó desde una hora antes de una visita en persona. Avise en la recepción.',
   'This appointment repeats. Please call us to confirm it.': 'Esta cita se repite. Llámenos para confirmarla.',

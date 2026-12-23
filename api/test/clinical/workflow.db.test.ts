@@ -602,9 +602,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
 
   describe('referrals out', () => {
     it('checks what is shared, logs the disclosure, and tracks the loop to an outcome', async () => {
-      const refused = await error(() => referrals.createReferralOut(manager, { member_id: member.id, service: 'substance_use_treatment', organization_name: 'Zztest Recovery Center', what_was_sent: 'Treatment history', shared_categories: ['sud_part2'] }));
+      const refused = await error(() => referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'substance_use_treatment', organization_name: 'Zztest Recovery Center', what_was_sent: 'Treatment history', shared_categories: ['sud_part2'] }));
       expect(refused.message).toMatch(/cannot include that information/); // the newer ASCMI form says No to Part 2
-      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, episode_id: episode.id, service: 'housing_navigation', organization_name: 'Zztest Housing Partners', what_was_sent: 'Referral form and housing history', route: 'fax', sent_on: daysAgo(3), shared_categories: ['housing'] });
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', episode_id: episode.id, service: 'housing_navigation', organization_name: 'Zztest Housing Partners', what_was_sent: 'Referral form and housing history', route: 'fax', sent_on: daysAgo(3), shared_categories: ['housing'] });
       expect(referral).toMatchObject({ loop_status: 'pending', consent_basis: 'ascmi', follow_up_count: 0 });
       expect(String(referral.follow_up_date)).toBe(rules.addDays(daysAgo(3), 14));
       expect(referral.disclosure_id).toBeTruthy(); expect(referral.follow_up_task_id).toBeTruthy();
@@ -620,18 +620,18 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(await openTasks(`referral_out:${referral.id}:follow_up`)).toHaveLength(0);
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/loop is closed/);
       const again = await referrals.reReferral(manager, referral.id);
-      expect(again.referral.prior_referral_id).toBe(referral.id);
+      expect(again.referral.prior_referral_id).toBe(referral.id); expect(again.referral.reason).toBe('ZZTEST: needs this service.');
     });
 
     it('a plan-authorized service takes no status before the plan decides; other referrals take an outcome', async () => {
-      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true });
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true });
       expect(referral.status_history ?? []).toEqual([]);
       expect((await error(() => referrals.addReferralStatus(manager, referral.id, { status: 'accepted' }))).message).toMatch(/Record the plan’s decision/);
       expect((await error(() => referrals.recordReferralOutcome(manager, referral.id, { outcome: 'connected' }))).message).toMatch(/Record a status instead/);
       await engine.updateRecord(manager, 'referral_out', referral.id, { authorization_decision_on: today });
       expect((await referrals.addReferralStatus(manager, referral.id, { status: 'declined' })).warnings).toHaveLength(1);
 
-      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'food_assistance', organization_name: 'Zztest Food Bank', sent_on: daysAgo(45), follow_up_date: daysAgo(31) });
+      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'food_assistance', organization_name: 'Zztest Food Bank', sent_on: daysAgo(45), follow_up_date: daysAgo(31) });
       const list = await referrals.referralWorklist(manager);
       const row = list.referrals.find((r) => r.id === plain.id)!;
       expect(row).toMatchObject({ follow_up_overdue: true, aging: { bucket: '30_to_59', stale: true } });
@@ -645,7 +645,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     });
 
     it('says what to expect from the plan, suggests a status from recorded work and lists what is unknown', async () => {
-      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, sent_on: daysAgo(12) });
+      const { referral } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'medically_tailored_meals', organization_name: 'Zztest Meals', plan_tracked: true, sent_on: daysAgo(12) });
       let guide = await referrals.referralGuide(manager, referral.id);
       // Twelve days on with no decision: the plan's five business days have passed, so it is time to ask.
       expect(guide.planDuties.find((d) => d.key === 'decision')).toMatchObject({ state: 'late', note: expect.stringMatching(/five business days/) });
@@ -662,7 +662,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       guide = await referrals.referralGuide(manager, referral.id);
       expect(guide).toMatchObject({ suggestion: null, unknown: [] });
       // A referral the plan does not track has no plan duties.
-      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, service: 'food_assistance', organization_name: 'Zztest Food Bank' });
+      const { referral: plain } = await referrals.createReferralOut(manager, { member_id: member.id, reason: 'ZZTEST: needs this service.', service: 'food_assistance', organization_name: 'Zztest Food Bank' });
       expect((await referrals.referralGuide(manager, plain.id)).planDuties).toEqual([]);
       // Sharing blocked for want of permission: one task to ask the member, however often it is asked for.
       const first = await referrals.consentTaskForReferral(manager, { memberId: member.id, categories: ['substance_use', 'housing'], recipientName: 'Zztest Housing' });

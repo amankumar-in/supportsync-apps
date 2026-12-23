@@ -41,7 +41,7 @@ export async function endOrderLine(o: Operator, agencyId: string, id: string, on
 /** The counts of a month beside the order, for the tool that makes the invoice. Counts only: no member, no staff name. */
 export async function invoiceInputs(agencyId: string, period: string): Promise<{ header: string[]; rows: Array<Array<string | number>> }> {
   const a = await loadAgency(agencyId); const u = await usageOf(agencyId, period); const last = `${period}-31`; const rows: Array<Array<string | number>> = []; for (const l of (await orderLines(agencyId)).filter((x) => x.from_on <= last && (!x.to_on || x.to_on >= `${period}-01`))) rows.push([a.name, period, 'Order', l.item, UNITS[l.unit], l.quantity, l.amount ?? '', l.order_ref, l.sponsor ?? '']);
-  for (const l of u.lines.filter((x) => x.state !== 'not_defined')) rows.push([a.name, period, 'Used', l.dim ? `${METERS[l.meter][0]}: ${l.label}` : l.name, METERS[l.meter][1], l.n, '', l.max === null ? '' : `Limit ${l.max}`, '']); return { header: ['Agency', 'Month', 'Kind', 'Item', 'Unit', 'Quantity', 'Amount', 'Reference', 'Paid by'], rows };
+  for (const l of u.lines.filter((x) => !['not_defined', 'not_counted', 'failed'].includes(x.state))) rows.push([a.name, period, 'Used', l.dim ? `${METERS[l.meter][0]}: ${l.label}` : l.name, METERS[l.meter][1], l.n, '', l.max === null ? '' : `Limit ${l.max}`, '']); return { header: ['Agency', 'Month', 'Kind', 'Item', 'Unit', 'Quantity', 'Amount', 'Reference', 'Paid by'], rows };
 }
 /** The agency's own view: what it holds, uses and agreed. Where no amount was entered it says so, with no number. */
 export async function subscriptionOf(agencyId: string, period?: string) {

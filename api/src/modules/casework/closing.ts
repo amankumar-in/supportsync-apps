@@ -6,6 +6,7 @@
 // the plan's response, recorded by a named person; and the close itself, which sets the dates, closes the loop,
 // cancels the member's to-dos and leaves the record read-only. Nothing here tells a plan anything or prefills a reason.
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
+import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -119,10 +120,34 @@ function notice(endDate: string | null, sentOn: string | null, today: string) {
   return { days: NOTICE_DAYS, send_by: sendBy, lead, short: lead < NOTICE_DAYS, state: sentOn ? (lead < NOTICE_DAYS ? 'sent_short' as const : 'sent_in_time' as const) : (today > sendBy ? 'late' as const : 'waiting' as const) };
 }
 
+/** Facts on file that the chosen reason contradicts. The reason can stand, but only with a written explanation, which the reviewer and the closing summary show. */
+export async function contradictions(ctx: Ctx, episode: RecordRow, code: string | null): Promise<string[]> {
+  if (!code) return []; const out: string[] = []; const today = todayOf(ctx);
+  if (code === '1') {
+    const goals = await query<{ goal: string; status: string }>(`select g.goal, coalesce(g.status, 'not_started') as status from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where g.agency_id = $1 and g.deleted_at is null and p.episode_id = $2 and p.deleted_at is null and p.status = 'active'`, [ctx.agency.id, episode.id]);
+    const open = goals.filter((g) => !['met', 'discontinued'].includes(g.status));
+    if (!goals.length) out.push('There is no approved care plan with goals.'); else if (open.length) out.push(`${count(open.length, 'goal')} of ${goals.length} ${open.length === 1 ? 'is' : 'are'} not marked met.`);
+  }
+  if (code === '4') {
+    const [o] = await query<{ tries: number; last: string | null }>(
+      `select (select count(*)::int from o_outreach_attempt a where a.agency_id = $1 and a.episode_id = $2 and a.deleted_at is null and a.outcome in ('left_message', 'no_answer', 'wrong_number', 'not_home')) as tries,
+              (select max(n.service_date)::text from o_note n where n.agency_id = $1 and n.episode_id = $2 and n.deleted_at is null and n.status in ('signed', 'amended') and coalesce(n.encounter_status, 'completed') = 'completed' and n.contact_method is not null and coalesce(n.member_present, true)) as last`, [ctx.agency.id, episode.id]);
+    if ((o?.tries ?? 0) < 2) out.push(`${count(o?.tries ?? 0, 'unsuccessful attempt')} on file.`);
+    if (o?.last && calendarDaysBetween(o.last.slice(0, 10), today) <= 30) out.push(`A contact with the member is on file for ${new Date(`${o.last.slice(0, 10)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })}.`);
+  }
+  if (code === '8' || code === '9') {
+    const covered = await query(`select 1 from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(status, 'active') = 'active' and (effective_date is null or effective_date <= $4) and (end_date is null or end_date >= $4) limit 1`, [ctx.agency.id, episode.member_id, episode.payer_id ?? null, today]);
+    if (covered.length) out.push('The coverage on file with this plan is still active.');
+  }
+  if (code === '14') { const m = await getRecord(ctx, 'member', String(episode.member_id), { system: true }); if (!m.date_of_death) out.push('No date of death is on the member’s record.'); }
+  return out;
+}
+
 /** What still stands between this closing and the next step, in plain words. */
-function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>) {
+function gaps(row: ClosingRow, work: Awaited<ReturnType<typeof openWork>>, form: Awaited<ReturnType<typeof formState>>, n: ReturnType<typeof notice>, against: string[]) {
   const forApproval: string[] = [];
   if (!row.dhcs_reason) forApproval.push('choose the state’s discontinuation reason');
+  if (against.length && (row.dhcs_detail ?? '').trim().length < 10) forApproval.push(`explain the reason under Details: ${against.join(' ')}`);
   if (work.loopOpen && !row.loop_reason) forApproval.push('choose the closed-loop referral reason');
   if (row.discussed !== true && !(row.no_discussion_reason ?? '').trim()) forApproval.push('record the discussion with the member, or why there was none');
   if (!row.end_date) forApproval.push('enter the date services are to end');
@@ -156,14 +181,16 @@ export async function closingView(ctx: Ctx, episodeId: string) {
   const { _row, ...formOut } = form;
   void _row;
   const active = row && OPEN.includes(row.status) ? row : null;
+  const against = active ? await contradictions(ctx, episode, active.dhcs_reason) : [];
   return {
     episode: { id: episode.id, number: episode.number, stage: episode.stage, member_id: episode.member_id, closed_on: episode.closed_on ?? null, enrolled_on: episode.enrolled_on ?? null, closure_reason: episode.closure_reason ?? null, care_manager_id: episode.care_manager_id ?? null },
     closing: row ?? null, history,
     reasons: { dhcs: DHCS_REASONS, dhcsSource: 'DHCS ECM Provider Return Transmission File: discontinuation reason codes.', loop: LOOP_REASONS, loopSource: 'DHCS closed-loop referral guidance: closure reasons a provider reports. “Authorization Denied” is the plan’s and is not offered.', loopOpen: work.loopOpen,
       suggestedLoop: row?.dhcs_reason ? DHCS_REASONS.find((r) => r.code === row.dhcs_reason)?.loop ?? null : null, formNote: 'The reasons on the plan’s own form are written on that form by a person. Nothing is carried onto it from here.' },
+    contradictions: against,
     goals: { total: goals.length, met: goals.filter((g) => g.status === 'met').length, list: goals.slice(0, 20) },
     outreach: outreach ?? null, work, form: formOut, notice: n,
-    gaps: active ? gaps(active, work, form, n) : { forApproval: [], forClose: [] },
+    gaps: active ? gaps(active, work, form, n, against) : { forApproval: [], forClose: [] },
     can: { edit: ctx.can('episode.edit'), review: ctx.can('notes.cosign') }, today,
   };
 }
@@ -290,7 +317,7 @@ export async function requestApproval(ctx: Ctx, id: string, reviewerId?: string 
   const episode = await episodeOf(ctx, row.episode_id);
   const work = await openWork(ctx, episode);
   const form = await formState(ctx, row, episode);
-  const missing = gaps(row, work, form, notice(row.end_date, form.sentOn, todayOf(ctx))).forApproval;
+  const missing = gaps(row, work, form, notice(row.end_date, form.sentOn, todayOf(ctx)), await contradictions(ctx, episode, row.dhcs_reason)).forApproval;
   if (missing.length) throw badRequest(`Not ready for approval. Still to do: ${missing.join('; ')}.`);
   const member = await getRecord(ctx, 'member', row.member_id, { system: true });
   const reason = DHCS_REASONS.find((r) => r.code === row.dhcs_reason);
@@ -342,7 +369,7 @@ export async function close(ctx: Ctx, id: string): Promise<{ closing: ClosingRow
   const work = await openWork(ctx, episode);
   const form = await formState(ctx, row, episode);
   const today = todayOf(ctx);
-  const g = gaps(row, work, form, notice(row.end_date, form.sentOn, today));
+  const g = gaps(row, work, form, notice(row.end_date, form.sentOn, today), await contradictions(ctx, episode, row.dhcs_reason));
   const missing = [...g.forApproval, ...g.forClose];
   if (missing.length) throw badRequest(`Not ready to close. Still to do: ${missing.join('; ')}.`);
   if (row.end_date! > today) throw badRequest(`Services are set to end on ${row.end_date}. The case closes on or after that day.`);

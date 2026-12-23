@@ -7,6 +7,7 @@ import { portalBilling, portalPay, portalStatement } from '../modules/billing/po
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../env.js';
+import { sendUpload } from '../modules/messaging/files.js';
 import { now } from '../lib/clock.js';
 import { requireMember, type Ctx } from '../lib/context.js';
 import { query } from '../db/client.js';
@@ -89,6 +90,10 @@ export async function portalRoutes(app: FastifyInstance) {
 
   app.get('/api/portal/messages', async (request) => portal.listMessages(await portal.requireView(request)));
   app.post('/api/portal/messages', async (request) => portal.sendMessage(await portal.requireView(request), z.object({ body: z.string().min(1).max(4000) }).parse(request.body).body));
+  app.get<{ Params: { id: string } }>('/api/portal/messages/files/:id', async (request, reply) => {
+    const file = await portal.messageFile(await portal.requireView(request), uuid.parse(request.params.id));
+    return sendUpload(reply, file);
+  });
   app.post('/api/portal/messages/read', async (request) => { await portal.markMessagesRead(await portal.requireView(request)); return { ok: true }; });
 
   // Bills and payments (only where the agency has member billing on).

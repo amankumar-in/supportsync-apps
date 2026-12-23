@@ -45,6 +45,8 @@
 .msg-inbox { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: calc(100vh - 64px); min-height: 420px; background: var(--ant-color-bg-container); }
 .msg-inbox-wide { grid-template-columns: 216px minmax(320px, 400px) minmax(0, 1fr); }
 .msg-inbox-phone { grid-template-columns: minmax(0, 1fr); height: calc(100dvh - 64px); }
+/* The tabs of the area stand above the page; without this the send button falls below the window. */
+.ss-content:has(> .ss-area-tabs) .msg-inbox, .ss-content:has(> .ss-area-tabs) .chat { height: calc(100dvh - 56px - 48px); }
 .msg-views { display: flex; flex-direction: column; gap: 8px; padding: 12px 8px; border-inline-end: 1px solid var(--ant-color-border-secondary); overflow-y: auto; background: var(--ant-color-bg-layout); min-width: 0; }
 .msg-view-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .msg-view { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; border: 0; background: none; padding: 6px 10px; border-radius: var(--ant-border-radius); font: inherit; color: var(--ant-color-text); cursor: pointer; text-align: start; min-height: 32px; }

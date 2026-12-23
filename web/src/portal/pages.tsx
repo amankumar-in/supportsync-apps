@@ -1,5 +1,5 @@
 // The member app's screens: home (things to do first), messages, appointments, documents, care plan, and settings.
-import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, FileTextOutlined, MessageOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CheckCircleFilled, DownloadOutlined, ExperimentOutlined, FileTextOutlined, MessageOutlined, PaperClipOutlined, PhoneOutlined, VideoCameraOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Progress, Radio, Select, Skeleton, Switch, Tag } from 'antd';
 import { useEffect, useRef, useState } from 'react';
@@ -156,7 +156,7 @@ export function MessagesPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
   const { message } = App.useApp();
   const queries = useQueryClient();
-  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
+  const q = useQuery({ queryKey: ['portal-messages', me.acting?.member_id], queryFn: () => papi<{ messages: Message[]; can_write: boolean; response_time_text?: string }>('/api/portal/messages'), refetchInterval: 30_000 });
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const end = useRef<HTMLDivElement | null>(null);
@@ -175,15 +175,17 @@ export function MessagesPage({ me }: { me: Me }) {
           <ol className="pt-thread" aria-live="polite">
             {q.data.messages.map((m) => (
               <li key={m.id} className={m.from_team ? 'is-team' : 'is-me'}>
-                <div className="pt-bubble">{m.body}</div>
+                <div className="pt-bubble">{m.body}{m.files.map((f) => <Button key={f.id} type="link" icon={<PaperClipOutlined />} onClick={() => void portalDownload(`/api/portal/messages/files/${f.id}`).catch((e: unknown) => void message.error(say(e, t)))}>{f.name}</Button>)}</div>
                 <span className="pt-meta">{m.from_team ? [m.name, m.role].filter(Boolean).join(', ') || t.team : t.you} · {longDate(m.at, lang)}, {clockTime(m.at, lang)}</span>
               </li>
             ))}
           </ol>
         )}
         <div ref={end} />
+        {q.data.can_write ? <>
         <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2, maxRows: 8 }} maxLength={4000} placeholder={t.writeMessage} aria-label={t.writeMessage} />
         <Button type="primary" size="large" loading={busy} disabled={!text.trim()} onClick={() => void send()}>{t.send}</Button>
+        </> : <p className="pt-quiet">{t.messagesEnded}</p>}
         {q.data.response_time_text && <p className="pt-quiet">{q.data.response_time_text}</p>}
       </Card>
     </>

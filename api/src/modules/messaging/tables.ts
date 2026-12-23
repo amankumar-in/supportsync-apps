@@ -27,6 +27,8 @@ registerDdl(
      status text not null default 'sent', purpose text, urgent_reason text, reasons jsonb not null default '[]', outbox_id uuid, template_id uuid,
      attachments jsonb not null default '[]', mentions text[] not null default '{}', meta jsonb not null default '{}',
      scheduled_at timestamptz, sent_at timestamptz, delivered_at timestamptz, created_at timestamptz not null, deleted_at timestamptz)`,
+  // When the person opened a secure message in the member app.
+  `alter table msg_message add column if not exists read_at timestamptz`,
   `create index if not exists msg_message_thread_idx on msg_message (thread_id, created_at)`,
   `create index if not exists msg_message_search_idx on msg_message using gin (to_tsvector('simple', coalesce(subject, '') || ' ' || body))`,
   `create index if not exists msg_message_outbox_idx on msg_message (outbox_id) where outbox_id is not null`,

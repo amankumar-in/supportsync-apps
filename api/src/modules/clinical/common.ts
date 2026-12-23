@@ -137,7 +137,7 @@ export async function formContext(ctx: Ctx, memberId: string, episodeId?: string
   const age = dob ? ageOn(dob, today) : null;
   let episode: Record<string, unknown> | null = null;
   if (episodeId) {
-    const e = await getRecord(ctx, 'episode', episodeId);
+    const e = await getRecord(ctx, 'episode', episodeId); if (e.member_id !== memberId) throw badRequest('This case belongs to another member.');
     episode = { ...e, program_name: e._labels && (e._labels as Record<string, string>).program_id, care_manager_name: e._labels && (e._labels as Record<string, string>).care_manager_id };
   }
   const safeMember: Record<string, unknown> = { ...member, age, full_name: [member.first_name, member.last_name].filter(Boolean).join(' ') };

@@ -4,12 +4,12 @@ import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, PaperClipOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography, Upload } from 'antd';
-import dayjs from 'dayjs';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { channelIcon } from './Bits';
 import { type Attachment, type Bootstrap, type Channel, type Check, encodeMentions, errorText, fileSize, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, uploadFile } from './data';
+import { zoned } from '../../lib/format';
 
 export interface ComposerHandle { focus: (channel?: Channel) => void }
 interface Rendered { templateId: string; name: string; language: string | null; purpose: Purpose; approved: boolean; usedFallback: boolean; body: string; subject: string | null; missing: string[] }
@@ -43,14 +43,14 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   const [template, setTemplate] = useState<Rendered | null>(null);
   const [urgent, setUrgent] = useState(false);
   const [urgentReason, setUrgentReason] = useState('');
-  const [promptBy, setPromptBy] = useState<'sms' | 'email' | null>(null);
+  const [promptBy, setPromptBy] = useState<'auto' | 'sms' | 'email' | null>('auto');
   const [files, setFiles] = useState<Attachment[]>([]);
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<SendResult | null>(null);
   const [showWhy, setShowWhy] = useState(false);
   const box = useRef<HTMLDivElement>(null);
 
-  useEffect(() => { setChannel(firstAvailable()); setBody(''); setSubject(''); setTemplate(null); setUrgent(false); setUrgentReason(''); setFiles([]); setPromptBy(null); setPurpose(detail.thread.sensitive ? 'sensitive' : 'operational'); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setChannel(firstAvailable()); setBody(''); setSubject(''); setTemplate(null); setUrgent(false); setUrgentReason(''); setFiles([]); setPromptBy('auto'); setPurpose(detail.thread.sensitive ? 'sensitive' : 'operational'); }, [threadId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const option = detail.channels.find((o) => o.channel === channel);
   const outside = channel === 'sms' || channel === 'email';
@@ -81,9 +81,10 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       if (r.outcome === 'blocked') {
         notification.error({ title: 'Not sent', description: <ul className="msg-reasons">{r.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
       } else {
-        if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${dayjs(r.sendAt).format('h:mm A [on] ddd, MMM D')} (your time). ${r.reasons[0] ?? ''}` : r.reasons[0] });
+        if (r.outcome === 'held') notification.info({ title: 'Waiting to send', description: r.sendAt ? `This will go at ${zoned(r.sendAt).format('h:mm A [on] ddd, MMM D')}. ${r.reasons[0] ?? ''}` : r.reasons[0] });
         else message.success(channel === 'note' ? 'Note added' : r.simulated ? 'Simulated · Nothing sent' : 'Sent');
         if (r.prompt?.outcome === 'blocked') notification.warning({ title: 'Secure message saved. Notice not sent', description: <ul className="msg-reasons">{r.prompt.reasons.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
+        if (r.noNotice?.length) notification.warning({ title: 'Secure message sent. Notice not sent', description: <ul className="msg-reasons">{r.noNotice.map((x) => <li key={x}>{x}</li>)}</ul>, duration: 0 });
         setBody(''); setSubject(''); setTemplate(null); setFiles([]); setUrgent(false); setUrgentReason(''); setPreview(null);
       }
       onTyping(false);
@@ -139,8 +140,8 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
             options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />
         )}
         {channel === 'secure' && (
-          <Select size="small" value={promptBy ?? 'none'} onChange={(v) => setPromptBy(v === 'none' ? null : (v as 'sms' | 'email'))} className="msg-purpose-select" aria-label="Also tell them"
-            options={[{ value: 'none', label: 'No notice' }, { value: 'sms', label: 'Also text “new secure message”' }, { value: 'email', label: 'Also email “new secure message”' }]} />
+          <Select size="small" value={promptBy ?? 'none'} onChange={(v) => setPromptBy(v === 'none' ? null : (v as 'auto' | 'sms' | 'email'))} className="msg-purpose-select" aria-label="Notify"
+            options={[{ value: 'auto', label: 'Notify by text or email' }, { value: 'sms', label: 'Notify by text' }, { value: 'email', label: 'Notify by email' }, { value: 'none', label: 'Don’t notify' }]} />
         )}
       </div>
       {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
