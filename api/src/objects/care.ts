@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { openTags } from '../db/scope.js';
 import { readNote } from '../platform/notes.js';
 import { inOwnWords } from '../platform/engine.js';
 import { fieldError } from '../platform/actions.js';
@@ -928,7 +929,8 @@ defineObject({
       // A task finished by an automatic step has no person as its completer (the automation is not a member of the agency).
       // A type of task that asks for proof is completed only with a file or a note on it (TASK-014).
       if (closing && existing && ctx.userId !== 'system-automation' && (next.source ?? existing.source) !== 'workflow' && (todo.evidenceTypes ?? []).includes(type)) {
-        const [proof] = await ctx.query(`select 1 from doc_link where agency_id = $1 and object = 'task' and record_id = $2 union all select 1 from o_note where agency_id = $1 and from_task_id = $2 and deleted_at is null limit 1`, [ctx.agencyId, String(existing.id)]);
+        // A note with a sensitive tag is proof too; nothing is said about it.
+        const [proof] = await openTags('follow-up', () => ctx.query(`select 1 from doc_link where agency_id = $1 and object = 'task' and record_id = $2 union all select 1 from o_note where agency_id = $1 and from_task_id = $2 and deleted_at is null limit 1`, [ctx.agencyId, String(existing.id)]));
         if (!proof) throw badRequest('This task needs evidence. Attach a file or write a note from it first.');
       }
       // Formatting of the description is kept beside its plain words; words written any other way drop it.

@@ -3,6 +3,7 @@
 // Precedent: posting by claim, the payment ledger and capitation rosters in athenaCollector and Tebra.
 import { z } from 'zod';
 import { query } from '../../db/client.js';
+import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { count, usMonth } from '../../lib/words.js';
@@ -57,14 +58,14 @@ const CARRIES = `l.agency_id = $1 and l.payer_id = $2 and l.deleted_at is null a
 /** Members on the caseload in these months whose month is not paid: with the charge that waits, or without one. */
 export async function caseloadNotPaid(ctx: Ctx, payerId: string, months: string[], paid: Set<string> = new Set()): Promise<Array<{ member_id: string; member: string; month: string; charge_id: string | null; charge: string | null; expected: number | null; why: string }>> {
   if (!months.length) return []; const params: unknown[] = [ctx.agency.id, payerId, months]; const seen = mine(ctx, 'member', 'm.id', params);
-  const list = await query<Row>(`with monthly as (${MONTHLY}), wanted as (select unnest($3::text[]) as month),
+  const list = await openTags('billing', () => query<Row>(`with monthly as (${MONTHLY}), wanted as (select unnest($3::text[]) as month),
       on_load as (select distinct e.member_id, w.month from o_episode e join wanted w on true where e.agency_id = $1 and e.deleted_at is null and (e.payer_id = $2 or (e.payer_id is null and exists (select 1 from o_coverage v where v.member_id = e.member_id and v.payer_id = $2 and v.deleted_at is null and v.effective_date < (w.month || '-01')::date + interval '1 month' and (v.end_date is null or v.end_date >= (w.month || '-01')::date)))) and e.program_id in (select program_id from monthly) and e.enrolled_on is not null
           and e.enrolled_on < (w.month || '-01')::date + interval '1 month' and (e.closed_on is null or e.closed_on >= (w.month || '-01')::date)
         union select distinct l.member_id, to_char(l.service_date, 'YYYY-MM') from o_service_line l where ${CARRIES} and to_char(l.service_date, 'YYYY-MM') = any($3::text[]))
     select o.member_id, concat_ws(', ', m.last_name, m.first_name) as member, o.month, c.id as charge_id, c.number as charge, c.expected::float as expected, coalesce(c.paid, 0)::float as paid, c.claim_id
       from on_load o join o_member m on m.id = o.member_id and m.deleted_at is null
       left join lateral (select l.* from o_service_line l where ${CARRIES} and l.member_id = o.member_id and to_char(l.service_date, 'YYYY-MM') = o.month order by l.service_date limit 1) c on true
-     where ${seen} order by o.month, m.last_name, m.first_name`, params);
+     where ${seen} order by o.month, m.last_name, m.first_name`, params));
   return list.filter((r) => r.paid <= 0.004 && !paid.has(`${r.member_id}|${r.month}`)).map((r) => ({ member_id: r.member_id, member: r.member, month: r.month, charge_id: r.charge_id ?? null, charge: r.charge ?? null, expected: r.expected ?? null, why: !r.charge_id ? 'No charge for this month' : !r.claim_id ? 'The charge is not on a claim yet' : 'Not on the roster' }));
 }
 
@@ -78,7 +79,7 @@ async function matchRoster(ctx: Ctx, payerId: string, list: RosterRow[]) {
      where ${CARRIES} and l.member_id = any($3::uuid[]) and to_char(l.service_date, 'YYYY-MM') = any($4::text[]) order by l.service_date`, [ctx.agency.id, payerId, members, months]);
   const load = await caseloadNotPaid(ctx, payerId, months); const onLoad = new Set([...load.map((x) => `${x.member_id}|${x.month}`), ...charges.map((c) => `${c.member_id}|${c.month}`)]);
   // Enrolled, but in a program this payer does not pay by the month: that is another thing than not being on the caseload.
-  const enrolled = new Set((await query<{ key: string }>(`select distinct e.member_id || '|' || w.month as key from o_episode e join unnest($3::text[]) as w(month) on true where e.agency_id = $1 and e.deleted_at is null and e.member_id = any($2::uuid[]) and e.enrolled_on is not null and e.enrolled_on < (w.month || '-01')::date + interval '1 month' and (e.closed_on is null or e.closed_on >= (w.month || '-01')::date)`, [ctx.agency.id, members, months])).map((x) => x.key));
+  const enrolled = new Set((await openTags('billing', () => query<{ key: string }>(`select distinct e.member_id || '|' || w.month as key from o_episode e join unnest($3::text[]) as w(month) on true where e.agency_id = $1 and e.deleted_at is null and e.member_id = any($2::uuid[]) and e.enrolled_on is not null and e.enrolled_on < (w.month || '-01')::date + interval '1 month' and (e.closed_on is null or e.closed_on >= (w.month || '-01')::date)`, [ctx.agency.id, members, months]))).map((x) => x.key));
   const used = new Set<string>(); const matched: Array<{ row: RosterRow; member: string; member_id: string; charge: Row }> = []; const open: Array<{ row: RosterRow; member: string | null; member_id: string | null; why: string; on_caseload: boolean }> = [];
   for (const r of list) {
     const who = by.get(r.id); if (!who) { open.push({ row: r, member: null, member_id: null, why: 'No member has this ID.', on_caseload: false }); continue; }

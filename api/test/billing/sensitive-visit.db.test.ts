@@ -30,6 +30,12 @@ describe.skipIf(!url)('a tagged visit through billing', () => {
     await t.sql(`insert into tag_approval (agency_id, tag, user_id, approved, decided_by, decided_by_name, decided_at) values ($1, 'part2', $2, true, 'zztest', 'ZZTEST', now())`, [agencyId, t.approver.user.id]); expect((await seen(t.approver)).diagnosis_1).toBe('F11.20');
   });
 
+  it('hides the code in every answer that names the charge, whatever the column is called, and prints no paper with it', async () => {
+    const { hideRestricted, codesHidden } = await import('../../src/modules/billing/restricted.js'); const plain = { ...t.approver, user: { ...t.approver.user, id: 'zztest-none' }, can: (p: string) => p !== 'phi.sensitive' } as Ctx;
+    for (const row of [{ line_id: lineId, diagnoses: ['F11.20'] }, { charge_id: lineId, now: 'F1120' }, { service_line_id: lineId, words: 'Diagnosis F11.20 is not covered' }]) expect(JSON.stringify(await asked(() => hideRestricted(async () => plain, '/api/billing/x', { list: [row] })))).not.toMatch(/F11/);
+    expect(await asked(() => codesHidden(plain, [lineId]))).toBe(true); expect(await asked(() => codesHidden(t.approver, [lineId]))).toBe(false);
+  });
+
   it('goes on a claim and into the file once the basis is recorded, whoever works on it', async () => {
     const { charge } = await asked(() => t.act(t.ctx, 'record_disclosure_basis', { charge_id: lineId, basis: 'part2_payment_consent', detail: 'ZZTEST consent of 2026-10-01' })); expect(charge.status).toBe('ready');
     await asked(() => t.lines.recheckLine(t.approver, lineId)); expect(await t.read('service_line', lineId)).toMatchObject({ status: 'ready', diagnosis_1: 'F11.20', restricted_diagnoses: ['F11.20'] });

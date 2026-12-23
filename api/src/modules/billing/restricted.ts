@@ -9,13 +9,15 @@ export const DOTS = '•••••';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ABOUT = /\/api\/(billing|actions|o\/(service_line|claim|claim_submission))\b/;
 
-/** Ids of charges and claims in an answer whose rows carry diagnosis codes, and the restricted codes it already names. */
+/** Where an answer names a charge or a claim. Every one is asked about, not only rows with a diagnosis field: a list of rejections or a superbill shows the code in a column of another name. */
+const NAMES = ['id', 'claim_id', 'line_id', 'service_line_id', 'charge_id'];
+/** Ids of the charges and claims in an answer, and the restricted codes it already names. */
 function gather(value: unknown, ids: Set<string>, codes: Set<string>, depth = 0): void {
   if (!value || typeof value !== 'object' || value instanceof Date || depth > 10) return;
   if (Array.isArray(value)) { for (const v of value) gather(v, ids, codes, depth + 1); return; }
   const row = value as Record<string, unknown>;
   if (Array.isArray(row.restricted_diagnoses)) for (const c of row.restricted_diagnoses) codes.add(String(c));
-  if (('diagnosis_1' in row || 'diagnosis_codes' in row || 'snapshot' in row || 'check_results' in row || 'findings' in row) && typeof row.id === 'string' && UUID.test(row.id)) ids.add(row.id);
+  for (const k of NAMES) { const v = row[k]; if (typeof v === 'string' && UUID.test(v)) ids.add(v); }
   for (const v of Object.values(row)) gather(v, ids, codes, depth + 1);
 }
 /** Replaces every mention of the codes, with or without the dot, in words too: a finding can name a code. */
@@ -38,6 +40,8 @@ async function codesOf(ctx: Ctx, ids: string[]): Promise<string[]> {
   const may: string[] = found.some((r) => r.tags) ? await approvedTags(ctx) : []; const all = ctx.can('phi.sensitive');
   return [...new Set(found.flatMap((r) => ((r.tags ? r.tags.every((t) => may.includes(t)) : all) ? [] : r.codes)))];
 }
+/** For a paper: whether these charges name a code this person may not read. A file cannot show dots, so it is not made. */
+export const codesHidden = async (ctx: Ctx, ids: string[]): Promise<boolean> => (await codesOf(ctx, ids)).length > 0;
 /** True when an answer to this address may hold a charge or claim. */
 export const mayHoldCodes = (url: string): boolean => ABOUT.test(url.split('?')[0]!);
 /** `who` is asked only when the answer names a charge or claim, so a plain answer costs nothing. */

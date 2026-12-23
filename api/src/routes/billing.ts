@@ -23,7 +23,7 @@ import { assertCan, requireMember as signedIn } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, logFailure } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import '../modules/billing/index.js';
-import { withoutDots } from '../modules/billing/restricted.js';
+import { codesHidden, withoutDots } from '../modules/billing/restricted.js';
 import { refuseWithoutRoute } from '../modules/billing/claim-hand.js';
 import * as claims from '../modules/billing/claims.js';
 import { batchClaims, batchState, payerFile } from '../modules/billing/batch-work.js';
@@ -168,7 +168,9 @@ export async function billingRoutes(app: FastifyInstance) {
     const q = z.object({ message: z.string().max(600).optional(), reasons: z.enum(['1']).optional() }).parse(request.query); const ctx = await requireMember(request);
     return paper(reply, ctx, await papers.statementPdf(ctx, await stm.buildStatement(ctx, params(request), { message: q.message, withReasons: q.reasons === '1' }), null), 'member', params(request));
   });
-  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill/pdf', async (request, reply) => { const q = z.object({ from: date, to: date }).parse(request.query); const ctx = await requireMember(request); return paper(reply, ctx, await papers.superbillPdf(ctx, await stm.superbill(ctx, params(request), q)), 'member', params(request)); });
+  app.get<{ Params: { id: string } }>('/api/billing/member-accounts/:id/superbill/pdf', async (request, reply) => { const q = z.object({ from: date, to: date }).parse(request.query); const ctx = await requireMember(request); const b = await stm.superbill(ctx, params(request), q);
+    if (await codesHidden(ctx, b.services.map((s) => s.line_id))) throw forbidden('This superbill names a diagnosis from a restricted record. Someone approved for it can print it, or the member can download it on the member website.');
+    return paper(reply, ctx, await papers.superbillPdf(ctx, b), 'member', params(request)); });
   app.get('/api/billing/till', async (request) => {
     const q = z.object({ user_id: z.string().max(80).optional(), day: date.optional() }).parse(request.query);
     return mb.tillFor(await requireMember(request), { userId: q.user_id, day: q.day });

@@ -243,7 +243,7 @@ export async function superbill(ctx: Ctx, memberId: string, input: { from: strin
   const providers = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...new Set(usable.map((l) => String(l.rendering_user_id ?? '')).filter(Boolean))]]);
   const [bp] = await rows(ctx, 'billing_provider', 'true', [], 'order by t.is_default desc nulls last, t.created_at asc limit 1');
   const services = usable.map((l) => ({
-    number: String(l.number), service_date: String(isoDate(l.service_date)), code: String(l.service_code), modifiers: [l.modifier_1, l.modifier_2, l.modifier_3, l.modifier_4].filter(Boolean) as string[], units: n(l.units), place_of_service: (l.place_of_service as string) ?? null,
+    line_id: String(l.id), number: String(l.number), service_date: String(isoDate(l.service_date)), code: String(l.service_code), modifiers: [l.modifier_1, l.modifier_2, l.modifier_3, l.modifier_4].filter(Boolean) as string[], units: n(l.units), place_of_service: (l.place_of_service as string) ?? null,
     diagnoses: [l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean) as string[], provider: providers.find((p) => p.id === l.rendering_user_id)?.name ?? null, provider_npi: (l.rendering_npi as string) ?? null,
     charge: n(l.charge), paid: round2(paid.find((p) => p.service_line_id === l.id)?.total ?? 0),
   }));
