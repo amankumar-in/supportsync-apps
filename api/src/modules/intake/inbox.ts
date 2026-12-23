@@ -233,7 +233,7 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
   const at = splitAddress(r.person_address);
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.
@@ -331,7 +331,7 @@ export async function escalateUnopened(): Promise<number> {
     const { notOpenedHours: hours, staleDays } = intakeSettings({ agency } as unknown as Ctx);
     const stale = await query<{ id: string; owner_id: string | null }>(
       `update o_referral set status_reminded_at = $3 where agency_id = $1 and deleted_at is null and status = any($2::text[]) and status_reminded_at is null and owner_id is not null
-          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, received_at::date) <= $3::timestamptz::date - $4::int returning id, owner_id`,
+          and coalesce(direction, 'in') <> 'out' and coalesce(status_date, agency_day($1, received_at)) <= agency_day($1, $3::timestamptz) - $4::int returning id, owner_id`,
       [agency.id, OPEN, now(), staleDays]);
     for (const r of stale) {
       await notify(agency.id, r.owner_id!, { event: 'referral.status_stale', kind: 'warning', title: `A referral has had the same status for ${count(staleDays, 'day')}`, body: 'Open it and record where it stands.', link: `/referrals/${r.id}` });

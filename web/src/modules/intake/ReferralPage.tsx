@@ -39,15 +39,15 @@ interface Detail {
 
 // The research's sections for the referral form (CM-S04).
 const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
-  { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_address', 'person_language', 'guardian_consent'] },
-  { key: 'source', label: 'Referral source', fields: ['origin', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'] },
-  { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'reason', 'needs'] },
+  { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'guardian_consent'] },
+  { key: 'source', label: 'Referral source', fields: ['origin', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'] },
+  { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
   { key: 'comments', label: 'Comments', fields: ['notes'] },
 ];
 const OPEN = ['new', 'in_review', 'waiting'];
 // Who referred the member can still be completed after acceptance: the plan's referral form prints it.
-const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'];
+const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referral_type', 'referrer_kind', 'needs_authorization', 'plan_reference'];
 
 export function ReferralPage() {
   const { id = '' } = useParams();
@@ -151,6 +151,7 @@ export function ReferralPage() {
             )}
           </section>
           <StatusHistory referralId={id} memberId={d.member?.id ?? null} />
+          {(r.referrer_kind === 'family' || r.referral_type === 'plan') && <p className="ri-small ri-muted">No closure notice goes to the referrer: {r.referral_type === 'plan' ? 'the plan identified this member' : 'it was the member or family'}.</p>}
           {can('plan_form.view') && Boolean(r.payer_id) && <PlanFormsCard subject={{ referralId: id }} kinds={['referral', 'screening']} />}
           {d.duplicates.length > 0 && (
             <section className="ri-card ri-card-warn" aria-label="Possible duplicates">
