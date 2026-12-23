@@ -33,7 +33,7 @@ import { closeReview, closeTask, createTask, openReview } from '../clinical/comm
 import { recordConsent } from '../clinical/consents.js';
 import { builtInSets, formDef, formSet, groups, needsSignedCopy, type Control, type FormDef, type FormSet } from './maps.js';
 import { ruleFindings } from './form-rules.js';
-import { nearest } from './library/matcher.js';
+import { boxName, cleanLabel, inWords } from './names.js';
 import { formByMap, freshLibrary, requirementOf } from './library/store.js';
 import { practice, routeOf, type Via } from './routes-register.js';
 import { afterAnswer, afterSend, ledger, readBackProblem, whoSigns } from './steps.js';
@@ -41,7 +41,7 @@ import { fieldFacts, fill, printable, readBack, type FieldFact, type Values } fr
 
 export interface Entries { text: Record<string, string>; checks: Record<string, string>; attested: Record<string, { by: string; name: string; at: string }> }
 export interface ControlState {
-  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
+  key: string; name: string; on?: string; page: number; type: Control['type']; x: number; y: number; w: number; h: number; label: string; section?: string; /** For a tick box: the words before it, which are the question when several boxes share one answer. */ asks?: string;
   /** record: prefilled and locked. entry: a person fills it. never: left for a person's signature. */
   mode: 'record' | 'entry' | 'never'; text?: string; checked?: boolean; options?: string[]; required: boolean; attests?: string; why?: string; fix?: Fix; from?: string;
 }
@@ -55,7 +55,6 @@ const updateRecord = (ctx: Ctx, key: string, id: string, values: Record<string, 
 const emptyEntries = (): Entries => ({ text: {}, checks: {}, attested: {} });
 const entriesOf = (record: RecordRow): Entries => ({ ...emptyEntries(), ...((record.entries ?? {}) as Partial<Entries>) });
 const keyOf = (c: Pick<Control, 'name' | 'on'>) => (c.on ? `${c.name}|${c.on}` : c.name);
-const cleanLabel = (label: string) => label.replace(/\*/g, '').replace(/:\s*$/, '').trim();
 const SOURCE: Record<string, string> = { member: 'the member record', representative: 'family and helpers', caregiver: 'family and helpers', referral: 'the referral', referrer: 'the referral', authorization: 'the authorization', ecm_org: 'agency setup and the care team', payer: 'the payer' };
 
 function need(ctx: Ctx, level: 'view' | 'edit'): void {
@@ -132,7 +131,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
   const groupFromRecord = (c: Control) => (byGroup.get(c.name) ?? [c]).every(fromRecord);
 
   for (const c of form.controls) {
-    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: c.type === 'check' ? c.labelRight || c.label : nearest(c.label), required: c.label.includes('*'), ...(c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.attests ? { attests: c.attests } : {}) };
+    const base = { key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: c.label.includes('*'), ...(c.asks ? { asks: c.asks } : !c.title && c.type === 'check' && c.labelRight && c.label ? { asks: c.label } : {}), ...(c.section ? { section: c.section } : {}), ...(c.attests ? { attests: c.attests } : {}) };
     const title = cleanLabel(base.label) || c.name;
     if (c.type === 'signature' || c.fill === 'never') { controls.push({ ...base, mode: 'never', why: c.byHand ?? 'Filled in by the signer on the final copy. Software never signs.' }); continue; }
     const recordMode = c.type === 'check' ? groupFromRecord(c) : fromRecord(c);
@@ -178,7 +177,7 @@ export function compute(form: FormDef, subject: Subject, entries: Entries): { va
     if (!groupFromRecord(head) || values.checks[name]) continue;
     const fact = subject.facts[pathOf(head)]!;
     const required = list.some((c) => c.label.includes('*'));
-    if (!fact.ok && fact.why && (required || fact.value !== null || fact.conflict)) todo.push({ control: keyOf(head), page: head.page, label: cleanLabel(head.label) || name, message: fact.why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
+    if (!fact.ok && fact.why && (required || fact.value !== null || fact.conflict)) todo.push({ control: keyOf(head), page: head.page, label: cleanLabel(head.asks ?? boxName(head)) || name, message: fact.why, fix: fact.fix, kind: fact.conflict ? 'conflict' : 'record' });
   }
   // A consent form asks the member for every permission: an answer nobody marked is missing, not a "no".
   for (const [permission, at] of Object.entries(form.choices ?? {})) {
@@ -322,7 +321,7 @@ export async function load(ctx: Ctx, id: string): Promise<{ record: RecordRow; s
 function frozen(form: FormDef, record: RecordRow): { values: Values; controls: ControlState[] } {
   const kept = (record.record_values ?? {}) as { values?: Values; controls?: ControlState[] };
   const values = kept.values ?? { text: {}, checks: {} };
-  const controls = (kept.controls ?? []).length ? kept.controls! : form.controls.map((c) => ({ key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: c.label, required: false, mode: 'never' as const }));
+  const controls = (kept.controls ?? []).length ? kept.controls! : form.controls.map((c) => ({ key: keyOf(c), name: c.name, ...(c.on ? { on: c.on } : {}), page: c.page, type: c.type, x: c.x, y: c.y, w: c.w, h: c.h, label: boxName(c), required: false, mode: 'never' as const }));
   return { values, controls };
 }
 
@@ -400,9 +399,9 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
     const value = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
     const limit = max[name]?.maxLength;
-    if (limit !== undefined && value.length > limit) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
+    if (limit !== undefined && value.length > limit) throw badRequest(`“${inWords(entry.get(name)!) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
-    if (bad.length) throw badRequest(`“${cleanLabel(entry.get(name)!.label) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
+    if (bad.length) throw badRequest(`“${inWords(entry.get(name)!) || name}”: the form cannot print ${bad.map((ch) => `“${ch}”`).join(', ')}. Use plain letters, or write it by hand on the printed copy.`);
     if (value) next.text[name] = value; else delete next.text[name];
   }
   for (const [name, raw] of Object.entries(input.checks ?? {})) {
