@@ -152,7 +152,7 @@ export async function referralUpkeep(ctx: Ctx): Promise<{ reminders: number }> {
     if (!due && !aging.stale) continue;
     const before = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, `referral_out:${row.id}:follow_up`]);
     if (before.length) continue;
-    await followUpTask(ctx, row, today);
+    await followUpTask(ctx, row, due ? String(toDay(row.follow_up_date)) : today);
     reminders++;
   }
   return { reminders };

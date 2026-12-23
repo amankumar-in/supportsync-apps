@@ -68,17 +68,17 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   let escalated = 0; let duties = 0; let reviews = 0;
   await passwordReminders(ctx.agency);
   // An item past its due date goes to the supervisor of the person who has it, once.
-  const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean }>(
-    `select 'records_request' as object, id, number, assigned_to, false as untouched from o_records_request where agency_id = $1 and deleted_at is null and due_on < $2::date and status not in ('completed','denied','withdrawn') and assigned_to is not null
-     union all select 'grievance', id, number, assigned_to, false from o_grievance where agency_id = $1 and deleted_at is null and assigned_to is not null and ((status = 'received' and ack_due < $2::date) or (status <> 'closed' and notified_on is null and resolution_due < $2::date))
-     union all select 'privacy_incident', id, number, assigned_to, stage = 'reported' from o_privacy_incident where agency_id = $1 and deleted_at is null and assigned_to is not null and practice is not true and ((stage = 'reported' and triage_due < $3) or (stage = 'notices' and notice_due < $2::date))`, [agencyId, today, now()]);
+  const late = await query<{ object: string; id: string; number: string; assigned_to: string; untouched: boolean; missed: string }>(
+    `select 'records_request' as object, id, number, assigned_to, false as untouched, due_on::text as missed from o_records_request where agency_id = $1 and deleted_at is null and due_on < $2::date and status not in ('completed','denied','withdrawn') and assigned_to is not null
+     union all select 'grievance', id, number, assigned_to, false, (case when status = 'received' and ack_due < $2::date then ack_due else resolution_due end)::text from o_grievance where agency_id = $1 and deleted_at is null and assigned_to is not null and ((status = 'received' and ack_due < $2::date) or (status <> 'closed' and notified_on is null and resolution_due < $2::date))
+     union all select 'privacy_incident', id, number, assigned_to, stage = 'reported', (case when stage = 'reported' then agency_day($1, triage_due) else notice_due end)::text from o_privacy_incident where agency_id = $1 and deleted_at is null and assigned_to is not null and practice is not true and ((stage = 'reported' and triage_due < $3) or (stage = 'notices' and notice_due < $2::date))`, [agencyId, today, now()]);
   for (const x of late) {
     // Nobody has taken up a new incident in time: the backup hears of it at once.
     const backup = x.object === 'privacy_incident' && x.untouched && s.backup_officer_id !== x.assigned_to ? s.backup_officer_id : null;
     const boss = backup ?? await supervisorOf(ctx, x.assigned_to); if (!boss || boss === x.assigned_to) continue;
     const key = `${x.object}:${x.id}:${x.untouched ? 'triage_late' : 'late'}`;
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
-    await createTask(ctx, { subject: x.untouched ? `Triage overdue privacy incident ${x.number}` : `Follow up on overdue ${x.number}`, assignee_id: boss, due_date: today, source: 'Compliance', source_key: key, priority: 'urgent' });
+    await createTask(ctx, { subject: x.untouched ? `Triage overdue privacy incident ${x.number}` : `Follow up on overdue ${x.number}`, assignee_id: boss, due_date: x.missed, source: 'Compliance', source_key: key, priority: 'urgent' });
     await tell(ctx, boss, x.object, x.id); escalated += 1;
   }
   for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due - coalesce(remind_days, 14)::int <= $2::date`, [agencyId, today])) {
@@ -94,7 +94,7 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   for (const h of holds) {
     const due = addDays(dayIn(ctx.agency.timezone, h.since), s.safety_review_days); if (due > today) continue;
     const boss = h.care_manager ? (await supervisorOf(ctx, h.care_manager)) ?? h.care_manager : s.privacy_officer_id; if (!boss) continue;
-    await createTask(ctx, { subject: `Review safety hold for ${h.number}`, assignee_id: boss, due_date: today, source: 'Compliance', source_key: `safety_hold:${h.id}:review` });
+    await createTask(ctx, { subject: `Review safety hold for ${h.number}`, assignee_id: boss, due_date: due, source: 'Compliance', source_key: `safety_hold:${h.id}:review` });
     await notify(ctx, boss, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance?tab=safety'); reviews += 1;
   }
   return { escalated, duties, reviews };

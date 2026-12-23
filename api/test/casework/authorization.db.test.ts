@@ -117,6 +117,21 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
   });
 
+  it('gives a task whose date has passed its true date, so that it shows as overdue', async () => {
+    const { memberId } = await newCase(); clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+    const id = String((await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'P-9' })).authorizationId);
+    // The plan asked last month and the reply date is over before anybody records it.
+    await auth.recordInfoRequest(admin, id, { what: 'ZZTEST progress note', askedOn: '2027-02-15', dueOn: '2027-02-22' });
+    const due = async (step: string) => (await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [admin.agency.id, `authorization:${id}:${step}`]))[0]?.due;
+    expect(await due('reply')).toBe('2027-02-22');
+    await auth.flagLateDecisions();
+    await auth.recordInfoReply(admin, id, { reference: 'P-10' });
+    const { decision_due: decisionDue } = (await db.query<{ decision_due: string }>(`select to_char(decision_due, 'YYYY-MM-DD') as decision_due from o_authorization where id = $1`, [id]))[0]!;
+    clock.setClockOffset(new Date('2027-03-20T18:00:00Z').getTime() - Date.now()); await db.query(`update o_authorization set decision_overdue_flagged_at = null where id = $1`, [id]); await auth.flagLateDecisions();
+    expect(await due('late')).toBe(decisionDue);
+    clock.setClockOffset(new Date('2027-03-01T18:00:00Z').getTime() - Date.now());
+  });
+
   it('withdraws, copies, appeals and confirms with their reasons, and shows every step', async () => {
     const act = async (name: string, input: unknown) => (await (await import('../../src/platform/actions.js')).runAction(admin, name, input)) as any; await import('../../src/modules/casework/auth-actions.js'); const { memberId } = await newCase(); const open = (key: string) => db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [admin.agency.id, key]);
     const id = String((await auth.submitRequest(admin, memberId, { route: 'portal', reference: 'P-1' })).authorizationId); await auth.recordInfoRequest(admin, id, { what: 'ZZTEST discharge summary', dueOn: '2027-03-05' }); expect(await open(`authorization:${id}:reply`)).toMatchObject([{ subject: 'Send the plan what it asked for' }]); await auth.recordInfoReply(admin, id, { reference: 'P-2' }); expect(await open(`authorization:${id}:reply`)).toEqual([]);

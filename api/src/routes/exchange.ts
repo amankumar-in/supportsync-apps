@@ -142,7 +142,7 @@ export async function makeReportingTasks(ctx: Ctx, today = todayIn(ctx.agency.ti
     if (has) continue;
     const words = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }); const period = item.periodStart && item.periodEnd ? `${words(item.periodStart)} to ${words(item.periodEnd)}` : 'the period';
     await createTask(ctx, {
-      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due < today ? today : item.due, assignee_id: assignee, type: 'follow_up',
+      subject: `Prepare the ${item.kindName} for ${item.payerName}: ${period}`, priority: item.state === 'overdue' ? 'high' : 'normal', due_date: item.due, assignee_id: assignee, type: 'follow_up',
       description: `Due ${words(item.due)}${item.timingConfirmed === false ? ' (the plan has not confirmed this schedule)' : ''}. Open Plan data files, choose Send, and prepare the file for ${period}. The file lists what each member’s record is missing before it can be sent.`,
       source: 'Plan data files', source_key: key,
     });
