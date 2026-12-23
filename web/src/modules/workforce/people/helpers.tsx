@@ -1,10 +1,11 @@
 // Small pieces the Staff screens in this folder share: error text, labels from dropdown lists, CSV downloads, and a
 // way for a list of records to refresh the figures built from them.
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Result, Skeleton } from 'antd';
+import { App, Button, Skeleton } from 'antd';
 import { useEffect } from 'react';
 import { ApiError, download } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
+import { Nothing } from '../../../ui/Page';
 
 export const words = (value: string | null | undefined) => (value ? value.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()) : '');
 export const errorText = (e: unknown) => (e instanceof ApiError || e instanceof Error ? e.message : 'Something went wrong.');
@@ -38,11 +39,8 @@ export function useRefreshOnSave(object: string) {
 }
 
 /** What a screen shows while it loads, when the server refuses, and when something fails. A refusal reads as a plain statement, not as a fault. */
-export function Loading<T>({ query, rows = 6, children }: { query: { data?: T; error: unknown; isLoading?: boolean }; rows?: number; children: (data: T) => React.ReactNode }) {
-  if (query.error) {
-    if (isForbidden(query.error)) return <Result status="403" title="No access" subTitle={errorText(query.error)} />;
-    return <Alert type="error" showIcon title="Could not load this screen" description={errorText(query.error)} />;
-  }
+export function Loading<T>({ query, rows = 6, children }: { query: { data?: T; error: unknown; isLoading?: boolean; refetch?: () => unknown }; rows?: number; children: (data: T) => React.ReactNode }) {
+  if (query.error) return <Nothing title={isForbidden(query.error) ? 'Your role cannot see this' : 'This could not be loaded'} action={!isForbidden(query.error) && query.refetch ? <Button onClick={() => void query.refetch!()}>Try again</Button> : undefined}>{errorText(query.error)}</Nothing>;
   if (!query.data) return <Skeleton active paragraph={{ rows }} />;
   return <>{children(query.data)}</>;
 }

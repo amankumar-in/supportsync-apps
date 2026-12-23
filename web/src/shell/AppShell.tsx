@@ -1,7 +1,7 @@
 import { RouteBoundary } from './ErrorBoundary';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
+import { AutoComplete, Avatar, Badge, Button, Dropdown, Empty, Input, List, Popover, Result, Spin, Tooltip, Typography } from 'antd';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'react';
 import { Link, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { nameOf, setPageTitle } from '../lib/title';
@@ -16,7 +16,6 @@ import { ClockButton } from '../modules/time/ClockButton';
 import { AssistantPanel, Spark, useAssistant } from '../modules/assistant/Panel';
 import { useChat } from '../modules/assistant/useChat';
 import { HelpButton } from '../modules/help/Help';
-import { confirmSignOut } from '../modules/time/sign-out';
 import { RecordForm } from '../platform/RecordForm';
 import { useRowOpens } from '../platform/DataTable';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
@@ -103,7 +102,6 @@ function Notifications() {
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   const { meta, can } = useMeta();
-  const { modal, message } = App.useApp();
   const location = useLocation();
   const navigate = useNavigate();
   const client = useQueryClient();
@@ -149,7 +147,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const quickCreate = ['lead', 'referral', 'member', 'task', 'organization', 'contact', 'opportunity'].map((key) => meta.objects.find((o) => o.key === key)).filter((o) => o && can(`${o.key}.create`)).map((o) => ({ key: o!.key, label: o!.label, onClick: () => setCreateObject(o!.key) }));
 
   const signOut = async () => {
-    if (!(await confirmSignOut(client, modal, (e) => void message.error(e instanceof Error ? e.message : 'Could not clock out.')))) return;
     await api('/api/auth/sign-out', { json: {} }).catch(() => undefined);
     activeAgency.clear();
     client.clear();
@@ -194,7 +191,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       phoneMore={(
         <>
           {createMenu}
-          {can('feature.time_clock') && <ClockButton mobile={false} />}
           <HelpButton named />
           {admin && where.kind !== 'admin' && <Link to="/admin"><Button icon={<Icon name="admin" />}>Admin</Button></Link>}
           <Link to="/settings/profile"><Button icon={<Icon name="settings" />}>Settings</Button></Link>
@@ -202,7 +198,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       )}
       tools={(
         <>
-          {!phone && can('feature.time_clock') && <ClockButton mobile={false} />}
+          {can('feature.time_clock') && <ClockButton narrow={phone} />}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}
           {!phone && admin && <Tooltip title="Admin"><Link to="/admin"><Button type="text" icon={<Icon name="admin" size={20} />} aria-label="Admin" className={where.kind === 'admin' ? 'is-active' : undefined} /></Link></Tooltip>}

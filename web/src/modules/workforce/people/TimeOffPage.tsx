@@ -1,26 +1,29 @@
 // Staff › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
 // waiting for a manager to decide, a calendar of who is out in the coming weeks, and every request for managers.
-import { PlusOutlined } from '@ant-design/icons';
-import { Badge, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tabs, Typography } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { agencyToday, formatDate } from '../../../lib/format';
+import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
 import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { MyBalances, TeamBalances } from '../../time/Balances';
+import { Icon } from '../../../ui/Icon';
+import { toneOf } from '../../../ui/tone';
+import { Choose } from '../../../ui/Choose';
+import { Count, Notice, Status } from '../../../ui/Page';
 
-interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean }
+interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: Array<{ id: string; at: string; title: string }>; /** Colleagues who are off or asked to be on these days. */ also_off?: Array<{ id: string; person: string; start_date: string; end_date: string; pending: boolean }> }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
 
 const STATUS_COLOR: Record<string, string | undefined> = { pending: 'gold', approved: 'green', declined: 'red', cancelled: undefined };
-const range = (r: Request) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} – ${formatDate(r.end_date)}`);
+const range = (r: Request) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} to ${formatDate(r.end_date)}`);
 
 export function TimeOffPage() {
   const [params, setParams] = useSearchParams();
@@ -33,13 +36,13 @@ export function TimeOffPage() {
   const d = data.data;
   const items = [
     { key: 'mine', label: 'My time off', children: <Loading query={data}>{(o) => <Mine overview={o} />}</Loading> },
-    ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <Badge count={d.toDecide.length} size="small" offset={[8, -2]}>Pending requests</Badge>, children: <Decide rows={d.toDecide} /> }] : []),
+    ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <>Pending requests{d.toDecide.length > 0 && <Count n={d.toDecide.length} tone="fresh" />}</>, children: <Decide rows={d.toDecide} /> }] : []),
     { key: 'calendar', label: 'Team calendar', children: <Loading query={data}>{(o) => <TeamCalendar overview={o} />}</Loading> },
     ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ key: 'balances', label: 'Balances', children: <TeamBalances /> }] : []),
     ...(manage ? [{ key: 'all', label: 'All requests', children: <Loading query={data}>{(o) => <AllRequests rows={o.all} />}</Loading> }] : []),
   ];
   return (
-    <StaffPageFrame title="Time off" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setAsking(true)}>Request time off</Button>}>
+    <StaffPageFrame title="Time off" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>Request time off</Button>}>
       <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => { refresh(); setParams(key === 'mine' ? {} : { tab: key }, { replace: true }); }} items={items} />
       {asking && <RequestDialog manage={can('workforce.manage')} needsApproval={d?.needsApproval ?? true} onClose={() => setAsking(false)} onDone={refresh} />}
     </StaffPageFrame>
@@ -48,7 +51,7 @@ export function TimeOffPage() {
 
 function StatusTag({ status }: { status: string }) {
   const pick = usePick();
-  return <Tag color={STATUS_COLOR[status]} variant="filled">{pick('wf_time_off_status', status)}</Tag>;
+  return <Status tone={toneOf(STATUS_COLOR[status])}>{pick('wf_time_off_status', status)}</Status>;
 }
 
 function Mine({ overview }: { overview: Overview }) {
@@ -57,20 +60,19 @@ function Mine({ overview }: { overview: Overview }) {
   const act = useActions();
   const today = overview.today;
   const columns: ColumnsType<Request> = [
-    { title: 'Request', dataIndex: 'number', responsive: ['lg'] },
-    { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
+    { title: 'Type', key: 't', render: (_, r) => <strong>{pick('time_off_type', r.type)}</strong> },
     { title: 'Dates', key: 'd', defaultSortOrder: 'descend', sorter: (a, b) => a.start_date.localeCompare(b.start_date), render: (_, r) => range(r) },
     { title: 'Days', dataIndex: 'days', align: 'right', render: (v, r) => (r.hours != null ? count(Number(r.hours), 'hour') : v) },
     { title: 'Status', key: 's', render: (_, r) => <StatusTag status={r.status} /> },
     { title: 'Decision', key: 'n', responsive: ['md'], render: (_, r) => [r.decided_by, r.decision_note].filter(Boolean).join(' · ') },
     { title: '', key: 'a', align: 'right', render: (_, r) => ((r.status === 'pending' || r.status === 'approved') && r.end_date >= today ? (
-      <Popconfirm title="Cancel this request?" okText="Cancel request" cancelText="Keep" onConfirm={() => void act.save(() => api(`/api/workforce/time-off/${r.id}/cancel`, { json: {} }), 'Request canceled').then((ok) => ok && refresh())}><Button size="small" type="link" danger>Cancel</Button></Popconfirm>
+      <Popconfirm title="Cancel this request?" okText="Cancel request" cancelText="Keep" onConfirm={() => void act.save(() => api(`/api/workforce/time-off/${r.id}/cancel`, { json: {} }), 'Request canceled').then((ok) => ok && refresh())}><Button size="small">Cancel request</Button></Popconfirm>
     ) : null) },
   ];
   return (
     <div className="wf-stack">
       <MyBalances />
-      <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }} />
+      <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} cards={[]} scroll={{ x: 'max-content' }} />
     </div>
   );
 }
@@ -91,9 +93,9 @@ function RequestDialog({ manage, needsApproval, onClose, onDone }: { manage: boo
         if (ok) { onDone(); onClose(); }
       }).catch(() => null)}>
       <Form form={form} layout="vertical" initialValues={{ userId: meta.user.id }}>
-        {manage && <Form.Item name="userId" label="Staff member"><Select showSearch optionFilterProp="label" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
+        {manage && <Form.Item name="userId" required label="Staff member"><Select showSearch optionFilterProp="label" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>}
         <Form.Item name="type" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><Select options={(picklist('time_off_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
-        <Form.Item name="dates" label="Dates" rules={[{ required: true, message: 'Dates is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} disabledDate={(d) => d.isBefore(dayjs(agencyToday()).subtract(30, 'day'), 'day')} /></Form.Item>
+        <Form.Item name="dates" label="Dates" rules={[{ required: true, message: 'Dates are required.' }]}><DatePicker.RangePicker className="ss-full" format={DATE_FORMATS} disabledDate={(d) => d.isBefore(dayjs(agencyToday()).subtract(30, 'day'), 'day')} /></Form.Item>
         {oneDay && <Form.Item name="hours" label="Hours"><InputNumber min={0.25} max={24} step={0.25} /></Form.Item>}
         <Form.Item name="reason" label="Reason"><Input.TextArea rows={2} maxLength={600} /></Form.Item>
       </Form>
@@ -106,35 +108,42 @@ function Decide({ rows }: { rows: Request[] }) {
   const refresh = useWorkforceRefresh();
   const act = useActions();
   const [deciding, setDeciding] = useState<{ row: Request; approve: boolean } | null>(null);
+  const [visits, setVisits] = useState<Request | null>(null);
   const [form] = Form.useForm<{ note: string }>();
   const decide = (row: Request, approve: boolean, note?: string) => act.save(() => api(`/api/workforce/time-off/${row.id}/decide`, { json: { approve, note } }), approve ? 'Request approved' : 'Request denied').then((ok) => { if (ok) refresh(); return ok; });
   return (
     <>
-      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No pending requests' }} scroll={{ x: 'max-content' }}
+      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={rows} pagination={false} locale={{ emptyText: 'No pending requests' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
-          { title: 'Staff member', dataIndex: 'person', sorter: (a, b) => a.person.localeCompare(b.person) },
+          { title: 'Staff member', key: 'p', sorter: (a, b) => a.person.localeCompare(b.person), render: (_, r) => <strong>{r.person}</strong> },
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
           { title: 'Dates', key: 'd', defaultSortOrder: 'ascend', sorter: (a, b) => a.start_date.localeCompare(b.start_date), render: (_, r) => range(r) },
           { title: 'Days', dataIndex: 'days', align: 'right' },
-          { title: 'Reason', dataIndex: 'reason', responsive: ['md'] },
+          { title: 'Appointments', key: 'v', render: (_, r) => (r.appointments?.length ? <Button size="small" type="link" onClick={() => setVisits(r)}>{count(r.appointments.length, 'appointment')}</Button> : null) }, { title: 'Also off', key: 'o', render: (_, r) => (r.also_off?.length ? <span className="tm-entries">{r.also_off.map((x) => <span key={x.id}>{x.person}{x.pending ? ' (asked)' : ''}</span>)}</span> : null) }, { title: 'Reason', dataIndex: 'reason' },
           { title: 'Actions', key: 'a', render: (_, r) => (
             <Space wrap size={4}>
-              <Button size="small" type="primary" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: true }); }}>Approve</Button>
-              <Button size="small" danger onClick={() => { form.resetFields(); setDeciding({ row: r, approve: false }); }}>Deny</Button>
+              <Button size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: true }); }}>Approve</Button>
+              <Button size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: false }); }}>Deny</Button>
             </Space>
           ) },
         ]} />
+      <Modal open={Boolean(visits)} title={visits ? `Appointments of ${visits.person}` : ''} footer={<Button onClick={() => setVisits(null)}>Close</Button>} onCancel={() => setVisits(null)}>{visits && <Visits list={visits.appointments ?? []} />}</Modal>
       <Modal open={Boolean(deciding)} title={deciding?.approve ? 'Approve time off' : 'Deny time off'} okText={deciding?.approve ? 'Approve' : 'Deny'} okButtonProps={{ danger: deciding?.approve === false }} onCancel={() => setDeciding(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(deciding!.row, deciding!.approve, v.note?.trim() || undefined)) setDeciding(null); }).catch(() => null)}>
-        <Typography.Paragraph>{deciding?.row.person} · {deciding ? range(deciding.row) : ''}</Typography.Paragraph>
-        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={deciding?.approve ? [] : [{ required: true, whitespace: true, message: 'Comments is required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
+        <p>{deciding?.row.person}, {deciding ? range(deciding.row) : ''}</p>
+{deciding && <Notice of={[
+          (deciding.row.also_off?.length ?? 0) > 0 && { tone: 'info', title: `Also off: ${deciding.row.also_off!.map((x) => x.person).join(', ')}` },
+          deciding.approve && (deciding.row.appointments?.length ?? 0) > 0 && { tone: 'info', title: `${count(deciding.row.appointments!.length, 'appointment')} on these days`, why: 'A task to reschedule is made when you approve.', details: <Visits list={deciding.row.appointments!} /> },
+        ]} />}
+        <Form form={form} layout="vertical"><Form.Item name="note" label="Comments" rules={deciding?.approve ? [] : [{ required: true, whitespace: true, message: 'Comments are required.' }]}><Input.TextArea rows={3} maxLength={600} /></Form.Item></Form>
       </Modal>
     </>
   );
 }
 
+const Visits = ({ list }: { list: Array<{ id: string; at: string; title: string }> }) => <ul className="tm-visit-list">{list.map((v) => <li key={v.id}><Link to={`/calendar?event=${encodeURIComponent(v.id)}`} target="_blank">{formatDateTime(v.at)}</Link> {v.title}</li>)}</ul>;
+
 function TeamCalendar({ overview }: { overview: Overview }) {
-  const pick = usePick();
   const [weeks, setWeeks] = useState(6);
   const days = useMemo(() => {
     const out: Array<{ day: string; people: Request[] }> = [];
@@ -149,13 +158,13 @@ function TeamCalendar({ overview }: { overview: Overview }) {
   }, [overview, weeks]);
   return (
     <div className="wf-stack">
-      <Segmented value={weeks} onChange={(v) => setWeeks(Number(v))} options={[{ value: 2, label: '2 weeks' }, { value: 6, label: '6 weeks' }, { value: 12, label: '12 weeks' }]} />
+      <div><Choose label="Weeks" value={String(weeks)} onChange={(v) => setWeeks(Number(v))} options={[{ value: '2', label: '2 weeks' }, { value: '6', label: '6 weeks' }, { value: '12', label: '12 weeks' }]} /></div>
       {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {count(weeks, 'week')}</Typography.Text> : (
         <ul className="wf-agenda">
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
               <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${count(Number(p.hours), 'hour')}` : ''}</Tag>)}</span>
+              <span className="wf-agenda-people">{d.people.map((p) => <Status key={p.id} tone="none">{p.person}{p.hours != null ? `, ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
             </li>
           ))}
         </ul>
@@ -178,9 +187,9 @@ function AllRequests({ rows }: { rows: Request[] }) {
         <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(picklist('wf_time_off_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select allowClear placeholder="Type" aria-label="Type" value={type} onChange={setType} options={(picklist('time_off_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
       </div>
-      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No time off requests' }} scroll={{ x: 'max-content' }}
+      <DataTable<Request> opens={null} rowKey="id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} locale={{ emptyText: 'No time off requests' }} cards={[]} scroll={{ x: 'max-content' }}
         columns={[
-          { title: 'Staff member', dataIndex: 'person', sorter: (a, b) => a.person.localeCompare(b.person) },
+          { title: 'Staff member', key: 'p', sorter: (a, b) => a.person.localeCompare(b.person), render: (_, r) => <strong>{r.person}</strong> },
           { title: 'Type', key: 't', render: (_, r) => pick('time_off_type', r.type) },
           { title: 'Dates', key: 'd', defaultSortOrder: 'descend', sorter: (a, b) => a.start_date.localeCompare(b.start_date), render: (_, r) => range(r) },
           { title: 'Days', dataIndex: 'days', align: 'right' },

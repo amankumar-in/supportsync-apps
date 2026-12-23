@@ -196,7 +196,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (input.careManagerId && input.careManagerId === input.backupCareManagerId) throw badRequest('The backup care manager must be a different person from the lead.');
   const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;
   if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check did not find active coverage. Check again, or say why the referral is accepted.');
-  if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId, (r.program_id as string | null) ?? null);
+  if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId);
   if (!r.member_id) {
     // Accepting finds or creates the member (flow b_ident): a person decides only when someone on file may be the same.
     await linkMember(ctx, id, { create: true });

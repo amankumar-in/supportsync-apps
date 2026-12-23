@@ -483,7 +483,7 @@ defineObject({
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
         const { assertAssignable } = await import('../modules/workforce/checks.js');
-        await assertAssignable(ctx.agencyId, String(next.care_manager_id), (next.program_id ?? existing?.program_id ?? null) as string | null);
+        await assertAssignable(ctx.agencyId, String(next.care_manager_id));
       }
       // The lead's own supervisor (staff profile) supervises the case unless someone names another.
       const lead = next.care_manager_id ?? existing?.care_manager_id;

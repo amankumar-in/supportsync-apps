@@ -264,6 +264,7 @@ function groupSql(object: ResolvedObject, filter: GroupFilter, sql: Sql, ctx: Ct
 function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] | 'relative' }, sql: Sql, ctx: Ctx): string {
   if (filter.field === GROUP_FIELD) return groupSql(object, filter as GroupFilter, sql, ctx);
   const field = fieldFor(object, filter.field);
+  if (field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter by ${field.label.toLowerCase()}.`);
   const col = columnExpr(field);
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
   const isText = ['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'autonumber', 'picklist', 'user'].includes(field.type);
@@ -405,8 +406,9 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   return where.join(' and ');
 }
 
-function orderSql(object: ResolvedObject, sort: ListOptions['sort']): string {
-  const list = sort?.length ? sort : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
+function orderSql(object: ResolvedObject, sort: ListOptions['sort'], ctx: Ctx): string {
+  const open = readsStaffPrivate(ctx) ? sort : sort?.filter((s) => !object.fields.find((f) => f.key === s.field)?.privateOf);
+  const list = open?.length ? open : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
   const parts = list.map(({ field: key, dir }) => {
     const field = fieldFor(object, key);
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
@@ -420,6 +422,10 @@ function orderSql(object: ResolvedObject, sort: ListOptions['sort']): string {
   parts.push('t.id asc');
   return parts.join(', ');
 }
+
+/** Fields about a staff member that colleagues don't read (`privateOf`). Whoever manages staff, pay or HR reads them for everyone, and only they filter, sort and report by them. */
+export const readsStaffPrivate = (ctx: Pick<Ctx, 'can'>) => ['workforce.manage', 'workforce.hr', 'time.manage'].some((p) => ctx.can(p));
+const keptPrivate = (ctx: Ctx, field: FieldDef, row: Record<string, unknown>) => Boolean(field.privateOf) && row[field.privateOf!] !== ctx.user.id && !readsStaffPrivate(ctx);
 
 const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
 
@@ -440,6 +446,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
+      if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
         if (!lookupIds.has(field.ref)) lookupIds.set(field.ref, new Set());
@@ -492,7 +499,7 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   const sql = new Sql();
   const where = whereSql(ctx, object, options, sql);
   const table = tableOf(object.base);
-  const order = orderSql(object, options.sort);
+  const order = orderSql(object, options.sort, ctx);
   const [rows, count] = await Promise.all([
     query(`select t.*, ${nameExpr(object.base)} as _name from ${table} t where ${where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, sql.params),
     query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
@@ -834,6 +841,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
+      if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
       if (field.sensitive && !canSensitive) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;

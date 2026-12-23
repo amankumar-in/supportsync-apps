@@ -13,19 +13,18 @@ import { CheckPanel } from './CheckPanel';
 import { useEligibilityOptions, useOverview } from './data';
 import { HistoryTab, type HistoryPreset } from './HistoryTab';
 import { EligibilitySettings } from './SettingsDialog';
-import { MessagesSent } from './Questions';
 import { ParseTool } from './ParseTool';
 import { count } from './shared';
 
 const TABS = ['check', 'changes', 'history', 'batches'];
 export function EligibilityPage() {
-  const { can } = useMeta(); const options = useEligibilityOptions(); const overview = useOverview().data; const [params, setParams] = useSearchParams(); const [settings, setSettings] = useState(false); const [reading, setReading] = useState(false); const [sent, setSent] = useState(false);
+  const { can } = useMeta(); const options = useEligibilityOptions(); const overview = useOverview().data; const [params, setParams] = useSearchParams(); const [settings, setSettings] = useState(false); const [reading, setReading] = useState(false);
   const batchId = params.get('batch'); const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : batchId ? 'batches' : 'check'; const show = params.get('show'); const start = params.get('start') as BatchKind | null;
   const update = useCallback((changes: Record<string, string | null>, replace = false) => {
     setParams((current) => { const next = new URLSearchParams(current); for (const [key, value] of Object.entries(changes)) { if (value === null) next.delete(key); else next.set(key, value); } return next; }, { replace });
   }, [setParams]);
   const openCheck = useCallback((id: string) => update({ check: id }), [update]); const clearStart = useCallback(() => update({ start: null }, true), [update]); const late = (overview?.not_verified ?? 0);
-  const items = [...(can('setup.agency') ? [{ key: 'settings', label: 'Settings', onClick: () => setSettings(true) }, { key: 'sent', label: 'Messages sent to payers', onClick: () => setSent(true) }] : []), ...(can('eligibility.run') ? [{ key: 'read', label: 'Read a payer message', onClick: () => setReading(true) }] : [])];
+  const items = [...(can('setup.agency') ? [{ key: 'settings', label: 'Settings', onClick: () => setSettings(true) }] : []), ...(can('eligibility.run') ? [{ key: 'read', label: 'Read a payer message', onClick: () => setReading(true) }] : [])];
   return (
     <Page className="elig-page">
       <Head title="Eligibility" actions={items.length ? <MoreActions items={items} /> : undefined} />
@@ -39,7 +38,6 @@ export function EligibilityPage() {
       ]} />
       <CheckDrawer checkId={params.get('check')} onClose={() => update({ check: null })} onOpenCheck={openCheck} />
       {settings && options.data && <EligibilitySettings onClose={() => setSettings(false)} />}
-      <MessagesSent open={sent} onClose={() => setSent(false)} />
       <ParseTool open={reading} onClose={() => setReading(false)} />
     </Page>
   );
