@@ -73,7 +73,7 @@ describe.skipIf(!url)('a new password for a member', () => {
     const email = `staff@${slug}.test`; await ask(email); await expect.poll(async () => (await mails(email)).length).toBe(1); const [mail] = await mails(email); expect(mail!.subject).toBe('Reset your SupportSync password'); expect((await open(linkIn(mail!.body))).pathname).toBe('/reset-password');
   });
   it('says whose website it is, and nothing for a name it does not serve', async () => {
-    const face = async (q: string) => (await call('GET', `/api/portal/face${q}`)).json(); expect(await face(`?agency=${B}`)).toEqual({ agency: { slug: B, name: 'ZZTEST Second Agency', phone: null, logo: null, quick_exit_url: expect.any(String) } });
+    const face = async (q: string) => (await call('GET', `/api/portal/face${q}`)).json(); expect(await face(`?agency=${B}`)).toEqual({ agency: { slug: B, name: 'ZZTEST Second Agency', phone: null, logo: null, logo_named: false, color: null, quick_exit_url: expect.any(String) } });
     const nothing = { agency: null }; for (const q of [`?agency=${slug}-none`, `?agency=${C}`]) expect(await face(q), q).toEqual(nothing); await db.query(`update agency set status = 'closed' where id = $1`, [ids[B]]); expect(await face(`?agency=${B}`)).toEqual(nothing); await db.query(`update agency set status = 'active' where id = $1`, [ids[B]]);
     let last = 200; for (let i = 0; i < 31; i++) last = (await call('GET', '/api/portal/face?agency=x', undefined, {}, '10.9.9.9')).statusCode; expect(last).toBe(429);
   });

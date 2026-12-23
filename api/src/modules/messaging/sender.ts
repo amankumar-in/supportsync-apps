@@ -20,6 +20,7 @@ import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
 import type { RichDoc } from './rich-text.js';
 import { recount, tickBroadcasts } from './broadcast.js';
+import { emailHtml } from './email-html.js';
 import { notify, notifyMany, sendDigests } from './notify.js';
 import { loadPerson } from './people.js';
 import { langOf, MAX_ATTEMPTS, type NoticeEvent, type Purpose, retryDelayMs, slaState } from './rules.js';
@@ -164,6 +165,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const headers = channel !== 'email' ? undefined : !oneClick ? answers : !system && row.meta.staff !== true ? (() => { const url = `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}`; return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click', ...answers }; })() : undefined;
   // The answer to a STOP leaves from the number it was sent to; everything else from the number the person knows.
   const from = channel !== 'sms' ? null : typeof row.meta.from === 'string' ? row.meta.from : (await numberFor(row.agency_id, address))?.address ?? null;
+  // The agency's logo and color, unless the message was written with a layout of its own or gives nothing away. Setup steps come from SupportSync itself.
+  if (channel === 'email' && !html && !discreet && row.kind !== 'onboarding') { const agency = await loadAgency(row.agency_id); html = agency ? emailHtml(agency, body, publicApiUrl()) : null; }
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, ...(from ? { from } : {}), attachments: discreet ? [] : [...(row.attachments ?? []), ...files], ...(channel === 'email' ? { html, cc: copies.cc.map((c) => c.address), bcc: copies.bcc.map((c) => c.address), ...(discreet ? { fromName: messagingSettings((await loadAgency(row.agency_id))!).discreetName ?? 'Notifications', replyTo: null } : { fromName: sender?.name ?? null, replyTo: sender?.replyTo ?? null }) } : {}), statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });

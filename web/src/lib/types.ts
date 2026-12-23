@@ -1,3 +1,4 @@
+import type { OwnWords } from './nouns';
 import type { LookupPurpose } from './lookup';
 export type FieldType =
   | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'boolean'
@@ -29,7 +30,8 @@ export interface Picklist { key: string; label: string; locked: boolean; options
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean }
 export interface Meta {
   user: { id: string; name: string; email: string };
-  agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
+  /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
+  agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; name: string; record_access: string };

@@ -255,6 +255,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   A correction or a disagreement stands with its record: whatever sends a record outside adds `amendmentsOf` (`amendment-text.ts`) or `correctionsFor` (`health-exchange/corrections.ts`).
 - **Fixed copies**: a finished record (approved plan, signed note or form, sent referral, closed case, approved report) gets a locked PDF of that version by itself: add a new kind to
   `documents/record-copies.ts` and its permission to `copy-access.ts`. A required part that is empty says "Not recorded" (`must`), a question without an answer "Not answered".
+- **The agency's paper and emails**: a letter, statement or copy that the agency makes gets `letterhead: await letterheadOf(agency)` (`modules/setup/brand.ts`: logo, address line, footer); not pages of a larger packet, internal transcripts or a member's own words.
+  Every email gets its logo and color in `messaging/email-html.ts` as it leaves, and none when the agency sends under a neutral name. An agency's logo on screen stands in `ss-own-logo`, readable on dark pages. A brand color must pass `checkColor`.
+- **An agency's own words** for member, care manager, episode and site (Admin > Names): write every text with the standard words. The build changes fixed texts on the web (`web/own-words.vite.ts`), the engine changes labels; a sentence the server
+  writes for staff goes through `inOwnWords` (`platform/engine.ts`). Never compare with a label. `nouns.ts` is the same file in `api` and `web`.
 - **Files and forms**: a produced document is filed on the member as a `document`; a payer's own form is a `plan_form`.
 - **Work by hand with a plan** (`modules/planforms/hand.ts`, `methods.ts`): a plan's own blank is a row in `plan_form_blank` with its edition; a new edition is a new row and a form keeps the one it was made on. Staff send
   it themselves: the screen never says that SupportSync sent it, and whatever staff send (form, claim, authorization request, referral status) needs proof, asked for with `ProofFields`. Each kind of work goes its own way,

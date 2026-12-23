@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '../ui/Icon';
 import type { ObjectDef } from '../lib/types';
+import { w } from '../lib/own-words';
 import { moduleNav, moduleRoutes } from '../modules/registry';
 
 /** Record-type groups. Used by Admin (record types, roles) to sort record types; the menu itself is AREAS below. */
@@ -97,7 +98,7 @@ const ADMIN: AdminGroupDef[] = [
     { label: 'Workflows', path: '/setup/workflows', keywords: 'processes pathways steps lifecycle' }, { label: 'Automation rules', path: '/setup/automation', keywords: 'rules triggers actions' }, { label: 'Approval processes', path: '/setup/approvals', keywords: 'co-sign sign-off supervisor approval' },
   ] },
   { key: 'data', label: 'Data', icon: 'data', description: 'Object manager, picklists, health plan file setup', pages: [
-    { label: 'Integrations', path: '/admin/integrations', permission: 'setup.integrations', keywords: 'connections connectors health status API clearinghouse webhook error test sync Stedi Availity' }, { label: 'Prior system migration', path: '/migrations', permission: 'setup.agency', keywords: 'migrate move old system legacy export cutover parallel run', more: true }, { label: 'Deleted records', path: '/admin/deleted-records', permission: 'data.restore', keywords: 'recycle bin trash restore undelete recover' }, { label: 'Imports', path: '/imports', permission: 'data.import', keywords: 'import CSV Excel spreadsheet upload undo history mapping' }, { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' }, { label: 'Health record connections', path: '/admin/health-records', permission: 'setup.integrations', keywords: 'FHIR API connected apps SMART HL7 interoperability health information exchange client secret' },
+    { label: 'Integrations', path: '/admin/integrations', permission: 'setup.integrations', keywords: 'connections connectors health status API clearinghouse webhook error test sync Stedi Availity' }, { label: 'Prior system migration', path: '/migrations', permission: 'setup.agency', keywords: 'migrate move old system legacy export cutover parallel run', more: true }, { label: 'Deleted records', path: '/admin/deleted-records', permission: 'data.restore', keywords: 'recycle bin trash restore undelete recover' }, { label: 'Imports', path: '/imports', permission: 'data.import', keywords: 'import CSV Excel spreadsheet upload undo history mapping' }, { label: 'Names', path: '/setup/names', permission: 'setup.customize', keywords: 'rename terminology vocabulary labels client patient participant case manager words' }, { label: 'Object manager', path: '/setup/objects', keywords: 'record types objects custom fields page layouts' }, { label: 'Picklists', path: '/setup/lists', keywords: 'dropdown lists values options' }, { label: 'Health plan file setup', path: '/exchange?tab=setup', object: 'exchange_profile', keywords: 'MIF 834 member file return file RTF exchange layouts CenCal' }, { label: 'Health record connections', path: '/admin/health-records', permission: 'setup.integrations', keywords: 'FHIR API connected apps SMART HL7 interoperability health information exchange client secret' },
   ] },
   { key: 'staff', label: 'Staff', icon: 'staff', description: 'Credential rules, training, supervision and time off settings', pages: [
     { label: 'Staff settings', path: '/workforce/settings', keywords: 'credential rules reminders exclusion checks training gate supervision hours time off approval confirm' },
@@ -140,7 +141,7 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (!path) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;
-  return { key: path, label: page.label, path, keywords: page.keywords, own: page.own, more: page.more };
+  return { key: path, label: w(page.label), path, keywords: page.keywords, own: page.own, more: page.more };
 }
 
 const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => [
@@ -163,7 +164,7 @@ const SALES_AREAS: AreaDef[] = [
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false): NavArea[] {
   return (company ? SALES_AREAS : AREAS).map((area) => {
     const pages = area.pages.map((p) => resolve(p, objects, can)).filter((p): p is NavPage => p !== null);
-    return { key: area.key, label: area.label, icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
+    return { key: area.key, label: w(area.label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
   }).filter((a) => a.pages.length > 0);
 }
 

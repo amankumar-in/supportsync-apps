@@ -1,7 +1,9 @@
+import { withOwnWords } from './lib/nouns.js';
+import { knownWords } from './platform/engine.js';
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
 import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
 import { registerPens } from './modules/clinical/pen.js';
-import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
+import { errorIn as sentenceIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
 import multipart from '@fastify/multipart';
@@ -60,6 +62,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   watchTraffic(app);
   app.setErrorHandler((error, request, reply) => {
+    const errorIn = (headers: Record<string, unknown>, sentence: string) => withOwnWords(knownWords(request.ownAgency), sentenceIn(headers, sentence), true);
     if (error instanceof HttpError) {
       const fields = (error as HttpError & { fields?: unknown }).fields;
       return reply.code(error.statusCode).send({ code: error.code, message: errorIn(request.headers, error.message), ...(fields ? { fields } : {}) });
@@ -68,7 +71,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       return reply.code(400).send({
         code: 'invalid_input',
         message: errorIn(request.headers, error.issues.length === 1 ? error.issues[0]!.message : 'Some fields need attention: ' + error.issues.map((i) => i.message).join(' ')),
-        fields: error.issues.map((i) => ({ path: i.path.join('.'), message: i.message })),
+        fields: error.issues.map((i) => ({ path: i.path.join('.'), message: errorIn(request.headers, i.message) })),
       });
     }
     const statusCode = (error as { statusCode?: number }).statusCode;

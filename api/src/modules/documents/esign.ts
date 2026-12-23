@@ -53,6 +53,7 @@ import {
 import { keepBuffer, readBlob, sha256Of } from './storage.js';
 import { getTemplate } from './templates.js';
 import { renderTemplate } from './template.js';
+import { letterheadOf } from '../setup/brand.js';
 
 // ---------- Settings ----------
 
@@ -302,7 +303,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
       const merged = renderTemplate(template.body!, data, String(data.today));
       const relation = await relationWords(ctx.agency.id);
       const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);
-      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
+      const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
       document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? 'consent', kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
@@ -313,7 +314,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const page = input.text;
     const relation = await relationWords(ctx.agency.id);
     const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship, page.language === 'spanish')}` : ''})`);
-    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
+    const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
@@ -872,7 +873,7 @@ export async function publicState(token: string) {
   const s = await session(token);
   const { request, signer, agency } = s;
   const base = {
-    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null },
+    agency: { name: agency.name, phone: agency.phone, color: agency.branding.primaryColor ?? null, logo: agency.branding.logoUrl ?? null, logo_named: agency.branding.logoNamed === true },
     signer: { name: signer.name, kind: signer.kind, language: signer.language }, in_person: Boolean(signer.in_person_host), host: signer.in_person_host, agency_id: agency.id,
   };
   if (s.problem) return { ...base, step: 'problem' as const, problem: s.problem, message: PROBLEM_TEXT[s.problem] };

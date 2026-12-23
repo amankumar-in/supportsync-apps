@@ -11,6 +11,9 @@
 .fr-logo img { height: 100%; width: auto; }
 .fr-mark { display: none; height: 25px; }
 .fr-mark img { height: 100%; width: auto; }
+/* An agency's own logo may be wide: where only the mark has room it gets smaller. */
+.fr-top-mark .ss-own-logo img { max-width: 6em; object-fit: contain; }
+.fr-mark .ss-own-logo img { max-width: 3em; object-fit: contain; }
 .fr-place { flex: none; padding: var(--ss-8) 12px 0; }
 .fr-place > * { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); width: 100%; box-sizing: border-box; min-height: 30px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); font-weight: 500; text-align: start; }
 .fr-place > button { cursor: pointer; }

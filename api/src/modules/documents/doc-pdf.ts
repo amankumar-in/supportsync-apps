@@ -1,8 +1,10 @@
 // The fixed copy of a document as a PDF that reads like its page on screen: the letterhead, who it is about, the sections in the same order, the rows of
 // a table, and the signatures with who, how and when. Precedent: the signed note of Epic, which prints as it was read. Letters made from a template
 // are pdf.ts. A signature is written out from the record and never drawn as handwriting.
+import { withOwnWords, type OwnWords } from '../../lib/nouns.js';
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { DocNode } from './signed-doc.js';
+import { drawFoot, drawHead, footLines, type Letterhead } from './letterhead.js';
 
 export type Block =
   | { kind: 'heading'; text: string }
@@ -13,20 +15,25 @@ export type Block =
   /** Columns by share of the width. The head is written again on the next page. */
   | { kind: 'table'; head: string[]; share: number[]; rows: string[][] }
   | { kind: 'signatures'; people: Array<{ name: string; role: string; lines: string[]; signed: boolean }> };
-export interface DocumentPdf { title: string; agency: string; about?: string | null; facts: Array<[string, string | null | undefined]>; blocks: Block[]; footer: string }
+export interface DocumentPdf { title: string; agency: string; about?: string | null; facts: Array<[string, string | null | undefined]>; blocks: Block[]; footer: string; letterhead?: Letterhead }
 
-const PAGE: [number, number] = [612, 792]; const EDGE = 60; const FOOT = 56; const WIDTH = PAGE[0] - EDGE * 2; const LINE = 1.45;
+const PAGE: [number, number] = [612, 792]; const EDGE = 60; const WIDTH = PAGE[0] - EDGE * 2; const LINE = 1.45;
 const INK = rgb(0.04, 0.12, 0.23); const TEXT = rgb(0.13, 0.17, 0.24); const QUIET = rgb(0.36, 0.42, 0.5); const RULE = rgb(0.84, 0.87, 0.91);
 type Style = 'regular' | 'bold' | 'italic' | 'both'; interface Run { text: string; style: Style; line?: 'under' | 'through' }
 /** Plain words as paragraphs. */
 export const plainBlocks = (text: unknown): DocNode[] => String(text ?? '').replace(/\r\n/g, '\n').split('\n').filter((l) => l.trim()).map((l) => ({ type: 'paragraph', content: [{ type: 'text', text: l }] }));
 
-export async function documentToPdf(d: DocumentPdf): Promise<Uint8Array> {
+/** The headings and labels in the agency's own words. What people wrote stays as they wrote it. */
+const worded = (d: DocumentPdf, words: OwnWords): DocumentPdf => { const own = (t: string) => withOwnWords(words, t, true); return { ...d, facts: d.facts.map(([k, v]) => [own(k), v]), blocks: d.blocks.map((b): Block => (b.kind === 'heading' ? { ...b, text: own(b.text) } : b.kind === 'table' ? { ...b, head: b.head.map(own) } : b.kind === 'signatures' ? { ...b, people: b.people.map((p) => ({ ...p, role: own(p.role) })) } : b.kind === 'words' && b.lead ? { ...b, lead: own(b.lead) } : b)) }; };
+
+export async function documentToPdf(given: DocumentPdf): Promise<Uint8Array> {
+  const d = given.letterhead?.words ? worded(given, given.letterhead.words) : given;
   const doc = await PDFDocument.create(); doc.setTitle(d.title); doc.setProducer('SupportSync'); doc.setCreator('SupportSync'); doc.setLanguage('en-US');
   const fonts: Record<Style, PDFFont> = { regular: await doc.embedFont(StandardFonts.Helvetica), bold: await doc.embedFont(StandardFonts.HelveticaBold), italic: await doc.embedFont(StandardFonts.HelveticaOblique), both: await doc.embedFont(StandardFonts.HelveticaBoldOblique) };
   const known = new Set(fonts.regular.getCharacterSet());
   // The standard fonts hold Western European letters. A letter they lack is shown as "?" sooner than failing the whole copy.
   const safe = (v: string) => [...v.normalize('NFC').replace(/\u200b/g, '').replace(/[\t\u00a0\u202f]/g, ' ')].map((c) => (known.has(c.codePointAt(0)!) ? c : c === '\u2011' ? '-' : '?')).join('');
+  const pen = { regular: fonts.regular, bold: fonts.bold, safe, edge: EDGE, width: WIDTH }; const foot = footLines(d.letterhead, pen); const FOOT = 56 + foot.length * 10.5;
   let page: PDFPage = doc.addPage(PAGE); let y = PAGE[1] - EDGE;
   const turn = () => { page = doc.addPage(PAGE); y = PAGE[1] - EDGE; }; const need = (h: number) => { if (y - h < FOOT && y < PAGE[1] - EDGE) turn(); };
   const wide = (r: Run, size: number) => fonts[r.style].widthOfTextAtSize(r.text, size);
@@ -69,8 +76,10 @@ export async function documentToPdf(d: DocumentPdf): Promise<Uint8Array> {
   };
 
   // The head of the paper
-  page.drawText(safe(d.agency), { x: EDGE, y: y - 10, size: 10, font: fonts.bold, color: INK }); if (d.about) { const t = safe(d.about); page.drawText(t, { x: EDGE + WIDTH - fonts.regular.widthOfTextAtSize(t, 10), y: y - 10, size: 10, font: fonts.regular, color: QUIET }); }
-  y -= 20; page.drawLine({ start: { x: EDGE, y }, end: { x: EDGE + WIDTH, y }, thickness: 1.4, color: INK }); y -= 12; paragraph(plain(d.title, 'bold'), { size: 18, color: INK }); y -= 14;
+  if (d.letterhead) y = await drawHead(doc, page, d.letterhead, pen, PAGE[1] - 40, d.about) + 2;
+  else { page.drawText(safe(d.agency), { x: EDGE, y: y - 10, size: 10, font: fonts.bold, color: INK }); if (d.about) { const t = safe(d.about); page.drawText(t, { x: EDGE + WIDTH - fonts.regular.widthOfTextAtSize(t, 10), y: y - 10, size: 10, font: fonts.regular, color: QUIET }); }
+  y -= 20; page.drawLine({ start: { x: EDGE, y }, end: { x: EDGE + WIDTH, y }, thickness: 1.4, color: INK }); y -= 12; }
+  paragraph(plain(d.title, 'bold'), { size: 18, color: INK }); y -= 14;
   const facts = d.facts.filter((f): f is [string, string] => Boolean(f[1])); const col = WIDTH / 3;
   for (let i = 0; i < facts.length; i += 3) { const row = facts.slice(i, i + 3).map(([k, v]) => ({ k: safe(k), v: linesOf(plain(v, 'bold'), 10, col - 12) })); const h = 12 + Math.max(...row.map((r) => r.v.length)) * 14 + 8; need(h); row.forEach((r, n) => { page.drawText(r.k, { x: EDGE + n * col, y: y - 9, size: 8.5, font: fonts.regular, color: QUIET }); r.v.forEach((l, k) => drawLine(l, EDGE + n * col, y - 22 - k * 14, 10, INK)); }); y -= h; }
 
@@ -84,5 +93,5 @@ export async function documentToPdf(d: DocumentPdf): Promise<Uint8Array> {
         row.forEach((r, k) => { const x = EDGE + k * each; page.drawLine({ start: { x, y: top }, end: { x: x + each - 16, y: top }, thickness: r.p.signed ? 0.9 : 0.6, color: r.p.signed ? INK : RULE, ...(r.p.signed ? {} : { dashArray: [3, 3] }) }); let at = top - 14; for (const l of r.name) { drawLine(l, x, at, 10, INK); at -= 13; } for (const l of r.more) { drawLine(l, x, at, 8.5, QUIET); at -= 12; } }); y -= h; }
     }
   });
-  const pages = doc.getPages(); pages.forEach((p, i) => p.drawText(safe(`${d.agency}, ${d.footer}. Page ${i + 1} of ${pages.length}`), { x: EDGE, y: 34, size: 8, font: fonts.regular, color: QUIET })); return doc.save();
+  const pages = doc.getPages(); pages.forEach((p, i) => { drawFoot(p, foot, pen, 34); p.drawText(safe(`${d.agency}, ${d.footer}. Page ${i + 1} of ${pages.length}`), { x: EDGE, y: 34, size: 8, font: fonts.regular, color: QUIET }); }); return doc.save();
 }

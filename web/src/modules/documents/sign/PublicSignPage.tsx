@@ -35,7 +35,7 @@ interface Marked { type: SignField['type']; page: number; x: number; y: number; 
 interface Signed { by: string; on: string; how: 'signed' | 'approved' | 'verbal' | 'paper'; first: boolean; page: number; x: number; y: number; w: number; h: number }
 const signedWords = (s: Signed, t: Strings) => t.signedByOn[s.how](s.by, new Intl.DateTimeFormat(t.lang === 'es' ? 'es-US' : 'en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${s.on}T12:00:00Z`)));
 interface PublicState {
-  agency: { name: string; phone: string | null; color: string | null; logo: string | null };
+  agency: { name: string; phone: string | null; color: string | null; logo: string | null; logo_named?: boolean };
   /** What earlier signers marked or wrote. */ marked?: Marked[]; signed_before?: Signed[]; /** A helper is told whom they sign for. */ signing_for?: string | null; /** The type size the form was made at, in points. */ font_size?: number | null;
   signer: { name: string; kind: string; language: string };
   in_person: boolean;
@@ -87,8 +87,8 @@ function Frame({ agency, lang, setLang, t, wide, children }: { agency?: PublicSt
     <div className="ss-sign" lang={lang}>
       <header className="ss-sign-head">
         <div className="ss-sign-agency">
-          {agency?.logo && <img src={agency.logo} alt="" className="ss-sign-logo" />}
-          {agency?.name ? <Typography.Text strong>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
+          {agency?.logo && <img src={agency.logo} alt={agency.logo_named ? agency.name : ''} className="ss-sign-logo" />}
+          {agency?.name ? !(agency.logo && agency.logo_named) && <Typography.Text strong ellipsis>{agency.name}</Typography.Text> : <BrandLogo tone="auto" className="ss-sign-brand" />}
         </div>
         {/* Opened from the member website, it keeps that site's Leave quickly. */}
         {window.location.pathname.startsWith('/my/') && <Button danger type="primary" onClick={() => leaveQuickly()}>{lang === 'es' ? 'Salir rápido' : 'Leave quickly'}</Button>}

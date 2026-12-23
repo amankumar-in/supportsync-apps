@@ -6,8 +6,8 @@ import { env } from '../../env.js';
 import { splitQuoted } from './rich-text.js';
 
 export interface OutboundMessage {
-  id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; from?: string | null;
-  /** Email only. */ cc?: string[]; bcc?: string[]; html?: string | null; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
+  id: string; channel: 'sms' | 'email'; to: string; subject: string | null; body: string; /** The same words with the agency's logo and color. */ html?: string | null; from?: string | null;
+  /** Email only. */ cc?: string[]; bcc?: string[]; replyTo?: string | null; /** The sender's name; the address stays the connected one. */ fromName?: string | null;
   /** `content` is text, or the bytes of a file. */
   attachments?: Array<{ filename: string; content_type?: string; content: string | Buffer }>; statusCallbackUrl?: string | null; headers?: Record<string, string>;
 }

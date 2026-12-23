@@ -6,6 +6,7 @@ import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { useBrand } from '../lib/brand';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -14,6 +15,7 @@ import { Link, Navigate, NavLink, Route, Routes, useLocation, useNavigate } from
 import { Icon, type IconName } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { formatPhone } from '../lib/format';
+import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
@@ -57,7 +59,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  const leave = () => leaveQuickly(me.quick_exit_url);
+  useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
   useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
@@ -77,7 +79,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       <ProveGate />
       <header className="pt-head">
         <div className="pt-head-in">
-          {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
+          <OwnFace logo={me.agency?.logo} name={me.agency?.name ?? t.appName} named={me.agency?.logo_named} /><div className="pt-brand">{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
           <div className="pt-head-actions">
             {!phone && language}{!phone && out}
             <Button danger type="primary" onClick={leave}>{t.quickExit}</Button>

@@ -36,7 +36,7 @@ export function filterableFields(def: ObjectDef): FieldDef[] {
     ...(groupOf(def) ? [SYSTEM_FIELDS.member_group!] : [])];
 }
 
-export function ValueInput({ field, filter, groups, relative, onChange }: { /** The list is read by whoever opens it, so "me" and "my team" can stand in it. */ relative?: boolean; field: FieldDef; filter: Filter; groups?: string | null; onChange: (value: unknown) => void }) {
+export function ValueInput({ field, filter, groups = null, relative, onChange }: { /** The list is read by whoever opens it, so "me" and "my team" can stand in it. */ relative?: boolean; field: FieldDef; filter: Filter; groups?: string | null; onChange: (value: unknown) => void }) {
   if (filter.op === 'is_empty' || filter.op === 'is_not_empty') return null;
   const kind = opKind(field);
   if (kind === 'boolean') return <Select className="ss-filter-value" value={filter.value as boolean} onChange={onChange} options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} />;
@@ -77,7 +77,7 @@ export function completeSets(sets: FilterSet[]): FilterSet[] {
 export const countFilters = (filters: Filter[], sets: FilterSet[]): number => filters.length + sets.reduce((n, s) => n + countFilters(s.filters, s.within ?? []), 0);
 
 /** `within`: filters in brackets, offered where the caller keeps them. */
-export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove }: { object: string; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
+export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove }: { object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
@@ -116,7 +116,7 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
         );
       })}
       {sets.map((set, index) => (
-        <FilterBuilder key={index} object={object} filters={set.filters} match={set.match ?? 'and'} within={set.within ?? []} deep={deep + 1}
+        <FilterBuilder key={index} object={object} only={only} filters={set.filters} match={set.match ?? 'and'} within={set.within ?? []} deep={deep + 1}
           onChange={(f, m, w) => setSets(sets.map((s, i) => (i === index ? { filters: f, match: m, ...(w.length ? { within: w } : {}) } : s)))} onRemove={() => setSets(sets.filter((_, i) => i !== index))} />
       ))}
       <div className="ss-filter-actions">

@@ -32,6 +32,13 @@ body { margin: 0; -webkit-font-smoothing: antialiased; }
 .ss-auth-main { display: flex; flex-direction: column; gap: 32px; padding: 36px 56px 28px; background: var(--ant-color-bg-container); }
 .ss-auth-logo { display: inline-flex; height: 40px; align-self: flex-start; }
 .ss-auth-logo-img { height: 100%; }
+.ss-auth-agency { margin-bottom: var(--ss-24); font-size: var(--ss-text-section); }
+.ss-auth-agency img { display: block; max-width: 100%; height: 56px; object-fit: contain; object-position: left; }
+/* An agency's logo is made for white paper: on a dark page it stands on a light plate. */
+.ss-own-face { display: inline-flex; align-items: center; gap: var(--ss-12); min-width: 0; }
+.ss-own-face > strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ss-own-logo { display: inline-flex; flex: none; height: 100%; box-sizing: border-box; }
+:root[data-theme='dark'] .ss-own-logo { padding: var(--ss-4) var(--ss-8); border-radius: var(--ant-border-radius); background: var(--ss-ink); }
 .ss-auth-form-wrap { width: 100%; max-width: 380px; margin: auto 0; }
 .ss-auth-title.ss-auth-title { margin: 0 0 var(--ss-24); font-weight: 650; font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.015em; color: var(--ss-ink); }
 .ss-auth-lede { margin: 8px 0 28px; color: var(--ant-color-text-secondary); }

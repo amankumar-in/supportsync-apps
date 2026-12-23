@@ -28,6 +28,7 @@ import { MINOR_REASON, MINOR_SELF_REASON } from './packet-sources.js';
 import { LAW, recordsClock } from './rules.js';
 import { finish, isRecords, memberOf, nameOf, O, open, outsider, who, works } from './request-base.js';
 import { officerFor, settingsFor } from './settings.js';
+import { letterheadOf } from '../setup/brand.js';
 
 /** May this person receive the member's records? Returns the reason it is refused, for staff only. */
 export async function requesterProblem(ctx: Ctx, r: RecordRow): Promise<string | null> {
@@ -316,7 +317,7 @@ async function accountingPdf(ctx: Ctx, r: RecordRow, leaveOutTpo: boolean) {
     `Why: ${label(purposes, d.purpose)}${d.purpose_detail ? `, ${d.purpose_detail}` : ''}`, d.legal_basis === 'none' ? 'This information was sent without your consent or another legal basis.' : `Legal basis: ${d.basis_detail || label(bases, d.legal_basis)}`].filter(Boolean).join('\n');
   // 45 CFR 164.528(b)(2): the date, who received it with the address if known, what was disclosed, and why.
   const body = `# Accounting of disclosures\nMember: ${nameOf(m)}\nRequest: ${r.number}\nPeriod: ${longDay(from)} to ${longDay(to)}\nPrepared: ${longDay(agencyToday(ctx))}\n\nThis is a list of the times ${ctx.agency.name} shared your health information.${leaveOutTpo ? ' It does not list sharing for treatment, payment or health care operations, sharing with you, or sharing that you authorized.' : ''}\n\n${rows.length ? rows.map(entry).join('\n\n') : 'We did not share your health information in this period.'}\n\n## Questions and complaints\n${complaintText(contact, ctx.agency.name)}`;
-  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
+  const doc = await createDocumentFromBuffer(ctx, await textToPdf({ title: 'Accounting of disclosures', body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `Accounting of disclosures ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'records_request', documentDate: agencyToday(ctx), links: [{ object: O, recordId: r.id }], text: body });
   return { doc, listed: rows.length, suspended };
 }
 

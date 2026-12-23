@@ -24,12 +24,14 @@ describe.skipIf(!url)('setup history of each kind', () => {
   });
   it('keeps the agency profile and only the settings that changed', async () => {
     await org.applyAgency(admin, 'profile', { phone: '8055550123', settings: { zz_limit: 5 } }, how); const fresh = async () => (await at.db.query<any>(`select phone, settings from agency where id = $1`, [at.agency.id]))[0];
-    expect((await fresh()).settings.zz_limit).toBe(5); const [e] = (await list({ kind: 'agency' })).entries; expect(e.lines.map((l: any) => [l.label, l.from, l.to, l.inside])).toEqual([['Phone', null, '8055550123', undefined], ['Settings', null, null, ['Zz limit: empty to 5']]]);
+    expect((await fresh()).settings.zz_limit).toBe(5); const [e] = (await list({ kind: 'agency' })).entries; expect(e.lines.map((l: any) => [l.label, l.from, l.to, l.inside])).toEqual([['Phone', null, '8055550123', undefined], ['Zz limit', null, '5', undefined]]);
     await at.act(admin, 'restore_setup_change', { change_id: e.id, state: 'before' }); expect((await fresh()).phone).toBeNull();
   });
   it('compares any two versions and exports with a permission', async () => {
     const row = async (s: Record<string, unknown>) => { await org.applyAgency(admin, 'profile', s, how); }; await row({ phone: '8055550111' }); await row({ phone: '8055550222' }); const [last] = (await list({ kind: 'agency' })).entries;
     expect((await at.act(admin, 'compare_setup_versions', { kind: 'agency', item: 'profile', older: last.number - 2, newer: last.number })).lines).toEqual([expect.objectContaining({ label: 'Phone', from: null, to: '8055550222' })]);
+    // A change of another part between two versions is not read as something that was taken away.
+    await row({ settings: { zz_other: 'yes' } }); expect((await at.act(admin, 'compare_setup_versions', { kind: 'agency', item: 'profile', older: last.number, newer: last.number + 1 })).lines).toEqual([expect.objectContaining({ label: 'Zz other', from: null, to: 'yes' })]);
     await expect(at.act(worker, 'compare_setup_versions', { kind: 'agency', item: 'profile', older: 0, newer: 1 })).rejects.toThrow(/not found/i);
     const file = await at.act(admin, 'export_setup_history', { kind: 'agency' }); expect(file.csv).toContain('Phone: 8055550111 to 8055550222'); await expect(at.act(worker, 'export_setup_history', {})).rejects.toThrow(/permission/);
   });

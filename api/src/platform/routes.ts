@@ -1,4 +1,5 @@
 // HTTP routes shared by every record type.
+import { withOwnWords } from '../lib/nouns.js';
 import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
@@ -18,6 +19,7 @@ import { changeLines, structureWords } from './readable.js';
 import {
   readsStaffPrivate, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
   recordHistory, resolveObject, restoreRecord, updateRecord, visibleNames, type ListOptions,
+  agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { permissionCatalog } from './permissions.js';
@@ -78,6 +80,7 @@ export async function platformRoutes(app: FastifyInstance) {
     return {
       user: ctx.user,
       agency: ctx.agency,
+      words: await agencyWords(ctx.agency.id),
       agencies,
       membership: ctx.membership,
       role: ctx.role,
@@ -93,8 +96,8 @@ export async function platformRoutes(app: FastifyInstance) {
   });
 
   app.get('/api/permissions/catalog', async (request) => {
-    await requireMember(request);
-    return permissionCatalog();
+    const words = await agencyWords((await requireMember(request)).agency.id); const own = <T extends { label: string }>(list: T[]) => list.map((x) => ({ ...x, label: withOwnWords(words, x.label) })); const c = permissionCatalog();
+    return { ...c, objects: own(c.objects), special: own(c.special), recordAccess: own(c.recordAccess) };
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object/query', async (request) => {
