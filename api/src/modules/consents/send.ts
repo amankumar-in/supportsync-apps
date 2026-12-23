@@ -1,6 +1,7 @@
 // Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
 // that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
 // they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { relationWords } from '../documents/relation.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { agreementFromConsent } from '../messaging/agreements.js';
 import { randomUUID } from 'node:crypto';
@@ -191,7 +192,7 @@ async function categoryLabels(ctx: Ctx): Promise<Map<string, string>> {
 /** Who signs for the member and by what right: a release is not valid without it (45 CFR 164.508(c)(1)(vi)). */
 async function representative(ctx: Ctx, helper: SignerInput, language: FormLanguage): Promise<string[]> {
   const w = RELEASE_FRAME[language]; const [c] = helper.contact_id ? await query<{ authority_basis: string | null; relationship: string | null }>(`select authority_basis, relationship from o_member_contact where id = $1 and agency_id = $2`, [helper.contact_id, ctx.agency.id]) : [];
-  const { picklistOptions } = await import('../../platform/engine.js'); const relation = c?.relationship ? (await picklistOptions(ctx.agency.id, 'relationship')).find((o) => o.value === c.relationship)?.label ?? null : null;
+  const relation = (await relationWords(ctx.agency.id))(c?.relationship, language === 'spanish');
   return [`**${w.signsFor}**\n${[helper.name, relation].filter(Boolean).join(', ')}`, ...(c?.authority_basis?.trim() ? [`**${w.authority}**\n${c.authority_basis.trim()}`] : [])];
 }
 function releaseLines(r: ReleaseInput, language: FormLanguage, labels: Map<string, string>, more: { from: string; signsFor: string[] | null }): string {

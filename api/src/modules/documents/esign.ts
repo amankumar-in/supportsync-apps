@@ -27,6 +27,7 @@ import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
 import { releaseProblem, signableProblem } from './signable.js';
 import { stoppedWhy } from './stopped.js';
+import { relationWords } from './relation.js';
 import { staffWitness, verbalAccepted } from '../consents/verbal.js';
 import { seal, SEAL_LABEL, sealOn } from './sealer.js';
 import './sign-tables.js';
@@ -187,9 +188,10 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
       if (ctx.can('member_contact.view')) {
         const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; authority_covers: string | null; valid_from: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
           `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+        const relation = await relationWords(ctx.agency.id);
         for (const helper of helpers) {
           const problem = helperProblem(helper, today, authority);
-          out.push({ kind: 'helper', name: `${helper.first_name} ${helper.last_name}`.trim(), email: helper.email, phone: helper.phone, member_id: memberId, contact_id: helper.id, relationship: [helper.relationship, helper.authority_basis].filter(Boolean).join(', ') || null, language: helper.language === 'spanish' ? 'es' : 'en', blocked: problem, note: problem ?? 'May sign for the member' });
+          out.push({ kind: 'helper', name: `${helper.first_name} ${helper.last_name}`.trim(), email: helper.email, phone: helper.phone, member_id: memberId, contact_id: helper.id, relationship: relation([helper.relationship, helper.authority_basis].filter(Boolean).join(', ')), language: helper.language === 'spanish' ? 'es' : 'en', blocked: problem, note: problem ?? 'May sign for the member' });
         }
       }
     }
@@ -281,7 +283,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     } else {
       const data = await buildMergeData(ctx, subject);
       const merged = renderTemplate(template.body!, data, String(data.today));
-      const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
+      const relation = await relationWords(ctx.agency.id);
+      const lines = (input.signers ?? []).filter((s) => signs(s.role ?? 'signer')).map((s) => `${s.name} (${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''})`);
       const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
@@ -291,7 +294,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
   } else if (input.text) {
     const page = input.text;
-    const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''})`);
+    const relation = await relationWords(ctx.agency.id);
+    const lines = (input.signers ?? []).map((s) => `${s.name} (${page.roles?.[s.kind] ?? KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship, page.language === 'spanish')}` : ''})`);
     const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
@@ -472,7 +476,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
     authority: member ? (({ why, short }) => ({ why, short }))(authorityFor(member, todayIn(ctx.agency.timezone))) : null,
     request: { ...request, explanation: { ...explanation, has_question: false } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
-    signers: signers.map((s) => publicSigner(s, active)),
+    signers: await relationWords(ctx.agency.id).then((relation) => signers.map((s) => ({ ...publicSigner(s, active), relationship: relation(s.relationship) }))),
     fields,
     // Who can no longer open their link, and why: the signer's own page never says.
     stopped: ['draft', 'voided', 'declined', 'expired'].includes(request.status) ? [] : (await Promise.all(signers.map(async (s) => { const why = await stoppedWhy(ctx.agency, request, s); return why ? { signer_id: s.id, why } : null; }))).filter(Boolean),
@@ -866,11 +870,17 @@ export async function publicState(token: string) {
     ...base, step: step as 'consent' | 'staff_explain' | 'explain' | 'sign', title: request.title, role: signer.role, questions, wants: signer.wants ?? [], attached: (signer.attached ?? []).map((a) => ({ key: a.key, name: a.name })),
     signing_for: whose?.name ?? null, meaning_required: signer.kind === 'staff' && documentSettings(agency).require_meaning, saved_signature: saved ? `data:image/png;base64,${saved.image.toString('base64')}` : null, may_pass_on: canPassOn(request, signer), sample_opened: Boolean(signer.sample_at),
     others_values: all.filter((f) => f.signer_id !== signer.id && f.name && f.value).map((f) => ({ name: f.name, value: f.value })),
-    // What earlier signers marked or wrote, shown on the page to whoever signs after them.
-    marked: all.filter((f) => f.signer_id !== signer.id && f.value && f.type !== 'signature' && f.type !== 'attachment' && at(f.page)).map((f) => ({ type: f.type, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h, value: f.value! })),
+    // What earlier signers marked or wrote, shown to whoever signs after them, with who it was.
+    marked: all.filter((f) => f.signer_id !== signer.id && f.value && f.type !== 'signature' && f.type !== 'attachment' && at(f.page)).map((f) => ({ type: f.type, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h, value: f.value!, label: f.label, choice: f.choice, by: s.signers.find((o) => o.id === f.signer_id)?.name ?? '' })),
+    // Who has signed already. No picture of their signature is shown.
+    signed_before: s.signers.filter((o) => o.id !== signer.id && o.status === 'signed' && o.signed_at && o.role !== 'viewer').flatMap((o) => {
+      const boxes = all.filter((f) => f.signer_id === o.id && f.type === 'signature' && at(f.page));
+      const who = { by: o.name, on: todayIn(agency.timezone, o.signed_at!), how: o.method === 'verbal' ? 'verbal' as const : o.method === 'paper' ? 'paper' as const : o.role === 'approver' ? 'approved' as const : 'signed' as const };
+      return boxes.length ? boxes.map((f, i) => ({ ...who, first: i === 0, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h })) : [{ ...who, first: true, page: 0, x: 0, y: 0, w: 0, h: 0 }];
+    }),
     message: signer.message ?? request.message, number: request.number, expires_at: request.expires_at,
     terms: terms && { en: terms.en && { title: terms.en.title, body: terms.en.body }, es: terms.es && { title: terms.es.title, body: terms.es.body } }, lasting: Boolean(member), document_language: request.explanation?.language ?? null, reading: request.explanation?.reading ?? null, // The words stand in for the page when nobody else's marks are on it: a later signer sees the page, with what was marked.
-    words: !signer.sees && !all.some((f) => f.signer_id !== signer.id && (f.choice || f.value)) ? request.explanation?.words ?? null : null, wants_paper: Boolean(signer.wants_paper_at),
+    words: !signer.sees ? request.explanation?.words ?? null : null, wants_paper: Boolean(signer.wants_paper_at),
     packet: await packetPlace(request), font_size: request.explanation?.font_size ?? null, explanation, fields: fields.map(({ props, ...f }) => ({ id: f.id, type: f.type, page: at(f.page), x: f.x, y: f.y, w: f.w, h: f.h, required: f.required, label: f.label, choice: f.choice, name: f.name, value: f.value, read_only: Boolean(props?.readOnly) || f.type === 'note' || f.type === 'formula', options: props?.options ?? null, tooltip: props?.tooltip ?? null, show_when: props?.showWhen ?? null, max_length: props?.maxLength ?? null, formula: props?.formula ?? null, validation: props?.validation ?? null, note: f.type === 'note' ? props?.value ?? null : null })),
     document_sha256: doc[0]?.sha256 ?? null, other_signers: s.signers.filter((o) => o.id !== signer.id).map((o) => ({ name: o.name, status: o.status })),
   };
@@ -1247,6 +1257,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   });
   const [creator] = await query<{ name: string }>(`select name from "user" where id = $1`, [request.created_by]);
   const completedAt = now();
+  const relation = await relationWords(agency.id);
   const identityText = (s: SignerRow) => (s.method?.startsWith('visit_') ? 'Seen by staff during the video visit' : s.method === 'paper' ? 'Signed on paper; the scan is on file' : s.method === 'verbal' ? `Spoke with ${s.verbal?.by_name ?? 'staff'} by phone or in person` : s.in_person_host ? 'Signed in person on a staff device, with a staff member present' : s.kind === 'staff' ? 'Signed in to SupportSync with their own account' : s.identity_check === 'dob_phone' ? 'Private link, plus date of birth and last 4 digits of phone' : s.identity_check === 'code' ? 'Private link, plus a one-time code sent to them' : 'Private link sent to them');
   const names = new Map(signers.map((s) => [s.id, s.name]));
   const [sourceDoc] = await query<DocumentRow>(`select * from o_document where id = $1 and agency_id = $2`, [request.document_id, agency.id]);
@@ -1255,7 +1266,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
     documentNumber: String(sourceDoc?.number ?? ''), template: request.template_id ? `${template?.name ?? 'Template'}, ID ${request.template_id}, version ${request.template_version ?? 1}` : null, templateHash: request.explanation?.template_body_sha256 ?? null, sealed: sealOn() ? SEAL_LABEL : null,
     agencyName: agency.name, requestNumber: request.number, title: request.title, documentHash: String(request.source_sha256), createdBy: creator?.name ?? 'Staff', createdAt: formatWhen(request.sent_at ?? request.created_at, tz), completedAt: formatWhen(completedAt, tz), timezone: tz,
     signers: signers.filter((s) => s.role !== 'copy').map((s) => ({
-      name: s.name, role: `${s.role === 'signer' ? '' : `${ROLE_LABEL[s.role]}, `}${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${s.relationship}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed',
+      name: s.name, role: `${s.role === 'signer' ? '' : `${ROLE_LABEL[s.role]}, `}${KIND_LABEL[s.kind] ?? s.kind}${s.relationship ? `, ${relation(s.relationship)}` : ''}`, status: s.method === 'verbal' ? 'Gave verbal consent' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed',
       meaning: s.meaning, attachments: (s.attached ?? []).map((a) => `${a.name} (SHA-256 ${a.sha256})`), signedAt: s.method === 'paper' ? String(s.verbal?.signed_on) : formatWhen(s.signed_at, tz), ip: s.method === 'paper' || s.method === 'verbal' ? null : s.ip, email: s.email,
       method: `${METHOD_LABEL[(s.method ?? '').replace(/^(in_person|visit)_/, '')] ?? s.method ?? ''}${s.method?.startsWith('visit_') ? ' (during a video visit)' : s.method?.startsWith('in_person_') ? ' (in person)' : ''}`, identity: identityText(s),
       note: s.method === 'verbal' ? `Recorded by ${s.verbal?.by_name ?? ''}. Witness: ${s.verbal?.witness ?? ''}.${s.verbal?.recording_reference ? ` Recording reference: ${s.verbal.recording_reference}.` : ''}` : s.method === 'paper' ? `Recorded by ${s.verbal?.by_name ?? ''}. Scan of the signed paper: ${s.verbal?.scan_number ?? ''}.` : null,
