@@ -248,7 +248,7 @@ defineObject({
       if (!existing && !own) throw badRequest('Start a signature request from a document or a template.');
       if (existing && !own && existing.status !== 'draft') {
         const allowed = new Set(['remind_every_days', 'owner_id', 'category']);
-        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, void it and send a new one.');
       }
     },
   },

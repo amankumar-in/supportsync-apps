@@ -418,7 +418,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
           : pdf ? <PdfPages data={pdf} overlay={overlay} zoom={zoom} pageLabel={t.pageOf} /> : <div className="ss-center-block"><Spin /></div>}
       </div>
       {(state.wants ?? []).length > 0 && (
-        <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} onAdded={(name) => setFiles((f) => ({ ...f, [w.key]: name }))} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>
+        <section className="ss-sign-block"><h2>{t.attachments}</h2><ul className="ss-sign-files">{state.wants!.map((w) => <FileAsked key={w.key} token={token} t={t} item={w} have={files[w.key]} onAdded={(name) => { setFiles((f) => ({ ...f, [w.key]: name })); setProblem(null); }} />)}</ul><Typography.Text type="secondary">{t.attachHelp}</Typography.Text></section>
       )}
       {(state.questions ?? []).length > 0 && (
         <section className="ss-sign-block"><h2>{t.questions}</h2><ul className="ss-sign-asked">{state.questions!.map((q) => <li key={q.id}><b>{q.question}</b><span>{q.answer ? `${q.answered_name ?? state.agency.name}: ${q.answer}` : t.noAnswer}</span></li>)}</ul></section>
@@ -624,7 +624,7 @@ function SignSession({ token }: { token: string }) {
   if (isLoading) return frame(<div className="ss-center-screen"><Spin size="large" description={t.loading} /></div>);
   if (error || !data) {
     const notFound = error instanceof PublicError && error.status === 404;
-    return frame(<Card className="ss-sign-card"><Result status="warning" title={notFound ? t.problemTitle.not_found : t.offline} subTitle={notFound ? t.problemText.not_found : undefined} extra={notFound ? undefined : <Button size="large" type="primary" loading={isFetching} onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>);
+    return frame(<Card className="ss-sign-card"><Result status="warning" title={notFound ? t.problemTitle.not_found : say(error, t)} subTitle={notFound ? t.problemText.not_found : undefined} extra={notFound ? undefined : <Button size="large" type="primary" loading={isFetching} onClick={() => void refetch()}>{t.tryAgain}</Button>} /></Card>);
   }
   // A device that was handed over stays locked until staff unlock it, however the signer's part ended.
   const unlock = data.in_person ? <Unlock t={t} /> : null;

@@ -123,7 +123,7 @@ const EVENT_LABEL: Record<string, string> = {
   created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
-  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Canceled', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
+  signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
   corrected: 'Recipient or fields corrected', transferred: 'Handed to another sender', passed_on: 'Passed to another person', question_asked: 'Asked a question', question_answered: 'Question answered', attached: 'Attached a file',
   sample_opened: 'Opened the sample record', record_updated: 'Answers saved to the member’s record',
   agreement_on_file: 'Agreement to electronic records already on file', paper_requested: 'Asked for a paper copy', call_requested: 'Asked for a call about the document', paper_recorded: 'Paper signature recorded by staff',
@@ -328,7 +328,7 @@ export interface SetupInput {
 export async function saveSetup(ctx: Ctx, id: string, input: SetupInput): Promise<void> {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
   const request = await getRequest(ctx, id);
-  if (request.status !== 'draft') throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+  if (request.status !== 'draft') throw badRequest('This request has been sent. To change it, void it and send a new one.');
   const settings = documentSettings(ctx.agency);
   if (input.verbal_allowed && !settings.verbal_consent_allowed) throw badRequest('Recording verbal consent is switched off for your agency. An administrator can switch it on in Documents settings after confirming that your plans accept it.');
   if (input.require_explanation && !request.explanation?.question) throw badRequest('“Explain before signing” needs a template that has an explanation and a question. This document has none.');
@@ -693,9 +693,9 @@ async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<
 
 export async function voidRequest(ctx: Ctx, id: string, reason: string) {
   if (!ctx.can('signature_request.edit') && !ctx.can('signature_request.create')) throw forbidden();
-  if (!reason.trim()) throw badRequest('Say why you are canceling this request.');
+  if (!reason.trim()) throw badRequest('Reason is required to void a request.');
   const request = await getRequest(ctx, id);
-  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be canceled. The signed copy stays on file.' : 'This request was already canceled.');
+  if (['completed', 'voided'].includes(request.status)) throw badRequest(request.status === 'completed' ? 'A completed request cannot be voided. The signed copy stays on file.' : 'This request was already voided.');
   await updateRecord(ctx, 'signature_request', id, internal({ status: 'voided', voided_at: now().toISOString(), void_reason: reason.trim() }), { system: true });
   await query(`update sig_signer set token_hash = null where request_id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await query(`update o_document set signature_status = null where id = $1 and agency_id = $2 and signature_status in ('out', 'draft')`, [request.document_id, ctx.agency.id]);
