@@ -93,6 +93,7 @@ registerDdl(
      kind text not null, ref_id uuid not null, shared_by text not null, shared_by_name text not null, shared_at timestamptz not null, viewed_at timestamptz,
      unique (agency_id, member_id, kind, ref_id))`,
   // Everything done in the member app: who did it, for which member, as a member or as a helper, and each refusal with its reason.
+  `create table if not exists portal_step_up (session_id text primary key, proven_at timestamptz, challenge text)`,
   `create table if not exists portal_recovery (
      id uuid primary key default gen_random_uuid(), user_id text not null, agency_id uuid not null references agency(id) on delete cascade,
      code_hash text not null, channel text not null, created_by text, identity_method text, created_at timestamptz not null,

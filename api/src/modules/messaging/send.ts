@@ -33,6 +33,8 @@ export type SendAnswer =
   | { sent: true; channel: 'sms' | 'email'; messageId: string | null; /** When it leaves; null is now. */ at: Date | null; /** Why it waits. */ waits: string | null; again?: boolean }
   | { sent: false; reasons: string[]; checks: Check[] };
 
+/** What the record shows in place of a code: a code in a message is a key to the account, so staff never read it. */
+const HIDDEN = 'Sign-in code (not shown)';
 const pick = (w: Words | undefined, es: boolean) => (w === undefined ? undefined : typeof w === 'string' ? w : es && w.es ? w.es : w.en);
 const no = (...reasons: string[]): SendAnswer => ({ sent: false, reasons, checks: [] });
 
@@ -66,7 +68,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
       [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
-        JSON.stringify({ recheck: true, use: input.use, ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
+        JSON.stringify({ recheck: true, use: input.use, ...(rule.secret ? { secret: true } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };
   }

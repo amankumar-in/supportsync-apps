@@ -827,7 +827,11 @@ describe.skipIf(!url)('member app journey', () => {
   });
 
   it('offers passkeys to members and helpers only, never to staff', async () => {
-    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).statusCode).toBe(200);
+    // Even just after signing in, adding a way in asks for the password first.
+    expect((await call('GET', '/api/auth/passkey/generate-register-options', member)).json().code).toBe('prove_again');
+    expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+    const options = (await call('GET', '/api/auth/passkey/generate-register-options', member)).json();
+    expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' });
     expect((await call('GET', '/api/auth/passkey/generate-register-options', staff)).statusCode).toBe(403);
     expect((await call('GET', '/api/auth/passkey/list-user-passkeys', member)).json()).toEqual([]);
     expect((await call('GET', '/api/auth/passkey/generate-authenticate-options', {})).statusCode).toBe(200);
@@ -844,6 +848,19 @@ describe.skipIf(!url)('member app journey', () => {
     const given = (await call('POST', `/api/members/${memberId}/portal/recovery-code`, staff, { account_id: account!.id, identity_method: 'photo_id' })).json();
     expect(given.code).toMatch(/^\d{6}$/);
     expect((await (await import('../../src/modules/portal/recovery.js')).checkCode(account!.user_id, given.code))?.channel).toBe('staff');
+  });
+
+  it('asks again before signing or sending once the proof is old, and takes the password', async () => {
+      // As if the sign-in and the last proof were more than half an hour ago.
+      const [account] = await db.query<{ user_id: string }>(`select user_id from portal_account where member_id = $1 and kind = 'member' and status = 'active'`, [memberId]);
+      await db.query(`delete from portal_step_up where session_id in (select id from session where user_id = $1)`, [account!.user_id]);
+      await db.query(`update session set created_at = created_at - interval '31 minutes' where user_id = $1`, [account!.user_id]);
+      // Reading is never asked for; a new phone number is.
+      expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again');
+      expect((await call('POST', '/api/portal/prove', member, { password: 'not-the-password-1' })).statusCode).toBe(400);
+      expect((await call('POST', '/api/portal/prove', member, { password: 'amber-Window-tree-1!' })).statusCode).toBe(200);
+      expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).statusCode).toBe(200);
   });
 
   it('shows Bills to a Medi-Cal member only when there is something to show', async () => {

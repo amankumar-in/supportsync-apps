@@ -7,10 +7,13 @@ import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { recordSignIn } from './events.js';
 
+
 export const passkeyPlugin = () => passkey({
   rpID: new URL(env.WEB_ORIGINS[0]!).hostname,
   rpName: 'SupportSync',
   origin: env.WEB_ORIGINS,
+  // A passkey is the phone's face, fingerprint or screen lock: without that check it would be only the unlocked phone.
+  authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
   authentication: {
     // Checked again at sign-in: a member who has since become staff keeps no way around the second step.
     afterVerification: async ({ clientData }) => {
@@ -24,7 +27,7 @@ export const passkeyPlugin = () => passkey({
 export async function mayUsePasskey(userId: string): Promise<boolean> {
   const [row] = await query<{ ok: boolean }>(
     `select exists (select 1 from portal_account where user_id = $1 and status = 'active')
-       and not exists (select 1 from membership where user_id = $1) and not exists (select 1 from pc_operator where user_id = $1) as ok`, [userId]);
+       and not exists (select 1 from membership where user_id = $1 and status = 'active') and not exists (select 1 from pc_operator where user_id = $1) as ok`, [userId]);
   return row?.ok === true;
 }
 
@@ -32,6 +35,13 @@ type Ctx = Parameters<typeof getSessionFromCtx>[0] & { path: string; body?: unkn
 
 export async function passkeyBefore(ctx: unknown): Promise<void> {
   const c = ctx as Ctx;
+  // Adding or removing a way to sign in asks again who is there.
+  // Adding one asks for the password or another proof even straight after signing in: an open page is not enough to add a way in.
+  if (['/passkey/generate-register-options', '/passkey/verify-registration', '/passkey/delete-passkey'].includes(c.path)) {
+    const found = await getSessionFromCtx(c).catch(() => null);
+    const { recentlyProven } = await import('../modules/portal/step-up.js');
+    if (found && !(await recentlyProven(found.session.id, c.path === '/passkey/delete-passkey' ? found.session.createdAt : null))) throw new APIError('FORBIDDEN', { code: 'prove_again', message: 'Confirm it is you.' });
+  }
   if (!['/passkey/generate-register-options', '/passkey/verify-registration'].includes(c.path)) return;
   const session = await getSessionFromCtx(c).catch(() => null);
   if (!session || !(await mayUsePasskey(session.user.id))) throw new APIError('FORBIDDEN', { code: 'PASSKEY_NOT_OFFERED', message: 'Passkeys are offered on the member website.' });

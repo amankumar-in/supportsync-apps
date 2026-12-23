@@ -23,15 +23,17 @@ const reach = (a: Account) => (a.kind === 'member' && a.member_id ? { memberId: 
 /** Whether this person's new password needs the second proof: a member or a helper who does not also work here. */
 export async function needsProof(userId: string): Promise<boolean> {
   const [row] = await query<{ ok: boolean }>(`select exists (select 1 from portal_account where user_id = $1)
-    and not exists (select 1 from membership where user_id = $1) and not exists (select 1 from pc_operator where user_id = $1) as ok`, [userId]);
+    and not exists (select 1 from membership where user_id = $1 and status = 'active') and not exists (select 1 from pc_operator where user_id = $1) as ok`, [userId]);
   return row?.ok === true;
 }
 
 /** Who an unexpired reset link belongs to. */
 export const userOfToken = async (token: string) => (await query<{ value: string }>(`select value from verification where identifier = $1 and expires_at > now()`, [`reset-password:${token}`]))[0]?.value ?? null;
 
-async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff', by: string | null, method: string | null): Promise<string> {
+async function newCode(userId: string, agencyId: string, channel: 'text' | 'staff' | 'step', by: string | null, method: string | null): Promise<string> {
   const code = String(randomInt(0, 1_000_000)).padStart(6, '0'); const at = now();
+  // Only the newest code of its kind works: one for a new password, or one for asking again.
+  await query(`update portal_recovery set used_at = $2 where user_id = $1 and used_at is null and channel = any($3::text[])`, [userId, at, channel === 'step' ? ['step'] : ['text', 'staff']]);
   await query(`insert into portal_recovery (user_id, agency_id, code_hash, channel, created_by, identity_method, created_at, expires_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [userId, agencyId, hash(code), channel, by, method, at, new Date(at.getTime() + (channel === 'text' ? TEXT_MINUTES : STAFF_MINUTES) * 60_000)]);
   return code;
@@ -48,18 +50,23 @@ const askText = async (a: Account, code: string, dry: boolean) => {
 export async function recoveryStart(token: string) {
   const userId = await userOfToken(token);
   if (!userId || !(await needsProof(userId))) return { code_needed: false, can_text: false };
-  const [account] = await accountsOf(userId);
-  return { code_needed: true, can_text: account ? await askText(account, '000000', true) : false };
+  return { code_needed: true, can_text: await textCodeFor(userId, { dry: true }) };
 }
 
 export async function textCode(token: string) {
   const userId = await userOfToken(token);
   if (!userId || !(await needsProof(userId))) throw badRequest('This link no longer works.');
+  return { sent: await textCodeFor(userId, { dry: false }) };
+}
+
+/** A code by text to this person: for a reset or for asking again. Dry only asks whether a text may go to them. */
+export async function textCodeFor(userId: string, { dry, channel = 'text' }: { dry: boolean; channel?: 'text' | 'step' }): Promise<boolean> {
   const [account] = await accountsOf(userId);
-  if (!account) return { sent: false };
-  const [recent] = await query<{ n: number }>(`select count(*)::int as n from portal_recovery where user_id = $1 and channel = 'text' and created_at > $2::timestamptz - interval '1 hour'`, [userId, now()]);
+  if (!account) return false;
+  if (dry) return askText(account, '000000', true);
+  const [recent] = await query<{ n: number }>(`select count(*)::int as n from portal_recovery where user_id = $1 and channel in ('text', 'step') and created_at > $2::timestamptz - interval '1 hour'`, [userId, now()]);
   if ((recent?.n ?? 0) >= TEXTS_AN_HOUR) throw new HttpError(429, 'too_many', 'Too many codes. Wait an hour, or call your care team.');
-  return { sent: await askText(account, await newCode(userId, account.agency_id, 'text', null, null), false) };
+  return askText(account, await newCode(userId, account.agency_id, channel, null, null), false);
 }
 
 /** A staff member who checked who the person is reads them this code. It is shown once. */
@@ -72,25 +79,34 @@ export async function staffCode(ctx: Ctx, memberId: string, input: { account_id:
   const code = await newCode(account.user_id, ctx.agency.id, 'staff', ctx.user.name, input.identity_method);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'member', recordId: memberId, summary: 'Gave a one-time sign-in code for the member website after checking identity' });
   await logEvent({ agencyId: ctx.agency.id, memberId, accountId: account.id, actorKind: 'staff', actorName: ctx.user.name, action: 'recovery_code_given', detail: { identity_method: input.identity_method } });
+  await tell((await accountsOf(account.user_id)).find((a) => a.id === account.id), { en: 'A sign-in code was given', es: 'Se entregó un código de acceso' },
+    { en: 'Our staff gave a one-time code for your account. If you did not ask for help signing in, call us.', es: 'Nuestro personal entregó un código de un solo uso para su cuenta. Si no pidió ayuda para entrar, llámenos.' });
   return { code, minutes: STAFF_MINUTES };
 }
 
 /** The code against this person's live ones. A wrong one counts against them all; after five they are dead. */
-export async function checkCode(userId: string, code: unknown): Promise<{ id: string; channel: string } | null> {
-  const live = await query<{ id: string; code_hash: string; channel: string }>(`select id, code_hash, channel from portal_recovery where user_id = $1 and used_at is null and expires_at > $2 and attempts < $3`, [userId, now(), TRIES]);
-  const found = typeof code === 'string' ? live.find((r) => r.code_hash === hash(code.replace(/\D/g, ''))) : undefined;
-  if (found) return found;
-  if (live.length && typeof code === 'string' && code) await query(`update portal_recovery set attempts = attempts + 1 where id = any($1::uuid[])`, [live.map((r) => r.id)]);
-  return null;
+export async function checkCode(userId: string, code: unknown, channels: string[] = ['text', 'staff']): Promise<{ id: string; channel: string } | null> {
+  if (typeof code !== 'string' || !code) return null;
+  // The try is taken in the same statement that reads, so requests arriving together cannot get more than the five.
+  const live = await query<{ id: string; code_hash: string; channel: string }>(
+    `update portal_recovery set attempts = attempts + 1 where user_id = $1 and used_at is null and expires_at > $2 and attempts < $3 and channel = any($4::text[]) returning id, code_hash, channel`, [userId, now(), TRIES, channels]);
+  return live.find((r) => r.code_hash === hash(code.replace(/\D/g, ''))) ?? null;
 }
 
 /** After the password is changed: the codes are spent, the recovery is recorded, and the person is told. */
 export async function recovered(userId: string, proof: { id: string; channel: string }): Promise<void> {
   await query(`update portal_recovery set used_at = $2 where user_id = $1 and used_at is null`, [userId, now()]);
+  // Whoever had the account may have added their own way in: every passkey ends with the old password.
+  const ended = await query(`delete from passkey where user_id = $1 returning id`, [userId]);
   const accounts = await accountsOf(userId);
   for (const a of accounts) await logEvent({ agencyId: a.agency_id, memberId: a.member_id, accountId: a.id, actorKind: a.kind === 'member' ? 'member' : 'helper', actorName: a.kind === 'member' ? 'Member' : 'Helper', action: 'password_recovered', detail: { proof: proof.channel } });
-  const to = accounts[0] && reach(accounts[0]);
-  if (!to) return;
-  await sendToPerson({ agencyId: accounts[0]!.agency_id, userId: null, to, channel: 'either', use: 'security_notice', subject: { en: 'Your password was changed', es: 'Se cambió su contraseña' },
-    words: { en: 'Your password was changed. If this was not you, call us.', es: 'Se cambió su contraseña. Si no fue usted, llámenos.' } }).catch(logFailure('Recovery notice'));
+  if (ended.length) await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' },
+    { en: 'Your password was changed, and face or fingerprint sign-in was turned off. Set it up again after you sign in. If this was not you, call us.', es: 'Se cambió su contraseña y se desactivó el inicio con rostro o huella. Actívelo otra vez después de iniciar sesión. Si no fue usted, llámenos.' });
+  else await tell(accounts[0], { en: 'Your password was changed', es: 'Se cambió su contraseña' }, { en: 'Your password was changed. If this was not you, call us.', es: 'Se cambió su contraseña. Si no fue usted, llámenos.' });
+}
+
+/** A security notice to the person behind an account, by the messaging rules (safe contact, discreet notifications). */
+export async function tell(account: Account | undefined, subject: { en: string; es: string }, words: { en: string; es: string }): Promise<void> {
+  const to = account && reach(account);
+  if (to) await sendToPerson({ agencyId: account!.agency_id, userId: null, to, channel: 'either', use: 'security_notice', subject, words }).catch(logFailure('Security notice'));
 }

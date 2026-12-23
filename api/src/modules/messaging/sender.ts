@@ -32,8 +32,9 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
             meta = meta || $7::jsonb, body = coalesce($8, body), subject = coalesce($9, subject), next_attempt_at = null where id = $1`,
     [row.id, status, fields.error ?? null, fields.providerId ?? null, good, at, JSON.stringify(fields.simulated ? { simulated: true } : {}), fields.body ?? null, fields.subject ?? null]);
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
-  if (row.kind === 'password_reset' && good) {
-    await query(`update outbox_message set body = $2 where id = $1`, [row.id, 'Password reset link (removed from the record after sending).']);
+  // The same for a sign-in code, whether it went or not.
+  if ((row.kind === 'password_reset' && good) || row.meta.secret === true) {
+    await query(`update outbox_message set body = $2 where id = $1`, [row.id, row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
@@ -108,7 +109,8 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       return;
     }
     if (built.address && built.address !== address) return finish(row, 'blocked', { error: `The person’s ${channel === 'sms' ? 'phone number' : 'email address'} changed after this message was written. Send it again.` });
-    if (built.outside) { body = built.outside.body; subject = built.outside.subject; }
+    // A code is not in the staff copy, so the words queued are the words sent.
+    if (built.outside && row.meta.secret !== true) { body = built.outside.body; subject = built.outside.subject; }
   }
   // A demo, trial or practice agency reaches nobody outside. Its staff still get the emails that let them sign in. Setup steps come from SupportSync, to a customer that has no BAA on record yet.
   const outside = await reachesOutside(row.agency_id, channel === 'sms' ? 'text' : 'email'); const setup = row.kind === 'onboarding' && !outside && (await query(`select 1 from agency where id = $1 and settings #>> '{platform,kind}' = 'production'`, [row.agency_id])).length > 0;

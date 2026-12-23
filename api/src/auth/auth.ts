@@ -16,6 +16,9 @@ const visitor = (request: Request | undefined) => ({ ip: request?.headers.get('c
 // The proof a reset was let through with, until the answer says whether the password was changed.
 const recoveries = new Map<string, { userId: string; id: string; channel: string }>();
 
+/** The code of a reset link, wherever it stands: Better Auth takes it from the address too, so a check that reads only the body is walked around. */
+export const resetToken = (ctx: { body?: unknown; query?: unknown }): string | null => { const from = (x: unknown) => { const t = (x as { token?: unknown } | undefined)?.token; return typeof t === 'string' && t ? t : null; }; return from(ctx.body) ?? from(ctx.query); };
+
 export const auth = betterAuth({
   appName: 'SupportSync',
   baseURL: env.BETTER_AUTH_URL,
@@ -54,18 +57,8 @@ export const auth = betterAuth({
   hooks: {
     // Repeated failures lock a sign-in, and a new password meets the agency's rules (auth/passwords.ts).
     before: createAuthMiddleware(async (ctx) => {
-      const body = (ctx.body ?? {}) as { email?: string; newPassword?: string; token?: string };
+      const body = (ctx.body ?? {}) as { email?: string; newPassword?: string };
       await passkeyBefore(ctx);
-      // A member's or helper's emailed link needs a second proof with it (modules/portal/recovery.ts).
-      let proof: { userId: string; id: string; channel: string } | null = null;
-      if (ctx.path === '/reset-password' && body.token) {
-        const recovery = await import('../modules/portal/recovery.js'); const userId = await recovery.userOfToken(body.token);
-        if (userId && await recovery.needsProof(userId)) {
-          const found = await recovery.checkCode(userId, (ctx.body as { code?: unknown }).code);
-          if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask for a new code, or call your care team.' });
-          proof = { userId, ...found }; recoveries.set(body.token, proof);
-        }
-      }
       if (ctx.path === '/sign-in/email' && typeof body.email === 'string') {
         const until = await lockedUntil(body.email.trim());
         if (!until) return;
@@ -74,18 +67,30 @@ export const auth = betterAuth({
       }
       if ((ctx.path !== '/change-password' && ctx.path !== '/reset-password') || typeof body.newPassword !== 'string') return;
       let userId: string | null = null;
-      if (ctx.path === '/reset-password' && body.token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${body.token}`]))[0]?.value ?? null;
-      else userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
+      const token = ctx.path === '/reset-password' ? resetToken(ctx) : null;
+      if (token) userId = (await query<{ value: string }>(`select value from verification where identifier = $1`, [`reset-password:${token}`]))[0]?.value ?? null;
+      else if (ctx.path === '/change-password') userId = (await getSessionFromCtx(ctx).catch(() => null))?.user.id ?? null;
       if (!userId) return;
       const problem = await passwordProblem(body.newPassword, { userId });
       if (problem) throw new APIError('BAD_REQUEST', { code: 'PASSWORD_REFUSED', message: problem });
+      // After the password rules, so that a password refused costs no code; before anything is remembered.
+      // A member's or helper's emailed link needs a second proof with it (modules/portal/recovery.ts).
+      const link = ctx.path === '/reset-password' ? resetToken(ctx) : null;
+      if (link) {
+        const recovery = await import('../modules/portal/recovery.js'); const userId = await recovery.userOfToken(link);
+        if (userId && await recovery.needsProof(userId)) {
+          const found = await recovery.checkCode(userId, (ctx.body as { code?: unknown } | undefined)?.code);
+          if (!found) throw new APIError('BAD_REQUEST', { code: 'RECOVERY_CODE', message: 'That code did not work. Ask for a new code, or call your care team.' });
+          recoveries.set(link, { userId, ...found });
+        }
+      }
       // Kept before it is replaced. If the change then fails, the entry is only the password still in use.
       await rememberPassword(userId); forgetPasswordExpiry(userId);
     }),
     after: createAuthMiddleware(async (ctx) => {
       await passkeyAfter(ctx, visitor(ctx.request));
       if (ctx.path === '/reset-password') {
-        const token = (ctx.body as { token?: string } | undefined)?.token; const proof = token ? recoveries.get(token) : undefined;
+        const token = resetToken(ctx); const proof = token ? recoveries.get(token) : undefined;
         if (proof && !(ctx.context.returned instanceof Error)) { recoveries.delete(token!); await (await import('../modules/portal/recovery.js')).recovered(proof.userId, proof).catch((error: unknown) => console.error('A recovery could not be recorded', error)); }
         return;
       }

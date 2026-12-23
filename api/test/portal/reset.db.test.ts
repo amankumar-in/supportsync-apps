@@ -36,6 +36,10 @@ describe.skipIf(!url)('a new password for a member', () => {
     const [mail] = await mails(`mila@${slug}.test`); expect(mail).toMatchObject({ agency_id: ids[B], subject: 'Your password for ZZTEST Second Agency' }); expect(mail!.body).not.toMatch(/mila|care|health|SupportSync/i);
     const page = await open(linkIn(mail!.body)); expect(`${page.origin}${page.pathname}`).toBe(`${site}/my/new-password`); expect(page.searchParams.get('agency')).toBe(B); expect(page.searchParams.get('token')).toBeTruthy();
   });
+  it('holds a new password to the rules, wherever the link’s token stands in the request', async () => {
+    const email = `mila@${slug}.test`; const token = (await open(linkIn((await mails(email))[0]!.body))).searchParams.get('token')!; const own = 'zztest-mila-2027-long'; const by = async (path: string, body: object) => { const r = await call('POST', path, body); return [r.statusCode, r.json().code]; };
+    expect(await by('/api/auth/reset-password', { newPassword: own, token })).toEqual([400, 'PASSWORD_REFUSED']); expect(await by(`/api/auth/reset-password?token=${token}`, { newPassword: own })).toEqual([400, 'PASSWORD_REFUSED']); expect(await by(`/api/auth/reset-password?token=${token}`, { newPassword: own, token: '' })).toEqual([400, 'PASSWORD_REFUSED']); expect(await signIn(email, OLD)).toBe(200);
+  });
   it('changes the password once: the old one and the link stop working, and other devices are signed out', async () => {
     const email = `mila@${slug}.test`; const session = await call('POST', '/api/auth/sign-in/email', { email, password: OLD }); const cookie = [session.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; '); expect((await call('GET', '/api/portal/me', undefined, { cookie, 'x-agency-id': ids[A]! })).json().signed_in).toBe(true);
     const token = (await open(linkIn((await mails(email))[0]!.body))).searchParams.get('token'); // The link alone changes nothing; a wrong code does not either, and after five the right one is dead too.
@@ -52,6 +56,19 @@ describe.skipIf(!url)('a new password for a member', () => {
     await ask(email); await expect.poll(async () => (await mails(email)).length).toBe(3); await ask(email); await new Promise((r) => setTimeout(r, 600)); expect(await mails(email)).toHaveLength(3); const last = linkIn((await mails(email))[2]!.body); expect((await open(last)).searchParams.get('token')).toBeTruthy();
     await db.query(`update verification set expires_at = now() - interval '1 minute' where identifier = $1`, [`reset-password:${last.pathname.split('/').pop()}`]); expect((await open(last)).searchParams.get('error')).toBeTruthy(); expect((await save(last.pathname.split('/').pop()!, NEW)).statusCode).toBe(400); expect(await signIn(email, OLD)).toBe(200);
   });
+  it('asks for the second proof wherever the link’s token stands, gives five tries even at once, and ends the passkeys', async () => {
+    const LAST = 'marble-Field-kite-4!'; const email = `mila@${slug}.test`; await db.query(`delete from outbox_message where to_address = $1`, [email]); await ask(email, '/my/new-password'); await expect.poll(async () => (await mails(email)).length).toBe(1);
+    const token = (await open(linkIn((await mails(email))[0]!.body))).searchParams.get('token')!;
+    for (const path of ['/api/auth/reset-password', `/api/auth/reset-password?token=${token}`]) expect((await call('POST', path, { newPassword: LAST, ...(path.includes('?') ? {} : { token }) })).json().code).toBe('RECOVERY_CODE');
+    const [user] = await db.query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+    const spent = await staffCode(email); const tries = await Promise.all(Array.from({ length: 12 }, () => save(token, LAST, '000000'))); expect(tries.every((r) => r.statusCode === 400 || r.statusCode === 429)).toBe(true);
+    const [row] = await db.query<{ attempts: number }>(`select max(attempts)::int as attempts from portal_recovery where user_id = $1`, [user!.id]); expect(row!.attempts).toBeLessThanOrEqual(5);
+    expect((await save(token, LAST, spent)).statusCode).toBe(400);
+    await db.query(`insert into passkey (id, user_id, public_key, credential_id, counter, device_type, backed_up) values ($1, $2, 'k', $1, 0, 'singleDevice', false)`, [`zz-${slug}`, user!.id]);
+    const code = await staffCode(email); expect((await save(token, LAST, code)).statusCode).toBe(200);
+    expect(await db.query(`select 1 from passkey where user_id = $1`, [user!.id])).toEqual([]);
+  });
+
   it('leads staff to the staff page, wherever they asked', async () => {
     const email = `staff@${slug}.test`; await ask(email); await expect.poll(async () => (await mails(email)).length).toBe(1); const [mail] = await mails(email); expect(mail!.subject).toBe('Reset your SupportSync password'); expect((await open(linkIn(mail!.body))).pathname).toBe('/reset-password');
   });

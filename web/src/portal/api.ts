@@ -16,14 +16,24 @@ const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };
 
+/** The "confirm it is you" dialog (prove.tsx) while the website is open. A step refused until then is sent again after it. */
+let prover: (() => Promise<boolean>) | null = null;
+export const setProver = (ask: () => Promise<boolean>) => { prover = ask; return () => { prover = null; }; };
+async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
+  const response = await send();
+  if (response.status !== 403 || !prover) return response;
+  const body = await response.clone().json().catch(() => null);
+  return body?.code === 'prove_again' && await prover() ? send() : response;
+}
+
 export async function papi<T>(path: string, init: { method?: string; json?: unknown; form?: FormData } = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API_URL}${path}`, {
+    response = await sendingAgain(() => fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined || init.form ? 'POST' : 'GET'),
       headers: { ...(init.json !== undefined ? { 'content-type': 'application/json' } : {}), ...standing() },
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
-    });
+    }));
   } catch { throw new PortalError(0, 'offline', ''); }
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
@@ -31,7 +41,7 @@ export async function papi<T>(path: string, init: { method?: string; json?: unkn
 }
 
 export async function portalDownload(path: string): Promise<void> {
-  const response = await fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() });
+  const response = await sendingAgain(() => fetch(`${API_URL}${path}`, { credentials: 'include', headers: standing() }));
   if (!response.ok) { const body = await response.json().catch(() => null); throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   const header = response.headers.get('content-disposition') ?? '';
   const name = /filename\*=UTF-8''([^;]+)/.exec(header)?.[1];

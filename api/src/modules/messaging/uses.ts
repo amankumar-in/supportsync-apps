@@ -2,7 +2,7 @@
 import { query } from '../../db/client.js';
 import type { Purpose, Topic } from './rules.js';
 
-export interface SendUseRule { label: string; purpose: Purpose; /** What the member's agreement to texts must name. */ topic: Topic; /** May still go out after the member's case closed. */ afterClose: boolean; /** The product writes the words itself, and they say nothing about what it is. */ neutral?: true; /** A direct answer to what the person just did or asked for: the daily and weekly limits neither stop it nor count it. */ answers?: true; /** When it may not go out, somebody calls the member: one task for their care manager. */ callInstead?: true; /** False: goes to a number or address that nobody confirmed yet, as long as the member agreed. */ confirmed?: false }
+export interface SendUseRule { /** The words hold a code: the record never shows them, and they are dropped once sent. */ secret?: boolean; label: string; purpose: Purpose; /** What the member's agreement to texts must name. */ topic: Topic; /** May still go out after the member's case closed. */ afterClose: boolean; /** The product writes the words itself, and they say nothing about what it is. */ neutral?: true; /** A direct answer to what the person just did or asked for: the daily and weekly limits neither stop it nor count it. */ answers?: true; /** When it may not go out, somebody calls the member: one task for their care manager. */ callInstead?: true; /** False: goes to a number or address that nobody confirmed yet, as long as the member agreed. */ confirmed?: false }
 export const SEND_USES = {
   appointment: { label: 'Appointment', purpose: 'operational', topic: 'appointments', afterClose: false, confirmed: false, callInstead: true },
   visit_invite: { label: 'Video visit link', purpose: 'operational', topic: 'appointments', afterClose: false, answers: true },
@@ -10,7 +10,7 @@ export const SEND_USES = {
   form_request: { label: 'Forms to complete', purpose: 'action_prompt', topic: 'todos', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', topic: 'todos', afterClose: true, answers: true },
   security_notice: { label: 'Sign-in security', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
-  sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true },
+  sign_in_code: { label: 'Sign-in code', purpose: 'operational', topic: 'conversation', afterClose: true, answers: true, secret: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', topic: 'secure_notice', afterClose: false },
   member_notice: { label: 'Something to review', purpose: 'action_prompt', topic: 'todos', afterClose: false, neutral: true },
   workflow_notice: { label: 'Notice from a workflow', purpose: 'operational', topic: 'notices', afterClose: false },

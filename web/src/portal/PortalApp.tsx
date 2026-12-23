@@ -19,6 +19,7 @@ import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage,
 import { ConsentsPage } from './consents';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
+import { ProveGate } from './prove';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
 import { BookPage } from './booking';
@@ -73,6 +74,7 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
       {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
       <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
         keep={() => papi('/api/portal/me')} ended={() => window.location.assign('/my/sign-in?reason=session_idle')} />
+      <ProveGate />
       <header className="pt-head">
         <div className="pt-head-in">
           {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
