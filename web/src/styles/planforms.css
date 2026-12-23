@@ -77,3 +77,4 @@ input.pf-input { white-space: nowrap; }
 .pf-holds-past .ant-collapse-content-box { padding-inline: 0 !important; }
 
 .pf-box.is-assistant { border: 1.4px dotted var(--ant-color-warning); }
+.pf-hand { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-8); margin-top: var(--ss-16); }

@@ -33,6 +33,7 @@ export interface FormOption {
 export interface Options {
   plan: string | null; accepted: boolean; acceptanceNote: string | null; retrieved: string | null; payer: { id: string; name: string } | null; member: { id: string; name: string } | null;
   referralId: string | null; episodeId: string | null; identity: { ok: boolean; why: string; fix?: Fix }; age: number | null; canEdit: boolean; forms: FormOption[];
+  hand: { blanks: Array<{ id: string; title: string; kind: string; kind_label: string; edition: string }>; forms: Array<VersionRow & { kind: string; answer: string | null; answerBy: string | null }> } | null;
 }
 export interface Subject { memberId?: string | null; referralId?: string | null; episodeId?: string | null }
 
@@ -62,10 +63,10 @@ export const cancelForm = (id: string, reason: string) => api<{ ok: boolean }>(`
 
 export const STATUS: Record<string, { label: string; color: string }> = {
   draft: { label: 'Draft', color: 'default' }, finalized: { label: 'Final', color: 'blue' }, sent: { label: 'Submitted', color: 'gold' },
-  acknowledged: { label: 'Acknowledged', color: 'green' }, superseded: { label: 'Superseded', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
+  acknowledged: { label: 'Acknowledged', color: 'green' }, rejected: { label: 'Rejected by the plan', color: 'red' }, superseded: { label: 'Superseded', color: 'default' }, cancelled: { label: 'Cancelled', color: 'default' },
 };
 export const ROUTES: Array<{ value: string; label: string }> = [
   { value: 'portal', label: 'Provider portal' }, { value: 'secure_email', label: 'Secure email' }, { value: 'fax', label: 'Fax' },
   { value: 'phone', label: 'Phone' }, { value: 'mail', label: 'Mail' }, { value: 'in_person', label: 'In person' },
 ];
-export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Discontinuation', consent: 'Consent' };
+export const KIND: Record<string, string> = { referral: 'Referral', screening: 'Screening', assessment: 'Assessment', care_plan: 'Care plan', discontinuation: 'Discontinuation', consent: 'Consent', authorization: 'Authorization request', report: 'Report', other: 'Other' };

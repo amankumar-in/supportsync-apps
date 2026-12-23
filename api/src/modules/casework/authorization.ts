@@ -38,7 +38,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const A = ctx.agency.id;
   const today = todayOf(ctx);
   const [referral] = episode.referral_id ? await query<{ origin: string | null }>(`select origin from o_referral where id = $1 and agency_id = $2`, [episode.referral_id, A]) : [];
-  const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded')`, [A, episode.id, memberId]);
+  const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded', 'rejected')`, [A, episode.id, memberId]);
   const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check where agency_id = $1 and member_id = $2 and deleted_at is null and run_at is not null order by run_at desc limit 1`, [A, memberId]);
   const sentForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['sent', 'acknowledged'].includes(f.status));
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
