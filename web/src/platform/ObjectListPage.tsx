@@ -5,6 +5,8 @@ import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { Children, useEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
+import { initials, usePrivacy } from '../lib/privacy';
+import { EyeInvisibleOutlined } from '../ui/icons';
 import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
 import { api, download } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
@@ -205,7 +207,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const inRecord = Boolean(embedded && fixedFilters?.length);
   const same = embedded ? (fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => f.field) : [];
   const shown = (pair ? [pair[0], ...columns.filter((k) => ![...pair, 'number'].includes(k))] : !wide && onPhone && columns.join() === (activeView.config.columns ?? def.listColumns).join() ? onPhone : columns).filter((k) => !same.includes(k));
-  const nameOf = (record: RecordRow) => pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
+  const [privacy, setPrivacy] = usePrivacy(); const hideNames = privacy && object === 'member';
+  const nameOf = (record: RecordRow) => (hideNames && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
   const canEdit = can(`${object}.edit`) && !def.addOnly;
   const canDelete = can(`${object}.delete`) && !def.addOnly;
@@ -312,6 +315,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
+    ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),

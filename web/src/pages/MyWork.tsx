@@ -15,6 +15,7 @@ import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
+import { usePrivacy } from '../lib/privacy';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
@@ -67,7 +68,7 @@ export function MyWeek() {
 export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const [privacy, setPrivacy] = useState(false);
+  const [privacy, setPrivacy] = usePrivacy();
   const { option } = useMeta();
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
