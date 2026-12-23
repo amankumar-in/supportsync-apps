@@ -63,6 +63,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   chosen, and that day's times in joined strips under Morning, Afternoon and Evening. Give it `load(from, to)`, `picked`, `onPick` and the
   buttons that use the time (`action`). It fits the width it is given. Write a chosen time with `slotWords` (`platform/slot-words.ts`)
   and a time zone with `zoneName`, once per page. Do not list times any other way. A public booking page stands in `PublicFrame`.
+- `Form` from 'antd' is ours (`ui/antd.tsx`, put in its place by `vite.config.ts`): it names every form by itself, so labels in a dialog never point at the page behind it, and it
+  clears a server's message (`form.setFields`) when that field changes. Do not take a form from anywhere else; `test/web-forms.test.ts` finds one.
 - Closing a changed form asks first. A failed save shows the server's sentence and keeps what was typed.
 - Anything that cannot be undone asks for confirmation and says what will happen; a reason is asked for when the
   record's history needs one.

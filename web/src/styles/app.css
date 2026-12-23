@@ -326,6 +326,9 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
 .ant-form-item .ant-form-item-explain, .ant-form-item .ant-form-item-extra { font-size: var(--ss-text-small); }
 .ant-descriptions .ant-descriptions-item-label { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+/* A label over its value stands close to it, and well away from the value above. */
+.ant-descriptions tr > th.ant-descriptions-item { padding-bottom: 0 !important; }
+.ant-descriptions tr:has(> th.ant-descriptions-item) + tr > td.ant-descriptions-item { padding-bottom: var(--ss-16) !important; }
 .ss-highlight-label, .ss-record-kind, .ant-statistic .ant-statistic-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-tertiary); }
 .ant-statistic .ant-statistic-content, .ss-stat-value { font-weight: 600; color: var(--ss-ink); font-variant-numeric: tabular-nums; }
 .ant-divider-horizontal.ant-divider-with-text { font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }

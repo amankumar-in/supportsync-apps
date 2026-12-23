@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday } from '../lib/format';
@@ -85,10 +85,6 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose });
   };
 
-  // What the server said about a value is gone once the value changes: the library clears only the messages of its own checks.
-  const refused = useRef(new Set<string>());
-  const answered = (changed: Record<string, unknown>) => { for (const key of Object.keys(changed)) if (refused.current.delete(key)) form.setFields([{ name: key, errors: [] }]); };
-
   const submit = async () => {
     let input: Record<string, unknown>;
     try {
@@ -121,7 +117,6 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
     } catch (error) {
       if (error instanceof ApiError && error.fields.length) {
         const known = error.fields.filter((f) => fields.has(f.path));
-        known.forEach((f) => refused.current.add(f.path));
         form.setFields(known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] })));
         if (known[0]) form.scrollToField(known[0].path, { behavior: 'smooth', block: 'center' });
         if (known.length !== error.fields.length || !known.length) message.error(error.message);
@@ -195,7 +190,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
           description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
         />
       ) : null}
-      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); answered(changed); }} scrollToFirstError onFinish={() => void submit()}
+      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
         {sections.length > 1 ? (
