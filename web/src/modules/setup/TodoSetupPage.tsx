@@ -16,7 +16,7 @@ import '../../styles/tasks.css';
 interface Status { key: string; label: string; category: 'open' | 'in_progress' | 'waiting' | 'done' | 'cancelled'; active: boolean }
 interface Wait { backup?: number; supervisor?: number }
 type Priority = 'urgent' | 'high' | 'normal' | 'low';
-interface Setup { statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
+interface Setup { consentDays?: number; authDays?: number; statuses: Status[]; memberRequired: string[]; evidenceTypes: string[]; escalation: Record<string, Wait>; deleteOthers: boolean; dueDays: Record<Priority, number>; canEdit: boolean }
 const COLORS = [{ value: 'default', label: 'Gray' }, { value: 'blue', label: 'Blue' }, { value: 'cyan', label: 'Cyan' }, { value: 'green', label: 'Green' }, { value: 'gold', label: 'Gold' }, { value: 'orange', label: 'Orange' }, { value: 'red', label: 'Red' }, { value: 'magenta', label: 'Magenta' }, { value: 'purple', label: 'Purple' }];
 const CATEGORIES = [{ value: 'open', label: 'To do' }, { value: 'in_progress', label: 'In progress' }, { value: 'waiting', label: 'Waiting' }, { value: 'done', label: 'Done' }, { value: 'cancelled', label: 'Canceled' }];
 const keyOf = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').replace(/^(\d)/, 's_$1').slice(0, 40);
@@ -129,7 +129,12 @@ function DueDatesTab() {
     try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, dueDays } }); await refetch(); void message.success('Due dates saved'); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(false); }
   };
+  const saveLead = async (lead: { consentDays: number; authDays: number }) => {
+    try { await api('/api/tasks/setup', { method: 'PUT', json: { statuses: data.statuses, memberRequired: data.memberRequired, ...lead } }); await refetch(); void message.success('Saved'); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   return (
+    <>
     <Card title="Default due dates for automatic tasks">
       <Form layout="vertical" initialValues={data.dueDays} onFinish={(v: Record<Priority, number>) => void save(v)} disabled={!data.canEdit}>
         <div className="todo-due">
@@ -142,6 +147,16 @@ function DueDatesTab() {
         {data.canEdit && <Button type="primary" htmlType="submit" loading={saving}>Save</Button>}
       </Form>
     </Card>
+    <Card title="When an ending date shows on My work" className="ss-gap-top">
+      <Form layout="vertical" initialValues={{ consentDays: data.consentDays ?? 30, authDays: data.authDays ?? 30 }} onFinish={(v: { consentDays: number; authDays: number }) => void saveLead(v)} disabled={!data.canEdit}>
+        <div className="todo-due">
+          <Form.Item name="consentDays" label="Consent expiring" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
+          <Form.Item name="authDays" label="Authorization ending" rules={[{ required: true, message: 'Enter a number.' }]}><InputNumber min={1} max={365} precision={0} suffix="days before" /></Form.Item>
+        </div>
+        {data.canEdit && <Button type="primary" htmlType="submit">Save</Button>}
+      </Form>
+    </Card>
+    </>
   );
 }
 

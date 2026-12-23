@@ -9,12 +9,11 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { authEndingSql, caseOfAuthSql, lastContactSql, noContactSql } from './standing.js';
 import type { Ctx } from '../../lib/context.js';
+import { todoSettingsOf } from '../tasks/my.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
-/** Lead times (TASK-230): consents 30 days; authorizations 30 days (with 14 and 7 shown as more urgent); clocks 3 days. */
-const CONSENT_DAYS = 30;
-const AUTH_DAYS = 30;
+/** Lead times (TASK-230): consents and authorizations are the agency's own (To Do setup), 30 days until it says otherwise; clocks 3 days. */
 const CLOCK_DAYS = 3;
 
 export async function myWork(ctx: Ctx) {
@@ -22,6 +21,7 @@ export async function myWork(ctx: Ctx) {
   const monthStart = `${today.slice(0, 7)}-01`;
   const weekStart = addDays(today, -((new Date(`${today}T12:00:00Z`).getUTCDay() + 6) % 7));
   const me = ctx.user.id;
+  const { consentDays = 30, authDays = 30 } = todoSettingsOf(ctx.agency.settings);
   const A = ctx.agency.id;
   // Intake staff and supervisors also see plan assignments and referrals nobody has taken yet.
   const intake = ['intake_coordinator', 'supervisor', 'agency_admin'].includes(ctx.role.key);
@@ -66,12 +66,12 @@ export async function myWork(ctx: Ctx) {
          from o_consent c join o_member m on m.id = c.member_id
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and coalesce(c.declined, false) = false and c.revocation_signed_on is null and c.superseded_on is null
           and c.expires_on between $3::date and $4::date and c.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
-        order by c.expires_on limit 50`, [A, me, today, addDays(today, CONSENT_DAYS)]),
+        order by c.expires_on limit 50`, [A, me, today, addDays(today, consentDays)]),
     query<Record<string, unknown>>(
       `select a.id, a.number, a.type, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.member_id, a.episode_id, m.first_name, m.last_name
          from o_authorization a join o_member m on m.id = a.member_id
         where a.agency_id = $1 and ${authEndingSql('a', '$3::date', '$4::date')} and exists (select 1 from o_episode e where ${caseOfAuthSql('a', 'e')} and e.id in (${caseload}))
-        order by a.end_date limit 50`, [A, me, today, addDays(today, AUTH_DAYS)]),
+        order by a.end_date limit 50`, [A, me, today, addDays(today, authDays)]),
     query<Record<string, unknown>>(
       `select ev.id, ev.title, ev.start_at, ev.end_at, ev.member_id, ev.kind, ev.status, m.first_name, m.last_name
          from o_calendar_event ev left join o_member m on m.id = ev.member_id
