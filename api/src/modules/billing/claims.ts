@@ -5,7 +5,7 @@ import { billedInPriorSystem } from '../migration/project.js';
 import { sendGate, type GateAnswer } from '../platform-console/send-gate.js';
 import { closeTask, createTask, notify } from '../clinical/common.js';
 import { fieldError } from '../../platform/actions.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { isMedicareB, practitionerEnrollment } from './medicare.js';
 import { codeInForce, codeListed, codeMeaning, primeCodeSets } from './code-sets.js';
 import { markRouteUsed, requireRoute } from './route-register.js';
@@ -390,6 +390,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   if (result.errors.some((e) => e.code === 'duplicate_claim') && lines.every((l) => ((l.overrides ?? []) as Row[]).some((o) => o.code === 'possible_duplicate'))) {
     result.errors = result.errors.filter((e) => e.code !== 'duplicate_claim'); result.passed = result.errors.length === 0;
   }
+  for (const f of [...result.errors, ...result.warnings]) f.message = usDays(f.message);
   result.checked_at = now().toISOString();
   const saved = await update(ctx, 'claim', claimId, { scrub_results: result, scrub_passed: result.passed, ...(claim.status === 'draft' ? { diagnosis_codes: doc.diagnoses.join(', ') || null, authorization_number: doc.authorizationNumber ?? null, place_of_service: doc.placeOfService || null } : {}) });
   return { ...result, claim: saved };

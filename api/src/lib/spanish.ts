@@ -1,6 +1,7 @@
 // The sentences the server can answer a member, a signer or a person booking with, in Spanish. A page set to Spanish sends
 // x-language: es. A sentence that is not here is answered with a general Spanish sentence, never in English. Reviewed wording
 // for documents and consents is not kept here (modules/consents).
+import { usDays } from './words.js';
 const ES: Record<string, string> = {
   // Member app
   'Sign in to continue.': 'Inicie sesión para continuar.',
@@ -124,4 +125,4 @@ export function spanishFor(sentence: string): string | null {
   return null;
 }
 export const wantsSpanish = (headers: Record<string, unknown>) => headers['x-language'] === 'es';
-export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? 'No se pudo completar. Intente de nuevo o llámenos.' : sentence);
+export const errorIn = (headers: Record<string, unknown>, sentence: string) => (wantsSpanish(headers) ? spanishFor(sentence) ?? 'No se pudo completar. Intente de nuevo o llámenos.' : usDays(sentence));

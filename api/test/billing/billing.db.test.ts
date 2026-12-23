@@ -222,8 +222,8 @@ describe.skipIf(!url)('billing with a database', () => {
     const on = async (date: string, over: Record<string, unknown> = {}) => (await signedNote(m.id, { service_date: date, ...over })).line!;
     expect(await on('2026-10-30', { type: 'outreach' })).toMatchObject({ is_outreach: true, expected: 150, encounter_only: false });
     // The last day of October: outreach that month does not use up the payment for services, and a second service adds nothing.
-    expect(await on('2026-10-31')).toMatchObject({ is_outreach: false, expected: 400, encounter_only: false });
-    expect(await on('2026-10-29')).toMatchObject({ is_outreach: false, expected: 0, encounter_only: true });
+    const paid = await on('2026-10-31'); expect(paid).toMatchObject({ is_outreach: false, expected: 400, encounter_only: false });
+    expect(await on('2026-10-29')).toMatchObject({ is_outreach: false, expected: 0, encounter_only: true, case_rate_line_id: paid.id });
     // A new month pays again.
     expect(await on('2026-11-01')).toMatchObject({ is_outreach: false, expected: 400, encounter_only: false });
   });
@@ -1176,7 +1176,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(closed).toMatchObject({ period: '2026-01', status: 'closed', closed_by: ctx.user.id });
     const s = await sentClaim();
     const r = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-01-15', totalPaid: 75, post: false, lines: [{ claimId: s.claimId, paid: 75 }] });
-    await expect(posting.postRemittance(ctx, r.remittance.id, { postingDate: '2026-01-20' })).rejects.toThrow('2026-01 is closed');
+    await expect(posting.postRemittance(ctx, r.remittance.id, { postingDate: '2026-01-20' })).rejects.toThrow('January 2026 is closed');
     // The general record routes cannot be used to slip past the billing rules.
     await expect(engine.createRecord(ctx, 'billing_transaction', { type: 'payment', amount: 75, posted_on: '2026-12-01', claim_id: s.claimId })).rejects.toThrow('Ledger entries are made by posting');
     await expect(engine.updateRecord(ctx, 'service_line', s.lineId, { status: 'paid' })).rejects.toThrow('status follows its checks');

@@ -63,6 +63,7 @@ defineAction({
     return {
       episode_id: episode?.id ?? null, program_id: episode?.program_id ?? null, payer_id: first?.payer_id ?? coverages[0]?.payer_id ?? null, site_id: site?.id ?? null, place_of_service: site?.place_of_service ?? null, rendering_user_id: staff,
       supervising_user_id: await supervisorOfRecord(ctx.agency.id, staff, i.date), referring_provider: referral ?? null, coverages, authorizations, diagnoses: await diagnosisChoices(ctx, i.member_id, i.date), more_cases: episodes.length > 1,
+      names: { episode: episode ? String(episode.number ?? '') : null, program: (await find(ctx, 'program', episode?.program_id))?.name ?? null, site: site?.name ?? null },
     };
   },
 });
@@ -192,6 +193,40 @@ defineAction({
       from o_service_line t join o_member m on m.id = t.member_id left join "user" u on u.id = t.non_billable_by where t.agency_id = $1 and t.deleted_at is null and t.status = 'non_billable' and t.non_billable_by is not null and to_char(agency_day(t.agency_id, t.non_billable_at), 'YYYY-MM') = $2 and ($3::text is null or t.non_billable_by = $3) order by t.non_billable_at desc limit 1000`, [ctx.agency.id, i.month, i.user_id ?? null]);
     const people = [...new Map(list.map((l) => [l.user_id, { user_id: l.user_id, name: l.person, decisions: list.filter((x) => x.user_id === l.user_id).length }])).values()].sort((a, b) => b.decisions - a.decisions);
     return { month: i.month, decisions: list, people };
+  },
+});
+
+// ---------- A staff member's own services, in plain words and without amounts ----------
+
+export type ServiceMark = 'billed' | 'ready' | 'needs_fix' | 'not_billable' | 'not_signed' | 'no_charge';
+/** How billing stands for one contact, as the person who made it reads it. */
+export function serviceMark(s: { line_status: string | null; note_status: string | null; billable: boolean | null }): ServiceMark {
+  if (s.line_status === 'held') return 'needs_fix';
+  if (s.line_status === 'non_billable') return 'not_billable';
+  if (s.line_status === 'ready' || s.line_status === 'encounter_only') return 'ready';
+  if (s.line_status) return 'billed';
+  if (s.billable === false) return 'not_billable';
+  return s.note_status && !['signed', 'amended', 'pending_cosign'].includes(s.note_status) ? 'not_signed' : 'no_charge';
+}
+defineAction({
+  name: 'list_my_services', title: 'List my services and how billing stands', effect: 'read', permission: ['note.view'], description: 'The signed-in person’s own notes and outreach attempts in a period, each marked ready, billed, needs a fix, not billable, not signed or without a charge, with what to fix. No rates or amounts.',
+  input: z.object({ from: day.nullish().describe('First date; 30 days back when left out.'), to: day.nullish().describe('Last date; today when left out.') }),
+  run: async (ctx, i) => {
+    const to = i.to ?? today(ctx); const from = i.from ?? addDays(to, -30); if (from > to) throw fieldError('from', 'The first date is after the last.');
+    const list = await query<Row>(`with mine as (
+        select 'note' as kind, n.id, n.number, n.service_date as date, n.member_id, n.status as note_status, n.billable, null::text as why_not, (select l.id from o_service_line l where l.note_id = n.id and l.deleted_at is null and l.voided_at is null order by l.created_at desc limit 1) as line_id
+          from o_note n where n.agency_id = $1 and n.author_id = $2 and n.deleted_at is null and n.superseded_by_id is null and n.error_at is null and n.service_date between $3::date and $4::date and n.status <> 'closed_unsigned'
+        union all
+        select 'outreach_attempt', a.id, null, agency_day(a.agency_id, a.attempted_at), a.member_id, null, a.billable, a.not_billable_reason, (select l.id from o_service_line l where l.outreach_attempt_id = a.id and l.deleted_at is null and l.voided_at is null order by l.created_at desc limit 1)
+          from o_outreach_attempt a where a.agency_id = $1 and a.staff_id = $2 and a.deleted_at is null and agency_day(a.agency_id, a.attempted_at) between $3::date and $4::date)
+      select x.kind, x.id, x.number, x.date::text as date, x.member_id, concat_ws(', ', m.last_name, m.first_name) as member, x.note_status, x.billable, x.why_not, l.id as line_id, l.status as line_status, l.non_billable_reason, l.check_results->'findings' as findings
+        from mine x join o_member m on m.id = x.member_id left join o_service_line l on l.id = x.line_id order by x.date desc, x.id limit 1000`, [ctx.agency.id, ctx.user.id, from, to]);
+    const WHY = Object.fromEntries(((await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'non_billable_reason')?.options ?? []).map((o) => [o.value, o.label]));
+    const services = list.map(({ findings, line_status, why_not, non_billable_reason, billable, ...s }) => {
+      const mark = serviceMark({ line_status, note_status: s.note_status, billable });
+      return { ...s, mark, fixes: mark === 'needs_fix' ? ((findings ?? []) as Row[]).filter((f) => !f.overridden && (f.level === 'hold' || f.level === 'refuse')).map((f) => ({ message: String(f.message), owner: f.owner ? String(f.owner) : null })) : [], reason: mark === 'not_billable' ? String(non_billable_reason ?? WHY[String(why_not)] ?? '') || null : null };
+    });
+    return { from, to, services };
   },
 });
 

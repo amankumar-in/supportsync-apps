@@ -86,11 +86,12 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
-    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; note_id: string | null; note_number: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null }>(
-      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, l.outreach_attempt_id as attempt_id,
+    const rows = await query<{ line_id: string; code: string; message: string; line_number: string; service_date: string; since: Date; note_id: string | null; note_number: string | null; note_status: string | null; attempt_id: string | null; member_id: string | null; member_name: string | null; authorization_id: string | null; contract_id: string | null; coverage_id: string | null; episode_id: string | null; rendering_user_id: string | null }>(
+      `select f.line_id, f.code, f.message, f.line_number, to_char(l.service_date, 'YYYY-MM-DD') as service_date, n.id as note_id, n.number as note_number, n.status as note_status, l.outreach_attempt_id as attempt_id,
+              f.created_at as since, l.authorization_id, l.contract_id, l.coverage_id, l.episode_id, l.rendering_user_id,
               l.member_id, (select concat_ws(', ', m.last_name, m.first_name) from o_member m where m.id = l.member_id) as member_name
-         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.service_line_id = l.id and n.deleted_at is null
-        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by l.service_date, f.created_at`, [ctx.agency.id, ctx.user.id]);
+         from billing_fix f join o_service_line l on l.id = f.line_id left join o_note n on n.id = l.note_id and n.deleted_at is null
+        where f.agency_id = $1 and f.owner_id = $2 and l.deleted_at is null and l.status = 'held' order by f.created_at, l.service_date`, [ctx.agency.id, ctx.user.id]);
     return { fixes: rows };
   });
 
@@ -388,10 +389,10 @@ export async function billingRoutes(app: FastifyInstance) {
     const day = today(ctx);
     const settings = billingSettings(ctx);
     const counts = await query<Row>(
-      `select count(*) filter (where status = 'ready' and claim_id is null)::int as ready, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
+      `select count(*) filter (where status = 'ready' and claim_id is null and ($4::boolean is not true or approved_at is not null))::int as ready, count(*) filter (where status in ('ready', 'encounter_only') and claim_id is null and approved_at is null and $4::boolean)::int as to_approve, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
               count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + $3::int))::int as deadline_risk,
-              coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
-         from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays]);
+              coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null and ($4::boolean is not true or approved_at is not null)), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
+         from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays, settings.chargeApproval]);
     const claimCounts = await query<Row>(`select status, count(*)::int as count, coalesce(sum(total_charge), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('draft', 'approved', 'rejected', 'submitted', 'accepted') group by 1`, [ctx.agency.id]);
     return { asOf: day, charges: counts[0], claims: claimCounts, holds: (await reports.holdsByReason(ctx)).byFirstReason };
   });

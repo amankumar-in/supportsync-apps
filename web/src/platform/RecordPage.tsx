@@ -170,7 +170,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   // The address decides: a link to ?edit=1 opens the form even when the page is already showing, and closing or saving
   // takes edit=1 out of the address, so a reload does not open it again.
   const editOpen = searchParams.get('edit') === '1';
-  const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else next.delete('edit'); setSearchParams(next, { replace: true }); };
+  const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
   const [cloneOpen, setCloneOpen] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
@@ -281,7 +281,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           ]}
         />
       </Columns>
-      <RecordForm object={object} open={editOpen} record={record} onClose={() => setEditOpen(false)} />
+      <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
   );

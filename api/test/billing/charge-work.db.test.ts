@@ -200,6 +200,13 @@ describe.skipIf(!url)('working through charges', () => {
     const { escalateHolds } = await import('../../src/modules/billing/charge-work.js'); expect(await escalateHolds(ctx)).toBeGreaterThan(0); expect(await escalateHolds(ctx)).toBe(0); expect((await read('service_line', line!.id)).hold_escalated_at).toBeTruthy();
   });
 
+  it('shows a writer how billing stands for each own service, with what to fix and no amount', async () => {
+    const a = await member(); const b = await member({ verified: false }); const good = await signedNote(a.member.id, { service_date: '2026-11-24' }); const bad = await signedNote(b.member.id, { service_date: '2026-11-24' });
+    const [author] = await sql(`select author_id from o_note where id = $1`, [good.note.id]); const writer = { ...ctx, user: { ...ctx.user, id: String(author!.author_id) } } as Ctx; const mine = await act(writer, 'list_my_services', { from: '2026-11-24', to: '2026-11-24' }); const of = (id: unknown) => mine.services.find((s: any) => s.id === id);
+    expect(of(good.note.id)).toMatchObject({ mark: 'ready', fixes: [], reason: null }); expect(of(bad.note.id).mark).toBe('needs_fix'); expect(of(bad.note.id).fixes[0].message).toMatch(/^Coverage has not been verified/); expect(JSON.stringify(mine)).not.toMatch(/"(charge|amount|rate)"/);
+    await expect(act(writer, 'list_my_services', { from: '2026-11-30', to: '2026-11-01' })).rejects.toThrow('after the last');
+  });
+
   it('finds signed notes without a charge, and shows a supervisor what does not agree in a staff member’s month', async () => {
     const m = await member(); const { note, line } = await signedNote(m.member.id, { service_date: '2026-11-17' }); await sql(`update o_service_line set minutes = 60 where id = $1`, [line!.id]);
     const review = await act(ctx, 'get_staff_service_review', { month: '2026-11', user_id: clinicianId }); expect(review.services.find((s: any) => s.id === line!.id).mismatches).toContain('The charge has 60 minutes and the note 38.'); expect(JSON.stringify(review)).not.toContain('"charge"');

@@ -2,7 +2,7 @@
 // Everything here is plain calculation on facts handed in, so each rule can be tested on its own.
 // A charge that fails is held with a reason a person can act on; nothing is guessed or defaulted.
 import { REVIEWED, type Limit } from '../benefits/rules.js';
-import { count } from '../../lib/words.js';
+import { count, usMonth } from '../../lib/words.js';
 import { readableDay } from '../workforce/logic.js';
 import type { CodingFacts as EditFacts } from './coding-edits.js';
 import type { FilingStatus } from './deadlines.js';
@@ -272,7 +272,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
 
   // A member with a Medi-Cal share of cost must meet it for the month before Medi-Cal pays. Billing holds until a person
   // records (accepts with a reason) that the share of cost was met or certified for that month.
-  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${L.service_date.slice(0, 7)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
+  if ((f.shareOfCost ?? 0) > 0) add('share_of_cost_unmet', 'hold', 'share_of_cost_unmet', `The member has a Medi-Cal share of cost of $${(f.shareOfCost ?? 0).toFixed(2)} for ${usMonth(L.service_date)}. Medi-Cal pays only after it is met. When it is met or certified for the month, accept this check with the date and how you know.`, 'Billing specialist');
   if (!f.payerFound) add('no_payer', 'hold', 'coverage_not_verified', 'No payer was found for this member on the date of service. Add their coverage.', 'Intake coordinator');
   else {
     if (!f.coverage.found || !f.coverage.activeOnDate) add('coverage_inactive', 'hold', 'coverage_inactive_on_date_of_service', f.coverage.detail || `The member has no active coverage with this payer on ${L.service_date}.`, 'Intake coordinator');

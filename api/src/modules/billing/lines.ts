@@ -12,7 +12,7 @@ import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
 import { answerCovers } from '../eligibility/order.js';
 import { doubtOn } from '../eligibility/reviews.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, usDays, usMonth } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
@@ -363,7 +363,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
     } else if (coverage && inWindow(isoDate(coverage.last_verified_on))) {
       verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(coverage.last_verified_result ?? ''));
-    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_month' ? `the month of ${date.slice(0, 7)}` : date}. Run an eligibility check.`;
+    } else coverageDetail = `Coverage has not been verified for ${settings.eligibilityWindow === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
   }
 
   const coverageDoubt = payer ? await doubtOn(ctx, String(line.member_id), payer.id, date) : null;
@@ -478,7 +478,7 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     chargeSource: (patch.charge_source as string | undefined) ?? (line.charge_source as string | undefined) ?? null,
     staff: staffOnDate ? { source: staffOnDate.source, problem: staffOnDate.problem, classification: staffOnDate.classification, trainee: Boolean(staffOnDate.trainee) } : null,
   };
-  const result = checkLine(facts);
+  const result = checkLine(facts); for (const f of result.findings) f.message = usDays(f.message); if (result.holdDetail) result.holdDetail = usDays(result.holdDetail);
   const status = result.status === 'ready' && encounterOnly ? 'encounter_only' : result.status;
   Object.assign(patch, {
     status, hold_reason: await safeHoldReason(ctx, result.status === 'held' ? result.holdReason : null), hold_detail: result.holdDetail ? result.holdDetail.slice(0, 250) : null, hold_reasons: result.holdReasons,
