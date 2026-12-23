@@ -11,7 +11,7 @@ import { closeTask, createTask } from '../clinical/common.js';
 import { createSecondaryClaim, recomputeClaim } from './claims.js';
 import { whyNotMemberBillable } from './member-billing.js';
 import { assertPeriodOpen, postEntry, recomputeLine, refreshRemittance } from './posting.js';
-import { get, isoDate, logBilling, n, round2, today, type Row } from './store.js';
+import { get, isoDate, logBilling, n, round2, today, update, type Row } from './store.js';
 
 const money = (v: number) => `$${v.toFixed(2)}`; const PERMISSION = ['billing.post'];
 const AMOUNT = z.number('Amount is required.').positive('Enter an amount above zero.').max(10_000_000); const REASON = z.string().trim().min(3, 'Reason is required.').max(500);
@@ -49,23 +49,25 @@ async function settle(ctx: Ctx, line: Row): Promise<void> { await recomputeLine(
 
 defineAction({
   name: 'list_payer_credits', title: 'List unapplied payer money', effect: 'read', permission: ['remittance.view'], description: 'Money from payers that is not on a charge yet, with what was applied, moved or asked back.',
-  input: z.object({ all: z.boolean().nullish().describe('Also those with nothing left.') }),
+  input: z.object({ all: z.boolean().nullish().describe('Also those with nothing left.'), credit_id: z.uuid().nullish().describe('Only this one.') }),
   run: async (ctx, i) => {
     const rows = await query<Row>(`select c.id, c.number, c.payer_id, p.name as payer, c.amount::float as amount, c.left_amount::float as left_amount, to_char(c.received_on, 'YYYY-MM-DD') as received_on, c.kind, c.reference, c.comment, c.created_by_name, c.remittance_id, r.number as remittance,
         coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'amount', m.amount, 'reason', m.reason, 'status', m.status, 'by', m.by_name, 'by_id', m.by_id, 'at', m.at, 'decided_by', m.decided_by_name, 'decision_note', m.decision_note, 'method', m.method, 'sent_on', m.sent_on, 'proof', m.proof, 'line_id', m.service_line_id, 'line', l.number, 'other', o.number) order by m.at) from payer_credit_move m left join o_service_line l on l.id = m.service_line_id left join payer_credit o on o.id = m.other_credit_id where m.credit_id = c.id), '[]') as moves
        from payer_credit c join o_payer p on p.id = c.payer_id left join o_remittance r on r.id = c.remittance_id
-      where c.agency_id = $1 and ($2 or c.left_amount > 0.004 or exists (select 1 from payer_credit_move m where m.credit_id = c.id and m.status in ('requested', 'approved'))) order by c.received_on desc, c.created_at desc limit 500`, [ctx.agency.id, i.all === true]);
+      where c.agency_id = $1 and ($3::uuid is null or c.id = $3) and ($2 or c.left_amount > 0.004 or exists (select 1 from payer_credit_move m where m.credit_id = c.id and m.status in ('requested', 'approved'))) order by c.received_on desc, c.created_at desc limit 500`, [ctx.agency.id, i.all === true, i.credit_id ?? null]);
     return { credits: rows, total: round2(rows.reduce((s, r) => s + Number(r.left_amount), 0)), can_edit: ctx.can('billing.post'), me: ctx.user.id };
   },
 });
 
 defineAction({
   name: 'hold_payer_money', title: 'Record unapplied payer money', effect: 'change', permission: PERMISSION, description: 'Records money a payer sent that belongs to no charge yet. From a remittance, it takes the part that is not posted.',
-  input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.'), amount: AMOUNT.describe('Amount.'), received_on: z.iso.date('Date received is required.').describe('Date received.'), kind: z.enum(['overpaid', 'advance', 'unidentified', 'other']).describe('Why it is not on a charge.'), reference: z.string().trim().max(120).nullish().describe('Check or transfer number.'), comment: z.string().trim().min(3, 'Comment is required.').max(1000).describe('What is known about it.'), remittance_id: z.uuid().nullish().describe('The remittance it came with.') }),
+  input: z.object({ payer_id: z.uuid('Payer is required.').describe('The payer.'), amount: AMOUNT.describe('Amount.'), received_on: z.iso.date('Date received is required.').describe('Date received.'), kind: z.enum(['overpaid', 'advance', 'unidentified', 'other']).describe('Why it is not on a charge.'), reference: z.string().trim().max(120).nullish().describe('Check or transfer number.'), comment: z.string().trim().min(3, 'Comment is required.').max(1000).describe('What is known about it.'), remittance_id: z.uuid().nullish().describe('The remittance it came with.'), remittance_line_id: z.uuid().nullish().describe('One line of the remittance that can’t be posted, such as one whose claim nobody finds. Its whole payment is held, and the line is done.') }),
   run: async (ctx, i) => {
     if (i.received_on > today(ctx)) throw fieldError('received_on', 'The date received can’t be in the future.'); await get(ctx, 'payer', i.payer_id); await assertPeriodOpen(ctx, i.received_on);
+    const line = i.remittance_line_id ? await get(ctx, 'remittance_line', i.remittance_line_id) : null; if (line) { i.remittance_id = String(line.remittance_id); if (line.posted) throw badRequest('This line is posted. Reverse the posting first.'); if (Math.abs(n(line.paid) - i.amount) > 0.004) throw fieldError('amount', `The whole payment of the line is held: ${money(n(line.paid))}.`); }
     if (i.remittance_id) { const r = await get(ctx, 'remittance', i.remittance_id); if (r.payer_id !== i.payer_id) throw fieldError('payer_id', 'The remittance is from another payer.'); if (i.amount > n(r.unposted) + 0.004) throw fieldError('amount', `${money(Math.max(0, n(r.unposted)))} of this remittance is not posted.`); }
-    const c = await add(ctx, i); if (i.remittance_id) await refreshRemittance(ctx, i.remittance_id); await logBilling(ctx, `Unapplied payer money ${c.number} recorded: ${money(i.amount)}. ${i.comment}`, 'remittance', i.remittance_id ?? c.id); return { id: c.id, number: c.number };
+    const c = await add(ctx, i); if (line) await update(ctx, 'remittance_line', String(line.id), { posted: true, posted_at: now().toISOString(), posted_by: ctx.user.id, reversed: true, match_note: `Held as unapplied money ${String(c.number)}` });
+    if (i.remittance_id) await refreshRemittance(ctx, i.remittance_id); await logBilling(ctx, `Unapplied payer money ${c.number} recorded: ${money(i.amount)}. ${i.comment}`, 'remittance', i.remittance_id ?? c.id); return { id: c.id, number: c.number };
   },
 });
 

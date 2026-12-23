@@ -6,6 +6,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { count, usMonth } from '../../lib/words.js';
+import { audit } from '../../platform/audit.js';
 import { defineAction, fieldError, mine, wholeFile } from './access.js';
 import { codeMeaning, primeCodeSets } from './code-sets.js';
 import { readCsv } from './deposits.js';
@@ -76,11 +77,13 @@ async function matchRoster(ctx: Ctx, payerId: string, list: RosterRow[]) {
   const charges = await query<Row>(`select l.id, l.number, l.member_id, l.claim_id, k.number as claim, k.status as claim_status, to_char(l.service_date, 'YYYY-MM') as month, l.charge::float as charge, l.expected::float as expected, coalesce(l.paid, 0)::float as paid from o_service_line l left join o_claim k on k.id = l.claim_id
      where ${CARRIES} and l.member_id = any($3::uuid[]) and to_char(l.service_date, 'YYYY-MM') = any($4::text[]) order by l.service_date`, [ctx.agency.id, payerId, members, months]);
   const load = await caseloadNotPaid(ctx, payerId, months); const onLoad = new Set([...load.map((x) => `${x.member_id}|${x.month}`), ...charges.map((c) => `${c.member_id}|${c.month}`)]);
+  // Enrolled, but in a program this payer does not pay by the month: that is another thing than not being on the caseload.
+  const enrolled = new Set((await query<{ key: string }>(`select distinct e.member_id || '|' || w.month as key from o_episode e join unnest($3::text[]) as w(month) on true where e.agency_id = $1 and e.deleted_at is null and e.member_id = any($2::uuid[]) and e.enrolled_on is not null and e.enrolled_on < (w.month || '-01')::date + interval '1 month' and (e.closed_on is null or e.closed_on >= (w.month || '-01')::date)`, [ctx.agency.id, members, months])).map((x) => x.key));
   const used = new Set<string>(); const matched: Array<{ row: RosterRow; member: string; member_id: string; charge: Row }> = []; const open: Array<{ row: RosterRow; member: string | null; member_id: string | null; why: string; on_caseload: boolean }> = [];
   for (const r of list) {
     const who = by.get(r.id); if (!who) { open.push({ row: r, member: null, member_id: null, why: 'No member has this ID.', on_caseload: false }); continue; }
     const key = `${who.member_id}|${r.month}`; const c = charges.find((x) => x.member_id === who.member_id && x.month === r.month && (r.amount < 0 || !used.has(String(x.id))));
-    if (!c) { open.push({ row: r, member: who.member, member_id: who.member_id, on_caseload: onLoad.has(key), why: onLoad.has(key) ? `On the caseload in ${usMonth(r.month)}, but no charge carries that month.` : `Not on the caseload in ${usMonth(r.month)}.` }); continue; }
+    if (!c) { open.push({ row: r, member: who.member, member_id: who.member_id, on_caseload: onLoad.has(key), why: onLoad.has(key) ? `On the caseload in ${usMonth(r.month)}, but no charge carries that month.` : enrolled.has(key) ? `Enrolled in ${usMonth(r.month)}, but this payer pays no month for the program.` : `Not on the caseload in ${usMonth(r.month)}.` }); continue; }
     if (!c.claim_id || !['submitted', 'accepted', 'approved', 'adjudicated', 'closed', 'rejected'].includes(String(c.claim_status))) { open.push({ row: r, member: who.member, member_id: who.member_id, on_caseload: true, why: `Charge ${c.number} is not on a claim that was sent.` }); continue; }
     if (r.amount > 0 && c.paid > 0.004) { open.push({ row: r, member: who.member, member_id: who.member_id, on_caseload: true, why: `Charge ${c.number} already has a payment for ${usMonth(r.month)}.` }); continue; }
     used.add(String(c.id)); matched.push({ row: r, member: who.member, member_id: who.member_id, charge: c });
@@ -135,7 +138,7 @@ const FILTERS = z.object({
   q: z.string().trim().max(80).nullish().describe('Claim number, payer claim number or check number.'), member_id: z.uuid().nullish().describe('The member.'), payer_id: z.uuid().nullish().describe('The payer.'), user_id: z.string().max(100).nullish().describe('Rendering staff.'), site_id: z.uuid().nullish().describe('The site.'), claim_id: z.uuid().nullish().describe('One claim.'),
   service: z.object(RANGE('Date of service')).nullish().describe('Dates of service.'), submitted: z.object(RANGE('Date sent')).nullish().describe('Dates sent.'), posted: z.object(RANGE('Posting date')).nullish().describe('Posting dates.'),
   owes: z.enum(['payer', 'next_payer', 'member']).nullish().describe('Who owes what is left.'), type: z.string().max(40).nullish().describe('Transaction type.'), write_off_reason: z.string().max(60).nullish().describe('Write-off reason.'), tag: z.string().max(60).nullish().describe('Claim tag.'),
-  balance_from: z.number().nullish().describe('Balance at least.'), balance_to: z.number().nullish().describe('Balance at most.'),
+  balance_from: z.number().nullish().describe('Balance at least.'), balance_to: z.number().nullish().describe('Balance at most.'), with_entries: z.boolean().nullish().describe('Only claims on which something was posted.'),
 });
 function claimsWhere(ctx: Ctx, i: z.infer<typeof FILTERS>, params: unknown[]): string {
   const p = (v: unknown) => `$${params.push(v)}`; const parts = [`c.agency_id = ${p(ctx.agency.id)}`, 'c.deleted_at is null'];
@@ -145,7 +148,7 @@ function claimsWhere(ctx: Ctx, i: z.infer<typeof FILTERS>, params: unknown[]): s
   if (i.balance_from != null) parts.push(`coalesce(c.balance, 0) >= ${p(i.balance_from)}`); if (i.balance_to != null) parts.push(`coalesce(c.balance, 0) <= ${p(i.balance_to)}`);
   if (i.owes === 'member') parts.push('coalesce(c.balance, 0) > 0.004 and coalesce(c.patient_responsibility, 0) > 0.004'); if (i.owes === 'payer') parts.push('coalesce(c.balance, 0) - greatest(coalesce(c.patient_responsibility, 0), 0) > 0.004 and coalesce(c.payer_rank, 1) < 2'); if (i.owes === 'next_payer') parts.push('coalesce(c.balance, 0) > 0.004 and coalesce(c.payer_rank, 1) >= 2');
   const entry = [i.type ? `t.type = ${p(i.type)}` : '', i.write_off_reason ? `t.write_off_reason = ${p(i.write_off_reason)}` : '', i.posted?.from ? `t.posted_on >= ${p(i.posted.from)}` : '', i.posted?.to ? `t.posted_on <= ${p(i.posted.to)}` : ''].filter(Boolean);
-  if (entry.length) parts.push(`exists (select 1 from o_billing_transaction t where t.agency_id = c.agency_id and t.claim_id = c.id and t.deleted_at is null and t.status = 'posted' and ${entry.join(' and ')})`);
+  if (entry.length || i.with_entries) parts.push(`exists (select 1 from o_billing_transaction t where t.agency_id = c.agency_id and t.claim_id = c.id and t.deleted_at is null and t.status = 'posted'${entry.map((x) => ` and ${x}`).join('')})`);
   if (i.q) { const q = p(`%${i.q.replace(/[\\%_]/g, '\\$&')}%`); parts.push(`(c.number ilike ${q} or c.payer_claim_number ilike ${q} or exists (select 1 from o_billing_transaction t where t.agency_id = c.agency_id and t.claim_id = c.id and t.deleted_at is null and t.reference ilike ${q}))`); }
   parts.push(mine(ctx, 'claim', 'c.id', params)); return parts.join(' and ');
 }
@@ -168,6 +171,15 @@ defineAction({
   input: z.object({ claim_ids: z.array(z.uuid()).min(1).max(500).describe('The claims.') }),
   run: async (ctx, i) => ({ entries: await query<Row>(`select t.id, t.number, t.claim_id, t.type, t.amount::float as amount, t.posted_on::text as posted_on, t.group_code, t.reason_code, t.reason_text, t.write_off_reason, t.reference, t.notes, t.remittance_id, r.number as remittance, l.number as charge, l.service_date::text as service_date, l.service_code, coalesce(u.name, 'SupportSync') as entered_by, a.name as approved_by
       from o_billing_transaction t left join o_service_line l on l.id = t.service_line_id left join o_remittance r on r.id = t.remittance_id left join "user" u on u.id = t.created_by left join "user" a on a.id = t.approved_by where t.agency_id = $1 and t.claim_id = any($2::uuid[]) and t.deleted_at is null and t.status = 'posted' order by t.posted_on, t.created_at, t.number`, [ctx.agency.id, i.claim_ids]) }),
+});
+
+defineAction({
+  name: 'record_payment_history_print', title: 'Record a print of the payment history', effect: 'change', permission: ['billing_transaction.view'], description: 'Writes a print of the payment history to the audit log. The screen calls it when the person prints; it does not print anything.',
+  input: z.object({ claims: z.number().int().min(1).max(500).describe('How many claims were printed.'), claim_id: z.uuid().nullish().describe('The claim, when one was printed.') }),
+  run: async (ctx, i) => {
+    const c = i.claim_id ? await get(ctx, 'claim', i.claim_id) : null;
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'print', object: 'claim', recordId: i.claim_id ?? null, recordLabel: c ? String(c.number) : null, summary: `Printed the payment history of ${c ? c.number : count(i.claims, 'claim')}`, ip: ctx.ip, userAgent: ctx.userAgent }); return { recorded: true };
+  },
 });
 
 // ---------- With a paper claim to the next payer ----------

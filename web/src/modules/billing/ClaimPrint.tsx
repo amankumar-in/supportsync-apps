@@ -10,7 +10,8 @@ import { api } from '../../lib/api';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Notice, Page } from '../../ui/Page';
-import { count, LoadError, paths } from './shared';
+import { formatDate } from '../../lib/format';
+import { count, LoadError, money, paths } from './shared';
 
 interface Line24 { line: number; '24A_from': string; '24A_to': string; '24B_place_of_service': string; '24D_procedure': string; '24D_modifiers': string[]; '24E_diagnosis_pointer': string; '24F_charges': string; '24G_units': string; '24_shaded'?: string; '24I_id_qualifier': string; '24J_rendering_npi': string; '24J_rendering_taxonomy': string }
 interface PrintData {
@@ -117,7 +118,9 @@ function ClaimSheet({ data, page, pages, dxPositions }: { data: Cms1500; page: n
 }
 
 interface Ub04Print { sheets: Array<Array<{ row: number; col: number; text: string; right?: boolean }>> }
-type Printed = { /** A copy of a claim that was already sent. */ copy?: boolean } & ({ kind: 'cms1500'; data: Cms1500 } | { kind: 'ub04'; data: Ub04Print; account: string });
+/** What the payers before decided on this claim, for the next payer. */
+interface Benefits { payer: string; claim: string; payer_claim: string | null; member: string; member_id: string | null; payments: Array<{ date: string | null; reference: string | null; number: string }>; lines: Array<{ service_date: string; code: string; charged: number; allowed: number | null; paid: number; member: number; adjustments: Array<{ code: string; amount: number }>; remarks: string[] }>; codes: Array<{ code: string; text: string }>; totals: { charged: number; paid: number; member: number } }
+type Printed = { /** A copy of a claim that was already sent. */ copy?: boolean; benefits?: Benefits[] | null } & ({ kind: 'cms1500'; data: Cms1500 } | { kind: 'ub04'; data: Ub04Print; account: string });
 const CopyMark = () => <span className="bl-copy-mark">Copy of submitted claim</span>;
 
 /** The UB-04 on plain paper: its rows named by form locator, so a plain copy can be read. */
@@ -135,6 +138,18 @@ function Ub04Outline() {
       {box(45.8, 1, 4, 80.5, '58 INSURED’S NAME · 59 · 60 INSURED’S ID · 61–62 GROUP')}{box(49.8, 1, 3.4, 80.5, '63 AUTHORIZATION · 64 DOCUMENT CONTROL NUMBER · 65 EMPLOYER')}
       {box(53.2, 1, 1.8, 80.5, '')}{box(55, 1, 1.6, 80.5, '')}{box(56.6, 1, 6.8, 50, '74 PROCEDURES · 80 REMARKS · 81CC')}{box(56.6, 51, 6.8, 30.5, '76 · 77 · 78–79')}
     </>
+  );
+}
+
+function BenefitsSheet({ b }: { b: Benefits }) {
+  return (
+    <article className="bl-doc bl-doc-page">
+      <header className="bl-doc-head"><strong className="bl-doc-agency">Explanation of benefits from {b.payer}</strong><div className="bl-doc-meta"><div>Claim {b.claim}</div>{b.payer_claim && <div>Payer claim {b.payer_claim}</div>}<div>{b.member}{b.member_id ? `, ${b.member_id}` : ''}</div>{b.payments.map((p) => <div key={p.number}>Paid {formatDate(p.date)}{p.reference ? `, ${p.reference}` : ''}</div>)}</div></header>
+      <table className="bl-doc-table"><thead><tr><th>Service</th><th>Code</th><th>Adjustments</th><th className="bl-num">Charged</th><th className="bl-num">Allowed</th><th className="bl-num">Paid</th><th className="bl-num">Member</th></tr></thead>
+        <tbody>{b.lines.map((l, i) => <tr key={i}><td>{formatDate(l.service_date)}</td><td>{l.code}</td><td>{l.adjustments.map((a) => <div key={a.code}>{a.code} {money(a.amount)}</div>)}{l.remarks.length > 0 && <div>{l.remarks.join(', ')}</div>}</td><td className="bl-num">{money(l.charged)}</td><td className="bl-num">{l.allowed === null ? '' : money(l.allowed)}</td><td className="bl-num">{money(l.paid)}</td><td className="bl-num">{money(l.member)}</td></tr>)}
+          <tr><td colSpan={3}><b>Total</b></td><td className="bl-num"><b>{money(b.totals.charged)}</b></td><td /><td className="bl-num"><b>{money(b.totals.paid)}</b></td><td className="bl-num"><b>{money(b.totals.member)}</b></td></tr></tbody></table>
+      {b.codes.length > 0 && <div>{b.codes.map((c) => <div key={c.code} className="bl-doc-reason"><b>{c.code}</b> {c.text}</div>)}</div>}
+    </article>
   );
 }
 
@@ -193,6 +208,7 @@ export function ClaimPrintPage() {
           })}
         </div>
       )}
+      {!loading && results.flatMap((r, i) => (r.data?.benefits ?? []).map((b) => <BenefitsSheet key={`${ids[i]}-${b.claim}`} b={b} />))}
       {!results.length && <Nothing title="No claims chosen" />}
       {aligning && <PrinterDialog profiles={profiles} current={profile} onChange={(all, name) => { setProfiles(all); setProfileName(name); }} onClose={() => setAligning(false)} />}
     </Page>

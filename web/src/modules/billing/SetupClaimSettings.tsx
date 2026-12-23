@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useMeta } from '../../lib/meta';
 import { formatDateTime } from '../../lib/format';
 import { billingPost, saveSettings, useBillingRefresh, useReference, useSettings } from './data';
-import { errorText, Loaded, ReasonModal, type ReasonRequest } from './shared';
+import { Link } from 'react-router';
+import { errorText, Loaded, paths, ReasonModal, type ReasonRequest } from './shared';
 import { FacilityDefaults } from './facilityShared';
 import type { BillingSettings, SinglePersonException } from './types';
 
@@ -227,8 +228,8 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
       </Card>
 
       <Card size="small" title="Payment posting">
-        <Row id="s-autopost" label="Auto-post matched remittance lines">
-          <Switch id="s-autopost" disabled={!canEdit} checked={values.autoPost} checkedChildren="On" unCheckedChildren="Off" onChange={(v) => set('autoPost', v)} />
+        <Row id="s-autopost" label="Automatic posting and reason codes">
+          <Link id="s-autopost" to={paths.postingRules}>Posting rules</Link>
         </Row>
         <Row id="s-tolerance" label="Underpayment tolerance">
           <InputNumber id="s-tolerance" disabled={!canEdit} min={0} max={100} precision={2} prefix="$" value={values.underpaymentTolerance} onChange={number('underpaymentTolerance', 0)} />
@@ -236,9 +237,9 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-carcs" label="Contractual adjustment reason codes">
           <CodeList id="s-carcs" disabled={!canEdit} value={values.contractualCarcs} onChange={(v) => set('contractualCarcs', v)} empty="No codes listed" />
         </Row>
-        <Row id="s-case" label="Case-rate reason codes" help="Add a code only after the payer confirms it.">
+        {saved.caseRateCarcs.length > 0 && <Row id="s-case" label="Case-rate reason codes" help="From before posting rules. A code can be taken off here. A new one is a posting rule.">
           <CodeList id="s-case" disabled={!canEdit} value={values.caseRateCarcs} onChange={(v) => set('caseRateCarcs', v)} empty="No codes listed" />
-        </Row>
+        </Row>}
         <Row id="s-cats" label="Denial root cause mapping">
           <CategoryMap id="s-cats" disabled={!canEdit} value={values.denialCategoryMap ?? {}} onChange={(v) => set('denialCategoryMap', v)} />
         </Row>

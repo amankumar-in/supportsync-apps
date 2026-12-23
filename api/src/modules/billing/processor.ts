@@ -159,7 +159,7 @@ export async function requestRefund(ctx: Ctx, id: string, input: { amount: numbe
 }
 
 export async function decideRefund(ctx: Ctx, id: string, approve: boolean, note?: string | null): Promise<RecordRow> {
-  if (!ctx.can('billing.approve') && !ctx.can('setup.agency')) throw forbidden('Approving a refund needs a supervisor or administrator.');
+  if (!ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('Approving a refund needs a supervisor or administrator.');
   const t = await get(ctx, 'processor_transaction', id);
   if (t.refund_status !== 'requested') throw badRequest('No refund of this payment is waiting for approval.');
   if (twoPeopleRequired(ctx) && t.refund_requested_by === ctx.user.id) throw forbidden('You asked for this refund, so someone else must approve it.');
@@ -213,7 +213,7 @@ export async function paymentLog(ctx: Ctx, filter: { from?: string | null; to?: 
   });
   const sum = (list2: typeof view) => ({ count: list2.length, amount: round2(list2.reduce((s, r) => s + r.amount, 0)) });
   return {
-    processor: processorFor(ctx).status(), can_take: canTake(ctx), can_approve: ctx.can('billing.approve') || ctx.can('setup.agency'), me: ctx.user.id,
+    processor: processorFor(ctx).status(), can_take: canTake(ctx), can_approve: ctx.can('billing.write_off') || ctx.can('setup.agency'), me: ctx.user.id,
     transactions: view, totals: { all: sum(view), succeeded: sum(view.filter((r) => r.received > 0)), failed: sum(view.filter((r) => r.status === 'failed')) },
   };
 }

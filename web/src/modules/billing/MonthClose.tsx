@@ -19,7 +19,7 @@ const monthName = (p: string) => new Intl.DateTimeFormat('en-US', { month: 'long
 const WHERE: Record<string, (p: PeriodClose) => string> = {
   notes_without_charge: () => '/billing/reports?tab=unbilled', held_charges: (p) => `/billing/charges?show=held&from=${p.from}&to=${p.to}`, ready_charges: (p) => `/billing/charges?show=ready&from=${p.from}&to=${p.to}`,
   draft_claims: () => '/billing/claims?status=draft', approved_not_sent: () => '/billing/claims?status=approved', rejected_claims: () => '/billing/claims?status=rejected', no_response: () => '/billing/claims?status=submitted',
-  unposted_remittance_lines: () => '/billing/remittances?show=to-post', unreconciled_remittances: () => '/billing/remittances?show=unreconciled', open_follow_up: () => '/billing/follow-up', open_overpayments: () => '/billing/overpayments', pending_write_offs: () => '/billing/balances?tab=approve', open_payment_batches: () => '/billing/remittances?show=batches',
+  unposted_remittance_lines: () => '/billing/remittances', unreconciled_remittances: () => '/billing/remittances?tab=deposit', open_follow_up: () => '/billing/follow-up', open_overpayments: () => '/billing/overpayments', pending_write_offs: () => '/billing/balances?tab=approve', open_payment_batches: () => '/billing/payment-batches',
 };
 export const saveText = (name: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); URL.revokeObjectURL(a.href); };
 

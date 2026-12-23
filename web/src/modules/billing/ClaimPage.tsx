@@ -101,6 +101,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     can('claim.edit') && { key: 'worked', label: claim.worked ? 'Mark not worked' : 'Mark worked', onClick: () => void run('worked', async () => { await billingPost('/claims/worked', { claimIds: [claim.id], worked: !claim.worked }); return claim.worked ? 'Marked not worked' : 'Marked worked'; }) },
     claim.form !== 'invoice' && !(approved && way.way === 'paper') && { key: 'print', label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: print },
     claim.form === 'invoice' && !approved && { key: 'invoice', label: 'Download invoice', onClick: () => void invoice() },
+    can('billing_transaction.view') && lines.length > 0 && { key: 'history', label: 'Print payment history', onClick: () => navigate(`${paths.posted}/print?claim=${claim.id}`) },
     { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('claim', claim.id)) },
     canSubmit && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { type: 'divider' as const },
     canSubmit && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { key: 'void', danger: true, label: sent ? 'Void claim' : isFix ? 'Discard replacement' : 'Discard claim', onClick: cancel },
@@ -189,8 +190,8 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
       {ask === 'attach' && <AttachDialog claim={claim} onClose={() => setAsk(null)} />}
       {ask === 'facility' && facility && <FacilityDrawer claim={claim} form={facility} diagnoses={detail.document.diagnoses} onClose={() => setAsk(null)} />}
       {attach && <AttachmentSentDialog claim={claim} attachment={attach} onClose={() => setSending(null)} />}
-      <NegativePayment claim={claim} lines={lines} open={ask === 'negative'} onClose={() => setAsk(null)} />
-      <MoveBalance charges={lines} open={ask === 'move'} onClose={() => setAsk(null)} />
+      {ask === 'negative' && <NegativePayment claim={claim} lines={lines} onClose={() => setAsk(null)} />}
+      {ask === 'move' && <MoveBalance charges={lines} onClose={() => setAsk(null)} />}
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />
     </Page>
   );

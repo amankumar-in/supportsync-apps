@@ -29,15 +29,16 @@ export const ACTION_WORDS: Record<PostingAction, string> = { contractual: 'post 
 const about = (r: Row, payer: string | null) => `${String(r.reason)} from ${payer ?? 'every payer'}: ${ACTION_WORDS[r.action as PostingAction]}`;
 const payerName = async (ctx: Ctx, id: unknown): Promise<string | null> => (id ? String((await get(ctx, 'payer', String(id))).name) : null);
 async function rule(ctx: Ctx, id: string): Promise<Row> { const [r] = await query<Row>(`select * from billing_posting_rule where agency_id = $1 and id = $2`, [ctx.agency.id, id]); if (!r) throw notFound('Posting rule'); return r; }
-const PERMISSION = ['billing.approve', 'setup.agency']; const ruleId = z.uuid().describe('The rule.');
+/** Whoever posts payments may ask for a rule; whoever approves claims decides it. */
+const PERMISSION = ['billing.post']; const ruleId = z.uuid().describe('The rule.');
 
 defineAction({
-  name: 'list_posting_rules', title: 'List posting rules', effect: 'read', permission: ['claim.view', 'setup.agency'], description: 'How the reason codes of payers are posted, with who asked for each rule and who approved it.',
+  name: 'list_posting_rules', title: 'List posting rules', effect: 'read', permission: ['claim.view'], description: 'How the reason codes of payers are posted, with who asked for each rule and who approved it.',
   input: z.object({ ended: z.boolean().nullish().describe('Also rules that ended or were returned.') }),
   run: async (ctx, i) => ({
     rules: (await query<Row>(`select r.*, p.name as payer from billing_posting_rule r left join o_payer p on p.id = r.payer_id where r.agency_id = $1 and ($2 or r.status in ('proposed', 'approved')) order by (r.status = 'proposed') desc, p.name nulls first, r.reason, r.asked_at desc limit 1000`, [ctx.agency.id, i.ended === true]))
       .map((r) => ({ id: r.id as string, payer_id: r.payer_id as string | null, payer: r.payer as string | null, reason: r.reason as string, meaning: carcText(r.reason), action: r.action as PostingAction, note: r.note as string, status: r.status as string, asked_by: r.asked_by_name as string, asked_at: r.asked_at, decided_by: r.decided_by_name as string | null, decided_at: r.decided_at, decision_note: r.decision_note as string | null, mine: r.asked_by === ctx.user.id })),
-    can_ask: PERMISSION.some((p) => ctx.can(p)), can_approve: ctx.can('billing.approve'), alone: !twoPeopleRequired(ctx),
+    can_ask: PERMISSION.some((p) => ctx.can(p)), can_approve: ctx.can('billing.write_off'), alone: !twoPeopleRequired(ctx),
   }),
 });
 
@@ -49,14 +50,14 @@ defineAction({
     const same = await query<Row>(`select status, action from billing_posting_rule where agency_id = $1 and coalesce(payer_id::text, '') = $2 and reason = $3 and status in ('proposed', 'approved')`, [ctx.agency.id, i.payer_id ?? '', i.reason]);
     if (same.some((r) => r.status === 'proposed')) throw fieldError('reason', 'A rule for this code already waits for approval.'); if (same.some((r) => r.action === i.action)) throw fieldError('action', 'This rule is already in use.');
     const [made] = await query<{ id: string }>(`insert into billing_posting_rule (agency_id, payer_id, reason, action, note, asked_by, asked_by_name, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, i.payer_id ?? null, i.reason, i.action, i.note, ctx.user.id, ctx.user.name, now()]);
-    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'billing.approve' = any(r.permissions) order by (r.key = 'billing_supervisor') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]);
+    const [who] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and m.user_id <> $2 and 'billing.write_off' = any(r.permissions) order by (r.key = 'billing_supervisor') desc, m.created_at limit 1`, [ctx.agency.id, ctx.user.id]);
     await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, assignee_id: who?.user_id ?? null, due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
     await logBilling(ctx, `Asked for a posting rule: ${about(i, payer)}`, 'payer', i.payer_id ?? made!.id); return { id: made!.id };
   },
 });
 
 defineAction({
-  name: 'decide_posting_rule', title: 'Decide a posting rule', effect: 'final', permission: ['billing.approve'], description: 'A second person approves or returns a posting rule. An approved rule takes the place of the one before it for the same payer and code.',
+  name: 'decide_posting_rule', title: 'Decide a posting rule', effect: 'final', permission: ['billing.write_off'], description: 'A second person approves or returns a posting rule. An approved rule takes the place of the one before it for the same payer and code.',
   input: z.object({ rule_id: ruleId, approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(500).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
     const r = await rule(ctx, i.rule_id); if (r.status !== 'proposed') throw conflict('This rule was already decided.');
@@ -72,6 +73,7 @@ defineAction({
   input: z.object({ rule_id: ruleId }),
   run: async (ctx, i) => {
     const r = await rule(ctx, i.rule_id); if (!['proposed', 'approved'].includes(String(r.status))) throw badRequest('This rule is not in use.');
+    if (r.status === 'approved' && !ctx.can('billing.write_off')) throw forbidden('A rule in use is ended by someone who can approve billing.'); if (r.status === 'proposed' && r.asked_by !== ctx.user.id && !ctx.can('billing.write_off')) throw forbidden('This rule is taken back by the person who asked for it.');
     await query(`update billing_posting_rule set status = 'ended', ended_at = $2, ended_by_name = $3 where id = $1`, [r.id, now(), ctx.user.name]); await closeTask(ctx, `posting-rule:${r.id}:decide`);
     await logBilling(ctx, `Ended a posting rule: ${about(r, await payerName(ctx, r.payer_id))}`, 'payer', String(r.payer_id ?? r.id)); return { status: 'ended' };
   },

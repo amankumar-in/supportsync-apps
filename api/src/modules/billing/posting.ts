@@ -190,6 +190,10 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
 const CLAIMS_OF_REMITTANCE = `select (count(*) filter (where x.open = 0))::int as done, (count(*) filter (where x.open > 0))::int as waiting from (select l.remittance_id, count(*) filter (where not coalesce(l.posted, false)) as open from o_remittance_line l`;
 registerDdl(`update o_remittance r set claims_done = c.done, claims_waiting = c.waiting from (select x.remittance_id, (count(*) filter (where x.open = 0))::int as done, (count(*) filter (where x.open > 0))::int as waiting from (select l.remittance_id, count(*) filter (where not coalesce(l.posted, false)) as open from o_remittance_line l where l.deleted_at is null group by l.remittance_id, coalesce(l.claim_id::text, l.claim_number_on_file, l.payer_claim_number, l.id::text)) x group by x.remittance_id) c where c.remittance_id = r.id and r.claims_waiting is null`);
 
+registerDdl(`update o_remittance set to_post = (coalesce(claims_waiting, 0) > 0 or abs(coalesce(unposted, 0)) > 0.004) where to_post is null`,
+  // A deposit that equals the payment is no variance only because lines are still open.
+  `update o_remittance set status = case when coalesce(posted, 0) = 0 then 'new' else 'posting' end where status = 'variance' and deposit_amount is not null and abs(deposit_amount - total_paid) < 0.005`);
+
 export async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<RecordRow> {
   const remit = await get(ctx, 'remittance', remittanceId);
   const sums = await query<{ posted: number; total: number; open: number }>(
@@ -202,9 +206,9 @@ export async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise
   const unposted = round2(n(remit.total_paid) + n(remit.provider_adjustment_total) - posted);
   // Nothing left to post and no deposit yet: posted, waiting for the bank deposit.
   let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : Math.abs(unposted) < 0.005 && sums[0]!.open === 0 ? 'posted' : 'posting';
-  if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) status = Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) < 0.005 && Math.abs(unposted) < 0.005 ? 'reconciled' : 'variance';
+  if (remit.deposit_amount !== null && remit.deposit_amount !== undefined) { if (Math.abs(n(remit.deposit_amount) - n(remit.total_paid)) >= 0.005) status = 'variance'; else if (status === 'posted') status = 'reconciled'; }
   const [claims] = await query<{ done: number; waiting: number }>(`${CLAIMS_OF_REMITTANCE} where l.agency_id = $1 and l.remittance_id = $2 and l.deleted_at is null group by l.remittance_id, coalesce(l.claim_id::text, l.claim_number_on_file, l.payer_claim_number, l.id::text)) x`, [ctx.agency.id, remittanceId]);
-  return update(ctx, 'remittance', remittanceId, { posted, unposted, status, claims_done: claims?.done ?? 0, claims_waiting: claims?.waiting ?? 0 });
+  return update(ctx, 'remittance', remittanceId, { posted, unposted, status, claims_done: claims?.done ?? 0, claims_waiting: claims?.waiting ?? 0, to_post: (claims?.waiting ?? 0) > 0 || Math.abs(unposted) > 0.004 });
 }
 
 async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClaimNumber: string | null): Promise<void> {
@@ -250,17 +254,19 @@ export async function postRemittance(ctx: Ctx, remittanceId: string, options: { 
   return { remittance: saved, posted, unmatched, held, denials, underpayments };
 }
 
-/** Undoes a posted remittance line with opposite ledger entries. The original entries stay in the ledger. */
+/** Undoes a posted remittance line with opposite ledger entries. The original entries stay in the ledger, and the line waits again: to be corrected, moved to its right charge, posted, or held as unapplied money. */
 export async function reverseRemittanceLine(ctx: Ctx, remittanceLineId: string, reason: string): Promise<RecordRow> {
   const lineRow = await get(ctx, 'remittance_line', remittanceLineId);
   if (!lineRow.posted || lineRow.reversed) throw badRequest('Only a posted line that has not been reversed can be reversed.');
   const postedOn = today(ctx);
   await assertPeriodOpen(ctx, postedOn);
-  const entries = await rows(ctx, 'billing_transaction', `t.remittance_line_id = $2 and t.status = 'posted' and t.reverses_id is null`, [remittanceLineId]);
+  const entries = await rows(ctx, 'billing_transaction', `t.remittance_line_id = $2 and t.status = 'posted' and t.reverses_id is null and not exists (select 1 from o_billing_transaction b where b.reverses_id = t.id and b.deleted_at is null)`, [remittanceLineId]);
   for (const e of entries) {
     await postEntry(ctx, { type: e.type, amount: round2(-n(e.amount)), posted_on: postedOn, claim_id: e.claim_id, service_line_id: e.service_line_id, member_id: e.member_id, payer_id: e.payer_id, remittance_id: e.remittance_id, remittance_line_id: e.remittance_line_id, group_code: e.group_code, reason_code: e.reason_code, reason_text: `Reversal: ${reason}`.slice(0, 250), reverses_id: e.id });
   }
-  const saved = await update(ctx, 'remittance_line', remittanceLineId, { reversed: true, match_note: `Posting reversed: ${reason}`.slice(0, 250) }, reason);
+  const saved = await update(ctx, 'remittance_line', remittanceLineId, { posted: false, posted_at: null, posted_by: null, result: null, is_denial: null, reversed: false, match_note: `Posting reversed: ${reason}`.slice(0, 250) }, reason);
+  // What this posting opened for follow-up rests on nothing now.
+  for (const w of await rows(ctx, 'work_item', `t.remittance_line_id = $2 and t.status in ('open', 'working') and t.type in ('denial', 'underpayment')`, [remittanceLineId])) await update(ctx, 'work_item', w.id, { status: 'resolved', outcome_code: 'withdrawn', outcome: 'The posting was reversed', resolved_at: now().toISOString(), deadline: null, follow_up_on: null }, reason);
   if (lineRow.service_line_id) await recomputeLine(ctx, String(lineRow.service_line_id), null);
   if (lineRow.claim_id) await recomputeClaim(ctx, String(lineRow.claim_id));
   await refreshRemittance(ctx, String(lineRow.remittance_id));

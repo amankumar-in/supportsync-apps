@@ -68,6 +68,25 @@ describe.skipIf(!url)('payments from payers', () => {
     const { entries } = await t.act(t.ctx, 'list_claim_postings', { claim_ids: [claim.id] }); expect(entries.map((e: any) => [e.type, e.amount, e.entered_by])).toEqual(expect.arrayContaining([['payment', 70, 'Avery Admin'], ['adjustment', 5, 'Avery Admin']]));
   });
 
+  it('puts a reversed line back to post, closes what it opened, and holds the money of a line that cannot be posted', async () => {
+    const { claim, line } = await sent(); await t.sql(`update o_service_line set expected = null where id = $1`, [line.id]); const saved = await pay(claim.id, { paid: 60, difference: 'underpayment' }); const l = await lineOf(saved.remittance.id);
+    expect(await t.posting.recordDeposit(t.ctx, saved.remittance.id, { date: '2026-12-11', amount: 60 })).toMatchObject({ status: 'reconciled' });
+    await t.posting.reverseRemittanceLine(t.ctx, l.id, 'ZZTEST wrong amount');
+    expect(await t.read('service_line', line.id)).toMatchObject({ paid: 0, balance: 75 }); expect(await t.read('remittance', saved.remittance.id)).toMatchObject({ unposted: 60, claims_waiting: 1, to_post: true, status: 'new' });
+    expect(await t.sql(`select status, outcome_code from o_work_item where claim_id = $1`, [claim.id])).toEqual([{ status: 'resolved', outcome_code: 'withdrawn' }]);
+    expect(await t.posting.postRemittance(t.ctx, saved.remittance.id)).toMatchObject({ posted: 1 }); expect(await t.read('service_line', line.id)).toMatchObject({ paid: 60, balance: 15 });
+    await t.posting.reverseRemittanceLine(t.ctx, l.id, 'ZZTEST wrong member'); expect(await t.read('service_line', line.id)).toMatchObject({ paid: 0, balance: 75 });
+    const hold = { payer_id: t.payer.id, remittance_line_id: l.id, received_on: '2026-12-10', kind: 'unidentified', comment: 'ZZTEST asked the payer' };
+    await expect(t.act(t.ctx, 'hold_payer_money', { ...hold, amount: 20 })).rejects.toThrow('The whole payment of the line is held: $60.00.'); await t.act(t.ctx, 'hold_payer_money', { ...hold, amount: 60 });
+    expect(await t.read('remittance', saved.remittance.id)).toMatchObject({ unposted: 0, claims_waiting: 0, to_post: false, status: 'reconciled' }); expect(await t.posting.postRemittance(t.ctx, saved.remittance.id)).toMatchObject({ posted: 0 });
+    expect(await t.read('service_line', line.id)).toMatchObject({ paid: 0, balance: 75 });
+  });
+
+  it('finds a claim by its member in a picker, and says whose it is', async () => {
+    const { claim } = await sent(); const { lookupSearch } = await import('../../src/platform/engine.js'); const m = await t.read('member', claim.member_id);
+    const found = (await lookupSearch(t.ctx, 'claim', String(m.last_name), 50)).find((o) => o.id === claim.id); expect(found).toMatchObject({ name: claim.number, subtitle: expect.stringContaining(String(m.last_name)) });
+  });
+
   it('keeps unapplied payer money in the ledger to the last cent, refund included', async () => {
     const { line } = await sent(); const held = await t.act(t.ctx, 'hold_payer_money', { payer_id: t.payer.id, amount: 100, received_on: '2026-12-01', kind: 'unidentified', reference: 'ZZTEST 1', comment: 'ZZTEST no claim number' });
     const book = async (number: string) => (await t.sql(`select type, amount::float as amount from o_billing_transaction where agency_id = $2 and reason_text like $1 and type in ('payer_credit', 'payer_refund') and deleted_at is null order by created_at`, [`${number}%`, t.ctx.agency.id])).map((r: any) => [r.type, r.amount]);

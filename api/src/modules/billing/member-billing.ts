@@ -444,7 +444,7 @@ async function assertTillOpen(ctx: Ctx, method: string, day: string, userId: str
 
 /** A second person reopens a closed till so a receipt can be added or corrected; it is then counted and closed again. */
 export async function reopenTill(ctx: Ctx, countId: string, reason: string): Promise<RecordRow> {
-  if (!ctx.can('billing.approve') && !ctx.can('setup.agency')) throw forbidden('Reopening a till needs a supervisor or administrator.');
+  if (!ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('Reopening a till needs a supervisor or administrator.');
   const count = await get(ctx, 'till_count', countId);
   if (count.status !== 'closed') throw badRequest('This till is not closed.');
   if (twoPeopleRequired(ctx) && count.user_id === ctx.user.id) throw forbidden('You counted this till, so someone else must reopen it.');
@@ -456,13 +456,13 @@ export async function reopenTill(ctx: Ctx, countId: string, reason: string): Pro
 export async function tillFor(ctx: Ctx, input: { userId?: string | null; day?: string | null }) {
   if (!canSee(ctx)) throw forbidden('Your role does not include member accounts.');
   const userId = input.userId ?? ctx.user.id; const day = input.day ?? today(ctx);
-  if (userId !== ctx.user.id && !ctx.can('billing.approve') && !ctx.can('setup.agency')) throw forbidden('You can see your own till. A supervisor or administrator can see someone else’s.');
+  if (userId !== ctx.user.id && !ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('You can see your own till. A supervisor or administrator can see someone else’s.');
   const receipts = await rows(ctx, 'member_receipt', `t.received_by = $2 and t.received_on = $3 and t.status <> 'voided' and t.method = any($4::text[])`, [userId, day, TILL_METHODS], 'order by t.number asc');
   const expected = Object.fromEntries(TILL_METHODS.map((m) => [m, round2(receipts.filter((r) => r.method === m).reduce((s, r) => s + n(r.amount), 0))])) as Record<(typeof TILL_METHODS)[number], number>;
   const [last] = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at desc limit 1');
   const count = last?.status === 'closed' ? last : null;
   const counts = await rows(ctx, 'till_count', 't.user_id = $2 and t.day = $3', [userId, day], 'order by t.created_at asc');
-  return { user_id: userId, day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.approve') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null })), count: count ?? null };
+  return { user_id: userId, day, expected, expected_total: round2(expected.cash + expected.check + expected.money_order), reopened: counts.filter((c) => c.status === 'open').map((c) => ({ number: c.number, explanation: c.explanation ?? null })), can_reopen: Boolean(count) && (ctx.can('billing.write_off') || ctx.can('setup.agency')), receipts: receipts.map((r) => ({ id: r.id, number: r.number, method: r.method, amount: n(r.amount), reference: r.reference ?? null })), count: count ?? null };
 }
 
 /** Closes the day: the counted money against what the receipts say. A difference must be explained. */

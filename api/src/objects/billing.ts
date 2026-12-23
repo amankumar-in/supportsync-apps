@@ -260,7 +260,7 @@ defineObject({
     area('raw_835', '835 file', { readOnly: true, maxLength: 5000000 }), text('file_sha256', 'File hash', { readOnly: true }), area('notes', 'Notes'),
     money('claims_paid', 'Claims paid', { readOnly: true }), money('provider_adjustment_total', 'Provider-level adjustments', { readOnly: true }), money('interest', 'Interest', { readOnly: true }), json('provider_adjustments', 'Provider-level adjustment detail', { readOnly: true }),
     bool('balanced', 'Balanced', { readOnly: true }), json('issues', 'File issues', { readOnly: true }), text('payer_name_on_file', 'Payer name on file', { readOnly: true }), text('payee_npi', 'Payee NPI', { readOnly: true }),
-    num('claims_done', 'Claims posted', { readOnly: true }), num('claims_waiting', 'Claims to post', { readOnly: true }), tags('roster_months', 'Months on the roster', { readOnly: true }),
+    num('claims_done', 'Claims posted', { readOnly: true }), num('claims_waiting', 'Claims to post', { readOnly: true }), bool('to_post', 'Something left to post', { readOnly: true }), tags('roster_months', 'Months on the roster', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Remittance', columns: 3, fields: ['number', 'payer_id', 'source', 'status', 'payment_date', 'issued_on', 'received_on', 'payment_reference', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'interest', 'posted', 'unposted', 'claims_done', 'claims_waiting', 'balanced', 'payer_name_on_file', 'payee_npi', 'roster_months'] },
