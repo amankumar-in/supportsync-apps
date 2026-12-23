@@ -15,7 +15,7 @@ list('message_purpose', 'Message purpose', [
   c('operational', 'Operational notice', 'blue'), c('action_prompt', 'Action prompt', 'cyan'), c('secure_prompt', 'Secure message prompt', 'green'), c('sensitive', 'Sensitive', 'red'),
 ], true);
 list('template_channel', 'Template channel', [c('any', 'Any channel'), c('secure', 'Secure message'), c('sms', 'Text message'), c('email', 'Email'), c('todo', 'Member to-do')], true);
-list('todo_kind', 'To-do type', [c('answer', 'Question'), c('upload', 'Upload'), c('confirm', 'Confirmation'), c('review', 'Information to read')], true);
+list('todo_kind', 'To-do type', [c('answer', 'Question'), c('upload', 'Upload'), c('confirm', 'Confirmation'), c('rsvp', 'Yes or no'), c('review', 'Information to read')], true);
 list('template_scope', 'Visibility', [c('team', 'Everyone at the agency'), c('personal', 'Private')], true);
 list('queue_assignment', 'Assignment method', [c('manual', 'Manual'), c('round_robin', 'Round robin'), c('least_busy', 'Least busy')], true);
 list('broadcast_status', 'Broadcast status', [c('draft', 'Draft', 'default'), c('scheduled', 'Scheduled', 'gold'), c('sending', 'Sending', 'blue'), c('sent', 'Sent', 'green', true), c('cancelled', 'Canceled', 'default', true)], true);

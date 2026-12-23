@@ -5,7 +5,7 @@
 // keeps exactly the same protection settings as the blank. Signature controls are never written: software does not sign.
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
-import { PDFCheckBox, PDFDict, PDFDocument, PDFName, PDFRadioGroup, PDFRawStream, PDFTextField, StandardFonts, type PDFField } from '@cantoo/pdf-lib';
+import { PDFCheckBox, PDFDict, PDFDocument, PDFDropdown, PDFName, PDFRadioGroup, PDFRawStream, PDFTextField, StandardFonts, type PDFField } from '@cantoo/pdf-lib';
 import type { FormDef } from './maps.js';
 
 export interface Values { text: Record<string, string>; checks: Record<string, string> }
@@ -75,6 +75,7 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
     if (!value) continue;
     if (never.has(name)) { problems.push({ control: name, message: 'Signature controls are never filled by software.' }); continue; }
     const field = fields.get(name);
+    if (known.has(name) && field instanceof PDFDropdown) { if (!field.getOptions().includes(value)) problems.push({ control: name, message: `The form has no choice “${value}” here.` }); else { field.select(value); field.updateAppearances(font); } continue; }
     if (!known.has(name) || !(field instanceof PDFTextField)) { problems.push({ control: name, message: 'This control is not on the form.' }); continue; }
     const bad = [...value].filter((ch) => ch !== '\n' && !drawable.has(ch.codePointAt(0)!));
     if (bad.length) { problems.push({ control: name, message: `The form cannot print ${[...new Set(bad)].map((ch) => `“${ch}”`).join(', ')}. Write it by hand on the printed copy.` }); continue; }
@@ -92,6 +93,12 @@ export async function fill(blankBytes: Uint8Array, form: FormDef, values: Values
     if (!setChoice(field, on)) problems.push({ control: name, message: `The form has no choice “${on}” here.` });
   }
 
+  // Some blanks come with a box already filled. Nothing here says that it is true, so it is cleared where nobody gave a value.
+  for (const c of form.controls) {
+    if (!c.preset || c.fill === 'never' || values.text[c.name] || values.checks[c.name]) continue; const field = fields.get(c.name);
+    if (field instanceof PDFTextField) { field.setText(undefined); field.updateAppearances(font); } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) setChoice(field, null);
+  }
+  if (form.flatten) doc.getForm().flatten({ updateFieldAppearances: false });
   if (protection) doc.encrypt({ userPassword: '', ownerPassword: randomBytes(24).toString('hex'), permissions: protection });
   return { bytes: await doc.save({ updateFieldAppearances: false }), problems };
 }
@@ -105,6 +112,7 @@ export async function readBack(bytes: Uint8Array): Promise<Values> {
       const value = field.acroField.getValue();
       const text = value && 'decodeText' in value ? value.decodeText() : '';
       if (text) out.text[field.getName()] = text;
+    } else if (field instanceof PDFDropdown) { const [chosen] = field.getSelected(); if (chosen) out.text[field.getName()] = chosen;
     } else if (field instanceof PDFCheckBox || field instanceof PDFRadioGroup) {
       const value = field.acroField.dict.lookup(PDFName.of('V'));
       const on = value instanceof PDFName ? value.decodeText() : '';

@@ -52,6 +52,9 @@ const enrollStep = (memberId: string, episodeId: string, program: string): Recor
   consent: { title: 'Get the ASCMI consent, or record the refusal', link: `/o/member/${memberId}?tab=chart-consents`, action: 'Open consents' },
   coverage: { title: 'Check the member’s coverage', link: `/o/member/${memberId}?tab=eligibility`, action: 'Open coverage' },
   authorization: { title: 'Get the plan’s authorization', link: `/o/member/${memberId}?tab=rel-authorization-member_id`, action: 'Open authorizations' },
+  contract: { title: 'No contract for this service', link: `/o/episode/${episodeId}?edit=1`, action: 'Open case' },
+  qualification: { title: 'Record why the member qualifies', link: `/o/episode/${episodeId}?edit=1`, action: 'Record evidence' },
+  exclusion: { title: 'Check for another care management program', link: `/o/episode/${episodeId}?edit=1`, action: 'Record check' },
   service: { title: 'Sign the first ECM service', link: `/notes/new?member=${memberId}&episode=${episodeId}`, action: 'Write note' },
 });
 
@@ -63,7 +66,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     const needs = await enrollmentNeeds(query, ctx.agency.id, episode, today);
     if (!needs.length) return { key: 'enroll', tone: 'good', title: 'Ready to enroll', detail: 'Everything needed for enrollment is on file.', link: null, action: 'Confirm enrollment' };
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
-    const order: GapKey[] = ['member', 'placement', 'coverage', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
+    const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
     const detail = `${first.words[0]!.toUpperCase()}${first.words.slice(1)}.${needs.length > 1 ? ` ${needs.length - 1} more before enrollment.` : ''}`;
     return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail };
   }

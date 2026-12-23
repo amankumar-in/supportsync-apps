@@ -16,6 +16,8 @@ import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './avail
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
 import { asInstance, conflictsFor, expandRows, findOccurrence, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
+import { titleOutside } from './access.js';
+import { assertGroupService, groupLimit } from '../programs/groups.js';
 import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
 import { closeRecallsFor, reopenRecallsFor } from './front-desk.js';
 import { releaseMakeups } from './group-roll.js';
@@ -151,6 +153,12 @@ async function assertCanEdit(ctx: Ctx, row: EventRow): Promise<void> {
   if (row.external_source === 'ical') throw badRequest('This entry comes from a subscribed outside calendar and can only be changed there.');
 }
 
+/** For reading: an entry this person would only see as "Busy" stays closed, whichever page asks. */
+export async function assertCanSee(ctx: Ctx, row: EventRow): Promise<void> {
+  const { level } = await calendarOf(ctx, row.calendar_id);
+  if (eventAccess(ctx, level, row).see !== 'details') throw notFound('Calendar entry');
+}
+
 async function requireRow(ctx: Ctx, id: string): Promise<EventRow> {
   const row = await loadEventRow(ctx.agency.id, id);
   if (!row) throw notFound('Calendar entry');
@@ -215,7 +223,7 @@ async function finish(ctx: Ctx, undo: UndoLog, summary: string, ids: string[], e
 async function tellOthers(ctx: Ctx, row: EventRow, what: 'invited' | 'updated' | 'cancelled', options: WriteOptions, summary: string): Promise<void> {
   const tz = ctx.agency.timezone;
   const others = [row.staff_id, ...(row.attendees ?? []).map((a) => a.user_id)].filter((id) => id && id !== ctx.user.id);
-  await notifyUsers(ctx.agency.id, others, { title: summary, body: `${row.title} · ${formatWhen(row.start_at, tz, row.all_day === true).text}`, link: eventLink(row, tz) });
+  await notifyUsers(ctx.agency.id, others, { title: summary.replaceAll(row.title, titleOutside(row)), body: `${titleOutside(row)} · ${formatWhen(row.start_at, tz, row.all_day === true).text}`, link: eventLink(row, tz) });
   if (!options.notify) return;
   await emailGuests(ctx.agency, ctx.user, row, what, options.notify_note);
   const settings = schedulingSettings(ctx.agency).notify_member;
@@ -244,6 +252,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   const data: Record<string, unknown> = { ...clean(input), ...options.links };
   const kind = String(data.kind ?? 'appointment');
   data.kind = kind;
+  assertGroupService(ctx, data.group_service);
   // A visit booked on a case belongs to the case's program, so nobody picks it again.
   if (typeof data.episode_id === 'string' && !data.program_id) {
     const [episode] = await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2 and deleted_at is null`, [data.episode_id, ctx.agency.id]);
@@ -381,6 +390,7 @@ async function staffCalendar(ctx: Ctx, kind: string, staffId: unknown, on: Calen
 
 async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknown>, options: WriteOptions, undo: UndoLog, conflictOptions: { seriesId?: string | null } = {}): Promise<{ row: EventRow; warnings: ConflictWarning[] }> {
   const data = { ...patch };
+  assertGroupService(ctx, data.group_service, row.group_service);
   if (data.staff_id !== undefined || data.calendar_id !== undefined) {
     const [on] = await loadCalendars(ctx.agency.id, [String(data.calendar_id ?? row.calendar_id)]);
     const own = await staffCalendar(ctx, String(data.kind ?? row.kind), data.staff_id === undefined ? row.staff_id : data.staff_id, on);
@@ -444,6 +454,7 @@ export async function sessionRow(ctx: Ctx, id: string, occurrence?: string | nul
 /** The entry for reading: the occurrence's own row when it has one, otherwise the series with that occurrence's times (nothing is created). */
 export async function readRow(ctx: Ctx, id: string, occurrence?: string | null): Promise<{ row: EventRow; master: EventRow | null; start: Date; end: Date; own: boolean }> {
   const t = await target(ctx, id, occurrence);
+  await assertCanSee(ctx, t.row);
   if (t.row.rrule && t.key) {
     const found = findOccurrence(t.row, t.key, ctx.agency.timezone);
     if (!found) throw notFound('That occurrence of the repeating entry');
@@ -718,7 +729,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
   const extra: Record<string, unknown> = {};
   if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
-    await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${row.title} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
+    await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${titleOutside(row)} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
   }
   if (action === 'approve') await closeRecallsFor(ctx, row);
   if (action === 'no_show') {
@@ -882,6 +893,7 @@ export async function inviteGuests(ctx: Ctx, instance: string, input: { user_ids
   const undo = new UndoLog(ctx);
   const t = await target(ctx, id, occurrence);
   const row = t.row.rrule && t.key ? await materialize(ctx, t.row, t.key, undo) : t.row;
+  await assertCanSee(ctx, row);
   const isGuest = (row.attendees ?? []).some((a) => a.user_id === ctx.user.id);
   if (!isGuest || row.guest_permissions?.invite === false) await assertCanEdit(ctx, row);
   const had = row.attendees ?? [];
@@ -890,7 +902,7 @@ export async function inviteGuests(ctx: Ctx, instance: string, input: { user_ids
   await undo.touch(row.id);
   await save(ctx, row.id, { attendees: await applyAutoDecline(ctx, normalizeAttendees([...had, ...more]), row.start_at, row.end_at) }, `Invited by ${ctx.user.name}`);
   const fresh = (await loadEventRow(ctx.agency.id, row.id))!;
-  await notifyUsers(ctx.agency.id, input.user_ids.filter((u) => u !== ctx.user.id), { title: `${ctx.user.name} invited you to "${row.title}"`, body: formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, link: eventLink(row, ctx.agency.timezone) });
+  await notifyUsers(ctx.agency.id, input.user_ids.filter((u) => u !== ctx.user.id), { title: `${ctx.user.name} invited you to "${titleOutside(row)}"`, body: formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, link: eventLink(row, ctx.agency.timezone) });
   if (input.emails.length) await emailGuests(ctx.agency, ctx.user, { ...fresh, attendees: (fresh.attendees ?? []).filter((a) => a.email && input.emails.some((e) => e.toLowerCase() === a.email!.toLowerCase())) }, 'invited');
   return finish(ctx, undo, `Invited guests to "${row.title}"`, [row.id]);
 }
@@ -910,7 +922,7 @@ export async function rsvp(ctx: Ctx, id: string, input: { response: 'yes' | 'no'
   await undo.touch(row.id);
   await save(ctx, row.id, { attendees: next });
   const answer = { yes: 'accepted', no: 'declined', maybe: 'might come to' }[input.response];
-  await notifyUsers(ctx.agency.id, [row.organizer_id !== ctx.user.id ? row.organizer_id : null], { title: `${ctx.user.name} ${answer} "${row.title}"${input.proposed_start ? ' and proposed a new time' : ''}`, body: input.note ?? null, link: eventLink(row, ctx.agency.timezone) });
+  await notifyUsers(ctx.agency.id, [row.organizer_id !== ctx.user.id ? row.organizer_id : null], { title: `${ctx.user.name} ${answer} "${titleOutside(row)}"${input.proposed_start ? ' and proposed a new time' : ''}`, body: input.note ?? null, link: eventLink(row, ctx.agency.timezone) });
   return finish(ctx, undo, `Answered the invitation to "${row.title}"`, [row.id]);
 }
 
@@ -969,7 +981,8 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
   await assertCanEdit(ctx, row);
   if (!row.is_group) throw badRequest('This is not a group session.');
   let roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
-  const capacity = row.capacity ? Number(row.capacity) : null;
+  const holds = await groupLimit(ctx, row, null);
+  const capacity = holds?.limit ?? null;
   const enrolled = () => roster.filter((e) => e.status === 'enrolled').length;
   const waitlisted: string[] = [];
   const promoted: string[] = [];
@@ -1000,6 +1013,9 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
   }
   await undo.touch(row.id);
   await save(ctx, row.id, { roster });
+  // Past the size of a counseling group somebody decides; the person waits meanwhile.
+  const left = waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted');
+  if (holds?.from === 'rule' && left.length) await (await import('./classes.js')).reviewFullGroup(ctx, row, left.length, holds.limit);
   if (input.remove?.length) await releaseMakeups(ctx.agency.id, row.id, input.remove);
   return finish(ctx, undo, `Changed the roster of "${row.title}"`, [row.id], { waitlisted: waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted'), promoted: promoted.filter((m) => !(input.add ?? []).includes(m)) });
 }

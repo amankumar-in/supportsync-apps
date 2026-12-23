@@ -14,17 +14,23 @@ import { createRecord, deleteRecord, updateRecord } from '../../platform/engine.
 import { DEFAULT_SETTINGS, documentSettings } from './esign.js';
 import { faxAdapter } from './fax.js';
 import {
-  addVersion, allFolders, assertRecordAccess, blockedFolderIds, createDocument, documentActivity, documentLinks, findSameName, freeName, getDocument, linkDocument, listDocuments, listVersions, logAccess,
+  addVersion, allFolders, assertRecordAccess, blockedFolderIds, documentActivity, documentLinks, getDocument, linkDocument, listDocuments, listVersions, logAccess,
   memberChecklist, restoreDocument, restoreVersion, storageUsage, trashDocument, unlinkDocument, updateDocument, type DocumentRow, type ListQuery,
 } from './files.js';
-import { ALLOWED_TYPES, checkFileType, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
+import { ALLOWED_TYPES, cleanName, discard, keepBlob, MAX_FILE_BYTES, readBlob, receive, virusScanner, type Received } from './storage.js';
 import { canReadPdfText } from './text.js';
+import { assertLevel, folderAccess } from './access.js';
+import { markUnfiled, mayFile } from './intake.js';
+import { librarySettings } from './library-settings.js';
+import { lockOf } from './library.js';
+import { openTarget } from './sharing.js';
+import { assertAllowedType, storeUpload, uploadHome } from './uploads.js';
 import { buildZip, uniqueNames } from './zip.js';
 
 const flag = z.enum(['1', 'true', '0', 'false']).optional().transform((v) => v === '1' || v === 'true');
 const listSchema = z.object({
   folder: z.string().optional(), q: z.string().max(200).optional(), category: z.string().optional(), tag: z.string().optional(), kind: z.string().optional(), member: z.string().uuid().optional(),
-  object: z.string().optional(), record: z.string().uuid().optional(), view: z.enum(['folder', 'all', 'recent', 'starred', 'mine', 'expiring', 'trash', 'members']).optional(), type: z.string().optional(), signature: z.string().optional(),
+  object: z.string().optional(), record: z.string().uuid().optional(), view: z.enum(['folder', 'all', 'recent', 'starred', 'mine', 'shared', 'expiring', 'trash']).optional(), owner: z.string().max(80).optional(), from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), type: z.string().optional(), signature: z.string().optional(),
   sensitive: flag, sort: z.string().optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 
@@ -72,13 +78,16 @@ export async function fileRoutes(app: FastifyInstance) {
     const blocked = blockedFolderIds(ctx, folders);
     const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document where agency_id = $1 and deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
-    const roles = ctx.can('setup.customize') ? await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]) : [];
+    const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 order by name`, [ctx.agency.id]);
+    const teams = await query<{ id: string; name: string }>(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]);
+    const [unfiled] = mayFile(ctx) ? await query<{ n: number }>(`select count(*)::int as n from doc_intake i join o_document d on d.id = i.document_id and d.deleted_at is null where i.agency_id = $1 and (i.filed_at is null or i.needs_check)${ctx.can('phi.sensitive') ? '' : ' and coalesce(d.sensitive, false) = false'}`, [ctx.agency.id]) : [];
+    const colors = await query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1`, [ctx.agency.id]);
     const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'} group by tag order by 2 desc limit 60`, [ctx.agency.id]);
     const scanner = virusScanner();
     return {
-      folders: folders.filter((f) => !blocked.has(f.id)).map((f) => ({ ...f, count: byFolder.get(f.id) ?? 0 })),
-      usage: await storageUsage(ctx), roles, tags,
-      limits: { maxBytes: MAX_FILE_BYTES, maxFiles: 10, types: Object.keys(ALLOWED_TYPES), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
+      folders: folders.filter((f) => !blocked.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, count: byFolder.get(f.id) ?? 0 })),
+      usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
+      limits: { maxBytes: MAX_FILE_BYTES, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
     };
   });
@@ -89,11 +98,11 @@ export async function fileRoutes(app: FastifyInstance) {
     if (q.object && q.record) await assertRecordAccess(ctx, q.object, q.record);
     if (q.member) await assertRecordAccess(ctx, 'member', q.member);
     if (q.view === 'trash' && !ctx.can('document.delete') && !ctx.can('data.restore')) throw forbidden('Your role does not allow you to open the trash.');
-    const view = q.view ?? (q.q || q.category || q.tag || q.kind || q.type || q.signature || q.sensitive || q.object || q.member ? 'all' : 'folder');
+    const view = q.view ?? (q.q || q.category || q.tag || q.kind || q.type || q.signature || q.sensitive || q.object || q.member || q.owner || q.from || q.to ? 'all' : 'folder');
     const input: ListQuery = {
       q: q.q, category: q.category, tag: q.tag, kind: q.kind, memberId: q.member, object: q.object, recordId: q.record, fileType: q.type, signature: q.signature, sensitive: q.sensitive || undefined,
       sort: q.sort, dir: q.dir, page: q.page, pageSize: q.pageSize, viaRecord: Boolean((q.object && q.record) || q.member),
-      inFolder: view === 'folder', folderId: q.folder && isUuid(q.folder) ? q.folder : null, trash: view === 'trash', recent: view === 'recent', starred: view === 'starred', mine: view === 'mine', expiring: view === 'expiring',
+      shared: view === 'shared', ownerId: q.owner, from: q.from, to: q.to, inFolder: view === 'folder', folderId: q.folder && isUuid(q.folder) ? q.folder : null, trash: view === 'trash', recent: view === 'recent', starred: view === 'starred', mine: view === 'mine', expiring: view === 'expiring',
     };
     if (view === 'folder' && input.folderId && blockedFolderIds(ctx, await allFolders(ctx.agency.id)).has(input.folderId)) throw forbidden('Your role cannot open this folder.');
     return listDocuments(ctx, input);
@@ -106,46 +115,12 @@ export async function fileRoutes(app: FastifyInstance) {
     const { fields, files } = await readUpload(request);
     try {
       if (!files.length) throw badRequest('Choose a file to upload.');
-      const folderId = isUuid(fields.folder_id) ? fields.folder_id : null;
-      if (folderId) {
-        const folders = await allFolders(ctx.agency.id);
-        if (!folders.some((f) => f.id === folderId) || blockedFolderIds(ctx, folders).has(folderId)) throw badRequest('Choose a folder you can open.');
-      }
-      const link = fields.object && isUuid(fields.record_id) ? { object: fields.object, recordId: fields.record_id } : undefined;
-      if (link) await assertRecordAccess(ctx, link.object, link.recordId);
-      const sensitive = fields.sensitive === 'true';
-      if (sensitive && !ctx.can('phi.sensitive')) throw forbidden('Only people allowed to see sensitive information can mark a document as sensitive.');
-      const onDuplicate = z.enum(['ask', 'keep_both', 'new_version', 'skip']).catch('ask').parse(fields.on_duplicate);
-      const tags = fields.tags ? fields.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30) : [];
-      const results: Array<{ name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }> = [];
+      await uploadHome(ctx, fields);
+      const results = [];
       for (const file of files) {
-        const name = cleanName(file.name);
-        try {
-          const type = checkFileType(name, file.received.head);
-          const existing = await findSameName(ctx, name, folderId, link);
-          if (existing && onDuplicate === 'ask') {
-            await discard(file.received);
-            results.push({ name, status: 'duplicate', message: `A file named “${name}” is already here.`, existing: { id: existing.id, name: existing.name, version: existing.version } });
-            continue;
-          }
-          if (existing && onDuplicate === 'skip') { await discard(file.received); results.push({ name, status: 'skipped' }); continue; }
-          const kept = await keepBlob(ctx.agency.id, file.received, type.mime);
-          if (existing && onDuplicate === 'new_version') {
-            const document = await addVersion(ctx, existing.id, { ...kept, mime: type.mime, name }, fields.note?.trim() || null);
-            results.push({ name, status: 'new_version', document });
-            continue;
-          }
-          const document = await createDocument(ctx, {
-            ...kept, name: existing ? await freeName(ctx, name, folderId, link) : name, mime: type.mime, folderId, category: fields.category || null, description: fields.description?.trim() || null, tags, sensitive,
-            expiresOn: dateField(fields.expires_on), documentDate: dateField(fields.document_date), links: link ? [link] : [], source: fields.source === 'scan' ? 'scan' : 'upload',
-          });
-          await logAccess(ctx, document, 'upload', 'Uploaded');
-          results.push({ name, status: 'uploaded', document });
-        } catch (error) {
-          await discard(file.received);
-          if (!(error instanceof HttpError)) request.log.error(error);
-          results.push({ name, status: 'failed', message: error instanceof HttpError ? error.message : 'This file could not be saved. Please try again.' });
-        }
+        const result = await storeUpload(ctx, file, fields);
+        if (fields.unfiled === 'true' && result.document) await markUnfiled(ctx, result.document.id, 'upload');
+        results.push(result);
       }
       reply.code(results.some((r) => r.status === 'uploaded' || r.status === 'new_version') ? 201 : 200);
       return { results };
@@ -183,7 +158,8 @@ export async function fileRoutes(app: FastifyInstance) {
       query(`select id, version, status, template_id from doc_draft where agency_id = $1 and (document_id = $2 or final_document_id = $2) order by created_at desc limit 5`, [ctx.agency.id, document.id]),
     ]);
     const [member] = document.member_id && ctx.can('member.view') ? await query<{ name: string }>(`select trim(coalesce(first_name, '') || ' ' || coalesce(last_name, '')) as name from o_member where id = $1 and agency_id = $2`, [document.member_id, ctx.agency.id]) : [];
-    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts };
+    const level = document.deleted_at ? 'viewer' : (await openTarget(ctx, { type: 'file', id: document.id })).level;
+    return { document: { ...document, member_name: member?.name ?? null }, versions, links, requests, sends, drafts, lock: await lockOf(ctx, document.id), level };
   });
 
   app.patch<{ Params: { id: string } }>('/api/documents/:id', async (request) => {
@@ -231,7 +207,7 @@ export async function fileRoutes(app: FastifyInstance) {
       const file = files[0];
       if (!file) throw badRequest('Choose the new version of the file.');
       const doc = await getDocument(ctx, request.params.id);
-      const type = checkFileType(file.name, file.received.head);
+      const type = assertAllowedType(ctx, file.name, file.received.head);
       if (type.mime !== doc.mime && !(fields.allow_type_change === 'true')) throw badRequest(`The new version is a different kind of file (${type.extension.toUpperCase()}) from the current one (${(doc.extension ?? '').toUpperCase()}). Upload it as a new document, or confirm the change.`);
       const kept = await keepBlob(ctx.agency.id, file.received, type.mime);
       files.shift();
@@ -250,6 +226,9 @@ export async function fileRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/api/documents/:id/activity', async (request) => {
     const ctx = await requireMember(request);
+    const doc = await getDocument(ctx, request.params.id, { deleted: true });
+    // The access log is for those who audit, and for the person the file belongs to.
+    if (!ctx.can('audit.view') && (doc.owner_id ?? doc.created_by) !== ctx.user.id) throw forbidden('The access log is for people who may see the audit trail.');
     return { activity: await documentActivity(ctx, request.params.id) };
   });
 
@@ -329,14 +308,16 @@ export async function fileRoutes(app: FastifyInstance) {
 
   // ----- Folders -----
   const folderSchema = z.object({
-    name: z.string().trim().min(1, 'Give the folder a name.').max(120), parent_id: z.string().uuid().nullable().optional(), description: z.string().max(500).nullable().optional(),
-    color: z.string().max(20).nullable().optional(), allowed_roles: z.array(z.string().uuid()).max(50).optional(), allowed_users: z.array(z.string().max(80)).max(200).optional(),
+    name: z.string().trim().min(1, 'Name is required.').max(120), parent_id: z.string().uuid().nullable().optional(), description: z.string().max(500).nullable().optional(),
+    color: z.string().max(20).nullable().optional(), starred: z.boolean().optional(),
   });
+  // Adding into a folder, or changing one, needs editing access to it (see documents/access.ts).
+  const editable = async (ctx: Ctx, folderId: string | null | undefined) => { if (folderId) assertLevel(folderAccess(ctx, await allFolders(ctx.agency.id), folderId).level, 'editor', 'that folder'); };
   app.post('/api/documents/folders', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_folder.create');
     const body = folderSchema.parse(request.body);
-    if (body.allowed_roles?.length || body.allowed_users?.length) assertCan(ctx, 'setup.customize');
+    await editable(ctx, body.parent_id);
     reply.code(201);
     return createRecord(ctx, 'document_folder', body);
   });
@@ -344,15 +325,17 @@ export async function fileRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_folder.edit');
     const body = folderSchema.partial().parse(request.body);
-    if (body.allowed_roles !== undefined || body.allowed_users !== undefined) assertCan(ctx, 'setup.customize');
-    if (blockedFolderIds(ctx, await allFolders(ctx.agency.id)).has(request.params.id)) throw forbidden('Your role cannot open this folder.');
+    await editable(ctx, request.params.id);
+    await editable(ctx, body.parent_id);
     return updateRecord(ctx, 'document_folder', request.params.id, body);
   });
   app.delete<{ Params: { id: string } }>('/api/documents/folders/:id', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_folder.delete');
+    await editable(ctx, request.params.id);
     const inside = await query(`select 1 from o_document where agency_id = $1 and folder_id = $2 and deleted_at is null union all select 1 from o_document_folder where agency_id = $1 and parent_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, request.params.id]);
     if (inside.length) throw badRequest('This folder still has files or folders in it. Move or delete them first.');
+    await query(`delete from doc_shortcut where agency_id = $1 and folder_id = $2`, [ctx.agency.id, request.params.id]);
     await deleteRecord(ctx, 'document_folder', request.params.id);
     return reply.code(204).send();
   });

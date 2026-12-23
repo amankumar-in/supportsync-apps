@@ -8,7 +8,7 @@ const url = process.env.TEST_DATABASE_URL;
 
 describe.skipIf(!url)('working on leads', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let clock: typeof import('../../src/lib/clock.js');
-  let queues: typeof import('../../src/modules/crm/queues.js'); let auto: typeof import('../../src/modules/workflow/automation.js'); let automatic: typeof import('../../src/modules/messaging/automatic.js');
+  let queues: typeof import('../../src/modules/crm/queues.js'); let auto: typeof import('../../src/modules/workflow/automation.js');
   let app: FastifyInstance; let admin: Ctx; let ana: Ctx; let ben: Ctx; let cleo: Ctx; let outreach: Ctx; let supervisor: Ctx;
   const at = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
   const person = async (agency: Ctx['agency'], roles: Record<string, string>, name: string, role: string): Promise<Ctx> => {
@@ -32,7 +32,7 @@ describe.skipIf(!url)('working on leads', () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); clock = await import('../../src/lib/clock.js');
     app = await (await import('../../src/app.js')).buildApp({ logger: false });
-    queues = await import('../../src/modules/crm/queues.js'); auto = await import('../../src/modules/workflow/automation.js'); automatic = await import('../../src/modules/messaging/automatic.js');
+    queues = await import('../../src/modules/crm/queues.js'); auto = await import('../../src/modules/workflow/automation.js');
     const { createAgency } = await import('../../src/lib/agencies.js');
     const made = await createAgency({ name: 'ZZTEST Lead Work', slug: `zztest-work-${Date.now()}`, timezone: 'America/Los_Angeles' });
     await db.query(`delete from auto_rule where agency_id = $1`, [made.id]);
@@ -107,18 +107,21 @@ describe.skipIf(!url)('working on leads', () => {
 
   it('contacts nobody who asked for that: no message, no planned call, no follow-up task', async () => {
     const l = await lead({ do_not_contact: true, consent_to_contact: true, sms_ok: true, next_follow_up: '2027-03-10' });
-    const sent = await automatic.sendAutomatic(admin.agency.id, { person: { object: 'lead', id: l.id }, channel: 'email', subject: 'Hello', body: 'Hello', approved: true });
-    expect(sent.outboxId).toBeNull(); expect(sent.reason).toContain('Do not contact');
+    const { sendToPerson } = await import('../../src/modules/messaging/send.js');
+    const sent = await sendToPerson({ agencyId: admin.agency.id, userId: null, to: { person: { object: 'lead', id: l.id } }, channel: 'email', use: 'workflow_notice', subject: 'Hello', words: 'Hello', approved: true });
+    expect(sent.sent).toBe(false); expect(sent.sent ? '' : sent.reasons.join(' ')).toContain('Do not contact');
     await expect(engine.createRecord(admin, 'task', { subject: 'Call', type: 'call', lead_id: l.id })).rejects.toThrow('Do not contact');
     expect(await db.query(`select 1 from o_task where lead_id = $1 and status = 'open'`, [l.id])).toHaveLength(0);
   });
 
-  it('sends the message of a rule through the outbox, holds one without consent, and refuses private fields', async () => {
-    await rule('ZZTEST Acknowledge', [{ field: 'source', op: 'eq', value: 'social_media' }], [{ type: 'queue_message', channel: 'email', to: 'record', subject: 'We received your message', body: 'Hello {{first_name}}' }], 'automation');
+  it('sends the template of a rule to a lead who agreed, not to one who did not, and puts it on the timeline once delivered', async () => {
+    const template = await engine.createRecord(admin, 'message_template', { name: 'ZZTEST Inquiry received', channel: 'email', purpose: 'operational', language: 'english', subject: 'We received your message', body: 'Hello {{record.first_name}}', approved: true, active: true }, { system: true, skipHooks: true });
+    await rule('ZZTEST Acknowledge', [{ field: 'source', op: 'eq', value: 'social_media' }], [{ type: 'queue_message', channel: 'email', to: 'record', templateId: template.id }], 'automation');
     const yes = await lead({ source: 'social_media', consent_to_contact: true }); const no = await lead({ source: 'social_media', consent_to_contact: false });
-    const log = async (id: string) => (await db.query<{ status: string; outbox: string | null; body: string }>(`select q.status, o.status as outbox, q.body from wf_message_queue q left join outbox_message o on o.id = q.outbox_id where q.record_id = $1`, [id]))[0]!;
-    expect(await log(yes.id)).toMatchObject({ status: 'queued', outbox: 'queued', body: 'Hello ZZTEST Lead' }); expect(await log(no.id)).toMatchObject({ status: 'held', outbox: null });
-    await expect(rule('ZZTEST Private', [], [{ type: 'queue_message', channel: 'email', to: 'record', subject: 'Hi', body: 'Your needs: {{need}}' }], 'automation')).rejects.toThrow('Take these fields out');
+    const sent = async (id: string) => db.query<{ id: string; body: string }>(`select id, body from outbox_message where agency_id = $1 and related_id = $2 and kind = 'workflow_notice'`, [admin.agency.id, id]);
+    const [message] = await sent(yes.id); expect(message!.body).toContain('Hello ZZTEST Lead'); expect(await sent(no.id)).toHaveLength(0);
+    const { deliverDue } = await import('../../src/modules/messaging/sender.js'); for (let i = 0; i < 5 && (await deliverDue(50)) > 0; i++);
+    expect(await db.query(`select type, subject from activity where object = 'lead' and record_id = $1 and meta->>'automatic' = 'true'`, [yes.id])).toEqual([{ type: 'email', subject: 'We received your message' }]);
   });
 
   it('records who took the consent and when, and asks a supervisor about another ECM provider', async () => {

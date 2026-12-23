@@ -1,6 +1,7 @@
 // Communications: the shared inbox, sending rules, templates, broadcasts, staff chat, the
 // notification centre, and the connections that carry texts and email. See docs/api/messaging.md.
 import { agencyForIntake, takeIntakeMail } from '../modules/crm/intake-email.js';
+import '../modules/messaging/agreement-actions.js';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -18,7 +19,7 @@ import { cancelBroadcast, previewBroadcast, startBroadcast } from '../modules/me
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
-import { mergeFieldsIn, smsSegments } from '../modules/messaging/rules.js';
+import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
 import * as svc from '../modules/messaging/service.js';
 import { sendUpload } from '../modules/messaging/files.js';
@@ -322,7 +323,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const api = svc.publicApiUrl();
     return {
-      settings: messagingSettings(ctx.agency), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
+      settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
       connections: [channelStatus('sms'), channelStatus('email')],
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
@@ -337,7 +338,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const clock = z.string().regex(/^([01]?\d|2[0-3]):[0-5]\d$/, 'Enter a time such as 19:00.').nullable();
     const body = z.object({
       displayName: z.string().min(2).max(40).optional(), quietStart: clock.optional(), quietEnd: clock.optional(), capPerDay: z.number().int().min(0).max(50).nullable().optional(), capPerWeek: z.number().int().min(0).max(200).nullable().optional(),
-      capsConfirmed: z.boolean().optional(), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
+      capsConfirmed: z.boolean().optional(), givenTopics: z.array(z.enum(TOPIC_KEYS as [Topic, ...Topic[]])).max(8).optional().describe('Topics that may go by text to a number given for care, without a written agreement.'), freeTextSms: z.boolean().optional(), requireVerified: z.boolean().optional(), maxSmsLength: z.number().int().min(70).max(1600).nullable().optional(),
       responseTargetMinutes: z.number().int().min(1).max(43200).nullable().optional(), helpPhone: z.string().max(30).nullable().optional(), secureLink: z.string().url().max(300).nullable().optional(),
       smsNumber: z.string().max(30).nullable().optional(), inboundEmail: z.string().email().nullable().optional(), autoCloseDays: z.number().int().min(1).max(365).nullable().optional(), defaultLanguage: z.string().max(40).optional(),
     }).parse(request.body);

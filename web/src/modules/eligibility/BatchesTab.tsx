@@ -84,7 +84,7 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
 
   return (
     <Modal title="Batch eligibility check" open={open} onCancel={onClose} width={760} destroyOnHidden okText="Start batch" okButtonProps={{ loading: busy }} onOk={() => form.submit()}>
-      <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void submit(v)} initialValues={{ kind: initialKind }}>
+      <Form form={form} layout="vertical" onFinish={(v) => void submit(v)} initialValues={{ kind: initialKind }}>
         <Form.Item name="kind" label="Members">
           <Radio.Group className="elig-kind-group">
             <Radio value="unverified">Unverified coverage</Radio>
@@ -108,7 +108,7 @@ function StartBatch({ open, kind: initialKind, onClose, onStarted }: { open: boo
             <Select mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} />
           </Form.Item>
         </div>
-        <Form.Item name="title" label="Batch name (optional)"><Input maxLength={120} autoComplete="off" placeholder="Before Monday’s visits" /></Form.Item>
+        <Form.Item name="title" label="Batch name"><Input maxLength={120} autoComplete="off" placeholder="Before Monday’s visits" /></Form.Item>
         {options.data?.simulator && <Alert type="warning" showIcon className="ss-gap-bottom" title="Simulated responses (fictional)" />}
         {problem && <Alert type="error" showIcon title={problem} role="alert" />}
       </Form>

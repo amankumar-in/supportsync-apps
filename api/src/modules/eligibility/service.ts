@@ -20,6 +20,7 @@ import { createRecord, getRecord, listRecords, updateRecord } from '../../platfo
 import { getObject, getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { build270, validate270, type Build270Input } from './build270.js';
+import { cinWarning } from '../../lib/cin.js';
 import { comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
 import { parseResponse, summarize271, type EligibilitySummary } from './parse271.js';
 import { getTransport, isTransportName, sendWithRetry, TransportError, type TransportDeps, type TransportName } from './transports.js';
@@ -177,6 +178,10 @@ async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   const payerType = str(payer.type);
   const medicare = payerType.startsWith('medicare');
   const subscriberId = (str(coverage?.member_number_text) || (medicare ? str(member.mbi) : payerType.startsWith('medi_cal') ? str(member.cin) || str(member.plan_member_id) : str(member.plan_member_id) || str(member.cin))).toUpperCase().replace(/[\s-]+/g, '');
+
+  // Said before anything is sent: a payer only answers that it does not know an ID it cannot read.
+  const cinProblem = payerType.startsWith('medi_cal') && subscriberId === str(member.cin) ? cinWarning(member.cin) : null;
+  if (cinProblem) throw badRequest(`${cinProblem} Correct it on the member, or enter the plan member ID on the coverage, before checking eligibility.`);
 
   const providers = await query<Row>(
     `select * from o_billing_provider where agency_id = $1 and deleted_at is null and (effective_to is null or effective_to >= $2::date) order by coalesce(is_default, false) desc, created_at asc limit 1`,

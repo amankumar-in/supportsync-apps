@@ -43,6 +43,8 @@ registerListViews('organization', [
 registerListViews('contact', [{ id: 'late', name: 'Follow-ups overdue', config: { filters: [late], sort: [{ field: 'next_follow_up', dir: 'asc' }] } }]);
 registerListViews('opportunity', [
   { id: 'open', name: 'Open opportunities', config: { filters: [open] } }, { id: 'closing', name: 'Closing this month', config: { filters: [open, { field: 'close_date', op: 'relative', value: 'this_month' }], sort: [{ field: 'close_date', dir: 'asc' }] } },
+  { id: 'overdue', name: 'Past close date', config: { filters: [open, { field: 'close_date', op: 'relative', value: 'past' }], sort: [{ field: 'close_date', dir: 'asc' }] } },
+  { id: 'undated', name: 'No close date', config: { filters: [open, { field: 'close_date', op: 'is_empty' }] } },
 ]);
 
 registerListAction('contact', () => <ScanBusinessCard object="contact" />);
@@ -52,6 +54,7 @@ registerModule({
   routes: [
     { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
+    { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },
     { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
     { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },
     { path: 'admin/crm/conversion', element: lazy(() => import('./ConversionPage').then((m) => ({ default: m.ConversionPage }))) },

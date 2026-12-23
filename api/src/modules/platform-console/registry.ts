@@ -45,15 +45,18 @@ export const STATEWIDE_COMPONENTS: Record<string, string> = {
 export const PROGRAMS: ProgramEntry[] = [
   { key: 'ECM', name: 'Enhanced Care Management', recordType: 'ecm', statewide: ['A2_ECM_REFERRAL', 'A3_ECM_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'] },
   { key: 'CS', name: 'Community Supports', recordType: 'cs', statewide: ['A3_CS_FILES', 'A4_CODES', 'A5_CLR', 'A7_ASCMI'] },
-  { key: 'MH_SCREENING', name: 'Mental health screening and transition tools', recordType: 'behavioral_health', statewide: ['A6_MH_TOOLS'] },
+  { key: 'MH_SCREENING', name: 'Mental health screening and transition tools', recordType: 'bh', statewide: ['A6_MH_TOOLS'] },
   { key: 'CHW', name: 'Community health worker services', recordType: 'chw', statewide: null },
   { key: 'DOULA', name: 'Doula services', recordType: 'doula', statewide: null },
   { key: 'CCM', name: 'Complex care management', recordType: 'ccm', statewide: null },
   { key: 'TCS', name: 'Transitional care services', recordType: 'tcs', statewide: null },
-  { key: 'FIELD_MEDICINE', name: 'Field medicine', recordType: 'field_medicine', statewide: null },
+  { key: 'FIELD_MEDICINE', name: 'Field medicine', recordType: 'street', statewide: null },
   { key: 'ASTHMA', name: 'Asthma preventive services', recordType: 'asthma', statewide: null },
   { key: 'MATERNAL', name: 'Maternal and perinatal services', recordType: 'maternal', statewide: null },
-  { key: 'REENTRY', name: 'Justice-involved reentry', recordType: 'reentry', statewide: null },
+  { key: 'REENTRY', name: 'Justice-involved ECM after release', recordType: 'reentry', statewide: null },
+  { key: 'PRERELEASE', name: 'Justice-involved pre-release', recordType: 'prerelease', statewide: null },
+  { key: 'COUNTY', name: 'County-contracted services', recordType: 'capts', statewide: null },
+  { key: 'MEDICARE', name: 'Medicare care management', recordType: 'medicare', statewide: null },
 ];
 
 export const programByKey = (key: string) => PROGRAMS.find((p) => p.key === key);

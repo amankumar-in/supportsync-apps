@@ -16,7 +16,7 @@ import { executeActions, supervisorOf, type ActionEnv } from './actions.js';
 import { dateInZone } from './calendar.js';
 import { evaluate, explain, type Scope } from './conditions.js';
 import { agencyPeople, agencySetup, notify, SYSTEM_USER_ID, systemCtxFor } from './store.js';
-import { approvalBodySchema, type Action, type ApprovalBody, type ApproverRule } from './types.js';
+import { approvalBodySchema, messageProblems, type Action, type ApprovalBody, type ApproverRule } from './types.js';
 
 export interface ProcessRow { id: string; agency_id: string; key: string; name: string; description: string | null; object: string; enabled: boolean; body: ApprovalBody & { gate?: Gate }; created_at: Date; updated_at: Date }
 /** Optional: a field may only take these values once a request for the record has been approved (for example stage → closed). */
@@ -54,7 +54,7 @@ export async function getProcess(agencyId: string, idOrKey: string): Promise<Pro
 export function checkProcess(object: string, raw: unknown, gate?: Gate | null): ApprovalBody & { gate?: Gate } {
   const def = getObject(object);
   if (!def) throw badRequest('Choose the record type this approval is for.');
-  const body = approvalBodySchema.parse(raw) as ApprovalBody;
+  const body = approvalBodySchema.parse(raw) as ApprovalBody; const missing = messageProblems([...(body.onSubmit ?? []), ...(body.onApprove ?? []), ...(body.onReject ?? [])])[0]; if (missing) throw badRequest(missing);
   const fields = new Set([...def.fields.map((f) => f.key), 'owner_id']);
   for (const field of body.lockFields) if (field !== '*' && !fields.has(field)) throw badRequest(`${def.label} has no field "${field}" to lock.`);
   if (gate && !fields.has(gate.field)) throw badRequest(`${def.label} has no field "${gate.field}".`);

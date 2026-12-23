@@ -1,4 +1,5 @@
 import { noteServerError, watchTraffic } from './modules/platform-console/health.js';
+import { hideRestricted, mayHoldCodes } from './modules/billing/restricted.js';
 import { registerPens } from './modules/clinical/pen.js';
 import { errorIn, spanishFor, wantsSpanish } from './lib/spanish.js';
 import cors from '@fastify/cors';
@@ -13,11 +14,12 @@ import './objects/index.js';
 import { auth } from './auth/auth.js';
 import { query } from './db/client.js';
 import { env } from './env.js';
-import { AGENCY_HEADER } from './lib/context.js';
+import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { HttpError } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
+import { registerHandover } from './modules/documents/handover.js';
 
 export async function buildApp(options: FastifyServerOptions = {}): Promise<FastifyInstance> {
   validateRegistry();
@@ -71,6 +73,12 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     return wantsSpanish(request.headers) && (payload as { ok?: unknown }).ok === true && typeof sentence === 'string' ? { ...(payload as object), message: spanishFor(sentence) ?? sentence } : payload;
   });
 
+  // Diagnosis codes of a restricted record leave a charge or claim only for people who may read them.
+  app.addHook('preSerialization', async (request, reply, payload) => {
+    if (!payload || typeof payload !== 'object' || reply.statusCode >= 400 || !mayHoldCodes(request.url)) return payload;
+    return hideRestricted(() => requireMember(request), request.url, payload);
+  });
+
   // The host asks here whether this server may take traffic: the database answers and files can be written.
   app.get('/health', async () => {
     await query('select 1'); const { access, mkdir, constants } = await import('node:fs/promises'); await mkdir(env.UPLOAD_DIR, { recursive: true }); await access(env.UPLOAD_DIR, constants.W_OK);
@@ -103,6 +111,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
 
   // On the app itself, before any route: a hook inside one group of routes does not cover the others.
   registerPens(app);
+  // A staff sign-in handed to a signer reaches nothing else until it is unlocked.
+  registerHandover(app);
   await app.register(moduleRoutes);
   await app.register(platformRoutes);
   return app;

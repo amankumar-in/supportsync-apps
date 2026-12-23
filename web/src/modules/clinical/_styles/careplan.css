@@ -75,18 +75,11 @@
 .clp-diff-group { display: grid; gap: 8px; }
 .clp-diff-group h5.ant-typography { margin: 8px 0 0; }
 .clp-diff-count { font-weight: 400; font-size: 13px; margin-inline-start: 8px; }
-.clp-diff-item { padding: 8px 12px; border-radius: var(--ant-border-radius); border: 1px solid var(--ant-color-border-secondary); border-inline-start-width: 4px; }
-.clp-diff-added { border-inline-start-color: var(--ant-color-success); background: var(--ant-color-success-bg); }
-.clp-diff-removed { border-inline-start-color: var(--ant-color-error); background: var(--ant-color-error-bg); }
+.clp-diff-item { padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .clp-diff-removed > .cl-pre { text-decoration: line-through; }
-.clp-diff-changed { border-inline-start-color: var(--ant-color-warning); }
 .clp-diff-rows { display: grid; gap: 6px; margin-top: 6px; }
-.clp-diff-row { display: grid; grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: stretch; }
+.clp-diff-row { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 8px; }
 .clp-diff-field { font-weight: 550; font-size: 13px; padding-top: 4px; }
-.clp-diff-before, .clp-diff-after { display: flex; flex-direction: column; padding: 4px 8px; border-radius: 4px; min-width: 0; overflow-wrap: anywhere; }
-.clp-diff-before { background: var(--ant-color-error-bg); }
-.clp-diff-after { background: var(--ant-color-success-bg); }
-.clp-diff-cap { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ant-color-text-tertiary); }
 
 /* Member's printed copy */
 .clp-print-h.ant-typography { margin: 20px 0 8px; }

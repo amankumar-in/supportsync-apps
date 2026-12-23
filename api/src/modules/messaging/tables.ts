@@ -51,6 +51,13 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null,
      person_object text not null, person_id uuid not null, verified_at timestamptz, verified_by text, verified_how text, created_at timestamptz not null,
      unique (agency_id, channel, address, person_object, person_id))`,
+  // What a person agreed to for one number or address. A row is never edited: a change ends it and adds the next one.
+  `create table if not exists msg_agreement (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, person_object text not null, person_id uuid not null, member_id uuid,
+     channel text not null, address text not null, basis text not null, topics text[] not null default '{}', how text not null, document_id uuid, consent_id uuid, note text, agreed_on date not null,
+     recorded_by text, created_at timestamptz not null, ended_at timestamptz, ended_by text, ended_why text)`,
+  `create index if not exists msg_agreement_person_idx on msg_agreement (agency_id, person_object, person_id, channel)`,
+  `create unique index if not exists msg_agreement_open_idx on msg_agreement (agency_id, person_object, person_id, channel, address) where ended_at is null`,
   `create table if not exists msg_optout (
      agency_id uuid not null references agency(id) on delete cascade, channel text not null, address text not null, opted_out_at timestamptz not null,
      keyword text, source text, primary key (agency_id, channel, address))`,
@@ -62,6 +69,7 @@ registerDdl(
      id uuid primary key default gen_random_uuid(), agency_id uuid not null, channel text not null, to_address text, person_object text, person_id uuid, member_id uuid,
      thread_id uuid, message_id uuid, broadcast_id uuid, purpose text, outcome text not null, reasons jsonb not null default '[]', checks jsonb not null default '[]',
      created_by text, created_at timestamptz not null)`,
+  `alter table msg_block_log add column if not exists related_object text, add column if not exists related_id uuid, add column if not exists template_id uuid`,
   `create index if not exists msg_block_log_idx on msg_block_log (agency_id, created_at desc)`,
   `create index if not exists msg_block_log_member_idx on msg_block_log (agency_id, member_id)`,
 

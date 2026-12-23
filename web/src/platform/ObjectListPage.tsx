@@ -29,10 +29,12 @@ const AddToGroup = lazy(() => import('../modules/members/GroupsPage').then((m) =
 
 /** Built-in views every list has, before any saved ones. */
 function standardViews(def: ObjectDef): Array<{ id: string; name: string; config: ViewConfig }> {
-  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: `All ${def.plural.toLowerCase()}`, config: {} }];
+  const views: Array<{ id: string; name: string; config: ViewConfig }> = [{ id: 'all', name: def.outOfUse ? `Current ${def.plural.toLowerCase()}` : `All ${def.plural.toLowerCase()}`, config: {} }];
   views.push({ id: 'mine', name: `My ${def.plural.toLowerCase()}`, config: { filters: [{ field: 'owner_id', op: 'in', value: ['me'] }] } });
   views.push({ id: 'recent', name: 'Added this week', config: { filters: [{ field: 'created_at', op: 'relative', value: 'last_7_days' }] } });
   views.push(...listViewsFor(def.key));
+  const out = def.outOfUse;
+  if (out) views.push({ id: 'out', name: out.values.map((v, i) => (i ? v : v[0]!.toUpperCase() + v.slice(1))).join(' and '), config: { filters: [{ field: out.field, op: 'in', value: out.values }] } });
   return views;
 }
 
@@ -180,11 +182,13 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   }, [searchText, q]);
 
   const completeFilters = filters.filter(filterIsComplete);
-  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...completeFilters], match, sort, page, pageSize };
+  // The page's own list starts with the records in use; a list inside a record shows all that belong to it.
+  const current = !fixedFilters?.length && viewId !== 'linked';
+  const params = { q: q || undefined, filters: [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...completeFilters], match, sort, page, pageSize, current };
   const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
 
   // How many each view holds, beside its name.
-  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1 }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
+  const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.config.filters ?? [], v.config.match ?? 'and'], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.config.filters ?? [], match: v.config.match ?? 'and', pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
 
   const dirty = JSON.stringify({ f: completeFilters, m: match, s: sort, c: columns, l: layout }) !== JSON.stringify({ f: activeView.config.filters ?? [], m: activeView.config.match ?? 'and', s: activeView.config.sort ?? [], c: activeView.config.columns ?? def.listColumns, l: activeView.config.layout === 'board' && def.stageField ? 'board' : 'table' });
   const currentConfig = (): ViewConfig => ({ filters: completeFilters, match, sort, columns, layout, pageSize, ...(layout === 'board' ? { boardField } : {}) });
@@ -309,7 +313,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const exportFile = async (format: 'csv' | 'xlsx') => {
     try {
       const selectedFilter: Filter[] = selected.length ? [] : completeFilters;
-      await download(`/api/o/${object}/export`, { q: q || undefined, filters: [...(fixedFilters ?? []), ...selectedFilter], match, sort, columns, format });
+      await download(`/api/o/${object}/export`, { q: q || undefined, filters: [...(fixedFilters ?? []), ...selectedFilter], match, sort, columns, format, current: current && !selectedFilter.length });
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
   };
 

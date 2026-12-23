@@ -1,0 +1,15 @@
+/* The text of a template: lines, and the fields of the record as chips. */
+.dm .dc-paper { padding: 32px 40px; }
+.dm-words > p { margin: 0; min-height: 1.7em; }
+.dm-words > p[data-kind='h1'] { margin-top: var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; }
+.dm-words > p[data-kind='h2'] { margin-top: var(--ss-8); color: var(--ss-ink); font-weight: 600; }
+.dm-words > p[data-kind='strong'] { font-weight: 600; }
+.dm-words > p[data-kind='bullet'] { position: relative; padding-inline-start: 22px; }
+.dm-words > p[data-kind='bullet']::before { content: '•'; position: absolute; inset-inline-start: 6px; }
+.dm-words > p[data-kind='break'] { min-height: 0; height: 0; margin: var(--ss-16) 0; border-top: 1px dashed var(--ss-line); }
+.dm-chip { display: inline; padding: 1px 6px; border-radius: 4px; background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.dm-chip.is-part { background: var(--ss-warn-bg); }
+.dm-chip button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; }
+.dm-chip button:hover { text-decoration: underline; }
+.dm-chip.is-picked { box-shadow: 0 0 0 2px var(--ant-color-primary); }
+@media (max-width: 600px) { .dm .dc-paper { padding: 0; } .dm-chip { line-height: 2; } }

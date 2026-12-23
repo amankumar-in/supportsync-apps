@@ -78,9 +78,9 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[] }>; onV
         </li>))}</ul>
       {!real.length && <Alert type="info" showIcon title="No changes to add. Clear up the item above first." />}
       <Modal open={Boolean(edit)} title="Edit change" okText="Done" onCancel={() => setEdit(null)} onOk={() => form.submit()} destroyOnHidden>
-        {edit && <Form form={form} layout="vertical" requiredMark={false} initialValues={edit} onFinish={saveEdit}>
+        {edit && <Form form={form} layout="vertical" initialValues={edit} onFinish={saveEdit}>
           <Form.Item name="title" label={edit.type === 'new_goal' ? 'Goal' : edit.type === 'progress' ? 'Progress' : 'Action'} rules={[{ required: true, whitespace: true, message: 'This is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item>
-          {edit.type === 'new_goal' && <><Form.Item name="domain" label="Care domain"><FieldInput field={pick('domain', 'care_domain')} /></Form.Item><Form.Item name="action" label="First action (optional)"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></>}
+          {edit.type === 'new_goal' && <><Form.Item name="domain" label="Care domain"><FieldInput field={pick('domain', 'care_domain')} /></Form.Item><Form.Item name="action" label="First action"><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></>}
           {edit.type === 'progress' && <Form.Item name="status" label="Status"><FieldInput field={pick('status', 'goal_status')} /></Form.Item>}
         </Form>}
       </Modal>

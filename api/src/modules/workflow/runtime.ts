@@ -17,6 +17,7 @@ import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } fro
 import { addCalendarDays, calendarDaysBetween, dateInZone } from './calendar.js';
 import { chooseBranches, evaluate, explain, readPath, type EvalOptions, type Scope } from './conditions.js';
 import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js';
+import { CLOCK_KEYS } from '../casework/due-dates.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
 import type { Action, Anchor, Branch, ConditionGroup, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
 
@@ -53,20 +54,20 @@ const isOpen = (row: StepRow) => OPEN.includes(row.status);
 
 // ---------- Definition versions (published versions never change, so they are cached) ----------
 
-interface LoadedVersion { id: string; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
+interface LoadedVersion { id: string; name: string; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
 const versionCache = new Map<string, LoadedVersion>();
 
 export async function loadVersion(versionId: string): Promise<LoadedVersion> {
   const hit = versionCache.get(versionId);
   if (hit) return hit;
-  const [row] = await query<{ id: string; version: number; status: string; body: WorkflowBody }>(`select id, version, status, body from wf_definition_version where id = $1`, [versionId]);
+  const [row] = await query<{ id: string; name: string; version: number; status: string; body: WorkflowBody }>(`select v.id, d.name, v.version, v.status, v.body from wf_definition_version v join wf_definition d on d.id = v.definition_id where v.id = $1`, [versionId]);
   if (!row) throw notFound('Workflow version');
   const text = JSON.stringify(row.body);
   // Which related records the definition actually reads ("authorization.status"), so only those are loaded.
   const aliases = new Set([...text.matchAll(/"(?:\{\{\s*)?([a-z][a-z0-9_]*)\.[a-z0-9_.]+(?:\s*\}\})?"/g)].map((m) => m[1]!));
   for (const m of text.matchAll(/\{\{\s*([a-z][a-z0-9_]*)\./g)) aliases.add(m[1]!);
   const loaded: LoadedVersion = {
-    id: row.id, version: row.version, status: row.status, body: row.body, steps: new Map(row.body.steps.map((s) => [s.key, s])), phases: new Map(row.body.phases.map((p) => [p.key, p])), aliases,
+    id: row.id, name: row.name, version: row.version, status: row.status, body: row.body, steps: new Map(row.body.steps.map((s) => [s.key, s])), phases: new Map(row.body.phases.map((p) => [p.key, p])), aliases,
     dateTriggers: row.body.phases.some((p) => p.startTriggers?.some((t) => t.type === 'date_field')),
   };
   if (row.status !== 'draft') versionCache.set(versionId, loaded);
@@ -213,7 +214,10 @@ export class Run {
     const previous = row.deadline;
     const from = fromKey ?? previous?.from ?? null;
     const shell = { ...row, deadline: { ...(previous ?? {}), from } as StoredDeadline };
-    const due = computeDeadline(clock, this.anchorValue(clock.anchor, shell, scope), this.setup.calendar, this.ctx.agency.timezone);
+    // The assessment and care plan dates are the case's: worked out once in casework/due-dates.ts. A change on the case moves the step and its task with it.
+    const ofCase = this.inst.subject_object === 'episode' && clock.confirmed && (CLOCK_KEYS as readonly string[]).includes(clock.clockKey ?? '') ? readPath(scope, `subject.${clock.clockKey}`) ?? readPath(scope, `record.${clock.clockKey}`) : null;
+    const own = computeDeadline(clock, this.anchorValue(clock.anchor, shell, scope), this.setup.calendar, this.ctx.agency.timezone);
+    const due = typeof ofCase === 'string' && ofCase ? { ...(own ?? {}), date: ofCase.slice(0, 10), at: null } : own;
     const settings = this.setup.settings;
     const escalateTo = def.escalation?.to ?? (this.body.responsibilities.some((r) => r.key === 'supervisor') ? 'supervisor' : null);
     const next: StoredDeadline = {
@@ -418,6 +422,9 @@ export class Run {
     if (isOpen(row) && !row.task_id && this.needsTask(def)) await this.createTask(row, def);
   }
 
+  /** Which rules made a task: they stay the ones it was made under, whatever is published later (PROG-005, PROG-006). */
+  private versionName(): string { return `${this.def.name}, version ${this.def.version}`; }
+
   private needsTask(def: StepDef): boolean {
     return !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
   }
@@ -438,7 +445,7 @@ export class Run {
     try {
       const task = await createRecord(this.ctx, 'task', {
         subject: (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255), description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
-        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, due_date: row.due_date, remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, ...taskLinks(this.inst.subject_object, subject),
+        status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, due_date: row.due_date, remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: this.versionName(), ...taskLinks(this.inst.subject_object, subject),
       }, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -1348,6 +1355,9 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
           const to = row.deadline?.escalateTo ? await run.resolveRole(row.deadline.escalateTo) : { userId: null };
           const daysLate = calendarDaysBetween(row.due_date!, today);
           const told: string[] = [];
+          // The backup on the case hears first, together with the supervisor.
+          const backup = run.inst.subject_object === 'episode' ? (await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [run.inst.subject_id, row.agency_id]))[0]?.id ?? null : null;
+          if (backup && backup !== row.owner_id && backup !== to.userId && (await notify(row.agency_id, backup, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You are the backup on this case and can finish the step.', link, kind: 'escalation' }))) told.push(backup);
           if (to.userId && to.userId !== row.owner_id && (await notify(row.agency_id, to.userId, { title: `Overdue by ${daysLate} ${daysLate === 1 ? 'day' : 'days'}: ${row.title}${about}`, body: 'You can reassign it, change the due date with a reason, or complete it.', link, kind: 'escalation' }))) told.push(to.userId);
           if (row.owner_id && (await notify(row.agency_id, row.owner_id, { title: `Overdue: ${row.title}${about}`, body: to.userId && to.userId !== row.owner_id ? 'Your supervisor has been told.' : null, link, kind: 'escalation' }))) told.push(row.owner_id);
           await run.log('step_escalated', row.step_key, { due: row.due_date, daysLate, told });
