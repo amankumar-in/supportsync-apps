@@ -23,7 +23,7 @@ import { checkIdentity } from '../security/signing.js';
 import { checkField, fillFields, type FieldProps, type FieldType } from './sign-fields.js';
 import { findText, joinPdfs, onlyPages, ownBoxes, pagesSeen, type Part } from './sign-pages.js';
 import { authorityFor, basisOf, helperProblem, type Authority } from './who-signs.js';
-import { childSignsToo, underOwnAge } from './minor-rules.js';
+import { childSignsToo, mayPermitOwnSud, underOwnAge } from './minor-rules.js';
 import { basisFor, emancipatedOf, givesConsent, NOT_RECORDED, NOT_RECORDED_ES, requestKey, type KeptBasis } from './basis.js';
 import { ageOn } from '../portal/access.js';
 import { ascmiForms, isAscmi } from '../clinical/rules.js';
@@ -151,7 +151,9 @@ export async function queueMessage(agencyId: string, signer: SignerRow, subject:
   if (signer.kind === 'member' || signer.kind === 'helper') {
     const to = signer.kind === 'member' && signer.member_id ? { memberId: signer.member_id } : signer.contact_id ? { helperId: signer.contact_id } : null;
     if (!to) return { sent: false, reasons: [`${signer.name} is not on the member’s record.`] };
-    const answer = await sendToPerson({ agencyId, userId: null, to, channel: 'either', use, words: body, subject, about, urgent });
+    const reach = signer.kind === 'member' && signer.member_id && (await query(`select 1 from o_signature_request where id = $1 and agency_id = $2 and (payload->>'own_part2')::boolean`, [requestId, agencyId])).length ? await (await import('../consents/send.js')).ownContact(agencyId, signer.member_id) : null;
+    if (reach?.problem) return { sent: false, reasons: [reach.problem] };
+    const answer = await sendToPerson({ agencyId, userId: null, to, channel: reach && !(reach.sms && reach.email) ? (reach.sms ? 'sms' : 'email') : 'either', use, words: body, subject, about, urgent });
     // Quiet hours only delay a message; they are not why it cannot go.
     if (!answer.sent) return { sent: false, reasons: answer.reasons.filter((r) => !/quiet hours/.test(r)) };
   } else {
@@ -188,7 +190,7 @@ export async function suggestSigners(ctx: Ctx, memberId: string | null) {
       const own = basisOf(member, null, today, emancipatedOf(member));
       // A minor signs alone only for a service they may consent to, or once emancipated.
       const childOnly = own.key === 'none';
-      out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly || authority.held ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && !authority.held && underOwnAge(ageOn(day(member.date_of_birth), today)) });
+      out.push({ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), email: member.ok_email === false ? null : member.email ?? null, phone: member.phone ?? null, member_id: member.id, language: /spanish|español|^es$/i.test(String(member.written_language ?? member.spoken_language ?? '')) ? 'es' : 'en', blocked: childOnly ? (authority.memberOnly || authority.held ? own.words : authority.why) : null, basis: own.words, note: 'The member', /* Signs beside the parent when the state’s form releases Part 2 records (PORT-116). */ signs_too: childOnly && !authority.memberOnly && !authority.held && underOwnAge(ageOn(day(member.date_of_birth), today)), /* Signs alone for their own permission about substance use information. */ own_part2: childOnly && !authority.memberOnly && !authority.held && mayPermitOwnSud(ageOn(day(member.date_of_birth), today)) });
       if (ctx.can('member_contact.view')) {
         const helpers = await query<{ id: string; first_name: string; last_name: string; email: string | null; phone: string | null; relationship: string | null; language: string | null; may_sign: boolean | null; authority_basis: string | null; authority_covers: string | null; valid_from: string | null; valid_until: string | null; revoked_on: string | null; authority_verified_on: string | null }>(
           `select id, first_name, last_name, email, phone, relationship, language, may_sign, authority_basis, authority_covers, valid_from::text, valid_until::text, revoked_on::text, authority_verified_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
@@ -210,10 +212,13 @@ const day = (value: unknown): string | null => (value ? (value instanceof Date ?
 export function needsBoth(request: { payload?: unknown }, member: Record<string, unknown> | null | undefined, today: string): boolean {
   const form = String((request.payload as { form_key?: string } | null)?.form_key ?? '');
   const age = ageOn(day(member?.date_of_birth), today);
-  const treatment = (request.payload as { child_treatment?: { answer?: boolean } | null } | null)?.child_treatment?.answer === true;
+  const treatment = (request.payload as { child_signs?: boolean } | null)?.child_signs === true;
   return isAscmi(form) && (ascmiForms[form].permissions as readonly string[]).includes('SUD_PART2') && childSignsToo({ age, treatment, minorConsent: Boolean(member?.is_minor_consent), safetyHold: Boolean(member?.safety_hold), emancipated: Boolean(member && emancipatedOf(member)) });
 }
 
+
+/** The member's own paper about their substance use information (consents/send.ts). */
+export const ownPart2 = (request: { payload?: unknown }): boolean => (request.payload as { own_part2?: boolean } | null)?.own_part2 === true;
 
 /** Why this person may not sign for the member on this request, or null. */
 export async function signerProblem(ctx: Ctx, memberId: string | null, signer: { kind: string; role: SignerRole; contact_id: string | null }, both = false): Promise<string | null> {
@@ -244,7 +249,7 @@ export interface SignerInput {
 export interface FieldInput { signer: string | number; type: FieldRow['type']; page: number; x: number; y: number; w: number; h: number; required?: boolean; label?: string | null; choice?: string | null; name?: string | null; props?: FieldProps | null }
 /** A page written for one request. Questions become boxes only the signer can tick (the first signer answers them). */
 export interface RequestText {
-  title: string; body: string; footer: string; category?: string; fontSize?: number; questions?: Array<{ key: string; text: string; answers: string[] }>; closing?: string; captions?: { signature: string; date: string }; roles?: Record<string, string>;
+  title: string; body: string; footer: string; category?: string; fontSize?: number; questions?: Array<{ key: string; text: string; answers: string[] }>; /** Keys of the questions this signer answers. Left out, all of them. */ asked?: string[]; closing?: string; captions?: { signature: string; date: string }; roles?: Record<string, string>;
   explanation?: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string }; template?: { id: string; version: number; verbal: boolean } | null; language?: string;
 }
 export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
@@ -312,8 +317,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
     const words = (text: string) => text.replace(/^#+\s*|^---$|\*\*/gm, '');
     explanation = {
-      ...page.explanation, font_size: page.fontSize ?? 11, anchors, language: page.language, words: { body: page.body, closing: page.closing ?? null, questions: (page.questions ?? []).map((q) => ({ text: q.text, answers: q.answers })) }, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
-      answers: answers.map(({ key, answer, ...at }) => { const q = page.questions!.find((x) => x.key === key)!; return { ...at, question: q.text, answer: q.answers[answer]! }; }),
+      ...page.explanation, font_size: page.fontSize ?? 11, anchors, language: page.language, words: { body: page.body, closing: page.closing ?? null, questions: (page.questions ?? []).map((q) => ({ text: q.text, answers: q.answers, ...(page.asked && !page.asked.includes(q.key) ? { read_only: true } : {}) })) }, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
+      answers: answers.filter(({ key }) => !page.asked || page.asked.includes(key)).map(({ key, answer, ...at }) => { const q = page.questions!.find((x) => x.key === key)!; return { ...at, question: q.text, answer: q.answers[answer]! }; }),
     };
   } else if (input.documentId || input.documentIds?.length) {
     const ids = [...new Set(input.documentIds?.length ? input.documentIds : [input.documentId!])];
@@ -487,7 +492,7 @@ export async function requestDetail(ctx: Ctx, id: string) {
     basis: (await Promise.all(signers.filter((s) => givesConsent(request.member_id, s)).map(async (s) => (s.status === 'signed'
       ? { signer_id: s.id, name: s.name, words: s.basis?.words ?? NOT_RECORDED, signed: true }
       : member && !['voided', 'declined', 'expired'].includes(request.status) ? { signer_id: s.id, name: s.name, words: (await basisFor(ctx.agency, request.member_id, s, todayIn(ctx.agency.timezone), signers))!.words, signed: false } : null)))).filter(Boolean),
-    request: { ...request, explanation: { ...explanation, has_question: false } },
+    request: { ...request, child_treatment: ctx.can('phi.sensitive') ? (request as { child_treatment?: unknown }).child_treatment ?? null : null, explanation: { ...explanation, has_question: false } },
     document: document ? { id: document.id, name: document.name, sha256: document.sha256, pages } : null,
     signers: await relationWords(ctx.agency.id).then((relation) => signers.map((s) => ({ ...publicSigner(s, active), relationship: relation(s.relationship) }))),
     fields,
@@ -593,7 +598,7 @@ export async function sendRequest(ctx: Ctx, id: string, how: { quiet?: boolean; 
   if (!signers.some((s) => s.role !== 'copy' && s.role !== 'viewer')) throw badRequest('Add at least one person who signs or approves.');
   for (const signer of signers) {
     if (signs(signer.role) && !fields.some((f) => f.signer_id === signer.id && f.type === 'signature')) throw badRequest(`Place a signature box for ${signer.name}.`);
-    const problem = await signerProblem(ctx, request.member_id, signer, needsBoth(request, member as Record<string, unknown> | null, todayIn(ctx.agency.timezone)));
+    const problem = await signerProblem(ctx, request.member_id, signer, ownPart2(request) || needsBoth(request, member as Record<string, unknown> | null, todayIn(ctx.agency.timezone)));
     if (problem) throw badRequest(`${signer.name} cannot sign for the member. ${problem}`);
     if (member?.safety_hold && signer.kind !== 'member' && signer.kind !== 'staff') throw badRequest('This member has a safety hold. Only the member may sign.');
     let check = signer.kind === 'staff' || signer.role === 'in_person' ? 'none' : signer.identity_want ?? request.identity_check;
@@ -1204,6 +1209,7 @@ export async function recordPaper(ctx: Ctx, id: string, signerId: string, input:
     for (const f of fields) await q(`update sig_field set value = $2, filled_at = $3 where id = $1`, [f.id, f.type === 'date' ? `${m}/${d}/${y}` : f.type === 'signature' ? 'Signed on paper' : f.type === 'checkbox' && ticked.has(f.id) ? 'true' : null, at]);
     await appendEvent(q, ctx.agency.id, { requestId: id, signerId, kind: 'paper_recorded', body: { ...(basis ? { consent_basis: basis.words } : {}), by: ctx.user.id, by_name: ctx.user.name, signed_on: input.signed_on, scan_id: scan.id, scan_number: scan.number, scan_sha256: scan.sha256, ip: ctx.ip }, at });
   });
+  if (ownPart2(request)) await query(`update o_document set sensitive = true where id = $1 and agency_id = $2`, [scan.id, ctx.agency.id]);
   // The scan stays openable by whoever signed on paper and, in the member website, by the member (PORT-120).
   if (request.member_id) await query(`insert into portal_share (agency_id, member_id, kind, ref_id, shared_by, shared_by_name, shared_at) values ($1,$2,'document',$3,$4,$5,$6) on conflict (agency_id, member_id, kind, ref_id) do nothing`, [ctx.agency.id, request.member_id, scan.id, ctx.user.id, ctx.user.name, at]);
   await closeTask(ctx, `sign_paper:${id}`);

@@ -60,6 +60,10 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const askTreatment = ascmi && options.child_treatment.ask;
   const both = askTreatment && (Boolean(options.child_treatment.on_file) || asked === true);
   const childSigns = (s: ConsentOptions['signers'][number]) => Boolean(s.blocked && s.signs_too && both);
+  const onlySharing = ascmi && chosen.every((f) => isAscmiType(f.key));
+  const mayAlone = (s: ConsentOptions['signers'][number]) => Boolean(s.blocked && s.own_part2 && onlySharing);
+  const signing = Form.useWatch('signers', form) ?? start.signers;
+  const alone = signing.length === 1 && signing[0] === 'member' && options.signers.some((s) => s.kind === 'member' && mayAlone(s));
   // When both must sign, the child and the one adult who may are ticked; when not, the child comes off again.
   useEffect(() => {
     const now: string[] = form.getFieldValue('signers') ?? start.signers; const child = options.signers.find((s) => s.kind === 'member');
@@ -109,7 +113,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           normalize={(value: string[], before: string[] | undefined) => (both || value.length < 2 ? value : value.filter((k) => !before?.includes(k)).slice(-1))}
           extra={options.nobody ?? (options.safety_hold && options.member_only ? 'Safety hold: only the member may sign.' : both ? 'Both must sign: the child gets substance use treatment, so the child and a parent or guardian both permit sharing it.' : options.signers.filter((s) => !s.blocked).length > 1 ? 'One person is enough.' : undefined)}>
           <Checkbox.Group className="cn-delivery">
-            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !childSigns(s)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{!s.blocked && s.basis && <Typography.Text type="secondary" className="cn-sub">{s.basis}</Typography.Text>}{childSigns(s) ? <Typography.Text type="secondary" className="cn-sub">Signs too, beside the parent.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
+            {options.signers.map((s) => <Checkbox key={signerKey(s)} value={signerKey(s)} disabled={Boolean(s.blocked) && !childSigns(s) && !mayAlone(s)}>{s.name}{s.kind === 'member' ? ' (member)' : s.relationship ? ` (${s.relationship})` : ''}{!s.blocked && s.basis && <Typography.Text type="secondary" className="cn-sub">{s.basis}</Typography.Text>}{mayAlone(s) ? <Typography.Text type="secondary" className="cn-sub">For the member’s own permission to share substance use information.</Typography.Text> : childSigns(s) ? <Typography.Text type="secondary" className="cn-sub">Signs too, beside the parent.</Typography.Text> : s.blocked && <Typography.Text type="secondary" className="cn-sub">{s.blocked}{s.contact_id && <> <Link to={`/o/member_contact/${s.contact_id}`}>Open their record</Link></>}</Typography.Text>}</Checkbox>)}
           </Checkbox.Group>
         </Form.Item>
         <Form.Item name="language" label="Language" rules={[{ required: true }]}><Radio.Group options={(['english', 'spanish'] as const).map((l) => ({ value: l, label: LANGUAGE_NAME[l] }))} /></Form.Item>
@@ -139,8 +143,9 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
           </div>
         )}
         <Form.Item name="delivery" label="How to sign" rules={[{ required: true }]} extra={options.agreement.state === 'withdrawn' ? 'The member took back their agreement to electronic documents.' : undefined}>
-          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'in_person', label: 'In person, on this device', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper' }]} />
+          <Radio.Group className="cn-delivery" options={[{ value: 'send', label: 'Send a private link by text or email', disabled: (options.agreement.state === 'withdrawn' && options.signers.length < 2) || (alone && Boolean(options.own_contact?.problem)) }, { value: 'in_person', label: 'In person, on this device', disabled: options.agreement.state === 'withdrawn' && options.signers.length < 2 }, { value: 'paper', label: 'On paper' }]} />
         </Form.Item>
+        {alone && (options.own_contact?.problem || options.own_contact?.note) && <Alert type="warning" showIcon className="ss-gap-bottom" title={options.own_contact.problem ?? options.own_contact.note} />}
         {delivery === 'send' && <Form.Item name="message" label="Message" extra="Shown on the signing page. Do not include health information."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 5 }} /></Form.Item>}
       </Form>
     </Drawer>

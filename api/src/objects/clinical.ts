@@ -117,7 +117,7 @@ list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low',
 list('consent_type', 'Consent type', [
   c('ascmi_ab133', 'ASCMI, AB 133 form (DHCS 0303)'), c('ascmi_non_ab133', 'ASCMI, Non-AB 133 form (DHCS 0309)'), c('release_of_information', 'Release of information'),
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
-  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
+  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('part2_own', 'Member’s own permission for substance use information'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
@@ -851,7 +851,7 @@ defineObject({
     date('revocation_signed_on', 'Revocation signed date'), date('revocation_received_on', 'Revocation received date'), date('revocation_effective_on', 'Revocation effective date', { readOnly: true }), pick('revocation_method', 'Revocation method', 'consent_method'), text('revocation_form', 'Revocation form', { readOnly: true }),
     date('superseded_on', 'Superseded date', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'consent', { readOnly: true }), date('ended_on', 'End date'), text('ended_reason', 'End reason'),
     ref('signature_request_id', 'Signature request', 'signature_request'), ref('document_id', 'Signed copy', 'document'), text('document_ref', 'Signed copy', { }), text('document_sha256', 'Signed copy hash', { maxLength: 64 }), text('recording_ref', 'Recording reference'), text('witness', 'Witness'),
-    bool('child_treatment', 'Child gets substance use treatment', { help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
+    bool('child_treatment', 'Child gets substance use treatment', { sensitive: true, help: 'Asked only for a young child. It decides whether the child signs beside the parent.' }),
     text('consent_basis', 'Consent basis', { readOnly: true, maxLength: 400, help: 'Worked out from the records when it was signed. It is never changed.' }),
     pick('language', 'Language', 'language', { readOnly: true }), ref('template_id', 'Consent form', 'document_template', { readOnly: true }), num('template_version', 'Form version', { readOnly: true }),
     ref('form_response_id', 'Form response', 'form_response'), user('collected_by', 'Collected by', { default: '$me' }), date('reminder_on', 'Reminder date', { readOnly: true }), ref('reminder_task_id', 'Reminder task', 'task', { readOnly: true }), area('notes', 'Notes'),

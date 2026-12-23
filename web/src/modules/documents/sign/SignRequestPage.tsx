@@ -64,7 +64,7 @@ type Asking = { kind: 'void' } | { kind: 'transfer' } | { kind: 'explain' | 'ver
 
 function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail; onChanged: () => void; onCorrectFields: () => void }) {
   const { request, signers } = detail;
-  const treatment = (request as { payload?: { child_treatment?: { answer: boolean; from: string; name: string } | null } | null }).payload?.child_treatment;
+  const treatment = (request as { child_treatment?: { answer: boolean; from: string; name: string } | null }).child_treatment;
   const { can, option, personName, meta } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();

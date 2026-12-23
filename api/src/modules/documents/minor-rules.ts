@@ -34,6 +34,12 @@ export const COURT_GIVEN = /guardian|conservator|court|county/i;
 export const childSignsToo = (of: { age: number | null; treatment: boolean; minorConsent?: boolean; safetyHold?: boolean; emancipated?: boolean }): boolean =>
   underOwnAge(of.age) && of.treatment && !of.minorConsent && !of.safetyHold && !of.emancipated;
 
+/** From the age of own consent until adulthood, only the member can permit sharing their substance use information, and does so
+ *  on a paper of their own (2.14(a) with 6929(b)). */
+export const mayPermitOwnSud = (age: number | null): boolean => isMinorAge(age) && !underOwnAge(age);
+/** The consent type of that paper. It is never one of the state form's types, so it replaces and renews nothing of the parent's. */
+export const OWN_SUD_CONSENT = 'part2_own';
+
 /** Why a permission to share substance use information, given on a signed form, is not in force. */
 export type SudHold = 'child_too' | 'only_member';
 export const SUD_HOLD_WORDS: Record<SudHold, string> = {

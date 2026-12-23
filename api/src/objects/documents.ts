@@ -226,6 +226,7 @@ defineObject({
     ref('document_id', 'Document', 'document', { readOnly: true }), ref('template_id', 'Template', 'document_template', { readOnly: true }), num('template_version', 'Template version', { readOnly: true }),
     ref('member_id', 'Member', 'member'), ref('episode_id', 'Episode', 'episode'), text('related_object', 'Record type', { readOnly: true }), text('related_id', 'Record', { readOnly: true }),
     pick('consent_basis', 'Consent basis', 'consent_basis', { readOnly: true }),
+    json('child_treatment', 'Child gets substance use treatment', { readOnly: true, sensitive: true }),
     pick('order_mode', 'Signing order', 'signing_order', { default: 'sequential' }), pick('identity_check', 'Identity check', 'signer_identity_check', { default: 'none' }),
     area('message', 'Message'), datetime('expires_at', 'Expiration date'), num('remind_every_days', 'Reminder interval (days)', { min: 0, max: 30 }),
     bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }),

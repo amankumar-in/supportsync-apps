@@ -37,14 +37,14 @@ export function stateEntries(key: StateForm): Entry[] {
 /** Lines the software adds around the state's text. They are ours, so they are translated here. */
 export const FRAME = {
   english: {
-    member: 'Member', dob: 'Date of birth', mark: 'Mark one answer for each question. Nothing is marked for you.',
+    member: 'Member', dob: 'Date of birth', mark: 'Mark one answer for each question. Nothing is marked for you.', ownMark: 'Your care team will ask you only about this: the question about substance use information. Nothing is marked for you.',
     answered: 'These are the answers you gave when the form was explained to you. If any is not what you chose, do not sign: decline, and tell your care team.', your_answer: 'Your answer',
     closing: 'Signing is your choice. If you do not sign, the information above is not shared, and it does not change your care or your benefits. You can cancel this permission at any time.',
     signature: 'Signature', date: 'Date', page: (n: number, of: number) => `Page ${n} of ${of}`, version: 'version', phone: 'Phone number on file',
     roles: { member: 'Member', helper: 'Helper signing for the member', staff: 'Staff', outside: 'Outside party' } as Record<string, string>,
   },
   spanish: {
-    member: 'Miembro', dob: 'Fecha de nacimiento', mark: 'Marque una respuesta para cada pregunta. No hay nada marcado por usted.',
+    member: 'Miembro', dob: 'Fecha de nacimiento', mark: 'Marque una respuesta para cada pregunta. No hay nada marcado por usted.', ownMark: 'Su equipo de cuidado solo le preguntará sobre esto: la pregunta sobre información de uso de sustancias. No hay nada marcado por usted.',
     answered: 'Estas son las respuestas que usted dio cuando le explicaron el formulario. Si alguna no es lo que eligió, no firme: elija no firmar y avise a su equipo de cuidado.', your_answer: 'Su respuesta',
     closing: 'Firmar es su decisión. Si no firma, la información de arriba no se comparte, y eso no cambia su atención ni sus beneficios. Puede cancelar este permiso en cualquier momento.',
     signature: 'Firma', date: 'Fecha', page: (n: number, of: number) => `Página ${n} de ${of}`, version: 'versión', phone: 'Número de teléfono registrado',

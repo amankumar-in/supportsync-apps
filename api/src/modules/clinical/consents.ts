@@ -22,7 +22,7 @@ type AscmiCriteria = { managed_care?: unknown; bh_services?: unknown; ji_prerele
 function facts(row: Row, dob: string | null): ConsentFacts {
   const signed = toDay(row.signed_on); const gave = isAscmi(String(row.type)) ? (row.choices as Record<string, string> | null)?.SUD_PART2 === 'Yes' : ((row.categories ?? []) as string[]).includes('sud_part2');
   return {
-    sud_hold: gave && dob && signed ? sudHold({ age: ageOn(dob, signed), signers: row.signers as string[] | null }) : null,
+    sud_hold: (gave || isAscmi(String(row.type))) && dob && signed ? sudHold({ age: ageOn(dob, signed), signers: row.signers as string[] | null }) : null,
     id: String(row.id), type: String(row.type), signed_on: toDay(row.signed_on), expires_on: toDay(row.expires_on), declined: row.declined === true,
     choices: (row.choices ?? null) as Record<string, string> | null, signers: (row.signers ?? null) as string[] | null,
     revocation_signed_on: toDay(row.revocation_signed_on), revocation_received_on: toDay(row.revocation_received_on), superseded_on: toDay(row.superseded_on),
@@ -68,8 +68,9 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
       return { type, status: latest?.status ?? 'not_signed', consentId: latest?.id ?? null, signedOn: latest?.signed_on ?? null, expiresOn: latest?.expires_on ?? null };
     }),
     // Where a signed permission for substance use information is not in force, and why.
-    sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),
-    consents,
+    sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (r.choices as Record<string, string> | null)?.SUD_PART2 !== 'No / Does not apply to me' && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),
+    // What staff answered about treatment is read only by those who may see restricted records.
+    consents: ctx.can('phi.sensitive') ? consents : consents.map(({ child_treatment: _hidden, ...c }) => c as (typeof consents)[number]),
   };
 }
 

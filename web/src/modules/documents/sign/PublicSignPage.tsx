@@ -28,7 +28,7 @@ interface SignField {
   id: string; type: 'signature' | 'initials' | 'date' | 'name' | 'email' | 'company' | 'title' | 'text' | 'number' | 'checkbox' | 'radio' | 'dropdown' | 'attachment' | 'formula' | 'approval' | 'note'; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; choice: string | null;
   name: string | null; value: string | null; read_only: boolean; options: string[] | null; tooltip: string | null; show_when: { field: string; value: string } | null; max_length: number | null; note: string | null;
 }
-export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[] }> }
+export interface Words { body: string; closing: string | null; questions: Array<{ text: string; answers: string[]; /** Printed, and not asked of this signer. */ read_only?: boolean }> }
 /** What someone who signed before marked or wrote: read, never pressed. */
 interface Marked { type: SignField['type']; page: number; x: number; y: number; w: number; h: number; value: string; label: string | null; choice: string | null; by: string }
 /** Someone who has signed already. `first` marks one line per person, where a person has several boxes. */
@@ -558,6 +558,8 @@ function DocumentWords({ title, words, fields, values, files, adopted, focus, mi
       <FormText text={words.body} />
       {words.questions.map((q) => {
         const boxes = fields.filter((f) => f.choice === q.text);
+        // Printed on the form and not asked of this signer.
+        if (!boxes.length && q.read_only) return <div key={q.text} className="ss-sign-marked"><p>{q.text}</p><small>{q.answers.join(' · ')}</small></div>;
         // Not theirs to answer: what the person before them chose, as words.
         if (!boxes.length) {
           const chosen = marked.find((m) => m.choice === q.text && m.value === 'true');

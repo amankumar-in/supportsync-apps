@@ -183,6 +183,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
         { label: 'Signer name', value: consent.signer_name }, consent.signer_relationship ? { label: 'Relationship to member', value: label('relationship', consent.signer_relationship) } : null,
         consent.legal_rep_authority ? { label: 'Legal authority', value: 'On file' } : null,
         consent.determined_by ? { label: 'Signer determined by', value: personName(consent.determined_by) } : null,
+        typeof consent.child_treatment === 'boolean' ? { label: 'Substance use treatment', value: `${consent.child_treatment ? 'Yes' : 'No'}${consent.determined_by ? `, answered by ${personName(consent.determined_by)}` : ''}` } : null,
         { label: 'Signature method', value: label('consent_method', consent.method) },
         consent.collected_by ? { label: 'Collected by', value: personName(consent.collected_by) } : null,
         consent.document_ref ? { label: 'Signed copy', value: consent.document_ref } : null, consent.witness ? { label: 'Witness', value: consent.witness } : null,
@@ -195,6 +196,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
           <ul className="clc-perm-list">{AB133_QUESTIONS.map((q) => <li key={q.key} className="clc-perm-row"><span>{q.label}</span><strong>{consent.criteria?.[q.key] === true ? 'Yes' : consent.criteria?.[q.key] === false ? 'No' : '—'}</strong></li>)}</ul>
         </div>
       )}
+      {consent.type === 'part2_own' && <Facts columns={2} items={[{ label: PERMISSION_LABEL.SUD_PART2 ?? 'Substance use treatment records', value: consent.choices?.SUD_PART2 ?? '—' }]} />}
       {ascmi && consent.choices && (
         <div>
           <Typography.Title level={5}>Permissions</Typography.Title>
@@ -241,6 +243,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
 
   const choiceSummary = (c: ConsentRow): ReactNode => {
     if (c.declined) return <span className="cl-muted">Declined</span>;
+    if (c.type === 'part2_own') return <span>{c.choices?.SUD_PART2 === 'Yes' ? 'Yes' : 'No'}</span>;
     if (isAscmiType(c.type) && c.choices) {
       const yes = Object.entries(c.choices).filter(([, v]) => v === 'Yes').map(([k]) => PERMISSION_LABEL[k] ?? k);
       const total = Object.keys(c.choices).length;

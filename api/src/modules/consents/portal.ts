@@ -1,5 +1,6 @@
 // The member app's Consents page: what the member agreed to, until when, the signed copy, and taking it back. The state's
 // form is taken back with the state's own form (DHCS 0310); any other consent ends the moment the member says so.
+import { OWN_SUD_CONSENT } from '../documents/minor-rules.js';
 import { verifyPassword } from 'better-auth/crypto';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -55,6 +56,8 @@ export async function myConsents(view: View, language: FormLanguage) {
     const status = consentStatus(r as never, view.today); const live = ['active', 'expiring'].includes(status);
     const choices = (r.choices ?? {}) as Record<string, string>; const type = String(r.type);
     const form = forms.find((f) => (isAscmi(type) ? f.key === type : f.template_id !== null && f.template_id === r.template_id));
+    if (type === OWN_SUD_CONSENT) return { id: String(r.id), type, name: language === 'spanish' ? 'Su propio permiso sobre información de uso de sustancias' : 'Your own permission about substance use information', status: live ? 'active' : status, signed_on: toDay(r.signed_on), ends_on: toDay(r.expires_on), ended_on: toDay(r.revocation_effective_on ?? r.superseded_on ?? r.ended_on), signed_by: (r.signer_name as string | null) ?? null,
+      answers: [{ question: ascmiPermissionText.SUD_PART2!, answer: choices.SUD_PART2 ?? '' }], translated: language === 'english', recipient: null, copy_id: (r.copy_id as string | null) ?? null, can_stop: live ? 'now' as const : null, revocation_waiting: false };
     const words = form && !wordingProblem(form, language, draftOk) ? formTexts(form, language) : null; const several = form?.questions.some((q) => q.consent_type);
     const spanishName = (!several && words?.texts.title) || CONSENT_NAMES_ES[type];
     return {

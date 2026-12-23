@@ -1,7 +1,7 @@
 // Clinical rules as plain functions, so they can be tested without a database: note signing,
 // locking, late entry and co-signature; consent expiry, revocation and the may-share check;
 // closed-loop referral statuses; care plan comparison; small health calculations.
-import { rules as minorRules, SUD_HOLD_WORDS, underOwnAge, type SudHold } from '../documents/minor-rules.js';
+import { OWN_SUD_CONSENT, rules as minorRules, SUD_HOLD_WORDS, underOwnAge, type SudHold } from '../documents/minor-rules.js';
 import { createHash } from 'node:crypto';
 
 // ---------------------------------------------------------------------------------------------
@@ -473,6 +473,15 @@ export function mayShare(consents: ConsentFacts[], request: {
   }
 
   const ascmi = consents.filter((c) => isAscmi(c.type) && c.signed_on && c.signed_on <= on && !c.declined).sort((a, b) => (a.signed_on! < b.signed_on! ? 1 : -1))[0];
+  // Substance use information of a member who permits it on a paper of their own: that paper decides, unless a later form that
+  // counts for it (signed as an adult) has replaced it. The parent's form decides the rest (minor-rules.ts).
+  const own = category === 'sud_part2' ? consents.filter((c) => c.type === OWN_SUD_CONSENT && c.signed_on && c.signed_on <= on && !c.declined).sort((a, b) => (a.signed_on! < b.signed_on! ? 1 : -1))[0] : undefined;
+  if (own && (!ascmi || ascmi.sud_hold || own.signed_on! >= ascmi.signed_on!)) {
+    if (!consentInEffect(own, on)) return no(consentStatus(own, on, 0) === 'revoked' ? 'The member took back their own permission.' : 'The member’s own permission is no longer in effect. A new one is needed.');
+    if (own.choices?.SUD_PART2 !== 'Yes') return no('The member answered “No / Does not apply to me” for this kind of information.');
+    if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
+    return { allowed: true, reason: `The member gave their own permission, signed ${own.signed_on}.`, basis: 'ascmi_permission', consent_id: own.id ?? null, next: null };
+  }
   if (!ascmi) return no(heldBack ? SUD_HOLD_WORDS[heldBack.sud_hold!] : 'No signed consent (ASCMI form) is on file.', heldBack ? 'privacy_review' : 'offer_consent');
   const status = consentStatus(ascmi, on, 0);
   if (status === 'superseded') return no('The consent on file was replaced. Check the newer form.');
