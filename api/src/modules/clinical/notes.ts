@@ -2,7 +2,7 @@
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
 import { refuseOthersPen } from './pen.js';
-import { composeMentalStatus, cosignFor, freezeIfDue, isApproved, planCheck, refuseFrozen, riskTask, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
+import { composeMentalStatus, cosignFor, freezeIfDue, isApproved, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
 import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
@@ -23,7 +23,9 @@ import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging
 /** The templates this person is offered for this kind of note: approved ones assigned to the type, program, appointment type and their credential. */
 export async function noteTemplatesFor(ctx: Ctx, noteType?: string, q: TemplateQuery = {}) {
   const forms = (await listForms(ctx, { category: 'note_template', status: 'published', noteType })).forms.filter((f) => isApproved(f) && templateFits(ctx, f, { ...q, noteType }));
-  return { forms, total: forms.length };
+  // The template the type's rule starts with, so the start screen can show it chosen.
+  const standard = noteType ? (await ruleFor(ctx, { type: noteType, program_id: q.programId ?? null })).template_form_id : null;
+  return { forms, total: forms.length, default_template_id: forms.some((f) => f.id === standard) ? standard : null };
 }
 
 /** The template's answers as plain text, so lists, search and printing work for templated notes too. */
@@ -378,7 +380,7 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   const sensitive = ctx.can('phi.sensitive') ? '' : 'and coalesce(n.sensitive, false) = false';
   const rows = await query<Record<string, unknown>>(
     `select n.id, n.number, n.type, n.status, n.service_date, n.start_time, n.member_id, m.first_name, m.last_name, n.author_id, u.name as author_name, n.entered_at, n.late_entry, n.sign_due_at,
-            n.cosigner_id, cu.name as cosigner_name, n.signed_at, n.returned_at, n.return_comment, n.autosaved_at
+            n.cosigner_id, cu.name as cosigner_name, n.signed_at, n.returned_at, n.return_comment, n.autosaved_at, n.frozen_at, coalesce(n.sensitive, false) as sensitive, n.encounter_status
        from o_note n join o_member m on m.id = n.member_id left join "user" u on u.id = n.author_id left join "user" cu on cu.id = n.cosigner_id
       where n.agency_id = $1 and n.deleted_at is null and n.status in ('draft','pending_cosign') ${who} ${sensitive}
       order by n.sign_due_at asc nulls last, n.service_date asc limit 1000`,

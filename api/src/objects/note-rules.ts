@@ -1,6 +1,7 @@
 // What an agency sets per note type (CLIN-013, 017, 021, 062, 066, 154), one record per rule, and the pick lists of the
 // clinical sections (CLIN-061, 065). Precedent: the encounter and note type setup of behavioral health records
 // (template, codes, required elements, billable and portal defaults per type).
+import { badRequest } from '../lib/errors.js';
 import { definePicklist as list, defineObject } from '../platform/registry.js';
 import { bool, multi, pick, ref, text } from './helpers.js';
 
@@ -31,4 +32,9 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Rule', columns: 2, fields: ['note_type', 'program_id', 'payer_id', 'template_form_id', 'service_code', 'modifiers', 'billable', 'require_times', 'share_portal', 'plan_check', 'required', 'active'] }],
   listColumns: ['note_type', 'program_id', 'payer_id', 'template_form_id', 'billable', 'require_times'],
+  hooks: { beforeSave: async (ctx, next) => {
+    if (!next.template_form_id) return;
+    const [form] = await ctx.query<{ category: string }>(`select category from o_form_definition where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agencyId, next.template_form_id]);
+    if (form?.category !== 'note_template') throw badRequest('Choose a note template.');
+  } },
 });

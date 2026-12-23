@@ -42,6 +42,7 @@ registerModule({
   // Paths with a leading slash match the route named on the record type, so the menu shows one entry for it.
   routes: [
     { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
+    { path: '/notes/settings', element: page(() => import('./notes/NoteSettings'), 'NoteSettings') },
     { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
     { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
