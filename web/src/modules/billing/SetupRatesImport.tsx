@@ -6,7 +6,7 @@ import customParseFormat from 'dayjs/plugin/customParseFormat';
 import { useMemo, useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import type { Picklist } from '../../lib/types';
-import { parseCsv } from '../../platform/ImportWizard';
+import { parseCsv } from '../../lib/csv';
 import { useBillingRefresh } from './data';
 import { count, errorText, readFileText, saveCsv } from './shared';
 import { createRecord, pendingOf, type Contract, type Rate } from './setupData';

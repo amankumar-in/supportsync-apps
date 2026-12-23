@@ -298,7 +298,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
       const list = (Array.isArray(value) ? value : [value]).filter((v) => v !== undefined && v !== null && v !== '');
       if (!list.length) return 'true';
       if (isArray) return filter.op === 'in' ? `${col} && ${sql.p(list)}::text[]` : `not (coalesce(${col}, '{}') && ${sql.p(list)}::text[])`;
-      const cast = field.type === 'lookup' ? '::uuid[]' : field.type === 'boolean' ? '::boolean[]' : ['number', 'currency', 'percent'].includes(field.type) ? '::numeric[]' : '::text[]';
+      const cast = field.type === 'lookup' || field === SYSTEM_FIELDS.id ? '::uuid[]' : field.type === 'boolean' ? '::boolean[]' : ['number', 'currency', 'percent'].includes(field.type) ? '::numeric[]' : '::text[]';
       return filter.op === 'in' ? `${col} = any(${sql.p(list)}${cast})` : `(${col} is null or not (${col} = any(${sql.p(list)}${cast})))`;
     }
     case 'contains': return isArray ? `${sql.p(String(value))} = any(${col})` : `${col}::text ilike ${sql.p(`%${escapeLike(String(value))}%`)}`;
@@ -734,9 +734,15 @@ async function emit(event: Parameters<Listener>[0]) {
 
 const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
-export interface WriteOptions { system?: boolean; reason?: string; skipHooks?: boolean; version?: string }
+export interface WriteOptions {
+  system?: boolean; reason?: string; skipHooks?: boolean; version?: string;
+  /** Records from an older system: saved and audited, but nothing reacts to them (no task, message, deadline or charge). */
+  quiet?: boolean;
+}
+/** Everything a save does, taken back at the last moment. Thrown inside the transaction, so nothing is kept. */
+class OnlyChecked extends Error { constructor(readonly changes: Record<string, { from: unknown; to: unknown }>) { super('checked'); } }
 
-async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions): Promise<RecordRow> {
+async function save(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions & { checkOnly?: boolean }): Promise<RecordRow> {
   const object = await resolveObject(ctx.agency.id, key);
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
@@ -858,12 +864,13 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
       );
     }
     if (def.hooks?.afterSave && !options.skipHooks) await def.hooks.afterSave(hookCtx, saved, existing);
+    if (options.checkOnly) throw new OnlyChecked(changes);
     return { saved, existing, changes, changed: true };
   });
 
   const [record] = await present(ctx, object, [{ ...result.saved, _name: null }]);
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
-  if (result.changed) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
+  if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
   return fresh;
 }
 
@@ -880,6 +887,11 @@ export async function refuseHeld(ctx: Ctx, key: string, record: { id: string; me
   if (!getObject('legal_hold')) return;
   const ids = [key === 'member' ? record.id : record.member_id, ...(key === 'document' ? (await query<{ id: string }>(`select record_id::text as id from doc_link where document_id = $1 and object = 'member'`, [record.id])).map((x) => x.id) : [])].filter((x): x is string => typeof x === 'string');
   if (ids.length && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id::text = any($2::text[])) limit 1`, [ctx.agency.id, ids])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
+}
+
+/** Runs a save with every rule, hook and permission and keeps nothing. Answers with what would change (nothing: the record already matches). */
+export async function checkRecord(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions = {}): Promise<Record<string, { from: unknown; to: unknown }>> {
+  try { await save(ctx, key, id, input, { ...options, checkOnly: true, quiet: true }); return {}; } catch (error) { if (error instanceof OnlyChecked) return error.changes; throw error; }
 }
 
 export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {

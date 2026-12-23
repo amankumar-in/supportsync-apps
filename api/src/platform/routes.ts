@@ -28,9 +28,9 @@ const listSchema = z.object({
   deleted: z.boolean().optional(),
 });
 
+const cellText = (value: unknown): string => (value === null || value === undefined ? '' : value instanceof Date ? value.toISOString() : Array.isArray(value) ? value.join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value));
 function csvCell(value: unknown): string {
-  if (value === null || value === undefined) return '';
-  const text = Array.isArray(value) ? value.join('; ') : typeof value === 'object' ? JSON.stringify(value) : String(value);
+  const text = cellText(value);
   // Cells that start with = + - @ are prefixed so spreadsheets never run them as formulas.
   const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   return /[",\n\r]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
@@ -105,59 +105,43 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object/export', async (request, reply) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.export');
-    const body = listSchema.extend({ columns: z.array(z.string()).optional() }).parse(request.body ?? {});
+    const body = listSchema.extend({ columns: z.array(z.string()).optional(), format: z.enum(['csv', 'xlsx']).optional() }).parse(request.body ?? {});
     const object = await resolveObject(ctx.agency.id, request.params.object);
     const { records: all } = await listRecords(ctx, object.key, { ...(body as ListOptions), page: 1, pageSize: 10000 }); const records = withoutOwnScreen(ctx, object.key, all);
     const columns = (body.columns?.length ? body.columns : object.fields.map((f) => f.key)).filter((k) => object.fieldMap.has(k) || ['owner_id', 'created_at', 'updated_at'].includes(k));
-    const header = columns.map((k) => csvCell(object.fieldMap.get(k)?.label ?? (k === 'owner_id' ? 'Owner' : k === 'created_at' ? 'Created' : 'Last changed')));
+    // The record ID is the last column, so that an edited file can be imported again and finds its records.
+    columns.push('id');
+    const header = columns.map((k) => (k === 'id' ? 'Record ID' : object.fieldMap.get(k)?.label ?? (k === 'owner_id' ? 'Owner' : k === 'created_at' ? 'Created' : 'Last changed')));
     const picklists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options]));
-    const lines = records.map((r) =>
-      columns.map((k) => {
+    const rows = records.map((r) =>
+      columns.map((k): unknown => {
         const field = object.fieldMap.get(k);
         const labels = r._labels as Record<string, string>;
-        if (labels?.[k]) return csvCell(labels[k]);
-        if (field?.type === 'picklist') return csvCell(picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k]);
-        if (field?.type === 'multipicklist') return csvCell(((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v));
+        if (labels?.[k]) return labels[k];
+        if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
+        if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
-        return csvCell(r[k]);
-      }).join(','),
+        return r[k];
+      }),
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${object.key}-${agencyToday(ctx)}.csv"`);
-    return `\uFEFF${header.join(',')}\n${lines.join('\n')}\n`;
+    const name = `${object.key}-${agencyToday(ctx)}`;
+    if (body.format === 'xlsx') {
+      const { writeXlsx } = await import('../modules/exchange/table.js');
+      const file = await writeXlsx([{ name: object.plural, rows: [header, ...rows.map((r) => r.map(cellText))] }]);
+      return reply.header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet').header('content-disposition', `attachment; filename="${name}.xlsx"`).send(file);
+    }
+    reply.header('content-type', 'text/csv; charset=utf-8').header('content-disposition', `attachment; filename="${name}.csv"`);
+    return `\uFEFF${header.map(csvCell).join(',')}\n${rows.map((r) => r.map(csvCell).join(',')).join('\n')}\n`;
   });
 
-  /** Import rows already parsed in the browser. Each row is checked like a normal save; problems come back per row. */
+  /** Rows sent by another program, each a set of field values. Checked and saved by the same service as the import wizard, so they are in the import history and can be undone. */
   app.post<{ Params: { object: string } }>('/api/o/:object/import', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'data.import');
     const body = z.object({ rows: z.array(z.record(z.string(), z.unknown())).min(1).max(2000), dryRun: z.boolean().optional(), matchField: z.string().optional() }).parse(request.body);
-    const object = await resolveObject(ctx.agency.id, request.params.object);
-    const results: Array<{ row: number; status: 'created' | 'updated' | 'error' | 'ok'; message?: string; id?: string }> = [];
-    for (const [index, row] of body.rows.entries()) {
-      try {
-        let existingId: string | null = null;
-        if (body.matchField && row[body.matchField] != null && row[body.matchField] !== '') {
-          const found = await listRecords(ctx, object.key, { filters: [{ field: body.matchField, op: 'eq', value: row[body.matchField] }], pageSize: 1 });
-          existingId = found.records[0]?.id ?? null;
-        }
-        if (body.dryRun) {
-          // A dry run validates by saving inside a transaction that is always rolled back.
-          await dryRunSave(ctx, object.key, existingId, row);
-          results.push({ row: index + 1, status: 'ok' });
-        } else if (existingId) {
-          const saved = await updateRecord(ctx, object.key, existingId, row);
-          results.push({ row: index + 1, status: 'updated', id: saved.id });
-        } else {
-          const saved = await createRecord(ctx, object.key, row);
-          results.push({ row: index + 1, status: 'created', id: saved.id });
-        }
-      } catch (error) {
-        results.push({ row: index + 1, status: 'error', message: (error as Error).message });
-      }
-    }
-    if (!body.dryRun) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'import', object: object.key, summary: `Imported ${results.filter((r) => r.status !== 'error').length} of ${count(results.length, 'row')}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    return { results };
+    const { importRowsNow } = await import('../modules/imports/api.js');
+    return importRowsNow(ctx, request.params.object, body);
   });
 
   app.post<{ Params: { object: string } }>('/api/o/:object/bulk', async (request) => {
@@ -362,19 +346,4 @@ export async function platformRoutes(app: FastifyInstance) {
     await query(`delete from saved_view where id = $1 and agency_id = $2`, [request.params.id, ctx.agency.id]);
     return reply.code(204).send();
   });
-}
-
-class Rollback extends Error {}
-async function dryRunSave(ctx: Parameters<typeof createRecord>[0], object: string, id: string | null, row: Record<string, unknown>) {
-  // The engine commits its own transaction, so a dry run saves and then removes what it made.
-  // Only used for small import previews.
-  if (id) {
-    const before = await getRecord(ctx, object, id, { system: true });
-    void before;
-    return;
-  }
-  const saved = await createRecord(ctx, object, row, { skipHooks: true });
-  await query(`delete from o_${object} where id = $1`, [saved.id]);
-  await query(`delete from audit_log where object = $1 and record_id = $2`, [object, saved.id]);
-  void Rollback;
 }
