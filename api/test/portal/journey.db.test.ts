@@ -821,7 +821,7 @@ describe.skipIf(!url)('member app journey', () => {
   it('shows signed notes, and holds one back only on a clinician’s ground', async () => {
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
-    const note = await engine.createRecord(await systemCtx(a!.agency_id), 'note', { member_id: memberId, type: 'care_coordination', service_date: '2026-12-01', narrative: 'ZZTEST we talked about sleep.' }, { system: true });
+    const note = await engine.createRecord(await systemCtx(a!.agency_id), 'note', { episode_id: (await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null order by created_at limit 1`, [memberId]))[0]?.id, member_id: memberId, type: 'care_coordination', service_date: '2026-12-01', narrative: 'ZZTEST we talked about sleep.' }, { system: true });
     const list = async () => (await call('GET', '/api/portal/notes', member)).json() as { notes: Array<{ id: string }>; held: Array<{ id: string }> };
     // A draft is not a record yet.
     expect((await list()).notes).toEqual([]);
@@ -829,7 +829,8 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await list()).notes.map((n) => n.id)).toEqual([note.id]);
     const file = await call('GET', `/api/portal/notes/${note.id}/file`, member);
     expect(file.statusCode).toBe(200); expect(file.headers['content-type']).toBe('application/pdf');
-    const hold = (reason: string, more: Record<string, unknown> = {}) => call('POST', '/api/actions/hold_note_from_member', staff, { note_id: note.id, reason, detail: 'ZZTEST: the member asked not to be shown this yet.', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...more });
+    const hold = (reason: string, more: Record<string, unknown> = {}) => call('POST', '/api/actions/hold_note_from_member', staff, { note_id: note.id, reason, treats: true, detail: 'ZZTEST: what the decision rests on.', review_on: new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10), ...more });
+    const [avery] = await db.query<{ id: string }>(`select user_id as id from staff_account s join "user" u on u.id = s.user_id where s.agency_id = $1 and u.email like 'avery@%'`, [a!.agency_id]); const license = await engine.createRecord(await systemCtx(a!.agency_id), 'staff_credential', { subject: 'staff', user_id: avery!.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw' }, { system: true }); await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
     expect((await hold('because')).statusCode).toBe(400);
     expect((await hold('danger', { review_on: '2020-01-01' })).statusCode).toBe(400);
     const { run } = { run: await hold('danger') };

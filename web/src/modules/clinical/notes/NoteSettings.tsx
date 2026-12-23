@@ -73,7 +73,6 @@ function NoteTypes({ adding, onClose }: { adding: boolean; onClose: () => void }
             { title: 'Code', key: 'code', render: (_, r) => String(r.service_code ?? 'Not set') },
             { title: 'Billable', key: 'billable', render: (_, r) => yes(r.billable) },
             { title: 'Times required', key: 'times', render: (_, r) => yes(r.require_times) },
-            { title: 'Member website', key: 'portal', render: (_, r) => yes(r.share_portal) },
           ]} />
       )}
       {(adding || editing) && <RecordForm object="note_type_rule" open record={editing ?? undefined} title={editing ? 'Edit rule' : 'New rule'} onClose={() => { setEditing(null); onClose(); }} />}

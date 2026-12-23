@@ -54,6 +54,7 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-phrases li:is(:hover, [aria-selected='true']) { background: var(--ss-selected); }
 .nt-phrases span { overflow: hidden; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); text-overflow: ellipsis; white-space: nowrap; }
 
+.nt-grounds.ant-radio-group { display: grid; gap: var(--ss-8); }
 .nt-copied.ant-checkbox-wrapper { display: flex; margin-top: var(--ss-4); }
 .nt-picks { display: grid; max-height: 50vh; overflow-y: auto; }
 .nt-picks > div { display: flex; align-items: center; justify-content: space-between; min-height: 32px; }

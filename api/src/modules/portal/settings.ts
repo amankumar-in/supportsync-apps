@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { invalidateAgencySetup, picklistOptions } from '../../platform/engine.js';
 import { DEFAULT_SETTINGS, portalSettings } from './service.js';
@@ -29,11 +29,13 @@ defineAction({
     show_notes: z.boolean().default(true).describe('Members can read signed notes on the member website.'),
     notes_off_types: z.array(z.string().max(60)).max(60).default([]).describe('Kinds of note that are not shown on the member website.'),
     notes_off_programs: z.array(z.string().max(60)).max(60).default([]).describe('Programs whose notes are not shown on the member website.'),
+    notes_off_reason: z.string().trim().max(500).default('').describe('Why these kinds of note or programs are left out.'),
     prepare_days: z.number().int().min(0).max(30).default(0).describe('Days before a visit that the member website asks the member to check their details, medicines and papers. 0 turns it off.'),
     two_people: z.boolean().default(true).describe('A second person approves each helper’s access.'), grant_reminder_days: z.number().int().min(1).max(180).default(30).describe('Days before a helper’s access ends that staff get a task.'),
     proof_policy: z.object({ parent_guardian_of_minor: z.string().trim().max(500).optional(), conservator: z.string().trim().max(500).optional(), court_order: z.string().trim().max(500).optional(), member_choice: z.string().trim().max(500).optional() }).default({}).describe('Which documents are accepted as proof, for each basis.'),
   }),
   run: async (ctx, i) => {
+    if ((i.notes_off_types.length || i.notes_off_programs.length) && i.notes_off_reason.length < 10) throw fieldError('notes_off_reason', 'Write why these notes are left out. Members have a right to read their notes.');
     const before = portalSettings(ctx.agency); const next = { ...before, ...i };
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{portal}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, portal: next }; invalidateAgencySetup(ctx.agency.id);
     const changed = Object.keys(i).filter((k) => JSON.stringify(before[k as keyof typeof before]) !== JSON.stringify(i[k as keyof typeof i])); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: 'Changed member website settings', changes: Object.fromEntries(changed.map((k) => [k, { from: before[k as keyof typeof before], to: i[k as keyof typeof i] }])), ip: ctx.ip }); return { settings: next };

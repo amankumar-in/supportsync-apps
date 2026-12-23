@@ -24,7 +24,7 @@ const isContact = (note: Row) => !NOT_A_CONTACT.includes(String(note.type ?? '')
 // ----- Rules by note type -----
 export interface TypeRule {
   template_form_id: string | null; service_code: string | null; modifiers: string | null;
-  billable: boolean | null; require_times: boolean | null; share_portal: boolean | null; plan_check: 'warn' | 'block' | 'off' | null; required: string[];
+  billable: boolean | null; require_times: boolean | null; plan_check: 'warn' | 'block' | 'off' | null; required: string[];
 }
 
 /** The episode's program and payer, which the rules and codes are chosen by. */
@@ -47,7 +47,7 @@ export async function ruleFor(ctx: Ctx, note: Row): Promise<TypeRule> {
   const yes = (key: string) => { const v = first<string>(key); return v === null ? null : v === 'yes'; };
   return {
     template_form_id: first('template_form_id'), service_code: first('service_code'), modifiers: first('modifiers'),
-    billable: yes('billable'), require_times: yes('require_times'), share_portal: yes('share_portal'), plan_check: first('plan_check'),
+    billable: yes('billable'), require_times: yes('require_times'), plan_check: first('plan_check'),
     required: [...new Set(rows.flatMap((r) => (r.required as string[] | null) ?? []))],
   };
 }
@@ -275,7 +275,7 @@ export async function rulesView(ctx: Ctx, note: RecordRow, template: FormDefinit
     units: await unitsFor(ctx, note, codes),
     copied: copiedSections(note).length ? { from: (note.copied_fields as { from_number?: string }).from_number ?? '', sections: copiedSections(note).map((s) => ({ ...s, text: String(content[s.key] ?? (note as Row)[s.key] ?? '') })) } : null,
     cosign: { required: staff?.required ?? false, cosignerId: staff?.cosignerId ?? null },
-    sharing: { typeShares: rule.share_portal === true, withheld: (note.portal_withheld_reason as string | null) ?? null, canChange: ctx.can('note.edit') && (note.author_id === ctx.user.id || ctx.can('notes.cosign')) },
+    sharing: await (await import('../portal/release.js')).noteSharing(ctx, note as Row),
     safetyPlan: safety ?? null,
     mse: content.mse_narrative ? { field: 'mse_narrative', text: String(content.mse_narrative) } : null,
     fundingSources: note.billable === false ? await query<{ id: string; name: string }>(`select id, name from o_funding_source where agency_id = $1 and deleted_at is null and coalesce(active, true) order by name`, [ctx.agency.id]) : null,

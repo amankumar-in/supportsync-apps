@@ -66,22 +66,6 @@ defineAction({
   },
 });
 
-// ----- Member website -----
-defineAction({
-  name: 'set_note_sharing', title: 'Set note sharing', effect: 'change', permission: ['note.edit'], description: 'Keeps one note off the member website, with the reason, or lets it follow its note type again. It never shares a restricted note.',
-  input: z.object({ note_id: noteId, withheld_reason: z.string().max(60).nullable().describe('The reason not to share it, from the list of reasons. Null: the note follows its note type.') }),
-  run: async (ctx, i) => {
-    const note = await loadNote(ctx, i.note_id); supervisorOrAuthor(ctx, note, 'change the sharing of this note');
-    if (i.withheld_reason) {
-      const list = (await agencyPicklists(ctx.agency.id)).find((p) => p.key === 'note_withhold_reason');
-      if (!list?.options.some((o) => o.value === i.withheld_reason && o.active !== false)) throw fieldError('withheld_reason', 'Choose a reason from the list.');
-    }
-    const saved = await sysUpdate(ctx, 'note', note.id, { portal_withheld_reason: i.withheld_reason });
-    await logEvent(ctx, 'note', note, 'update', i.withheld_reason ? 'Not shared on the member website' : 'Sharing follows the note type again');
-    return { ok: true, version: saved.updated_at };
-  },
-});
-
 // ----- Coding by billing, without the narrative (CLIN-027, 030) -----
 const ICD10 = /^[A-TV-Z][0-9][0-9A-Z](\.?[0-9A-Z]{1,4})?$/;
 const SOCIAL_NEED = /^Z(5[5-9]|6[0-5])(\.?[0-9A-Z]{1,4})?$/;
