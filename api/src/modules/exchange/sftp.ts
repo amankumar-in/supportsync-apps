@@ -78,8 +78,11 @@ function explain(error: unknown): string {
   return 'The connection failed.';
 }
 
-export async function connectionFor(ctx: Ctx, payerId: string): Promise<RecordRow | null> {
-  const [row] = await query<{ id: string }>(`select id from o_exchange_connection where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by created_at limit 1`, [ctx.agency.id, payerId]);
+/** The connection a payer uses for a kind of file: the one that lists it, else the payer's only connection when that lists nothing. Never the oldest of several: a file would go to the wrong place. */
+export async function connectionFor(ctx: Ctx, payerId: string, transaction: string): Promise<RecordRow | null> {
+  const rows = await query<{ id: string; transactions: unknown }>(`select id, transactions from o_exchange_connection where agency_id = $1 and payer_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by created_at`, [ctx.agency.id, payerId]);
+  const listed = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v ? v.replace(/[{}"]/g, '').split(',').filter(Boolean) : []);
+  const row = rows.find((x) => listed(x.transactions).includes(transaction)) ?? (rows.length === 1 && !listed(rows[0]!.transactions).length ? rows[0] : undefined);
   return row ? getRecord(ctx, 'exchange_connection', row.id, { system: true }) : null;
 }
 

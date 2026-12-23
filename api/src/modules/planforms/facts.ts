@@ -7,6 +7,8 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { resolveCoverage } from '../billing/lines.js';
+import { heldContact } from '../members/contact-rules.js';
 import { formSetFor, formSetsFor, type FormDef, type FormSet } from './maps.js';
 
 export interface Fix { label: string; path: string }
@@ -71,7 +73,7 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
 
   const today = agencyToday(ctx);
   let payerId = str(episode?.payer_id) ?? str(referral?.payer_id);
-  if (!payerId && member) payerId = (await first<{ payer_id: string }>(`select payer_id from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active' order by rank nulls last, created_at limit 1`, [A, member.id]))?.payer_id ?? null;
+  if (!payerId && member) payerId = str((await resolveCoverage(ctx, String(member.id), today))?.payer_id);
   const payer = payerId ? await first<RecordRow>(`select * from o_payer where id = $1 and agency_id = $2`, [payerId, A]) : null;
   const set = formSetFor(payer as Row | null);
 
@@ -128,13 +130,13 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   m('member.plan_member_id', person.plan_member_id);
   m('member.dob', dob, { conflictWith: member?.date_of_birth ? day(referral?.person_dob) : null });
   m('member.age_at_referral', s.age === null ? null : String(s.age));
-  const unsafe = person.safety_hold ? 'A safety hold is on this member, so contact details are not printed. Write them by hand only if it is safe.' : undefined;
-  m('member.phone', member?.phone ?? referral?.person_phone, { blocked: unsafe });
+  const closed = heldContact(person);
+  m('member.phone', member?.phone ?? referral?.person_phone, { blocked: closed.phone });
   m('member.language', label('language', member?.spoken_language ?? referral?.person_language));
   const pcpOrg = person.pcp_organization_id ? await first<{ name: string; phone: string | null }>(`select name, phone from o_organization where id = $1 and agency_id = $2`, [person.pcp_organization_id, A]) : null;
   m('member.pcp_name', person.pcp_name ?? pcpOrg?.name);
   m('member.pcp_phone', pcpOrg?.phone);
-  const hidden = unsafe ?? (person.confidential_address ? 'The address is marked confidential, so it is not printed.' : undefined);
+  const hidden = closed.address;
   const noFixed = person.no_fixed_address === true;
   m('member.address.line', noFixed ? null : [str(person.street), str(person.unit)].filter(Boolean).join(' ') || (member ? null : referral?.person_address), { blocked: hidden });
   m('member.address.city', noFixed ? null : person.city, { blocked: hidden });
@@ -142,7 +144,7 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   m('member.address.zip', noFixed ? null : person.zip, { blocked: hidden });
   out['member.address.no_fixed_address'] = member ? { value: noFixed, ok: s.identity.ok, why: s.identity.ok ? undefined : s.identity.why } : { value: null, ok: false, why: 'Not recorded.' };
   m('member.address.frequent_location', noFixed ? person.location_notes : null, { blocked: hidden });
-  m('member.email', person.email, { blocked: unsafe ?? (person.email && person.ok_email !== true ? 'The member has not agreed to contact by email, so the email address is not printed.' : undefined) });
+  m('member.email', person.email, { blocked: closed.email });
   const prefers = str(person.preferred_contact);
   out['member.best_contact_method'] = { value: prefers === 'email' ? 'email' : prefers && ['phone_call', 'text_message'].includes(prefers) ? 'phone' : null, ok: Boolean(prefers) && s.identity.ok, why: prefers ? s.identity.why : 'Not recorded.' };
   m('member.best_contact_time', person.best_time);
