@@ -8,6 +8,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
+import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
@@ -44,6 +45,12 @@ async function unableToReach(agencyId: string, episode: RecordRow | null) {
   if (episode.engagement_status === 'accepted') needs.push('nothing: the member agreed to take part');
   if (episode.outreach_minimum_met !== true && !needs.length) needs.push('the plan’s minimum outreach');
   return { applies: true, eligible: needs.length === 0 && review?.status !== 'pending', needs, review: review ?? null };
+}
+
+/** Each helper with what staff may tell them (MEMB-049). */
+async function withSharing<T extends { id?: unknown }>(ctx: Ctx, memberId: string, helpers: T[]) {
+  const told = await mayBeTold(ctx, memberId);
+  return helpers.map((h) => ({ ...h, may_be_told: told.get(String(h.id)) ?? null }));
 }
 
 /** Proposes "unable to reach" to the supervisor, with the attempts as the evidence. Nothing closes until they decide. */
@@ -90,7 +97,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
       ok_voicemail: (member.ok_voicemail as boolean | null) ?? null, ok_text: (member.ok_text as boolean | null) ?? null, ok_email: (member.ok_email as boolean | null) ?? null, ok_mail: (member.ok_mail as boolean | null) ?? null,
       phone_no_calls: member.phone_no_calls === true, phone_alt_no_calls: member.phone_alt_no_calls === true, phone_alt_ok_voicemail: (member.phone_alt_ok_voicemail as boolean | null) ?? null, quiet_start: member.quiet_start ?? null, quiet_end: member.quiet_end ?? null, no_fixed_address: member.no_fixed_address === true, location_notes: member.location_notes ?? null, safety_hold: member.safety_hold === true,
     },
-    cautions, helpers,
+    cautions, helpers: await withSharing(ctx, memberId, helpers),
     episode: episode ? { id: episode.id, number: episode.number, stage: episode.stage, attempts: Number(episode.outreach_attempts ?? 0), required: episode.outreach_attempts_required ?? null, in_person: Number(episode.outreach_in_person ?? 0), minimum_met: episode.outreach_minimum_met === true, started: day(episode.outreach_started_on), last_contact_on: day(episode.last_contact_on), engagement_status: episode.engagement_status ?? null } : null,
     referralId, attempts, nextAttemptOn: next, unableToReach: await unableToReach(ctx.agency.id, episode), today: agencyToday(ctx), canLog: ctx.can('outreach_attempt.create'),
   };

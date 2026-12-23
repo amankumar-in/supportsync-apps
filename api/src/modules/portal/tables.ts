@@ -25,6 +25,14 @@ registerDdl(
      created_at timestamptz not null, updated_at timestamptz not null)`,
   `create index if not exists portal_grant_member_idx on portal_grant (agency_id, member_id)`,
   `create index if not exists portal_grant_account_idx on portal_grant (agency_id, account_id)`,
+  // Proof, the two named people and the Episodes a grant covers (MEMB-051, 058; PORT-075). Grants made before stay as they were: approved, every Episode that is not sensitive.
+  `alter table portal_grant add column if not exists episodes uuid[] not null default '{}'`,
+  `alter table portal_grant add column if not exists proof text, add column if not exists checked_by text, add column if not exists checked_by_name text`,
+  // Only when the columns are new: from then on an empty approval means waiting for it.
+  `do $$ begin if not exists (select 1 from information_schema.columns where table_schema = current_schema() and table_name = 'portal_grant' and column_name = 'approved_at') then
+     alter table portal_grant add column approved_at timestamptz, add column approved_by text, add column approved_by_name text;
+     update portal_grant set approved_at = created_at, approved_by = created_by, approved_by_name = created_by_name;
+   end if; end $$`,
   // A simple to-do staff give a member. Works without any other module.
   `create table if not exists portal_todo (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null,

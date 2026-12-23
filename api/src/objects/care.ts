@@ -116,7 +116,7 @@ defineObject({
     bool('statement_hold', 'Statement hold', { }), text('statement_hold_reason', 'Statement hold reason', { maxLength: 300 }), bool('no_email_statements', 'No emailed statements'),
     ...address('mailing'), bool('confidential_address', 'Confidential address', { }),
     pick('housing_status', 'Housing status', 'housing_status'), num('household_size', 'Household size'),
-    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), area('safety_notes', 'Safety notes', { sensitive: true }),
+    multi('safety_flags', 'Safety flags', 'safety_flag'), bool('safety_hold', 'Safety hold', { }), text('safety_hold_reason', 'Reason for the hold change', { sensitive: true }), area('safety_notes', 'Safety notes', { sensitive: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), ref('site_id', 'Home site', 'site'),
     ref('pcp_organization_id', 'Primary care organization', 'organization'), text('pcp_name', 'Primary care provider'),
     ref('photo_id', 'Photo', 'document'), pick('employment_status', 'Employment status', 'employment_status'), text('employer_name', 'Employer', { maxLength: 160, offByDefault: true }), text('occupation', 'Occupation', { maxLength: 120, offByDefault: true }), text('school_name', 'School', { maxLength: 160 }), text('school_grade', 'Grade or program', { maxLength: 60, offByDefault: true }), bool('portal_enabled', 'Member website access', { readOnly: true }), date('portal_invited_on', 'Member website invitation date', { readOnly: true }),
@@ -130,7 +130,7 @@ defineObject({
     { key: 'statements', label: 'Billing statements', columns: 3, collapsed: true, fields: ['statement_hold', 'statement_hold_reason', 'no_email_statements'] },
     { key: 'address', label: 'Address', columns: 3, fields: [...addressKeys(), 'county', 'no_fixed_address', 'location_notes', 'confidential_address', 'housing_status', 'household_size'] },
     { key: 'mailing', label: 'Mailing address', columns: 3, collapsed: true, fields: addressKeys('mailing') },
-    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_notes', 'is_minor_consent'] },
+    { key: 'safety', label: 'Safety', columns: 2, fields: ['safety_flags', 'safety_hold', 'safety_hold_reason', 'safety_notes', 'is_minor_consent'] },
     { key: 'team', label: 'Care team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'site_id', 'pcp_organization_id', 'pcp_name', 'portal_enabled', 'portal_invited_on'] },
     { key: 'work', label: 'Employment and school', columns: 3, collapsed: true, fields: ['employment_status', 'employer_name', 'occupation', 'school_name', 'school_grade'] },
     { key: 'about', label: 'About', columns: 1, fields: ['about', 'tags'] },
@@ -164,6 +164,8 @@ defineObject({
         if (tenant && mustBeFictional(tenant) && !/\bZZTEST\b/.test(name)) throw badRequest('This workspace is for fictional members only. Start the first name with ZZTEST.');
       }
       // Lifting a safety hold opens the member's address and messages again: it takes its own permission.
+      // Placing or lifting a hold has a named user (the audit log) and a reason (MEMB-064).
+      if (!ctx.system && Boolean(existing?.safety_hold) !== Boolean(next.safety_hold) && (!String(next.safety_hold_reason ?? '').trim() || next.safety_hold_reason === existing?.safety_hold_reason)) throw fieldError('safety_hold_reason', `Say why the safety hold is ${next.safety_hold ? 'placed' : 'lifted'}.`);
       if (existing?.safety_hold === true && next.safety_hold === false && !(next as Record<symbol, unknown>)[Symbol.for('supportsync.system_write')]) { const [may] = await ctx.query<{ ok: boolean }>(`select 'safety.lift_hold' = any(r.permissions) as ok from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [ctx.agencyId, ctx.userId]); if (!may?.ok) throw badRequest('Your role does not allow you to lift a safety hold. Ask a supervisor or the privacy officer.'); }
       // A confidential address or number says why, and keeps who marked it and when.
       const marks = (['confidential_address', 'confidential_phone'] as const).filter((k) => next[k] === true && existing?.[k] !== true);
@@ -406,6 +408,7 @@ defineObject({
     // Kept in step with the closing page, so the case, the workflow and the clocks can read them.
     date('planned_end_date', 'Planned end date', { readOnly: true }), text('closure_discussion', 'Closure discussion', { readOnly: true }), date('closure_discussed_on', 'Closure discussion date', { readOnly: true }), date('closure_plan_response_on', 'Plan response date', { readOnly: true }),
     area('summary', 'Summary'),
+    bool('sensitive', 'Sensitive episode', { help: 'A family member or helper sees it only when the member named it and signed a permission. Restricted notes and diagnoses make it sensitive by themselves.' }),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
     text('consent_status', 'ASCMI consent', { readOnly: true }), date('consent_recorded_on', 'ASCMI consent recorded on', { readOnly: true }),
@@ -418,7 +421,7 @@ defineObject({
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
-    { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
+    { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary', 'sensitive'] },
   ],
   listColumns: ['number', 'member_id', 'program_id', 'stage', 'engagement_status', 'care_manager_id', 'enrolled_on', 'next_contact_due', 'assessment_due', 'care_plan_due'],
   related: [
