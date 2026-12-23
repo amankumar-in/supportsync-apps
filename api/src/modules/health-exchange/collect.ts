@@ -36,7 +36,7 @@ export function personOf(ctx: Ctx, m: RecordRow, forMember: boolean): Person {
   return {
     first_name: String(m.first_name), last_name: String(m.last_name), middle_name: s('middle_name'), date_of_birth: toDay(m.date_of_birth), sex: s('sex_at_birth') as Person['sex'],
     ids: [{ value: String(m.number), kind: 'record' }, ...(m.cin ? [{ value: String(m.cin), kind: 'medi_cal' as const }] : [])],
-    phone: hide ? null : s('phone'), email: hide ? null : s('email'), address: hide || m.no_fixed_address ? null : { line1: s('street'), line2: s('unit'), city: s('city'), state: s('state')?.toUpperCase() ?? null, zip: s('zip') },
+    phone: hide || (m.confidential_phone === true && !forMember) ? null : s('phone'), email: hide ? null : s('email'), address: hide || m.no_fixed_address ? null : { line1: s('street'), line2: s('unit'), city: s('city'), state: s('state')?.toUpperCase() ?? null, zip: s('zip') },
     language: s('spoken_language'), race: (m.race as string[] | null) ?? [], ethnicity: s('ethnicity'),
   };
 }

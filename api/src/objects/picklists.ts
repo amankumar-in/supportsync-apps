@@ -46,6 +46,9 @@ list('pronouns', 'Pronouns', ['She/her', 'He/him', 'They/them', 'Other', 'Declin
 list('race', 'Race', ['American Indian or Alaska Native', 'Asian', 'Black or African American', 'Native Hawaiian or Pacific Islander', 'White', 'Other', 'Declined to answer']);
 list('ethnicity', 'Ethnicity', ['Hispanic or Latino', 'Not Hispanic or Latino', 'Declined to answer']);
 list('housing_status', 'Housing status', ['Housed', 'At risk of losing housing', 'Staying with others', 'Shelter', 'Unsheltered', 'Vehicle', 'Institution', 'Unknown']);
+list('phone_type', 'Phone type', [c('mobile', 'Mobile'), c('home', 'Home'), c('work', 'Work'), c('shelter', 'Shelter or program'), c('other', 'Other')]);
+list('member_inactive_reason', 'Reason a member is inactive', [c('moved', 'Moved out of the area'), c('closed', 'Services ended'), c('unreachable', 'Unable to reach'), c('request', 'Asked to stop'), c('duplicate', 'Entered by mistake'), c('other', 'Other')]);
+list('death_source', 'How a death was learned', [c('family', 'Family or helper'), c('hospital', 'Hospital or provider'), c('plan', 'Health plan'), c('public_record', 'Public record'), c('other', 'Other')]);
 list('member_status', 'Member status', [c('prospect', 'Prospect', 'default'), c('active', 'Active', 'green'), c('inactive', 'Inactive', 'default'), c('deceased', 'Deceased', 'default')]);
 list('safety_flag', 'Safety flags', ['Confidential address', 'Do not leave voicemail', 'Do not send mail', 'Domestic violence concern', 'Visit in pairs', 'Interpreter needed', 'Hearing or vision support', 'No fixed address']);
 list('relationship', 'Relationship to member', ['Parent', 'Legal guardian', 'Spouse or partner', 'Child', 'Sibling', 'Other relative', 'Friend', 'Conservator', 'Authorized representative', 'Foster parent', 'Social worker', 'Other']);
