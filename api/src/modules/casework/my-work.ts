@@ -40,7 +40,7 @@ export async function myWork(ctx: Ctx) {
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
          from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
          join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id
-        where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date
+        where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date + greatest(coalesce((s.deadline->>'warnDays')::int, ${CLOCK_DAYS}) - ${CLOCK_DAYS}, 0)
           and (s.owner_id = $2 or e.id in (${caseload}))
         order by s.due_date limit 50`, [A, me, addDays(today, CLOCK_DAYS)]),
     query<Record<string, unknown>>(

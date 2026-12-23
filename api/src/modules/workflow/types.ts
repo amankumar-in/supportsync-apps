@@ -66,6 +66,11 @@ export interface ClockDef {
   confirmed: boolean;
   /** Where the agency recorded the confirmation (contract clause, email reference). */
   confirmationNote?: string;
+  /** The edition of the source that was read, and the day somebody confirmed it. */
+  edition?: string;
+  confirmedOn?: string;
+  /** Days before the date from which the deadline is at risk. */
+  warnDays?: number;
   /** Who the deadline binds: the agency, the plan or the state. */
   party?: 'agency' | 'plan' | 'state';
   /** Step this clock was read from. */
@@ -78,7 +83,7 @@ export interface ClockDef {
 export const clockSchema = z.object({
   key: z.string().regex(/^[a-z][a-z0-9_]*$/), name: z.string().min(1).max(160), amount: z.number().min(0).max(10000).nullable(), unit: z.enum(clockUnits),
   direction: z.enum(['after', 'before']), anchor: anchorSchema.nullable(), label: z.enum(sourceLabels), text: z.string().max(2000), sources: z.array(z.string()).optional(),
-  confirmed: z.boolean(), confirmationNote: z.string().max(500).optional(), party: z.enum(['agency', 'plan', 'state']).optional(), step: z.string().optional(),
+  confirmed: z.boolean(), confirmationNote: z.string().max(500).optional(), edition: z.string().max(200).optional(), confirmedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(), warnDays: z.number().int().min(0).max(365).optional(), party: z.enum(['agency', 'plan', 'state']).optional(), step: z.string().optional(),
   leadTimes: z.array(z.number().int().min(0).max(365)).max(10).optional(), roll: z.enum(['none', 'next_business_day', 'previous_business_day']).optional(),
 });
 
