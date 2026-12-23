@@ -33,8 +33,8 @@ export function careTeamClause(def: Pick<ObjectDef, 'key' | 'fields'>, alias: st
   if (def.key === 'episode') return `(${alias}.care_manager_id in (${usersSql}) or ${alias}.backup_care_manager_id in (${usersSql}) or ${alias}.supervisor_id in (${usersSql}) or ${alias}.member_id in ${members})`;
   // A task in a team queue is visible to the queue's members (Salesforce queues), whoever created it.
   const queue = def.key === 'task' || def.key === 'lead' ? `${alias}.queue_id in (select q.id from o_task_queue q where q.agency_id = ${agencyParam} and q.deleted_at is null and exists (select 1 from jsonb_array_elements_text(coalesce(q.member_ids, '[]'::jsonb)) m(u) where m.u in (${usersSql})))` : null;
-  // A task's backup opens it (refused as backup without access to what it is about). A follower opens a task about no member; one about a member follows the care team.
-  const mine = def.key === 'task' ? `${alias}.backup_assignee_id in (${usersSql}) or (${alias}.member_id is null and exists (select 1 from jsonb_array_elements_text(coalesce(${alias}.watcher_ids, '[]'::jsonb)) w(u) where w.u in (${usersSql})))` : null;
+  // A task's backup opens it (refused as backup without access to what it is about). A follower opens a task that links to nothing closed to some staff; one about a member, an episode, a referral or a sales record follows that record.
+  const mine = def.key === 'task' ? `${alias}.backup_assignee_id in (${usersSql}) or (${['member_id', 'episode_id', 'referral_id', 'lead_id', 'contact_id', 'opportunity_id'].map((k) => `${alias}.${k} is null`).join(' and ')} and exists (select 1 from jsonb_array_elements_text(coalesce(${alias}.watcher_ids, '[]'::jsonb)) w(u) where w.u in (${usersSql})))` : null;
   const parts = [memberField ? `${alias}.member_id in ${members}` : null, queue, mine].filter(Boolean);
   return parts.length ? `(${parts.join(' or ')})` : null;
 }

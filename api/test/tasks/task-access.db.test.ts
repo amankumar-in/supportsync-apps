@@ -73,6 +73,12 @@ describe.skipIf(!url)('task access and links', () => {
   it('lets a follower open a task about no member, and a backup open the task they back up', async () => {
     const followed = await engine.createRecord(admin, 'task', { subject: 'Zztest followed', assignee_id: ana.user.id, watcher_ids: [ben.user.id] });
     expect((await engine.getRecord(ben, 'task', followed.id)).subject).toBe('Zztest followed');
+    // A task about anything closed to some staff follows that record, though it names no member.
+    for (const field of ['episode_id', 'referral_id', 'lead_id', 'contact_id', 'opportunity_id']) {
+      await db.query(`update o_task set ${field} = gen_random_uuid() where id = $1`, [followed.id]);
+      await expect(engine.getRecord(ben, 'task', followed.id), field).rejects.toThrow();
+      await db.query(`update o_task set ${field} = null where id = $1`, [followed.id]);
+    }
     const backed = await engine.createRecord(admin, 'task', { subject: 'Zztest backed up', assignee_id: ana.user.id, backup_assignee_id: ben.user.id });
     expect((await engine.getRecord(ben, 'task', backed.id)).subject).toBe('Zztest backed up');
   });
