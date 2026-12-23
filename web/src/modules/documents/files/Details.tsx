@@ -214,7 +214,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         <span className="dx-actions">
           <Dropdown trigger={['click']} menu={{ items: phone ? [{ key: 'download', label: 'Download', onClick: () => void download() }, ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
           {!phone && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
-          {!d.deleted_at && can('document.edit') && <Button type="primary" icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
+          {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
       )}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : q.error || !d ? <Unreachable id={id} why={errorText(q.error)} retry={() => void q.refetch()} /> : (

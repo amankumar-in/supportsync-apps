@@ -23,7 +23,8 @@ export function TemplatesPage() {
   const [busy, setBusy] = useState(false);
   const [form] = Form.useForm<{ name: string; kind: string }>();
   const make = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     setBusy(true);
     try { const record = await api<{ id: string }>('/api/o/document_template', { json: values }); void navigate(`/documents/templates/${record.id}`); }
     catch (error) { void message.error(errorText(error)); }

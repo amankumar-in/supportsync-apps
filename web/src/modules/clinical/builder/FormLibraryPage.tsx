@@ -54,7 +54,7 @@ export function FormLibraryPage() {
     onOk: async () => { try { await cPost(`/forms/${f.id}/retire`, { retire: retireIt }); refresh(); } catch (e) { fail(e); } },
   });
   const seed = async () => { try { const r = await cPost<{ created: string[] }>('/forms/seed-standard'); void message.success(r.created.length ? `${r.created.length} standard ${r.created.length === 1 ? 'form' : 'forms'} added` : 'Standard forms already added'); refresh(); } catch (e) { fail(e); } };
-  const useTemplate = async (t: Template) => {
+  const startFrom = async (t: Template) => {
     if (t.form) { setImporting(false); setCopyFrom(t.form); setNewOpen(true); return; }
     try {
       const key = `${toKey(t.name, 'form').slice(0, 48)}_${Date.now().toString(36)}`;
@@ -79,7 +79,7 @@ export function FormLibraryPage() {
       </div>
       <Loadable query={query}>
         {() => (tab === 'templates' ? (
-          <DataTable<Template> opens={build ? { run: (t) => void useTemplate(t) } : null} rowKey="id" dataSource={templates} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No templates' }} cards={['From']}
+          <DataTable<Template> opens={build ? { run: (t) => void startFrom(t) } : null} rowKey="id" dataSource={templates} pagination={{ pageSize: 50, hideOnSinglePage: true }} locale={{ emptyText: 'No templates' }} cards={['From']}
             columns={[
               { title: 'Template', key: 'name', render: (_, t) => <b>{t.name}</b> },
               { title: 'From', key: 'from', render: (_, t) => (t.standard ? 'Standard' : 'Your agency') },

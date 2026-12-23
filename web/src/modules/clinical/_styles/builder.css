@@ -99,3 +99,4 @@
 .clb-filters .ant-select { min-width: calc(var(--ss-48) * 4); }
 .clb-subhead { font-size: var(--ss-text-section); margin: var(--ss-24) 0 var(--ss-8); }
 .clb-drawer-do { display: flex; justify-content: flex-end; gap: var(--ss-8); margin-top: var(--ss-16); }
+@media (max-width: 900px) { .clb-field-tools .ant-btn, .clb-handle { min-width: var(--ss-32); min-height: var(--ss-32); } }

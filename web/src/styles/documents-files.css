@@ -118,6 +118,7 @@
 .dx-problem { color: var(--ant-color-error); margin: 0 0 8px; }
 .dx-row-end, .dx-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; }
 .dx-row-end { margin-top: 12px; }
+.dx-menu.ant-dropdown-menu { max-height: 55vh; overflow: auto; }
 .dx-actions { margin: 0; }
 .dx-field { display: grid; gap: 4px; margin-bottom: 12px; }
 .dx-crumbs { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; padding: 0; list-style: none; }

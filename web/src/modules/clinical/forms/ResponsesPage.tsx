@@ -26,7 +26,7 @@ export function ResponsesPage() {
   const formId = params.get('form');
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
   const options = (forms.data?.forms ?? []).filter((f) => f.published_version).map((f) => ({ value: f.id, label: f.name }));
-  const choose = <Select allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
+  const choose = <Select popupMatchSelectWidth={false} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
   return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} choose={choose} /> : <AllResponses choose={choose} />;
 }
 
@@ -44,8 +44,8 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
       <div className="clb-filters">
         {choose}
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
-        <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
-        <Select allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
       </div>
       <Loadable query={query}>
         {(data) => (
@@ -102,10 +102,10 @@ function OneForm({ formId, name, choose }: { formId: string; name?: string; choo
         {choose}
         <DateInput aria-label="From" placeholder="From" value={from ?? undefined} onChange={setFrom} className="cl-day" />
         <DateInput aria-label="To" placeholder="To" value={to ?? undefined} onChange={setTo} className="cl-day" />
-        <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
-        {(programs.data?.records.length ?? 0) > 0 && <Select allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
+        <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={statusOptions} />
+        {(programs.data?.records.length ?? 0) > 0 && <Select popupMatchSelectWidth={false} allowClear placeholder="Program" aria-label="Program" value={programId} onChange={setProgram} options={(programs.data?.records ?? []).map((p) => ({ value: p.id, label: String(p.name) }))} />}
         {tab === 'table' && <><Input.Search allowClear placeholder="Search answers" aria-label="Search answers" onChange={(e) => setQ(e.target.value)} />
-          <Select mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${x.length} columns`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
+          <Select popupMatchSelectWidth={false} mode="multiple" aria-label="Columns" placeholder="Columns" className="cl-columns" maxTagCount={0} maxTagPlaceholder={(x) => `${x.length} columns`} value={shown.map((c) => c.key)} onChange={pick} options={columns.map((c) => ({ value: c.key, label: c.label }))} showSearch={{ optionFilterProp: 'label' }} /></>}
       </div>
       {tab === 'table' ? (
         <Loadable query={table}>

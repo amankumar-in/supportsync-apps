@@ -198,7 +198,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ];
   };
   const menuOf = (row: BrowserRow) => (row.rowType === 'folder' ? folderMenu(row) : fileMenu(row));
-  const more = (row: BrowserRow) => <Dropdown trigger={['click']} menu={{ items: menuOf(row) }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`Actions for ${row.name}`} /></Dropdown>;
+  const more = (row: BrowserRow) => <Dropdown trigger={['click']} menu={{ items: menuOf(row), className: 'dx-menu' }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`Actions for ${row.name}`} /></Dropdown>;
 
   // Dragging a file, or the whole selection, onto a folder moves it.
   const dragStart = (row: BrowserRow) => (e: DragEvent) => { e.dataTransfer.setData(DRAG_TYPE, JSON.stringify(selected.includes(row.id) ? selected : [row.id])); e.dataTransfer.effectAllowed = 'move'; };

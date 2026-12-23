@@ -48,7 +48,8 @@ export function ShareDialog({ target, onClose }: { target: ShareTarget; onClose:
   const share = (entry: { who_type: WhoType; who_id: string }, next: Level | null, done: string) => run(() => act('share_document_item', { ...at, who_type: entry.who_type, who_id: entry.who_type === 'agency' ? '' : entry.who_id, level: next }), done);
   const data = q.data;
   const makeLink = async () => {
-    const values = await form.validateFields();
+    const values = await form.validateFields().catch(() => null);
+    if (!values) return;
     await run(async () => {
       const made = await act<{ path: string }>(link === 'view' ? 'create_document_link' : 'create_upload_link', link === 'view'
         ? { document_id: target.id, days: values.days, password: values.password || undefined, no_download: values.no_download, watermark: values.watermark }
