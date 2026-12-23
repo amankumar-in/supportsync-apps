@@ -127,7 +127,7 @@ export async function platformRoutes(app: FastifyInstance) {
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';
-        return field?.type === 'json' ? structureWords(r[k], 1000) ?? '' : r[k];
+        return field?.type === 'json' ? structureWords(r[k], ctx.agency.timezone, 1000) ?? '' : r[k];
       }),
     );
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: object.key, summary: `Exported ${records.length} ${object.plural.toLowerCase()}`, ip: ctx.ip, userAgent: ctx.userAgent });

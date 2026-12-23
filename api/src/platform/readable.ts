@@ -22,26 +22,29 @@ const code = (t: string) => (/^[a-z]+(_[a-z0-9]+)+$/.test(t) ? wordsOf(t) : t);
 const short = (t: string, most = 160) => (t.length > most ? `${t.slice(0, most - 1).trimEnd()}…` : t);
 /** What an entry of a list is called. */
 const nameOf = (v: unknown): string | null => { if (!isRow(v)) return null; for (const k of ['label', 'name', 'title', 'question', 'subject', 'description', 'text', 'display', 'code']) if (typeof v[k] === 'string' && (v[k] as string).trim() && !isUuid(v[k])) return short(code((v[k] as string).trim()), 80); return null; };
-const plain = (v: unknown): string | null => {
+/** "Dec 23, 2026 5:38 AM" on the agency's clock. */
+const moment = (t: string, zone: string): string => { const at = new Date(t); return Number.isNaN(at.getTime()) ? t : new Intl.DateTimeFormat('en-US', { timeZone: zone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(at).replace(/, (\d{1,2}:)/, ' $1').replace(' at ', ' '); };
+const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+const plain = (v: unknown, zone: string): string | null => {
   if (empty(v)) return null; if (typeof v === 'boolean') return v ? 'Yes' : 'No'; if (typeof v === 'number') return String(v); if (typeof v !== 'string') return null;
-  if (isUuid(v)) return null; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return usDay(v); return short(code(v));
+  if (isUuid(v)) return null; if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return usDay(v); if (MOMENT.test(v)) return moment(v, zone); return short(code(v));
 };
 
 /** A field with structured data in one line: the names in a list, or the answers it holds. Null when it is empty. */
-export function structureWords(v: unknown, most = 5): string | null {
+export function structureWords(v: unknown, zone: string, most = 5): string | null {
   if (empty(v)) return null;
   const line = (parts: string[], total: number) => [...parts.slice(0, most), ...(total > most ? [`${total - most} more`] : [])].join(', ');
-  if (Array.isArray(v)) { const names = v.map((x) => (isRow(x) ? nameOf(x) : plain(x))); return names.every((n) => n !== null) ? line(names as string[], v.length) : count(v.length, 'entry', 'entries'); }
-  if (!isRow(v)) return plain(v);
-  const parts = Object.entries(v).flatMap(([k, x]) => { const t = Array.isArray(x) || isRow(x) ? null : plain(x); return t === null ? [] : [`${wordsOf(k)}: ${t}`]; }); return parts.length ? line(parts, parts.length) : count(Object.keys(v).length, 'entry', 'entries');
+  if (Array.isArray(v)) { const names = v.map((x) => (isRow(x) ? nameOf(x) : plain(x, zone))); return names.every((n) => n !== null) ? line(names as string[], v.length) : count(v.length, 'entry', 'entries'); }
+  if (!isRow(v)) return plain(v, zone);
+  const parts = Object.entries(v).flatMap(([k, x]) => { const t = Array.isArray(x) || isRow(x) ? null : plain(x, zone); return t === null ? [] : [`${wordsOf(k)}: ${t}`]; }); return parts.length ? line(parts, parts.length) : count(Object.keys(v).length, 'entry', 'entries');
 }
 
 /** What changed inside: entries added, removed and changed, or the answers that differ. */
-export function insideChanges(from: unknown, to: unknown, most = 8): string[] {
-  const out: string[] = []; const step = (a: unknown, b: unknown) => { const [x, y] = [plain(a), plain(b)]; return Array.isArray(a) || isRow(a) || Array.isArray(b) || isRow(b) || (x === null && y === null) ? null : `${x ?? 'empty'} to ${y ?? 'empty'}`; };
+export function insideChanges(from: unknown, to: unknown, zone: string, most = 8): string[] {
+  const out: string[] = []; const step = (a: unknown, b: unknown) => { const [x, y] = [plain(a, zone), plain(b, zone)]; return Array.isArray(a) || isRow(a) || Array.isArray(b) || isRow(b) || (x === null && y === null) ? null : `${x ?? 'empty'} to ${y ?? 'empty'}`; };
   const differing = (a: Record<string, unknown>, b: Record<string, unknown>) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same(a[k], b[k]) && !(empty(a[k]) && empty(b[k])) && !/^(id|key|hash|version|updated_at|updated_by)$/.test(k));
   if (Array.isArray(from ?? []) && Array.isArray(to ?? [])) {
-    const [a, b] = [(from ?? []) as unknown[], (to ?? []) as unknown[]]; const keyOf = (x: unknown) => (isRow(x) ? String(x.id ?? x.key ?? nameOf(x) ?? JSON.stringify(x)) : String(x)); const label = (x: unknown) => (isRow(x) ? nameOf(x) : plain(x));
+    const [a, b] = [(from ?? []) as unknown[], (to ?? []) as unknown[]]; const keyOf = (x: unknown) => (isRow(x) ? String(x.id ?? x.key ?? nameOf(x) ?? JSON.stringify(x)) : String(x)); const label = (x: unknown) => (isRow(x) ? nameOf(x) : plain(x, zone));
     const was = new Map(a.map((x) => [keyOf(x), x])); const is = new Map(b.map((x) => [keyOf(x), x])); let unnamed = 0; const say = (what: string, x: unknown) => { const n = label(x); if (n) out.push(`${what} ${n}`); else unnamed += 1; };
     for (const [k, x] of is) { const old = was.get(k); if (!was.has(k)) say('Added', x); else if (!same(old, x) && isRow(old) && isRow(x)) { const d = differing(old, x).flatMap((f) => { const s = step(old[f], x[f]); return s ? [`${wordsOf(f)} ${s}`] : []; }); const n = label(x); if (n) out.push(`${n}: ${d.length ? short(d.slice(0, 3).join(', ')) : 'changed'}`); else unnamed += 1; } }
     for (const [k, x] of was) if (!is.has(k)) say('Removed', x);
@@ -65,15 +68,15 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   const rows = entries.map((e) => Object.entries(e.changes ?? {}).filter(([k]) => !KEPT_BY_SOFTWARE.has(k)).map(([key, c]) => { const f = fieldOf(e.object, key); const { from, to } = pair(c); const ref = refOf(f, key, to ?? from) ?? refOf(f, key, from); if (ref && !f?.ownScreen) { want(ref, from); want(ref, to); } return { key, f, from, to, ref }; }).sort((a, b) => place(e.object, a.key) - place(e.object, b.key)));
   const names = new Map<string, Map<string, string>>();
   await Promise.all([...wanted].map(async ([kind, ids]) => names.set(kind, kind === 'user' ? new Map((await query<{ id: string; name: string }>(`select u.id, u.name from "user" u where u.id = any($1::text[])`, [[...ids]])).map((u) => [u.id, u.name])) : types.has(kind) ? await visibleNames(ctx, kind, [...ids].filter(isUuid)) : new Map())));
-  const day = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const zone = ctx.agency.timezone;
   const say = (f: FieldDef | undefined, ref: string | null, v: unknown): string | null => {
     if (empty(v)) return null; if (v === '(hidden)') return 'Hidden'; const option = (x: unknown) => lists.get(f?.picklist ?? '')?.find((o) => o.value === x)?.label ?? code(String(x));
     if (ref) { const list = [v].flat().map((x) => names.get(ref)?.get(String(x)) ?? null); const known = list.filter((x): x is string => Boolean(x)); const other = list.length - known.length; return [...known, ...(other ? [ref === 'user' ? count(other, 'former user') : list.length === 1 ? `${types.get(ref)?.label ?? 'Record'} you cannot open` : `${other} you cannot open`] : [])].join(', '); }
     if (f?.type === 'picklist') return option(v); if (f?.type === 'multipicklist') return [v].flat().map(option).join(', ');
     if (f?.type === 'boolean') return v ? 'Yes' : 'No'; if (f?.type === 'phone') return phoneText(String(v)); if (f?.type === 'currency') return Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 6 }); if (f?.type === 'percent') return `${String(v)}%`;
-    if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v);
+    if (typeof v === 'object' && !(v instanceof Date)) return structureWords(v, zone);
     const text = v instanceof Date ? v.toISOString() : String(v); if (/^\d{4}-\d{2}-\d{2}$/.test(text) || (f?.type === 'date' && /^\d{4}-\d{2}-\d{2}/.test(text))) return usDay(text.slice(0, 10));
-    if (/^\d{4}-\d{2}-\d{2}T\d/.test(text)) { const at = new Date(text); return Number.isNaN(at.getTime()) ? text : day.format(at).replace(/, (\d{1,2}:)/, ' $1').replace(' at ', ' '); }
+    if (MOMENT.test(text)) return moment(text, zone);
     if (/^(ISA|GS|MSH)[*|]/.test(text)) return 'Saved'; if (f?.readOnly && /^[a-z]+$/.test(text)) return wordsOf(text);
     if (/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(text)) return 'Record';
     return text.length > 2000 ? short(text, 2000) : f && ['text', 'textarea', 'richtext', 'email', 'url'].includes(f.type) ? text : code(text);
@@ -81,7 +84,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   return rows.map((list) => list.map(({ key, f, from, to, ref }): ChangeLine => {
     const label = f?.label ?? wordsOf(key); if (f?.ownScreen) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
-    if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to) };
+    if (structured && !empty(from) && !empty(to)) return { field: key, label, from: null, to: null, inside: insideChanges(from, to, zone) };
     return { field: key, label, from: say(f, ref, from), to: say(f, ref, to) };
   }));
 }
