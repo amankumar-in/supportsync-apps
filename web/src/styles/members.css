@@ -35,7 +35,7 @@
 .cs-contact-form { display: grid; gap: 0; min-width: 0; }
 .cs-contact-form .ant-alert { margin-bottom: 12px; }
 .cs-choices { display: flex; flex-wrap: wrap; gap: 6px; }
-.cs-choices .ant-radio-button-wrapper { border-inline-start-width: 1px; border-radius: var(--ant-border-radius); }
+.cs-choices .ant-radio-button-wrapper { border-inline-start-width: 1px; border-radius: var(--ant-border-radius); height: auto; min-height: var(--ant-control-height); }
 .cs-choices .ant-radio-button-wrapper::before { display: none; }
 .cs-contact-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .cs-wide { width: 100%; }
@@ -114,3 +114,5 @@
 .mb-sticky.is-alert { background: var(--ant-color-error-bg); }
 .mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
 .cs-corrected strong { text-decoration: line-through; color: var(--ant-color-text-secondary); }
+.cs-team-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.cs-people { display: grid; gap: 6px; }

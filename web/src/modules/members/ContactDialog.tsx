@@ -4,7 +4,7 @@
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, AutoComplete, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Skeleton, Tag, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -111,6 +111,9 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const cannot = Object.keys(unavailable).length > 0 || voicemailGap;
   const first = method && METHODS.includes(method) && !unavailable[method] ? method : unavailable.phone ? 'in_person' : 'phone';
 
+  // What can be chosen as used follows the method. One choice is filled in, a few are buttons, and a visit or a letter used none.
+  const used = { show: !chosenMethod || ['phone', 'text', 'email', 'video', 'collateral'].includes(String(chosenMethod)),
+    options: [...new Map(numbers.filter((n) => (chosenMethod === 'email') === n.value.includes('@')).map((n) => [n.value, n])).values()] };
   return (
     <Modal open title={d ? `Log outreach attempt: ${d.member.name}` : 'Log outreach attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
       footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
@@ -192,7 +195,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   <Form.Item name="declinedBy" label="Who decided" initialValue="member">
                     <Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }]} />
                   </Form.Item>
-                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only somebody whose legal authority has been checked."><Select options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
+                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only somebody whose legal authority has been checked."><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
                   <Form.Item name="wantsOtherPrograms" valuePropName="checked"><Checkbox>Wants to hear about other programs</Checkbox></Form.Item>
                 </>
               )}
@@ -212,7 +215,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 </Form.Item>
               )}
               <div className="cs-contact-row">
-                <Form.Item name="contactUsed" label="Contact used"><AutoComplete options={numbers} placeholder="Select or enter" allowClear /></Form.Item>
+                {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices" options={used.options} /> : <Input />}</Form.Item>}
                 <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
               </div>
               <Form.Item name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} /></Form.Item>

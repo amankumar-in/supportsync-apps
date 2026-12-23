@@ -1,4 +1,5 @@
 // The fields of a record: the filled ones, by section, each changed where it stands (precedent: Salesforce inline edit). The form in Edit holds the same rules.
+import { youngerThan } from '../lib/format';
 import { App, Button, Collapse, Descriptions, Tooltip, Typography } from 'antd';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
@@ -15,7 +16,7 @@ import { editableFields, isNeeded } from './RecordForm';
 export const isFilled = (record: RecordRow, f: FieldDef, kept = false) => { const v = kept && record[f.key] === false ? null : record[f.key]; return Boolean(record._masked?.includes(f.key)) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
 /** The sections with the fields this person may see. A link the software made to a record their role cannot open is left out. */
 export function sectionsOf(def: ObjectDef, record: RecordRow, can: (permission: string) => boolean) {
-  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined));
+  const visible = (field: FieldDef) => !(field.readOnly && field.ref && !can(`${field.ref}.view`)) && (!field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined)) && (!field.underAge || youngerThan(record[field.underAge.field], field.underAge.years));
   return def.sections.map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) })).filter((s) => s.fields.length);
 }
 const isLong = (field: FieldDef) => field.type === 'textarea' || field.type === 'richtext' || field.type === 'json';

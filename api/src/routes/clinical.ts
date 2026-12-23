@@ -8,6 +8,7 @@ import { env } from '../env.js';
 import '../modules/members/chart-notes.js';
 import '../modules/members/addresses.js';
 import '../modules/members/relationships.js';
+import '../modules/casework/assignment.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/clinical/note-actions.js';
 import { SECTIONS } from '../modules/clinical/health-record.js';

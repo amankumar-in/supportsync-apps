@@ -42,6 +42,12 @@ describe.skipIf(!url)('referral status history', () => {
     expect((await view(id)).entries.map((e: any) => [e.status, e.on_date, e.by_name])).toEqual([['accepted', '2026-11-11', 'Ana Ortiz'], ['outreach_initiated', '2026-11-12', 'Ana Ortiz'], ['loop_closed', '2026-12-01', 'Ana Ortiz']]); expect(await state(id)).toEqual(['loop_closed', '2026-12-01', '3']); await expect(record(id, 'accepted', '2026-12-02')).rejects.toThrow('closed');
   });
 
+  it('tracks a referral to the justice-involved ECM program like any ECM referral', async () => {
+    const reentry = (await make('program', { name: 'ZZTEST Reentry ECM', type: 'reentry', status: 'active' })).id; const p = await person();
+    const id = await refer(p.member, { program_id: reentry, needs_authorization: false });
+    expect(await view(id)).toMatchObject({ tracked: true });
+  });
+
   it('corrects the latest entry with a reason and keeps the first one', async () => {
     const p = await person(); const id = await refer(p.member, { needs_authorization: false }); await record(id, 'accepted', '2026-11-04'); await record(id, 'declined', '2026-11-06', '2'); const [first, last] = (await view(id)).entries;
     await expect(act(cm, 'correct_referral_status', { entry_id: first.id, status: 'accepted', on: '2026-11-03', reason: 'Wrong day' })).rejects.toThrow('latest entry first'); await act(cm, 'correct_referral_status', { entry_id: last.id, status: 'outreach_initiated', on: '2026-11-06', reason: 'Wrong status chosen' });

@@ -107,16 +107,17 @@ export async function mayBeTold(ctx: Ctx, memberId: string): Promise<Map<string,
   const member = await loadMember(ctx.agency.id, memberId);
   if (!member) return out;
   const today = todayIn(ctx.agency.timezone);
-  const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null }>(`select ${CONTACT_COLUMNS}, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
+  const contacts = await query<ContactRow & { emergency: boolean | null; verified_on: string | null; outside_safety_hold: boolean | null; authority_covers: string | null }>(`select ${CONTACT_COLUMNS}, authority_covers, outside_safety_hold, is_emergency as emergency, to_char(authority_verified_on, 'YYYY-MM-DD') as verified_on from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, memberId]);
   const [birth] = await query<{ adult: boolean }>(`select coalesce(date_of_birth <= ($3::date - interval '18 years'), true) as adult from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId, today]);
   for (const contact of contacts) {
     const facts = { safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, adult: birth?.adult ?? true };
     const answer = mayDiscussCare({ ...contact, authority_verified_on: contact.verified_on }, facts, today, await permits(ctx, memberId, contact, 'general_medical'));
     let basis: 'consent' | 'authority' | 'emergency' | 'none' = answer.basis;
     let words = `May discuss care: ${answer.yes ? 'yes' : 'no'}, ${answer.why}.`;
-    if (!answer.yes && contact.may_schedule && !member.safety_hold && !contactProblem(contact, today)) words += ' May make appointments.';
+    const held = Boolean(member.safety_hold) && !contact.outside_safety_hold;
+    if (!answer.yes && contact.may_schedule && !held && !contactProblem(contact, today)) words += ' May make appointments.';
     // Calling somebody in an emergency needs no permission; it is said first, and is no warning.
-    if (contact.emergency && !answer.yes && !member.safety_hold) { basis = 'emergency'; words = `Call in an emergency. ${words}`; }
+    if (contact.emergency && !answer.yes && !held) { basis = 'emergency'; words = `Call in an emergency. ${words}`; }
     out.set(contact.id, { basis, words });
   }
   return out;
