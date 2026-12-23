@@ -1,7 +1,7 @@
 import { buildApp } from './app.js';
 import { pool } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
-import { isolationProblems } from './db/isolation.js';
+import { isolationProblems, protectTables } from './db/isolation.js';
 import { ownerPool } from './db/owner.js';
 import { across } from './db/scope.js';
 import { env } from './env.js';
@@ -10,6 +10,8 @@ import { syncObjectTables, tablesDone } from './platform/ddl.js';
 import { syncRolePermissions } from './lib/agencies.js';
 
 await runMigrations();
+// The application's own database account, which the app needs while it is built. Made at the first start; later starts find it.
+await protectTables();
 // Timers are set while the app is built, and what they start works over all agencies.
 const app = await across('jobs', () => buildApp({ logger: true }));
 await syncObjectTables(); tablesDone();
