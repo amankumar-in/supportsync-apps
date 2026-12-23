@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { endOfMonthAfter, filingStatus, filingTerms, parseTiers } from '../../src/modules/billing/deadlines.js';
-import { computeUnits, priceLine } from '../../src/modules/billing/units.js';
+import { computeUnits, priceLine, typedUnits, unitsDiffer } from '../../src/modules/billing/units.js';
 
 describe('units from minutes', () => {
   it('counts one unit per encounter, day or month whatever the minutes', () => {
@@ -85,5 +85,12 @@ describe('timely filing', () => {
 
   it('ignores reduction steps that are not usable', () => {
     expect(parseTiers([{ through: 12, reduce_percent: 50 }, { through: 0, reduce_percent: 10 }, { through: 9, reduce_percent: 25 }, 'x'])).toEqual([{ through: 9, reduce_percent: 25 }, { through: 12, reduce_percent: 50 }]);
+  });
+
+  it('compares typed units with the rule', () => {
+    expect(unitsDiffer('per_15_any', 38, 3)).toBeNull(); expect(unitsDiffer('per_15_any', 38, 4)).toContain('gives 3'); expect(unitsDiffer('per_15_any', null, 2)).toContain('no minutes');
+    expect(unitsDiffer('per_day', null, 2)).toContain('gives 1'); expect(unitsDiffer('per_day', null, 3, 3)).toBeNull();
+    const by = (reason: string) => [{ code: 'manual_units', reason }];
+    expect(typedUnits({ overrides: by('Second visit') })).toBe(true); expect(typedUnits({ overrides: by('Combined with CHG-1') })).toBe(false); expect(typedUnits({ overrides: by('x'), monthly_key: 'chi:2026-11' })).toBe(false); expect(typedUnits({ overrides: [] })).toBe(false);
   });
 });

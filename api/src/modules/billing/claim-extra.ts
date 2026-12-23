@@ -1,7 +1,7 @@
 // Accident, illness, hospital and program details on a claim (CMS-1500 boxes 10, 14 to 16, 18, 19 and 24H; 837P loop 2300).
 import { z } from 'zod';
 import { badRequest } from '../../lib/errors.js';
-import { defineAction, fieldError } from '../../platform/actions.js';
+import { defineAction, fieldError } from './access.js';
 import { EXTRA_FIELDS } from './claims.js';
 import { get, today, update } from './store.js';
 

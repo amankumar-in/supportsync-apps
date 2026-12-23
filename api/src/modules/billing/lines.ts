@@ -31,7 +31,7 @@ import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
 import { billingSettings, create, find, get, isoDate, logBilling, modifiersOf, n, round2, rows, staffFacts, today, update, type BillingSettings, type Row } from './store.js';
 import { CODED, diagnosisFields, noteDiagnoses } from './note-codes.js';
-import { computeUnits, isUnitRule, priceLine, ruleNeedsMinutes, type PaymentBasis, type UnitRule } from './units.js';
+import { computeUnits, isUnitRule, priceLine, ruleNeedsMinutes, typedUnits, unitsDiffer, type PaymentBasis, type UnitRule } from './units.js';
 
 const OPEN = ['ready', 'held', 'encounter_only'];
 
@@ -93,6 +93,8 @@ const unitRuleFor = (contract: Row | null, rate: RateFacts | null, codeRow: Code
   return { rule: null, from: 'none' };
 };
 
+/** The days a charge covers, first and last included. */
+const daysOf = (line: Row): number => { const from = isoDate(line.service_date); const to = isoDate(line.service_to); return from && to && to > from ? Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000) + 1 : 1; };
 const CASE_RATES = ['case_rate_month', 'case_rate_authorization'];
 /** The charge that already carries this period's case rate payment, or null when this one would. */
 async function caseRateCounted(ctx: Ctx, line: Row, contractId: string, basis: string = 'case_rate_month'): Promise<string | null> {
@@ -484,8 +486,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     payerFound: Boolean(payer),
     contract: { found: Boolean(contract), auth_required: Boolean(contract?.auth_required) && !noAuthNeeded, auth_exempt_outreach: Boolean(contract?.auth_exempt_outreach), terms_confirmed: Boolean(contract?.terms_confirmed), unit_rule: contract?.unit_rule ?? null },
     rate: { found: Boolean(rate), amountSet: manualPrice ? n(line.charge) > 0 : Boolean(rate && rate.amount !== null && rate.amount > 0), max_units_per_day: rate?.max_units_per_day ?? null, max_units_per_month: rate?.max_units_per_month ?? null },
-    // A person looked at the units: on the note's coding page, or by typing them on the charge. The contract's own rule counts once its terms are confirmed.
-    units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || overrides.includes('manual_units') || (Boolean(note?.units_confirmed_at) && units > 0), toConfirm: settings.confirmNoteUnits && Boolean(note) && !note?.units_confirmed_at && !overrides.includes('manual_units') },
+    // The contract's rule gives the units once its terms are confirmed. Without a rule, or with other units typed by hand, billing confirms them (on the note's coding page or here).
+    units: { needsMinutes: unitsResult.needsMinutes, notReportable: unitsResult.notReportable, ruleKnown: Boolean(rule) || (overrides.includes('manual_units') && !typedUnits(line)) || (Boolean(note?.units_confirmed_at) && units > 0 && !typedUnits(line)),
+      changed: rule && typedUnits(line) ? unitsDiffer(rule, line.minutes === null || line.minutes === undefined ? null : Number(line.minutes), units, daysOf(line)) : null, toConfirm: settings.confirmNoteUnits && Boolean(note) && !note?.units_confirmed_at },
     coverage: { found: Boolean(coverage), activeOnDate: coverageActive, verified, verifiedActive, otherCoverage: Boolean(coverage?.other_health_coverage), detail: coverageDetail, doubt: coverageDoubt },
     authorization: { found: Boolean(anyAuth), inDates: Boolean(chosen), number: (anyAuth?.plan_reference as string) ?? (anyAuth?.number as string) ?? null, authorized: chosen?.units_authorized ?? null, usedByOthers, limits, provider: chosen ? await providerMismatch(ctx, chosen, line) : null, window: anyAuth ? `${anyAuth.start_date ?? 'no start'} to ${anyAuth.end_date ?? 'no end'}` : null,
       toLink: Boolean(waitingFlag),
@@ -928,15 +931,28 @@ export async function previewCharge(ctx: Ctx, i: { member_id: string; service_da
   return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })) };
 }
 
+/** Typed units on a draft claim are held the same way: the full check does not run there, so the finding is kept up to date by itself. */
+export async function checkTypedUnits(ctx: Ctx, lineId: string): Promise<RecordRow> {
+  const line = await get(ctx, 'service_line', lineId); const contract = await find(ctx, 'payer_contract', line.contract_id); const modifiers = modifiersOf(line);
+  const rate = contract ? (await contractRates(ctx, contract.id)).find((r) => r.id === line.rate_id) ?? null : null;
+  const codeRow = (await loadCodes(ctx)).find((c) => c.code === line.service_code && sameModifiers(c.modifiers, modifiers)) ?? null; const { rule } = unitRuleFor(contract, rate, codeRow);
+  const message = rule && typedUnits(line) ? unitsDiffer(rule, line.minutes === null || line.minutes === undefined ? null : Number(line.minutes), n(line.units), daysOf(line)) : null;
+  const before = (line.check_results as Row | null) ?? {}; const kept = ((before.findings ?? []) as Row[]).filter((f) => f.code !== 'units_changed');
+  const accepted = ((line.overrides ?? []) as Row[]).some((o) => o.code === 'units_changed');
+  const findings = message ? [...kept, { code: 'units_changed', level: accepted ? 'info' : 'hold', reason: 'units_to_confirm', message, owner: 'Billing specialist', overridable: true, overridden: accepted }] : kept;
+  return kept.length === ((before.findings ?? []) as Row[]).length && !message ? line : update(ctx, 'service_line', lineId, { check_results: { ...before, findings } });
+}
+
 /** A person with billing rights accepts a check (for example "these were two separate contacts") and gives the reason. */
 export async function overrideCheck(ctx: Ctx, lineId: string, code: string, reason: string): Promise<RecordRow> {
   if (!overridableCodes.includes(code)) throw badRequest('This check cannot be accepted by hand. Fix what it names instead.');
   const line = await get(ctx, 'service_line', lineId);
-  if (line.claim_id) throw badRequest('This charge is already on a claim.');
+  const claim = line.claim_id ? await get(ctx, 'claim', String(line.claim_id)) : null;
+  if (claim && (claim.status !== 'draft' || code !== 'units_changed')) throw badRequest('This charge is already on a claim.');
   const overrides = Array.isArray(line.overrides) ? [...(line.overrides as Row[])] : [];
   if (!overrides.some((o) => o.code === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason });
   await update(ctx, 'service_line', lineId, { overrides }, reason);
-  return recheckLine(ctx, lineId);
+  return claim ? checkTypedUnits(ctx, lineId) : recheckLine(ctx, lineId);
 }
 
 export async function setNonBillable(ctx: Ctx, lineId: string, reason: string, voided = false): Promise<RecordRow> {

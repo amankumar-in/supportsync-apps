@@ -3,6 +3,7 @@
 // code table when the agency has loaded one, and typed when it has not.
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { AutoComplete, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
+import { Link } from 'react-router';
 import { useState } from 'react';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { useBilling } from './data';
@@ -34,6 +35,15 @@ export function CodeInput({ set, value, onChange, id, disabled, max, label }: Co
 export function CodeWords({ set, code }: { set: string; code: string }) {
   const found = useBilling<{ codes: Array<{ code: string; description: string }> }>(['code-sets', set, code, ''], `/code-sets/${set}/codes?q=${encodeURIComponent(code)}`, { staleTime: 600_000 });
   const words = found.data?.codes.find((c) => c.code === code)?.description; return <><span className="bl-code">{code}</span>{words && ` ${words}`}</>;
+}
+
+const TABLES: Array<[string, keyof FacilityValues]> = [['admission_type', 'admission_type'], ['point_of_origin', 'point_of_origin'], ['discharge_status', 'discharge_status'], ['condition_code', 'condition_codes'], ['occurrence_code', 'occurrences'], ['occurrence_span_code', 'occurrence_spans'], ['value_code', 'values']];
+/** Says once, for a whole claim, that code tables are missing, and leads to where they are loaded. */
+export function MissingTables({ values }: { values: FacilityValues }) {
+  const sets = useBilling<{ can_load: boolean; sets: Array<{ key: string; label: string; in_force: unknown }> }>(['code-sets'], '/code-sets', { staleTime: 600_000 }).data;
+  const missing = TABLES.filter(([set, field]) => { const v = values[field]; return (Array.isArray(v) ? v.length > 0 : Boolean(v)) && sets?.sets.some((s) => s.key === set && !s.in_force); }).map(([set]) => sets!.sets.find((s) => s.key === set)!.label.replace(/ codes$/, '').toLowerCase());
+  if (!missing.length) return null;
+  return <p className="ss-quiet">The meaning of these codes shows once the agency has loaded their tables: {missing.join(', ')}. {sets!.can_load ? <Link to="/billing/setup?tab=tables">Load code tables</Link> : 'An administrator loads them in Billing setup, under Code tables.'}</p>;
 }
 
 const HOURS = Array.from({ length: 24 }, (_, h) => { const v = String(h).padStart(2, '0'); return { value: v, label: `${v} (${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'})` }; });

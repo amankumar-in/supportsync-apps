@@ -6,7 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { defineAction } from '../../platform/actions.js';
+import { defineAction, wholeFile } from './access.js';
 import { visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask } from '../clinical/common.js';
@@ -48,7 +48,7 @@ export async function holdForSending(ctx: Ctx, batchId: string): Promise<() => P
 }
 
 defineAction({
-  name: 'cancel_batch', title: 'Cancel a claim batch', effect: 'final', permission: ['billing.submit'],
+  names: { batch_id: 'billing_batch' }, name: 'cancel_batch', title: 'Cancel a claim batch', effect: 'final', permission: ['billing.submit'],
   description: 'Cancels a batch that has not been sent. Its file can no longer be sent, and its claims stay approved and can go in a new batch or another way. When part of a batch was sent, only the claims that did not go are taken out.',
   input: z.object({ batch_id: z.uuid().describe('The batch.'), reason: z.string().trim().min(3, 'Reason is required.').max(300).describe('Why it is cancelled.') }),
   run: async (ctx, i) => {
@@ -74,7 +74,7 @@ async function cancelBatch(ctx: Ctx, batchId: string, reason: string): Promise<{
 }
 
 defineAction({
-  name: 'send_batch_another_way', title: 'Send a batch another way', effect: 'change', permission: ['billing.submit'],
+  names: { batch_id: 'billing_batch' }, name: 'send_batch_another_way', title: 'Send a batch another way', effect: 'change', permission: ['billing.submit'],
   description: 'Makes a new batch with the same claims for another way of sending, and cancels the first one. Nothing is sent yet.',
   input: z.object({ batch_id: z.uuid().describe('The batch that has not been sent.'), transport: z.enum(['partner', 'download', 'stedi', 'sftp']).describe('partner: the payer’s own connection. download: a person downloads the file and uploads it. stedi: the clearinghouse.') }),
   run: async (ctx, i) => {
@@ -147,7 +147,7 @@ defineAction({
 
 /** One file as it was sent or received, for download. Files hold health information, so only people who submit or post claims get them. */
 export async function payerFile(ctx: Ctx, source: PayerFile['source'], id: string): Promise<{ object: string; number: string; name: string; text: string; sha256: string | null }> {
-  if (!ctx.can('billing.submit') && !ctx.can('billing.post')) throw forbidden('Your role does not include payer files.');
+  if (!ctx.can('billing.submit') && !ctx.can('billing.post')) throw forbidden('Your role does not include payer files.'); wholeFile(ctx);
   const from: Record<PayerFile['source'], [string, string, string]> = {
     batch: ['billing_batch', 'file_content', 'claims'], answer: ['edi_file', 'content', 'answer'], status_out: ['claim_status_inquiry', 'request_x12', '276'], status_in: ['claim_status_inquiry', 'response_x12', '277'], eligibility_out: ['eligibility_check', 'request_x12', '270'], eligibility_in: ['eligibility_check', 'response_x12', '271'],
   };

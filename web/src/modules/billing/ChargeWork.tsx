@@ -14,6 +14,7 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
+import { Service } from './Service';
 import { NewChargeDrawer } from './ChargeForm';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { count, errorText, FormDialog, FormError, LoadError, Money, paths, PickTag, placeError, ReasonField, required, usePhone } from './shared';
@@ -83,7 +84,7 @@ export function NotBillable({ onOpen }: { onOpen: (id: string) => void }) {
       <div className="ss-list-toolbar"><MonthPick value={month} onChange={setMonth} /><Select allowClear className="bl-filter" placeholder="Decided by" aria-label="Decided by" value={person || undefined} onChange={(v?: string) => setPerson(v ?? null)} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.user_id!, label: `${p.name} (${p.decisions})` }))} /></div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load these charges" /> : (
         <DataTable rowKey="id" loading={q.isLoading} dataSource={q.data?.decisions ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'Reason', 'Decided by', 'Decided']} opens={{ run: (d) => onOpen(d.id) }} locale={{ emptyText: <Nothing title={`No charges marked not billable in ${monthWords(month)}`} /> }} columns={[
-          { title: 'Charge', render: (_, d) => <b>{d.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date of service', render: (_, d) => formatDate(d.date) }, { title: 'Code', render: (_, d) => <span className="bl-code">{d.service_code}</span> }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Decided by', render: (_, d) => d.person ?? 'SupportSync' }, { title: 'Decided', render: (_, d) => formatDateTime(d.at) }, { title: 'Charge amount', align: 'right', render: (_, d) => <Money value={d.charge} /> },
+          { title: 'Charge', render: (_, d) => <b>{d.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date of service', render: (_, d) => formatDate(d.date) }, { title: 'Code', render: (_, d) => <Service row={d} short /> }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Decided by', render: (_, d) => d.person ?? 'SupportSync' }, { title: 'Decided', render: (_, d) => formatDateTime(d.at) }, { title: 'Charge amount', align: 'right', render: (_, d) => <Money value={d.charge} /> },
         ]} />
       )}
     </>
@@ -219,7 +220,7 @@ export function StaffReview() {
         ]} />
       ) : (
         <DataTable<Service> rowKey="id" loading={q.isLoading} dataSource={d?.services ?? []} pagination={{ pageSize: 100, hideOnSinglePage: true }} scroll={phone ? undefined : { x: 'max-content' }} cards={['Date', 'To look at', 'Code']} opens={{ to: (s) => (s.note_id ? `/notes/${s.note_id}` : `${paths.charges}?tab=all&charge=${s.id}`) }} locale={{ emptyText: <Nothing title={`No services in ${monthWords(month)}`} /> }} columns={[
-          { title: 'Member', render: (_, s) => <b>{s.member}</b> }, { title: 'Date', render: (_, s) => formatDate(s.date) }, { title: 'Code', render: (_, s) => <span className="bl-code">{[s.service_code, ...s.modifiers].filter(Boolean).join(' ')}</span> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Minutes', align: 'right', dataIndex: 'minutes' }, { title: 'Note', render: (_, s) => s.note && <Link to={`/notes/${s.note_id}`}>{s.note}{s.note_corrected ? ' (corrected)' : ''}</Link> },
+          { title: 'Member', render: (_, s) => <b>{s.member}</b> }, { title: 'Date', render: (_, s) => formatDate(s.date) }, { title: 'Code', render: (_, s) => <Service row={s} short /> }, { title: 'Units', align: 'right', dataIndex: 'units' }, { title: 'Minutes', align: 'right', dataIndex: 'minutes' }, { title: 'Note', render: (_, s) => s.note && <Link to={`/notes/${s.note_id}`}>{s.note}{s.note_corrected ? ' (corrected)' : ''}</Link> },
           { title: 'To look at', render: (_, s) => { const all = [...s.missing, ...s.mismatches]; return all.length ? <span className="bl-needs">{all.join('. ')}</span> : null; } }, { title: 'Status', render: (_, s) => <PickTag list="line_status" value={s.status} /> },
         ]} />
       )}

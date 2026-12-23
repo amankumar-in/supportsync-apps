@@ -14,6 +14,7 @@ import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Service } from './Service';
 import { ChargeBatches } from './ChargeBatches';
 import { NewChargeDrawer } from './ChargeForm';
 import { ChargeGrid } from './ChargeGrid';
@@ -21,7 +22,7 @@ import { ChargeDrawer } from './ChargePanel';
 import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { ChargeRules, GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, listAll, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, saveCsv, usePhone, usePickLabel } from './shared';
 import type { Charge } from './types';
 import { UnbilledEligibilityDialog } from './UnbilledEligibility';
 
@@ -96,7 +97,7 @@ function ChargeList() {
     { title: 'Charge', key: 'number', render: (_, r) => <b>{r.number}</b> },
     { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
     { title: 'Date of service', key: 'date', render: (_, r) => formatDate(r.service_date) },
-    { title: 'Code', key: 'code', render: (_, r) => <span className="bl-code ss-keep">{codeText(r)}</span> },
+    { title: 'Code', key: 'code', render: (_, r) => <Service row={r} short none={r.charge_label ?? 'No code'} /> },
     ...(tab === 'held' ? [] : [{ title: 'Units', key: 'units', align: 'right' as const, render: (_: unknown, r: Charge) => r.units }]),
     ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', render: (_: unknown, r: Charge) => { const all = blocking(r); return <span className="bl-needs">{all[0]?.message ?? pick('hold_reason', r.hold_reason) ?? r.hold_detail}{all.length > 1 && <b> and {all.length - 1} more</b>}</span>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', 'None') },

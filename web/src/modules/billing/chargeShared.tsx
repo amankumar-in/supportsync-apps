@@ -24,12 +24,13 @@ export const warningsOf = (charge: Charge) => openFindings(charge).filter((f) =>
 /** The words of a charge in one line, for the title of a dialog. */
 export const chargeWords = (c: Charge) => `${codeText(c) || 'No code'}, ${formatDate(c.service_date)}`;
 
+const UNITS = ['units_changed', 'unit_rule_missing'];
 /** One finding as a line of the page's notice: what is wrong, who fixes it, and the place where it is fixed. */
 export function findingSituation(charge: Charge, f: Finding, o: { canCorrect: boolean; onCorrect: (field: string) => void; onAccept?: (f: Finding) => void; other?: ReactNode }): Situation {
   const fix = fixFor(f, charge, { canCorrect: o.canCorrect });
   return {
     tone: f.level === 'refuse' ? 'bad' : f.level === 'hold' ? 'warn' : 'info', title: f.message, why: f.owner ? `To fix: ${f.owner}` : undefined,
-    action: <>{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>Accept</Button>}</>,
+    action: <>{o.other}{fix?.field && <Button size="small" onClick={() => o.onCorrect(fix.field!)}>{fix.label}</Button>}{fix?.to && <Link className="ant-btn ant-btn-default ant-btn-sm" to={fix.to}>{fix.label}</Link>}{o.onAccept && f.overridable && f.level !== 'warning' && <Button size="small" onClick={() => o.onAccept!(f)}>{UNITS.includes(f.code) ? 'Confirm units' : 'Accept'}</Button>}</>,
   };
 }
 export type { Fix };
@@ -77,7 +78,7 @@ function AcceptDialog({ charges, finding, onClose, onSave }: { charges: Charge[]
   for (const c of charges) for (const f of blocking(c)) if (f.overridable) found.set(f.code, { message: f.message, n: (found.get(f.code)?.n ?? 0) + 1 });
   const list = [...found].map(([value, x]) => ({ value, label: x.message, note: charges.length > 1 ? count(x.n, 'charge') : undefined }));
   return (
-    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? 'Accept check' : `Accept a check on ${count(charges.length, 'charge')}`} ok="Accept" about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
+    <FormDialog<{ code: string; reason: string }> wide={!finding} title={finding ? (UNITS.includes(finding.code) ? 'Confirm units' : 'Accept check') : `Accept a check on ${count(charges.length, 'charge')}`} ok={finding && UNITS.includes(finding.code) ? 'Confirm units' : 'Accept'} about={finding?.message ?? (list.length ? undefined : 'None of the chosen charges is held by a check that a person may accept.')} disabled={!finding && !list.length}
       initial={{ code: finding?.code ?? list[0]?.value }} onClose={onClose} onSave={(v) => onSave(finding?.code ?? v.code, v.reason.trim())}>
       {!finding && list.length > 0 && <Form.Item name="code" label="Check"><Choose options={list} /></Form.Item>}
       {(finding || list.length > 0) && <ReasonField label="Why it is right" />}

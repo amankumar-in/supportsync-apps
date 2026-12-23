@@ -593,6 +593,8 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-columns .ant-form-item:has(+ .ant-form-item:not(.ant-form-item-hidden)) { width: calc(50% - 30px); }
 .bl-columns .ant-form-item:not(.ant-form-item-hidden) + .ant-form-item { width: calc(50% - 30px); }
 .bl-under { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.bl-under.bl-two { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ss-stack .bl-under.bl-two { overflow: visible; -webkit-line-clamp: none; }
 .bl-cell-item.ant-form-item { margin: 0; min-width: 24ch; }
 .bl-copy-mark { position: absolute; top: 5.2in; left: 0; right: 0; text-align: center; font: 700 30pt/1 Arial, Helvetica, sans-serif; color: black; opacity: 0.16; transform: rotate(-24deg); pointer-events: none; }
 @media print { .bl-print-page > .pg-head { display: none !important; } }
@@ -609,3 +611,5 @@ a.bl-tile:focus-visible { outline: 2px solid var(--ant-color-primary); outline-o
 .bl-file-name { display: inline-block; min-width: 22ch; overflow-wrap: anywhere; }
 /* On a phone the second line of a value stands beside it, not indented below. */
 .ss-stack tbody > tr > td[data-place='value'] .bl-under { display: inline; margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under { margin-inline-start: 0; }
+.ss-stack tbody > tr > td[data-place='value'] .bl-nowrap + .bl-under::before { content: ', '; }

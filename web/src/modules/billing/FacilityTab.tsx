@@ -6,7 +6,7 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
 import { billingPatch, useBillingRefresh } from './data';
-import { billTypeRule, CodeInput, CodeWords, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
+import { billTypeRule, MissingTables, CodeInput, CodeWords, CodeRows, CodeTags, HourInput, ProviderInput, providerRule, type FacilityValues, type Provider } from './facilityShared';
 import { Facts, Section } from '../../ui/Page';
 import { FormError, money, placeError } from './shared';
 import type { Claim, ClaimDoc, FacilityForm } from './types';
@@ -22,10 +22,12 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
   const show = (key: keyof FacilityValues, text: ReactNode) => { const s = form.sources[key]; return text ? <>{text}{s && s !== 'claim' && <span className="ss-quiet">, {SOURCE[s]}</span>}</> : null; };
   const person = (p?: Provider | null) => (!p ? null : p.user_id ? meta.people.find((x) => x.id === p.user_id)?.name ?? 'Former staff member' : `${[p.first_name, p.last_name].filter(Boolean).join(' ')} · NPI ${p.npi ?? ''}`);
   const list = (items?: string[]) => (items?.length ? <span className="bl-code">{items.join(', ')}</span> : null);
+  const words = (set: string, items?: Array<{ code: string; after?: string }>) => (items?.length ? <ul className="bl-plain-list">{items.map((x, i) => <li key={i}><CodeWords set={set} code={x.code} />{x.after && `, ${x.after}`}</li>)}</ul> : null);
   const poa = document.diagnoses.map((d) => ({ d, v: v.present_on_admission?.[plain(d)] })).filter((x) => x.v).map((x) => `${x.d} ${x.v}`);
   const group = (title: string, items: Array<[string, ReactNode]>) => { const filled = items.filter(([, x]) => x); return filled.length ? <><h3>{title}</h3><Facts items={filled} /></> : null; };
   return (
     <Section title="Institutional details" className="bl-fac" extra={onEdit && <Button size="small" onClick={onEdit}>Edit</Button>}>
+      <MissingTables values={v} />
       {group('Bill', [
         ['Type of bill', show('bill_type', v.bill_type && <span className="bl-code">{claim.frequency && claim.frequency !== '1' ? `${v.bill_type.slice(0, 3)}${claim.frequency}` : v.bill_type}</span>)],
         ['Statement period', show('statement_from', v.statement_from && span(v.statement_from, v.statement_to))],
@@ -40,10 +42,10 @@ export function FacilitySection({ claim, form, document, onEdit }: { claim: Clai
         ['Patient discharge status', show('discharge_status', v.discharge_status && <CodeWords set="discharge_status" code={v.discharge_status} />)],
       ])}
       {group('Codes', [
-        ['Condition codes', show('condition_codes', list(v.condition_codes))],
-        ['Occurrence codes', show('occurrences', list(v.occurrences?.map((o) => `${o.code} ${formatDate(o.date)}`)))],
-        ['Occurrence span codes', show('occurrence_spans', list(v.occurrence_spans?.map((o) => `${o.code} ${span(o.from, o.to)}`)))],
-        ['Value codes', show('values', list(v.values?.map((x) => `${x.code} ${money(x.amount)}`)))],
+        ['Condition codes', show('condition_codes', words('condition_code', v.condition_codes?.map((code) => ({ code }))))],
+        ['Occurrence codes', show('occurrences', words('occurrence_code', v.occurrences?.map((o) => ({ code: o.code, after: formatDate(o.date) }))))],
+        ['Occurrence span codes', show('occurrence_spans', words('occurrence_span_code', v.occurrence_spans?.map((o) => ({ code: o.code, after: span(o.from, o.to) }))))],
+        ['Value codes', show('values', words('value_code', v.values?.map((x) => ({ code: x.code, after: money(x.amount) }))))],
         ['Accident state', show('accident_state', v.accident_state)],
       ])}
       {group('Diagnoses and procedures', [

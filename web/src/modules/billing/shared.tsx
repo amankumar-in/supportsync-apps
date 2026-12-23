@@ -29,8 +29,9 @@ export function Money({ value, strong, muted }: { value: unknown; strong?: boole
 }
 
 /** Code and modifiers of a charge the way billers write them: "G9012 U2 GQ". */
-export const codeText = (row: { service_code?: unknown; revenue_code?: unknown; modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown; modifiers?: unknown }) =>
-  [row.service_code || (row.revenue_code ? `Rev ${String(row.revenue_code)}` : null), row.modifier_1, row.modifier_2, row.modifier_3, row.modifier_4, typeof row.modifiers === 'string' ? row.modifiers : null].filter(Boolean).join(' ');
+export interface Coded { service_code?: unknown; revenue_code?: unknown; modifier_1?: unknown; modifier_2?: unknown; modifier_3?: unknown; modifier_4?: unknown; modifiers?: unknown }
+export const codeText = (row: Coded) =>
+  [row.service_code || (row.revenue_code ? `Rev ${String(row.revenue_code)}` : null), row.modifier_1, row.modifier_2, row.modifier_3, row.modifier_4, Array.isArray(row.modifiers) ? row.modifiers.join(' ') : typeof row.modifiers === 'string' ? row.modifiers : null].filter(Boolean).join(' ');
 export const label = (row: RecordRow | null | undefined, field: string, fallback = '—') => row?._labels?.[field] ?? fallback;
 
 // ----- Paths -----
