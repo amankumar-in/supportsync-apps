@@ -436,6 +436,10 @@ describe.skipIf(!url)('member app journey', () => {
     const [note] = await db.query<{ title: string; body: string }>(`select title, body from notification where title = 'Member arrived' order by created_at desc limit 1`);
     expect(`${note!.title} ${note!.body}`).not.toMatch(/Mila|Zztestportal/);
     expect(((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; arrived: boolean }>).find((a) => a.id === soon)!.arrived).toBe(true);
+    // The front desk confirms the details for a member without a phone: the same check-in, marked as done by staff (PORT-243).
+    expect((await call('POST', `/api/calendar/events/${later}/status`, staff, { action: 'check_in', contact_confirmed: true })).statusCode).toBe(200);
+    const [staffDone] = await db.query<{ n: number }>(`select count(*)::int as n from portal_event where action = 'visit_checkin' and actor_kind = 'staff' and detail->>'visit' = $1`, [later]);
+    expect(staffDone!.n).toBe(2);
     // Days ahead of a visit the website asks the member to get ready, only where the agency turned that on.
     const ready = async () => ((await call('GET', '/api/portal/appointments', member)).json().upcoming as Array<{ id: string; prepare: boolean }>).find((a) => a.id === later)!.prepare;
     expect(await ready()).toBe(false);

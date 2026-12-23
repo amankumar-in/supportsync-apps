@@ -22,7 +22,7 @@ import { todoAnswer, type StaffTodo } from './todo-words';
 
 const CHECK_STEPS: Record<string, string> = { details: 'Contact details', coverage: 'Insurance', medicines: 'Medicines and allergies' };
 interface Overview {
-  checkins: Array<{ visit: string; step: string; ok: boolean; note: string | null; by: string | null; proxy: boolean; at: string }>;
+  checkins: Array<{ visit: string; step: string; ok: boolean; note: string | null; by: string | null; proxy: boolean; assisted: boolean; at: string }>;
   member: { id: string; name: string; email: string | null; has_date_of_birth: boolean; old_enough: boolean; account_kind: 'teen' | 'adult' | null; min_age: number; safety_hold: boolean; is_minor_consent: boolean; reads_spanish: boolean };
   todo_templates: Array<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean; due_days?: number | null; detail?: string | null; es?: { title: string; question: string | null; detail: string | null } }>;
   account: null | { id: string; status: string; email: string; lang: string; created_at: string; last_seen_at: string | null; enrolled_channel: string | null; identity_method: string | null; enrolled_by_name: string | null; closed_at: string | null; closed_reason: string | null };
@@ -192,7 +192,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       {d.checkins.length > 0 && <section className="ps-card" aria-label="Check-ins before visits">
         <Typography.Title level={5}>Check-ins before visits</Typography.Title>
-        <ul className="ps-list">{d.checkins.map((c) => <li key={`${c.visit}:${c.step}`}><span><Typography.Text strong>{CHECK_STEPS[c.step]}</Typography.Text><Typography.Text type={c.ok ? 'secondary' : 'warning'} className="ps-block">{c.ok ? 'No change' : `Changed: ${c.note}`} · {c.proxy ? `Entered by proxy: ${c.by}` : c.by} · {formatDateTime(c.at)}</Typography.Text></span></li>)}</ul>
+        <ul className="ps-list">{d.checkins.map((c) => <li key={`${c.visit}:${c.step}`}><span><Typography.Text strong>{CHECK_STEPS[c.step]}</Typography.Text><Typography.Text type={c.ok ? 'secondary' : 'warning'} className="ps-block">{c.ok ? 'No change' : `Changed: ${c.note}`} · {c.proxy ? `Entered by proxy: ${c.by}` : c.assisted ? `Staff-assisted: ${c.by}` : c.by} · {formatDateTime(c.at)}</Typography.Text></span></li>)}</ul>
       </section>}
       <section className="ps-card" aria-label="To do">
         {d.change && (

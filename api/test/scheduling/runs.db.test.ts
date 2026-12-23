@@ -126,6 +126,14 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect(await messageMember(ana.agency, row, dv, 'slot_offer', { link: 'https://app.example.test/offer/x' })).toEqual({ queued: false, reason: 'call_only' });
   });
 
+  it('gives staff a task when no allowed contact time is left before a visit (PORT-135)', async () => {
+    const early = await member('Hazel'); await visit(18, 8, early, { reminders: [{ minutes: 60, channel: 'sms', audience: 'member' }] });
+    const [agency] = await db.query<any>(`select * from agency where id = $1`, [admin.agency.id]); setNow(at(18, 7));
+    await (await import('../../src/modules/scheduling/jobs.js')).runRemindersFor(agency, new Date(at(18, 7)));
+    expect(await outbox(early)).toHaveLength(0);
+    const tasks = await db.query<{ subject: string }>(`select subject from o_task where member_id = $1`, [early]); expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Remind the member by phone/)]);
+  });
+
   it('uses an approved template and refuses one that is not', async () => {
     const who = await member('Fir'); const a = await visit(14, 9, who);
     const draft = await make('message_template', { name: 'Bring papers', channel: 'any', purpose: 'operational', language: 'english', body: 'Hi {{person.first_name}}, see you {{appointment.date}} at {{appointment.time}}. Bring your papers.' });

@@ -749,6 +749,10 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
   await undo.touch(row.id);
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
+  // The front desk confirmed the details for the member: the same two steps of their check-in, marked as done by staff (PORT-243).
+  if (action === 'check_in' && input.contact_confirmed && row.member_id) for (const part of ['details', 'coverage']) {
+    await (await import('../portal/service.js')).logEvent({ agencyId: ctx.agency.id, memberId: row.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'visit_checkin', detail: { visit: id, step: part, ok: true } });
+  }
   const extra: Record<string, unknown> = {};
   if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
     await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${titleOutside(row)} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
