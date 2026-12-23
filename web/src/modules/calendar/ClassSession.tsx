@@ -11,16 +11,15 @@ import { cal, errorText } from './api';
 import { RecordSelect } from './shared';
 import type { CalEvent } from './types';
 import { DataTable } from '../../platform/DataTable';
-import { act } from '../cards/data';
 import { useMeta } from '../../lib/meta';
-import { Choose } from '../../ui/Choose';
+import { SafetyCheck } from '../county/SafetyCheck';
 
 type Invite = 'invited' | 'delivered' | 'accepted' | 'declined' | 'undeliverable' | 'no_reply';
 interface ClassView {
   event_id: string; own_row: boolean; title: string; start_at: string; is_class: boolean; repeating: boolean;
   plan: { topic: string | null; objectives: string | null; followups: string | null; written_by: string | null; approved_by: string | null; approved_at: string | null };
   facilitator: string | null; capacity: number; capacity_from: 'class' | 'rule' | 'agency'; capacity_confirmed: boolean; service: string | null; dv: boolean;
-  roster: Array<{ member_id: string; name: string; status: string; attendance: string | null; invite: Invite | null; invited_at: string | null; answered_at: string | null; answered_how: string | null; authorized: boolean | null; safe_contact: { referral_id: string; ok: boolean; on: string | null } | null }>;
+  roster: Array<{ member_id: string; name: string; status: string; attendance: string | null; invite: Invite | null; invited_at: string | null; answered_at: string | null; answered_how: string | null; authorized: boolean | null; safe_contact: { referral_id: string; ok: boolean; on: string | null; why: 'never' | 'expired' | 'changed' | 'none_safe' | null; note: string | null } | null }>;
   earlier: Array<{ id: string; start_at: string; topic: string | null; followups: string | null; held: boolean; attended: number }>;
   can_edit: boolean; can_approve: boolean;
 }
@@ -37,7 +36,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
   const [form] = Form.useForm<{ topic: string; objectives: string; followups: string }>();
   const [busy, setBusy] = useState<string | null>(null);
   const { can } = useMeta();
-  const [check, setCheck] = useState<{ id: string; name: string; safe: boolean | null } | null>(null);
+  const [check, setCheck] = useState<{ id: string; name: string } | null>(null);
   const [adding, setAdding] = useState<string | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [refusal, setRefusal] = useState<{ count: number; capacity: number; task: string | null } | null>(null);
@@ -118,7 +117,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
             ...(v.dv ? [{ title: 'Safe contact', key: 'safe', render: (_: unknown, r: ClassView['roster'][number]) => {
               const s = r.safe_contact; if (!s) return <Typography.Text type="warning">No active referral</Typography.Text>;
               return <Space size={8} wrap><Typography.Text type={s.ok ? undefined : 'warning'}>{s.ok && s.on ? `Checked ${formatDate(s.on)}` : s.on ? 'Needs a new check' : 'Not checked'}</Typography.Text>
-                {v.can_edit && can('county_authorization.edit') && !s.ok && <Button size="small" onClick={() => setCheck({ id: s.referral_id, name: r.name, safe: null })}>Record check</Button>}</Space>;
+                {v.can_edit && can('county_authorization.edit') && !s.ok && <Button size="small" onClick={() => setCheck({ id: s.referral_id, name: r.name })}>Record check</Button>}</Space>;
             } }] : []),
             ...(v.can_edit ? [{ title: '', key: 'answer', render: (_: unknown, r: ClassView['roster'][number]) => (
               <Dropdown trigger={['click']} menu={{ items: [{ key: 'accepted', label: 'Accepted' }, { key: 'declined', label: 'Declined' }], onClick: ({ key }) => void run(`a-${r.member_id}`, async () => { await done(await cal<ClassView>(`${base}/answer`, { json: { member_id: r.member_id, answer: key } })); }) }}>
@@ -130,12 +129,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
         {v.can_edit && enrolled.length > 0 && <Button className="ss-gap-top" icon={<SendOutlined />} loading={busy === 'preview'} onClick={() => void openPreview()}>Preview reminders</Button>}
       </section>
 
-      <Modal open={Boolean(check)} title="Record check" width={480} destroyOnHidden onCancel={() => setCheck(null)} okText="Save check" okButtonProps={{ disabled: check?.safe === null, loading: busy === 'check' }}
-        onOk={() => void run('check', async () => { await act('confirm_safe_contact', { id: check!.id, safe: check!.safe }); setCheck(null); await done(); void message.success('Check saved'); })}>
-        {check && <Form layout="vertical"><Form.Item label={`Is it safe to text or email ${check.name} at the contact details on file?`} extra="Ask the participant. The answer counts for 30 days.">
-          <Choose label="Safe to contact" value={check.safe === null ? null : check.safe ? 'yes' : 'no'} onChange={(x) => setCheck({ ...check, safe: x === 'yes' })} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }]} />
-        </Form.Item></Form>}
-      </Modal>
+      {check && <SafetyCheck id={check.id} name={check.name} onClose={() => setCheck(null)} onSaved={() => void done()} />}
 
       <Modal
         open={Boolean(preview)} onCancel={() => setPreview(null)} width={860} title="Reminder preview" destroyOnHidden

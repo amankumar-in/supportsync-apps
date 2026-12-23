@@ -154,7 +154,7 @@ list('delivery_outcome', 'Outcome', [c('delivered', 'Delivered', 'green'), c('pa
 list('delivery_unit', 'Unit', [c('visit', 'Visits'), c('day', 'Days'), c('meal', 'Meals'), c('hour', 'Hours'), c('quarter_hour', '15 minutes'), c('month', 'Months'), c('item', 'Items'), c('dollar', 'Dollars')], true);
 list('transfer_status', 'Status', [c('requested', 'With the plan', 'blue'), c('accepted', 'Accepted', 'green'), c('rejected', 'Not accepted', 'red'), c('done', 'Transferred', 'green', true), c('restored', 'Stayed in the first program', 'default', true)], true);
 list('custody_status', 'Status', [c('in_custody', 'In custody', 'gold'), c('released', 'Released', 'green', true), c('transferred', 'Moved to another facility', 'default', true)], true);
-list('custody_facility_type', 'Facility type', [c('jail', 'County jail'), c('prison', 'State prison'), c('youth', 'Youth correctional facility')], true);
+list('custody_facility_type', 'Facility type', [c('jail', 'County jail'), c('prison', 'State prison'), c('youth', 'Youth correctional facility'), c('unknown', 'Not known')], true);
 list('facility_ready', 'Published status', [c('live', 'Live', 'green'), c('approved', 'Approved, not live', 'gold'), c('not_live', 'Not live', 'default')], true);
 list('county_auth_status', 'Status', [c('received', 'To verify', 'gold'), c('active', 'Active', 'green'), c('superseded', 'Earlier version', 'default', true), c('closed', 'Closed', 'default', true)], true);
 list('county_extension_status', 'Extension', [c('requested', 'Requested', 'blue'), c('approved', 'Approved', 'green'), c('denied', 'Denied', 'red')], true);
