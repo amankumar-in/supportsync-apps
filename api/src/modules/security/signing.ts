@@ -9,7 +9,7 @@ import { policyOf } from '../../auth/policy.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { requireMember, type Ctx } from '../../lib/context.js';
-import { HttpError, ifMissing } from '../../lib/errors.js';
+import { HttpError } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -21,7 +21,7 @@ registerDdl(
 );
 
 /** Every route that puts a staff member's signature on a record. */
-export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend']);
+export const SIGNING_ROUTES = new Set(['/api/clinical/notes/:id/sign', '/api/clinical/notes/:id/cosign', '/api/clinical/group-sessions/:id/sign-notes', '/api/clinical/responses/:id/sign', '/api/clinical/supervision-sessions/:id/sign', '/api/clinical/care-plans/:id/submit', '/api/clinical/care-plans/:id/review', '/api/clinical/review-queue/:id/decide', '/api/clinical/notes/:id/amend', '/api/rx/prescriptions/:id/approve']);
 const TRIES = 5; const LOCK_MINUTES = 15; /** How long a check waits for its signature when each signature is checked. */ const ONE_SIGNATURE_MINUTES = 2;
 
 const sessionOf = async (request: FastifyRequest) => (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null;
@@ -29,18 +29,25 @@ const passwordOf = async (userId: string) => (await query<{ password: string | n
 
 /** Compares what was typed with the password or the PIN. Wrong entries are counted; too many lock signing, not the account. */
 export async function checkIdentity(ctx: Ctx, secret: string, sessionId: string, allowPin = true): Promise<void> {
-  const [t] = await query<{ failed: number; locked_until: Date | null }>(`select failed, locked_until from signing_try where user_id = $1`, [ctx.user.id]);
-  if (t?.locked_until && new Date(t.locked_until) > now()) throw new HttpError(429, 'signing_locked', `Too many wrong entries. Try again in ${Math.max(1, Math.ceil((new Date(t.locked_until).getTime() - now().getTime()) / 60_000))} minutes.`);
+  // The try is counted before the answer is known, in one step: many guesses sent at the same moment are many tries.
+  const [t] = await query<{ failed: number; locked_until: Date | null }>(
+    `insert into signing_try as s (user_id, failed) values ($1, 1) on conflict (user_id) do update set failed = case when s.locked_until <= $2 then 1 else s.failed + 1 end, locked_until = case when s.locked_until <= $2 then null else s.locked_until end returning failed, locked_until`, [ctx.user.id, now()]);
+  const locked = (until: Date) => new HttpError(429, 'signing_locked', `Too many wrong entries. Try again in ${Math.max(1, Math.ceil((new Date(until).getTime() - now().getTime()) / 60_000))} minutes.`);
+  if (t!.locked_until) throw locked(t!.locked_until);
+  if (t!.failed > TRIES) throw locked(new Date(now().getTime() + LOCK_MINUTES * 60_000));
   const [pin] = allowPin ? await query<{ hash: string }>(`select hash from signing_pin where user_id = $1`, [ctx.user.id]) : []; const password = await passwordOf(ctx.user.id);
   const right = (pin && /^\d{4,12}$/.test(secret) && (await verifyPassword({ hash: pin.hash, password: secret }))) || (password !== null && (await verifyPassword({ hash: password, password: secret })));
   if (!right) {
-    const failed = (t?.locked_until ? 0 : t?.failed ?? 0) + 1; const lock = failed >= TRIES ? new Date(now().getTime() + LOCK_MINUTES * 60_000) : null;
-    await query(`insert into signing_try (user_id, failed, locked_until) values ($1, $2, $3) on conflict (user_id) do update set failed = excluded.failed, locked_until = excluded.locked_until`, [ctx.user.id, failed, lock]);
+    const lock = t!.failed >= TRIES;
+    if (lock) await query(`update signing_try set locked_until = $2 where user_id = $1`, [ctx.user.id, new Date(now().getTime() + LOCK_MINUTES * 60_000)]);
     if (lock) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: `Signing locked for ${LOCK_MINUTES} minutes after ${TRIES} wrong entries`, ip: ctx.ip, userAgent: ctx.userAgent });
     throw fieldError('secret', allowPin && pin ? 'That is not your password or signing PIN.' : 'That is not your password.');
   }
   await query(`delete from signing_try where user_id = $1`, [ctx.user.id]); await query(`insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do update set at = excluded.at`, [ctx.user.id, sessionId, now()]);
 }
+
+/** The check each running signature used up. */
+const used = new WeakMap<FastifyRequest, { userId: string; session: string; at: Date }>();
 
 export function registerSigning(app: FastifyInstance): void {
   app.addHook('preHandler', async (request) => {
@@ -49,13 +56,16 @@ export function registerSigning(app: FastifyInstance): void {
     // Returning work to its author signs nothing.
     if ((request.body as { decision?: string } | null)?.decision === 'returned') return;
     const session = await sessionOf(request); const minutes = signingCheck === 'each' ? ONE_SIGNATURE_MINUTES : signingMinutes;
-    const [ok] = await query<{ at: Date }>(`select at from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, session]);
-    if (!ok || new Date(ok.at).getTime() < now().getTime() - minutes * 60_000) throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to sign.');
+    // The check is used up before the signature, in one step, so that two signatures sent at the same moment can't share it.
+    const from = new Date(now().getTime() - minutes * 60_000); const each = signingCheck === 'each';
+    const [ok] = await query<{ at: Date }>(each ? `delete from signing_ok where user_id = $1 and session_id = $2 and at >= $3 returning at` : `select at from signing_ok where user_id = $1 and session_id = $2 and at >= $3`, [ctx.user.id, session, from]);
+    if (ok && each) used.set(request, { userId: ctx.user.id, session: session!, at: ok.at });
+    if (!ok) throw new HttpError(403, 'identity_needed', 'Enter your password or signing PIN to sign.');
   });
-  // One check, one signature. A signature that was refused keeps the check, so the person fixes the note and does not type twice.
+  // A signature that was refused gives the check back, so the person fixes the note and does not type twice. Its time stays the same, and a newer check wins.
   app.addHook('onResponse', async (request, reply) => {
-    if (request.method !== 'POST' || !SIGNING_ROUTES.has(request.routeOptions.url ?? '') || reply.statusCode >= 400) return;
-    const ctx = await requireMember(request).catch(ifMissing(null)); if (ctx && policyOf(ctx.agency).signingCheck === 'each') await query(`delete from signing_ok where user_id = $1 and session_id = $2`, [ctx.user.id, await sessionOf(request)]);
+    const u = used.get(request); if (!u || reply.statusCode < 400) return; used.delete(request);
+    await query(`insert into signing_ok (user_id, session_id, at) values ($1, $2, $3) on conflict (user_id, session_id) do nothing`, [u.userId, u.session, u.at]);
   });
   const secret = z.object({ secret: z.string().min(1, 'Password is required.').max(200) });
   app.post('/api/security/signing/check', async (request) => { const ctx = await requireMember(request); await checkIdentity(ctx, secret.parse(request.body).secret, (await sessionOf(request))!); return { ok: true }; });

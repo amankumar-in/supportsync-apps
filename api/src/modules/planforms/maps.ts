@@ -49,6 +49,12 @@ function named<T extends { forms: unknown[] }>(set: T): T {
 
 const BUILT_IN: FormSet[] = [{ key: 'cencal_ecm', planId: 'P06', ...named(cencalEcm as unknown as Omit<FormSet, 'key'>) }, { key: 'dhcs_ascmi', ...named(dhcsAscmi as unknown as Omit<FormSet, 'key'>) }];
 export const builtInSets = () => BUILT_IN;
+/** A newer edition keeps the names of the boxes that stand where they stood: the same box, on the same page, in the same place. */
+export function namesFromBefore(formId: string, controls: Control[]): Control[] {
+  const before = BUILT_IN.flatMap((s) => s.forms).find((f) => f.id === formId); if (!before) return controls;
+  const old = new Map(before.controls.map((c) => [`${c.page} ${c.name} ${c.on ?? ''}`, c]));
+  return controls.map((c) => { const o = old.get(`${c.page} ${c.name} ${c.on ?? ''}`); return o?.title && o.type === c.type && Math.abs(o.x - c.x) < 6 && Math.abs(o.y - c.y) < 6 ? { ...c, title: o.title, section: o.section, ...(o.asks ? { asks: o.asks } : {}) } : c; });
+}
 
 let SETS: FormSet[] = BUILT_IN;
 /** Lays the active forms of the library over the shipped ones: a newer edition takes the place of its form, a new form joins its plan, a new plan gets its own set. */

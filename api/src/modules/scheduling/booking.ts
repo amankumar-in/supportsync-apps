@@ -339,6 +339,8 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       const n = (id: string) => counts.find((c) => c.staff_id === id)?.n ?? 0;
       staffId = [...free].sort((a, b) => n(a) / weight(a) - n(b) / weight(b))[0]!;
     }
+    // Used up first. When the booking fails, this is taken back with it.
+    if (link && !(await q(`update calendar_booking_link set used_at = $2 where token = $1 and used_at is null returning token`, [link.token, now()])).length) throw conflict('This link was already used.');
     const ctx = systemCtx(agency, 'Online booking', ip, staffId);
     let leadId: string | null = null;
     if (!link?.member_id && visitorHandler?.fits(agency)) {
@@ -356,7 +358,6 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       location_type: page.location_type ?? type.default_location_type ?? null, site_id: page.site_id, service_code: type.service_code, place_of_service: type.place_of_service,
       ...(plan.roomAt.has(start.getTime()) ? { room_id: plan.roomAt.get(start.getTime()) } : {}), booking_page_id: page.id, booked_online: true, booking_answers: { answers, labelled: labelledAnswers(page, answers), ok_text: input.ok_text === true, time_zone: isValidTimeZone(input.time_zone) ? input.time_zone : null, language: bookingLanguage(input.language) ?? (clip(input.language, 20) || null), contact: link?.member_id ? null : { organization: clip(input.organization, 200) || null, first_name: firstName, last_name: lastName, email, phone, date_of_birth: dob || null, cin: cin || null, health_plan: healthPlan || null } },
     }, { system: true });
-    if (link) await q(`update calendar_booking_link set used_at = $2 where token = $1`, [link.token, now()]);
     return { eventId: event.id, staffId, leadId };
   });
 

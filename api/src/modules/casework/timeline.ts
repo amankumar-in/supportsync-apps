@@ -19,10 +19,10 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: { befo
   const wanted = (options.objects?.length ? options.objects : ['member', ...LINKED]).filter((o) => o === 'member' || LINKED.includes(o));
   const allowed = wanted.filter((o) => getObject(o) && ctx.can(`${o}.view`));
   const parts: string[] = [];
-  const params: unknown[] = [ctx.agency.id, memberId];
+  const params: unknown[] = [ctx.agency.id, memberId]; if (allowed.includes('note') && !ctx.can('phi.sensitive')) params.push(ctx.user.id);
   for (const object of allowed) {
     if (object === 'member') { parts.push(`select a.*, 'member' as obj from audit_log a where a.agency_id = $1 and a.object = 'member' and a.record_id = $2::text`); continue; }
-    const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and coalesce(r.sensitive, false) = false` : '';
+    const restricted = object === 'note' && !ctx.can('phi.sensitive') ? ` and (coalesce(r.sensitive, false) = false or r.created_by = $3)` : '';
     parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} r on r.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and r.member_id = $2::uuid and r.agency_id = $1${restricted}`);
   }
   if (!parts.length) return { entries: [], more: false };

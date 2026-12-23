@@ -1,12 +1,64 @@
 import { lazy } from 'react';
-import { registerModule, registerRecordExtras } from '../registry';
-import { ConvertLeadButton } from './ConvertLead';
-import { DuplicatesBanner } from './Duplicates';
+import { registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { ScanBusinessCard } from './ScanBusinessCard';
+import '../../styles/crm.css';
+import { RecordNotice, UndoMerges } from './Duplicates';
+import { HiddenLeads } from './HiddenLeads';
+import { leadHead } from './LeadHead';
+import { useDealNext, useLeadNext } from './next-activity';
+import { LeadEligibility, LeadScore } from './LeadSide';
+import { PartnerBranches, PartnerPeople, PartnerReferrals, PartnerRequests, SendToCareTeam } from './PartnerTabs';
+import { Relationships } from './Relationships';
 
-registerRecordExtras('lead', (record) => ({ actions: <ConvertLeadButton lead={record} /> }));
-for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <DuplicatesBanner def={def} record={record} /> }));
+registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can), side: <><LeadEligibility lead={record} /><LeadScore lead={record} /></> }));
+registerRecordExtras('organization', (record) => ({
+  actions: <SendToCareTeam organizationId={record.id} organizationName={String(record._name ?? '')} />,
+  tabs: [
+    { key: 'people', label: 'People', children: <PartnerPeople record={record} /> }, { key: 'referrals', label: 'Referrals', children: <PartnerReferrals record={record} /> },
+    { key: 'requests', label: 'Requests', children: <PartnerRequests record={record} /> }, { key: 'hierarchy', label: 'Hierarchy', children: <PartnerBranches record={record} /> },
+  ],
+}));
+registerRecordLayout('organization', [
+  { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'people', label: 'People', tabs: ['people'] }, { key: 'referrals', label: 'Referrals', tabs: ['referrals'] }, { key: 'rel-opportunity-organization_id', label: 'Opportunities', tabs: ['rel-opportunity-organization_id'] },
+  { key: 'requests', label: 'Requests', tabs: ['requests'] }, { key: 'hierarchy', label: 'Hierarchy', tabs: ['hierarchy'] }, { key: 'rel-task-organization_id', label: 'Tasks', tabs: ['rel-task-organization_id'] }, { key: 'messages', label: 'Messages', tabs: ['messages'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'files', label: 'Files', tabs: ['files'] }, { key: 'history', label: 'History', tabs: ['history'] },
+]);
+registerRecordExtras('contact', (record) => ({
+  actions: record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null,
+  tabs: [{ key: 'relationships', label: 'Relationships', children: <Relationships object="contact" id={record.id} /> }],
+}));
+for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
+
+registerListFoot('lead', () => <HiddenLeads />);
+registerListColumn('lead', { title: 'Next activity', useValues: useLeadNext });
+registerListColumn('opportunity', { title: 'Next activity', useValues: useDealNext });
+const open = { field: 'result', op: 'in' as const, value: ['open'] }; const late = { field: 'next_follow_up', op: 'relative' as const, value: 'past' };
+registerListViews('lead', [
+  { id: 'open', name: 'Open leads', config: { filters: [open] } }, { id: 'waiting', name: 'Not accepted', config: { filters: [open, { field: 'owner_id', op: 'is_empty' }] } },
+  { id: 'late', name: 'Response overdue', config: { filters: [{ field: 'status', op: 'in', value: ['new'] }, { field: 'first_response_at', op: 'is_empty' }, { field: 'response_due_at', op: 'relative', value: 'before_now' }], sort: [{ field: 'response_due_at', dir: 'asc' }] } },
+]);
+registerListViews('organization', [
+  { id: 'partners', name: 'Referral partners', config: { filters: [{ field: 'relationships', op: 'in', value: ['referral_partner', 'referral_source'] }], columns: ['name', 'type', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'] } },
+  { id: 'visits', name: 'Visits overdue', config: { filters: [{ field: 'visit_every_days', op: 'is_not_empty' }, late], columns: ['name', 'type', 'owner_id', 'visit_every_days', 'last_contact_date', 'next_follow_up'], sort: [{ field: 'next_follow_up', dir: 'asc' }] } },
+]);
+registerListViews('contact', [{ id: 'late', name: 'Follow-ups overdue', config: { filters: [late], sort: [{ field: 'next_follow_up', dir: 'asc' }] } }]);
+registerListViews('opportunity', [
+  { id: 'open', name: 'Open opportunities', config: { filters: [open] } }, { id: 'closing', name: 'Closing this month', config: { filters: [open, { field: 'close_date', op: 'relative', value: 'this_month' }], sort: [{ field: 'close_date', dir: 'asc' }] } },
+  { id: 'overdue', name: 'Past close date', config: { filters: [open, { field: 'close_date', op: 'relative', value: 'past' }], sort: [{ field: 'close_date', dir: 'asc' }] } },
+  { id: 'undated', name: 'No close date', config: { filters: [open, { field: 'close_date', op: 'is_empty' }] } },
+]);
+
+registerListAction('contact', () => <ScanBusinessCard object="contact" />);
+registerListAction('lead', () => <ScanBusinessCard object="lead" />);
 
 registerModule({
-  routes: [{ path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) }],
+  routes: [
+    { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
+    { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
+    { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },
+    { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
+    { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },
+    { path: 'admin/crm/conversion', element: lazy(() => import('./ConversionPage').then((m) => ({ default: m.ConversionPage }))) },
+    { path: 'admin/crm', element: lazy(() => import('./CrmSettingsPage').then((m) => ({ default: m.CrmSettingsPage }))) },
+  ],
   nav: [{ key: 'crm-lead-forms', label: 'Web-to-lead forms', path: '/crm/lead-forms', group: 'crm', permission: 'lead.view', order: 90 }],
 });

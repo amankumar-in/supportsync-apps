@@ -10,13 +10,14 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { useBilling } from './data';
+import { InvoiceTemplateDialog, type InvoiceTemplate } from './InvoiceTemplate';
 import { Loaded, errorText } from './shared';
 import { DataTable } from '../../platform/DataTable';
 
 interface Step { key: string; label: string; help: string; required: boolean }
 interface Route {
   id: string; number: string; payer_id: string; transaction: string; route_type: string; status: string; owner_user_id: string | null; backup_user_id: string | null; clearinghouse_name: string | null;
-  portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; destination: string | null; confirmation_reference: string | null; confirmed_on: string | null; notes: string | null;
+  portal_users: string[] | null; enrollment_evidence: string | null; agreement_reference: string | null; test_evidence: string | null; payer_identifiers: string | null; destination: string | null; confirmation_reference: string | null; confirmed_on: string | null; notes: string | null; acceptance_evidence: string | null; invoice_template: InvoiceTemplate | null; printed_form: string | null; signature_wording: string | null;
   onboarding: Record<string, { done: boolean; on?: string | null; reference?: string | null }> | null; approved_at: string | null; last_used_at: string | null; status_reason: string | null;
   gaps: string[]; electronic: boolean; _labels?: Record<string, string | null>;
 }
@@ -26,7 +27,7 @@ interface Readiness { contracts: Array<{ contract_id: string; name: string; paye
 const call = <T,>(path: string, method: 'POST' | 'PATCH', json: unknown) => api<T>(`/api/billing${path}`, { method, json });
 
 export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
-  const { option, personName } = useMeta();
+  const { option, personName, picklist } = useMeta();
   const { message, modal } = App.useApp();
   const client = useQueryClient();
   const query = useBilling<Register>(['routes'], '/routes');
@@ -34,6 +35,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [payer, setPayer] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | null>(null);
+  const [layout, setLayout] = useState(false);
   const [form] = Form.useForm();
   const refresh = async () => { await client.invalidateQueries({ queryKey: ['billing'] }); };
   const run = async (key: string, work: () => Promise<unknown>, done?: string) => { setBusy(key); try { await work(); await refresh(); if (done) void message.success(done); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
@@ -46,7 +48,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
         const routes = data.routes.filter((r) => !payer || r.payer_id === payer);
         const open = data.routes.find((r) => r.id === openId) ?? null;
         const payerName = (id: string) => data.payers.find((p) => p.id === id)?.name ?? '';
-        const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, destination: r.destination ?? '', confirmation_reference: r.confirmation_reference ?? '', confirmed_on: r.confirmed_on, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', notes: r.notes ?? '' }); };
+        const openRoute = (r: Route) => { setOpenId(r.id); form.setFieldsValue({ route_type: r.route_type, destination: r.destination ?? '', confirmation_reference: r.confirmation_reference ?? '', confirmed_on: r.confirmed_on, owner_user_id: r.owner_user_id, backup_user_id: r.backup_user_id, clearinghouse_name: r.clearinghouse_name ?? '', portal_users: (r.portal_users ?? []).join('\n'), enrollment_evidence: r.enrollment_evidence ?? '', agreement_reference: r.agreement_reference ?? '', test_evidence: r.test_evidence ?? '', payer_identifiers: r.payer_identifiers ?? '', acceptance_evidence: r.acceptance_evidence ?? '', printed_form: r.printed_form ?? 'not_confirmed', signature_wording: r.signature_wording ?? '', notes: r.notes ?? '' }); };
         const save = () => run('save', async () => {
           const v = await form.validateFields().catch(() => null);
     if (!v) return;
@@ -118,6 +120,18 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                       {({ getFieldValue }) => {
                         const t = getFieldValue('route_type') as string;
                         if (t === 'portal') return <Form.Item name="portal_users" label="Portal users" extra="One name per line. Don’t enter passwords."><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>;
+                        if (t === 'paper' && open.transaction === 'claims_out') return (
+                          <>
+                            <Form.Item name="printed_form" label="Claim printed by software"><Select options={(picklist('printed_form')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
+                            <Form.Item noStyle shouldUpdate={(a, b) => a.printed_form !== b.printed_form}>{(f) => f.getFieldValue('printed_form') === 'accepted' && <Form.Item name="signature_wording" label="Wording in the signature boxes" extra="Printed in boxes 12, 13 and 31. Left empty, a person signs."><Input maxLength={60} placeholder="SIGNATURE ON FILE" /></Form.Item>}</Form.Item>
+                          </>
+                        );
+                        if (t === 'invoice') return (
+                          <>
+                            <Form.Item name="acceptance_evidence" label="The plan’s written confirmation" extra="Where the letter or email is kept that says the plan takes invoices from this agency for this program."><Input maxLength={500} /></Form.Item>
+                            <Form.Item label="Invoice layout">{open.invoice_template ? `${open.invoice_template.name}, confirmed ${formatDate(open.invoice_template.confirmed_on)}` : 'DHCS layout'} {canEdit && open.route_type === 'invoice' && <Button size="small" onClick={() => setLayout(true)}>{open.invoice_template ? 'Change template' : 'Add the plan’s template'}</Button>}</Form.Item>
+                          </>
+                        );
                         if (t === 'direct_edi' || t === 'clearinghouse') return (
                           <>
                             {t === 'clearinghouse' && <Form.Item name="clearinghouse_name" label="Clearinghouse"><Input maxLength={120} /></Form.Item>}
@@ -159,6 +173,7 @@ export function SetupRoutes({ readOnly }: { readOnly: boolean }) {
                     {canEdit && open.status === 'approved' && <Button loading={busy === 'suspend'} onClick={() => { let why = ''; modal.confirm({ title: 'Suspend route?', content: <Input placeholder="Reason" maxLength={300} onChange={(e) => { why = e.target.value; }} />, okText: 'Suspend', onOk: () => run('suspend', () => call(`/routes/${open.id}/status`, 'POST', { status: 'suspended', reason: why })) }); }}>Suspend</Button>}
                     {canEdit && open.status === 'suspended' && <Button loading={busy === 'reopen'} onClick={() => void run('reopen', () => call(`/routes/${open.id}/status`, 'POST', { status: 'draft', reason: '' }))}>Reopen route</Button>}
                   </Space>
+                  {layout && <InvoiceTemplateDialog template={open.invoice_template} onClose={() => setLayout(false)} onSave={async (t) => { await call(`/routes/${open.id}`, 'PATCH', { invoice_template: t }); await refresh(); }} />}
                   {data.two_people && open.electronic && <Typography.Text type="secondary">A different person than the one who entered the evidence must approve an electronic route.</Typography.Text>}
                 </div>
               )}

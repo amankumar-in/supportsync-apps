@@ -102,8 +102,6 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     can('document.create') && isPdf && { key: 'redact', label: 'Redact', onClick: () => setPages('redact') },
     can('document_send.create') && { key: 'send', label: 'Record a send', onClick: () => setSending('record') },
     can('document_send.create') && isPdf && { key: 'fax', label: 'Send by fax', onClick: () => setSending('fax') },
-    editable && !locked && !lock && { key: 'lock', label: 'Lock', onClick: () => setLocking(true) },
-    editable && !locked && !lock && { key: 'checkout', label: 'Check out', onClick: () => void setLock('checkout', null) },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
     { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
   ].filter((x): x is { key: string; label: string; onClick: () => void } => Boolean(x));

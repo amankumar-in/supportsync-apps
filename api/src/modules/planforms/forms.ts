@@ -23,6 +23,7 @@ import { blank, editionChecks, storeBlank, storedBlanks } from './blanks.js';
 import { ab133Criteria, loadSubject, refusal, transform, type Fix, type Subject } from './facts.js';
 import { assistantScope } from '../assistant/scope.js';
 import { fromCarePlan, goalRows } from './careplan.js';
+import { blankTasks } from '../clinical/assessment-tasks.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
@@ -348,7 +349,7 @@ export async function view(ctx: Ctx, id: string) {
   const shown = live ?? frozen(form, record);
   const versions = (await query<RecordRow>(`select * from o_plan_form where agency_id = $1 and deleted_at is null and form_set = $2 and form_id = $3 order by version desc, created_at desc`, [ctx.agency.id, record.form_set, record.form_id]))
     .filter((r) => caseKey(r) === caseKey(record));
-  const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by].filter(Boolean)])).map((u) => [u.id, u.name]));
+  const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.finalized_by, record.sent_by, record.acknowledged_by, record.created_by, record.billing_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const reviewNames = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[record.reviewed_by, record.review_requested_by].filter(Boolean)])).map((u) => [u.id, u.name]));
   const ackDays = Number(subject.payer?.form_ack_days) > 0 ? Number(subject.payer!.form_ack_days) : null;
   const today = agencyToday(ctx);
@@ -374,11 +375,12 @@ export async function view(ctx: Ctx, id: string) {
     final: record.final_document_id ? { documentId: record.final_document_id, sha256: record.final_sha256, at: record.finalized_at, by: names.get(String(record.finalized_by)) ?? null, signedHow: record.signed_how, statement: record.attestation, kind: record.final_kind ?? null, signer: record.signer_name ?? null, credential: record.signer_credential ?? null, signedAt: record.signed_at ?? null } : null,
     sent: record.sent_at ? { at: record.sent_at, by: names.get(String(record.sent_by)) ?? null, via: record.sent_via, reference: record.sent_reference, acknowledgeBy: record.acknowledge_by, late: !record.acknowledged_at && Boolean(record.acknowledge_by) && String(record.acknowledge_by).slice(0, 10) < today } : null,
     acknowledged: record.acknowledged_at ? { at: record.acknowledged_at, by: names.get(String(record.acknowledged_by)) ?? null, reference: record.ack_reference } : null,
+    billing: record.form_kind === 'assessment' ? { status: (record.billing_status as string | null) ?? null, at: record.billing_at ?? null, by: names.get(String(record.billing_by)) ?? null, note: (record.billing_note as string | null) ?? null } : null,
     review: needsReview(form) ? { status: (record.review_status as string | null) ?? null, by: reviewNames.get(String(record.reviewed_by)) ?? null, requestedBy: reviewNames.get(String(record.review_requested_by)) ?? null, at: record.reviewed_at ?? null, comment: record.review_comment ?? null, unansweredReason: (record.unanswered_reason as string | null) ?? null } : null,
     holds: holds.map((h) => ({ id: h.id, code: h.code, reason: h.reason, clearsWhen: h.clears_when, openedAt: h.opened_at })),
     correction: record.correction_of_id ? { of: record.correction_of_id, reason: record.correction_reason } : null,
     versions: versions.map(summary), history: story(await recordHistory(ctx, 'plan_form', id) as unknown as HistoryRow[]),
-    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
+    can: { edit: ctx.can('plan_form.edit') && draft && record.review_status !== 'pending', act: ctx.can('plan_form.edit'), finalize: ctx.can('plan_form.finalize'), billing: ctx.can('billing.submit') && record.form_kind === 'assessment' && !['superseded', 'cancelled'].includes(String(record.status)), resolve: ctx.can('notes.cosign'), review: ctx.can('notes.cosign') && record.review_status === 'pending' && record.review_requested_by !== ctx.user.id, withdraw: ctx.can('plan_form.edit') && draft && record.review_status === 'pending' && record.review_requested_by === ctx.user.id },
   };
 }
 
@@ -422,6 +424,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   await updateRecord(ctx, 'plan_form', id, internal({ entries: next, ...review, ...ties(subject, record) }), changed && record.review_status === 'approved' ? { reason: 'Changed after approval: review needed again' } : {});
   await askForHelper(ctx, subject, form, false);
   await syncHolds(ctx, record, form, subject, holdReasons(subject, form, state.todo.filter((t) => t.kind === 'conflict'), ruleFindings(form, compute(form, subject, next).values, subject.today)));
+  if (needsReview(form)) await blankTasks(ctx, record, form.title, blankRequired(compute(form, subject, next)), form.pages, false);
   return view(ctx, id);
 }
 
@@ -445,6 +448,8 @@ export async function bringInCarePlan(ctx: Ctx, id: string) {
 
 /** The plan's assessment form is the member's assessment, so a second person reviews it before it is signed. */
 const needsReview = (form: FormDef) => form.kind === 'assessment';
+/** The answers the form marks as required that are still blank. */
+const blankRequired = (state: ReturnType<typeof compute>) => state.todo.filter((t) => t.kind === 'entry' || t.kind === 'record').filter((t) => state.controls.some((c) => c.key === t.control && c.required));
 
 /** Sends a draft assessment form to a reviewer. It cannot be changed while it waits. */
 export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | null, unansweredReason?: string | null) {
@@ -465,6 +470,7 @@ export async function requestReview(ctx: Ctx, id: string, reviewerId?: string | 
   if (open && !why) throw badRequest(`${count(open, 'question is', 'questions are')} unanswered. Answer them, or say why they are left blank.`);
   await openReview(ctx, { type: 'assessment', object: 'plan_form', record_id: id, summary: `${form.title} ${String(record.number)}`, member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, reviewer_id: reviewerId });
   await updateRecord(ctx, 'plan_form', id, internal({ review_status: 'pending', review_requested_by: ctx.user.id, reviewed_by: null, reviewed_at: null, review_comment: null, unanswered_reason: open ? why : null, ...ties(subject, record) }), { reason: open ? `Sent for review with ${count(open, 'unanswered question')}: ${why}` : 'Sent for review' });
+  await blankTasks(ctx, { ...record, ...ties(subject, record), review_requested_by: ctx.user.id }, form.title, blankRequired(state), form.pages, true);
   return view(ctx, id);
 }
 
@@ -786,6 +792,7 @@ export async function acknowledge(ctx: Ctx, id: string, input: { reference: stri
   need(ctx, 'edit');
   const { record } = await load(ctx, id);
   if (!record.sent_at) throw conflict('Record that the form was sent before recording the plan’s confirmation.');
+  if (record.status === 'rejected') throw conflict('The plan rejected this version.');
   if (record.acknowledged_at) throw conflict('The plan’s confirmation is already recorded.');
   if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation number, or say how the plan confirmed it.');
   const at = input.at ? new Date(input.at) : now();
@@ -795,6 +802,7 @@ export async function acknowledge(ctx: Ctx, id: string, input: { reference: stri
   await afterAnswer(ctx, record, { step: 'receipt', reference: input.reference.trim(), due: by });
   return view(ctx, id);
 }
+
 
 export async function cancel(ctx: Ctx, id: string, reason: string) {
   need(ctx, 'edit');

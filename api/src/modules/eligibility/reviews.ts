@@ -15,7 +15,8 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js';
-import { notify as notifyFrom, systemCtx } from '../workflow/store.js';
+import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
+import { systemCtx } from '../workflow/store.js';
 
 export const CHANGE = 'coverage_change';
 export const changePath = (id: string) => `/eligibility/changes/${id}`;
@@ -30,6 +31,8 @@ export interface Found { memberId: string; coverageId: string | null; payerId: s
 
 const day = (v: unknown): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
 const uniq = <T,>(list: T[]) => [...new Set(list)];
+// Each person chooses in Settings, Notifications whether this also comes by email or on the phone. The words name no member.
+registerNotificationEvent({ key: 'eligibility.change', group: 'Eligibility', label: 'Coverage of a member I work with changes', defaults: { push: true } });
 const key = (id: string) => `coverage_change:${id}:decide`;
 
 /** The people a coverage problem concerns: the care manager, their supervisor and the billing staff. */
@@ -67,8 +70,12 @@ export async function openChange(ctx: Ctx, f: Found): Promise<{ id: string; task
   const subject = f.subject ?? `Decide the coverage change with ${payer?.name ?? 'the payer'}`;
   const task = await createTask(ctx, { subject, description: [...f.summary.map((s) => `• ${s}`), '', urgent ? 'Services on or after this date may not be paid until coverage is confirmed.' : ''].join('\n').trim(), due_date: today, priority: urgent ? 'high' : 'normal', assignee_id: String(record.owner_user_id ?? people.owner ?? ctx.user.id), member_id: f.memberId, episode_id: people.episode, type: 'eligibility_check', source: 'eligibility', source_key: key(record.id) });
   const told = urgent ? uniq([record.owner_user_id as string | null, people.supervisor, ...people.billing]) : [record.owner_user_id as string | null];
-  for (const id of told.filter((x): x is string => Boolean(x))) await notifyFrom(ctx.agency.id, id, { title: subject, body: urgent ? 'A member’s coverage changed. Open it to decide what happens next.' : 'Open it to see what the payer shows.', link: changePath(record.id), kind: 'eligibility' });
-  await recheckCharges(ctx, f.memberId, f.payerId, f.endedOn ?? f.serviceDate ?? today, kinds);
+  const also = ((ctx.agency.settings ?? {}) as { eligibility?: { notifyIds?: string[] } }).eligibility?.notifyIds ?? [];
+  await notifyMany(ctx.agency.id, uniq([...told, ...(urgent ? also : [])]).filter((x): x is string => Boolean(x)), { kind: 'eligibility', event: 'eligibility.change', title: subject, body: urgent ? 'A member’s coverage changed. Open it to decide what happens next.' : 'Open it to see what the payer shows.', link: changePath(record.id) });
+  // Billing looks at what it has not sent yet, and intake asks the member, beside the care manager's decision.
+  if (urgent && people.billing[0]) await createTask(ctx, { subject: 'Review the charges after a coverage change', due_date: today, priority: 'high', assignee_id: people.billing[0], member_id: f.memberId, episode_id: people.episode, type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${record.id}:billing` });
+  const held = await recheckCharges(ctx, f.memberId, f.payerId, f.endedOn ?? f.serviceDate ?? today, kinds); const [intake] = held ? await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and r.key = 'intake_coordinator' order by m.created_at limit 1`, [ctx.agency.id]) : [];
+  if (intake) await createTask(ctx, { subject: 'Ask the member about their coverage: charges are on hold', due_date: today, priority: 'high', assignee_id: intake.user_id, member_id: f.memberId, episode_id: people.episode, type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${record.id}:intake` });
   return { id: record.id, taskId: task.id };
 }
 
@@ -78,9 +85,9 @@ async function markAuthorizations(ctx: Ctx, memberId: string, payerId: string, o
   for (const a of list) await sysUpdate(ctx, 'authorization', a.id, { coverage_ended_on: on }, on ? 'The coverage behind it was reported as ended' : 'Coverage confirmed');
 }
 /** Unbilled charges from the date are checked again, so they are held or released by what is known now. */
-async function recheckCharges(ctx: Ctx, memberId: string, payerId: string, from: string, kinds: string[]): Promise<void> {
-  if (!kinds.some((k) => DOUBT.includes(k))) return; const { recheckWhere } = await import('../billing/lines.js');
-  await recheckWhere(ctx, 't.member_id = $2 and t.payer_id = $3 and t.service_date >= $4::date', [memberId, payerId, from]).catch((e: Error) => console.error('Charges could not be checked again', e.message));
+async function recheckCharges(ctx: Ctx, memberId: string, payerId: string, from: string, kinds: string[]): Promise<number> {
+  if (!kinds.some((k) => DOUBT.includes(k))) return 0; const { recheckWhere } = await import('../billing/lines.js');
+  try { return (await recheckWhere(ctx, 't.member_id = $2 and t.payer_id = $3 and t.service_date >= $4::date', [memberId, payerId, from])).held; } catch (e) { console.error('Charges could not be checked again', (e as Error).message); return 0; }
 }
 /** The open change that makes a date of service uncertain, for the charge checks. */
 export async function doubtOn(ctx: Ctx, memberId: string, payerId: string, on: string): Promise<{ number: string; summary: string } | null> {
@@ -92,7 +99,7 @@ export async function doubtOn(ctx: Ctx, memberId: string, payerId: string, on: s
 export async function settleUnverified(ctx: Ctx, memberId: string, payerId: string, said: string): Promise<void> {
   for (const r of await query<{ id: string; kinds: string[] }>(`select id, kinds from o_coverage_change where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and status = 'open'`, [ctx.agency.id, memberId, payerId])) {
     if (r.kinds.some((k) => !['not_verified', 'unclear', 'member_reported'].includes(k))) continue;
-    await sysUpdate(ctx, CHANGE, r.id, { status: 'resolved', outcome: 'verified', outcome_note: said, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id.startsWith('system') ? null : ctx.user.id }, 'Coverage verified'); await closeTask(ctx, key(r.id));
+    await sysUpdate(ctx, CHANGE, r.id, { status: 'resolved', outcome: 'verified', outcome_note: said, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id.startsWith('system') ? null : ctx.user.id }, 'Coverage verified'); await closeTasks(ctx, r.id);
   }
   await markAuthorizations(ctx, memberId, payerId, null);
 }
@@ -105,8 +112,9 @@ const edits = (ctx: Ctx) => ctx.can('coverage.edit');
 const confirms = (ctx: Ctx) => edits(ctx) && (ctx.can('notes.cosign') || ctx.can('setup.agency'));
 const kindsOf = (r: RecordRow) => (r.kinds as string[] | null) ?? [];
 const openProposals = (r: RecordRow) => ((r.proposals as Proposal[] | null) ?? []).filter((p) => p.state === 'open');
+async function closeTasks(ctx: Ctx, id: string): Promise<void> { for (const k of [key(id), `coverage_change:${id}:billing`, `coverage_change:${id}:intake`]) await closeTask(ctx, k); }
 async function resolve(ctx: Ctx, r: RecordRow, outcome: string, note: string | null, more: Record<string, unknown> = {}) {
-  await closeTask(ctx, key(r.id));
+  await closeTasks(ctx, r.id);
   return { patch: { status: 'resolved', outcome, outcome_note: note, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id, proposals: ((r.proposals as Proposal[] | null) ?? []).map((p) => (p.state === 'open' ? { ...p, state: 'declined', by: ctx.user.name, at: now().toISOString() } : p)), ...more }, note };
 }
 async function endCoverage(ctx: Ctx, r: RecordRow, on: string): Promise<void> {

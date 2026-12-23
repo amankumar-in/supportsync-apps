@@ -16,6 +16,7 @@ export class Live {
   private timer: number | null = null;
   private beat: number | null = null;
   private stopped = false;
+  private leaving = false;
   /** Round trip to the server in milliseconds, from the last answered ping. */
   rtt: number | null = null;
 
@@ -34,6 +35,7 @@ export class Live {
       // After these the seat is over: do not come back.
       if (m.t === 'removed' || m.t === 'ended' || m.t === 'gone') this.stopped = true;
       this.onMessage(m);
+      if (m.t === 'closing' && this.leaving) this.finish();
     };
     socket.onclose = () => {
       if (this.beat) { window.clearInterval(this.beat); this.beat = null; }
@@ -60,9 +62,12 @@ export class Live {
   leave(): void {
     this.stopped = true;
     if (this.timer) window.clearTimeout(this.timer);
-    this.send({ t: 'leave' });
-    try { this.socket?.close(); } catch { /* closed */ }
+    if (this.leaving) return;
+    this.leaving = true; this.send({ t: 'leave' });
+    // The answer says what comes next (the following appointment, where to say how it went).
+    window.setTimeout(() => this.finish(), 1500);
   }
+  private finish(): void { try { this.socket?.close(); } catch { /* closed */ } }
 
   /** Stops without telling the room, so the seat can return (page unload). */
   stop(): void {

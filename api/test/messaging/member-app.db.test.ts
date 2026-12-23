@@ -73,7 +73,7 @@ describe.skipIf(!url)('secure messages, one store', () => {
   it('keeps a helper’s messages apart, and stops them when the access ends', async () => {
     expect((await call('POST', `/api/members/${memberId}/portal/messages`, { thread: `helper:${contactId}`, body: 'Hi Hugo' })).statusCode).toBe(400);
     helperAccount = await account({ kind: 'helper', member_id: null });
-    await db.query(`insert into portal_grant (agency_id, member_id, contact_id, account_id, scopes, basis, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,$4,'{messages}','member_choice','x','x',now(),now())`, [agencyId, memberId, contactId, helperAccount]);
+    await db.query(`insert into portal_grant (agency_id, member_id, contact_id, account_id, scopes, basis, approved_at, created_by, created_by_name, created_at, updated_at) values ($1,$2,$3,$4,'{messages}','member_choice',now(),'x','x',now(),now())`, [agencyId, memberId, contactId, helperAccount]);
     expect((await call('POST', `/api/members/${memberId}/portal/messages`, { thread: `helper:${contactId}`, body: 'Hi Hugo' })).statusCode).toBe(200);
     await store.fromApp(agencyId, helper, 'Hello, thank you.');
     expect((await store.appMessages(agencyId, helper)).map((m) => m.body)).toEqual(['Hi Hugo', 'Hello, thank you.']);

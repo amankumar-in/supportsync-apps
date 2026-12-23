@@ -47,6 +47,8 @@ export const FIELD_TYPES: TypeInfo[] = [
   { type: 'calculated', label: 'Calculation', hint: 'Calculated value', group: 'Layout and results' },
   { type: 'score', label: 'Score display', hint: 'Score display', group: 'Layout and results' },
 ];
+/** Types that forms made earlier may still have, but that nobody adds any more. */
+export const NOT_OFFERED: ReadonlySet<string> = new Set(['body_map']);
 export const typeLabel = (type: string) => FIELD_TYPES.find((t) => t.type === type)?.label ?? type;
 export const TYPE_GROUPS = ['Text and numbers', 'Choices', 'Dates', 'Files and signatures', 'Special', 'Layout and results'] as const;
 

@@ -111,7 +111,7 @@ function TimeDrawer({ request, onClose, onSend }: { request: AppointmentRequest;
       )}
       <Form layout="vertical" className="calf-form-row">
         <Form.Item label="Appointment type" htmlFor="req-type" className="calf-grow"><Select id="req-type" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={typeId ?? undefined} onChange={(v) => { setTypeId(v ?? null); setPicked(null); }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>
-        <Form.Item label="Staff" htmlFor="req-staff" className="calf-grow"><StaffSelect id="req-staff" allowClear={false} value={staffId} onChange={(v: string | null) => { setStaffId(v); setPicked(null); }} /></Form.Item>
+        <Form.Item required label="Staff" htmlFor="req-staff" className="calf-grow"><StaffSelect id="req-staff" allowClear={false} value={staffId} onChange={(v: string | null) => { setStaffId(v); setPicked(null); }} /></Form.Item>
       </Form>
       {staffId && (
         <SlotPicker key={`${typeId}-${staffId}`} queryKey={['cal', 'request-times', request.id, typeId, staffId]} load={load} tz={tz} format={format} picked={picked} onPick={setPicked}
@@ -132,7 +132,7 @@ function DeclineDialog({ request, onClose, onDecline }: { request: AppointmentRe
   return (
     <Modal open title="Decline request" okText="Decline" okButtonProps={{ danger: true, loading: busy }} onCancel={onClose} onOk={() => void submit()} width={480} destroyOnHidden>
       <Typography.Paragraph type="secondary">{who(request)}</Typography.Paragraph>
-      <Form form={form} layout="vertical" requiredMark={false}>
+      <Form form={form} layout="vertical">
         <Form.Item name="reason" label="Reason" extra="Not sent to the person." rules={[{ required: true, message: 'Reason is required.' }]}><Select placeholder="Select reason" options={(picklist('appointment_request_decline')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <Form.Item name="note" label="Comments"><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 4 }} /></Form.Item>
       </Form>

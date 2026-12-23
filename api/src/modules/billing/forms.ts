@@ -33,7 +33,8 @@ function line24(doc: ClaimDoc, l: ClaimLineDoc, index: number): Cms1500['lines']
   };
 }
 
-export function cms1500(doc: ClaimDoc): Cms1500 {
+/** `signature`: wording the agency approved for payers that take a claim printed by software. Nothing is written there without it. */
+export function cms1500(doc: ClaimDoc, signature: string | null = null): Cms1500 {
   const x = doc.extra;
   const s = doc.subscriber;
   const bp = doc.billingProvider;
@@ -65,8 +66,8 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
     b('11b', 'Other claim ID', null),
     b('11c', 'Insurance plan name or program name', doc.payer.name),
     b('11d', 'Is there another health benefit plan?', other ? 'Yes' : 'No'),
-    b('12', 'Patient’s or authorized person’s signature', null, 'Left empty: the software never produces a signature. Use the agency’s approved wording if the payer accepts one.'),
-    b('13', 'Insured’s or authorized person’s signature', null, 'Left empty: the software never produces a signature.'),
+    b('12', 'Patient’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
+    b('13', 'Insured’s or authorized person’s signature', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
     b('14', 'Date of current illness, injury or pregnancy', x?.onsetDate ? `${us(x.onsetDate)} 431` : null),
     b('15', 'Other date', x?.initialTreatmentDate ? `454 ${us(x.initialTreatmentDate)}` : x?.accident?.date ? `439 ${us(x.accident.date)}` : null),
     b('16', 'Dates patient unable to work', x?.unableFrom || x?.unableTo ? `${us(x.unableFrom ?? null)} to ${us(x.unableTo ?? null)}` : null),
@@ -86,7 +87,7 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
     b('28', 'Total charge', money(doc.totalCharge)),
     b('29', 'Amount paid', paid ? money(paid) : null),
     b('30', 'Reserved for NUCC use', null),
-    b('31', 'Signature of physician or supplier', null, 'Left empty: a person signs, or the agency’s approved wording is used.'),
+    b('31', 'Signature of physician or supplier', signature, signature ? 'The agency’s approved wording' : 'Left empty. A person signs, or the payer’s submission method holds the agency’s approved wording.'),
     b('32', 'Service facility location', null),
     b('32a', 'Service facility NPI', null),
     b('32b', 'Service facility other ID', null),
@@ -96,6 +97,7 @@ export function cms1500(doc: ClaimDoc): Cms1500 {
   ];
   // The same values split the way the paper form places them, for printing on the form or on plain paper.
   const print = {
+    signature: signature ?? '',
     insuranceType: insuranceType(doc.payer.filingIndicator), insuredId: s.memberId ?? '', patientName: fullName(s.lastName, s.firstName, s.middleName?.slice(0, 1)).toUpperCase(),
     dob: s.dob ? `${s.dob.slice(5, 7)} ${s.dob.slice(8, 10)} ${s.dob.slice(0, 4)}` : '', sex: s.sex === 'F' || s.sex === 'M' ? s.sex : '',
     street: address.toUpperCase(), city: (s.city ?? '').toUpperCase(), state: (s.state ?? '').toUpperCase(), zip: (s.zip ?? '').replace(/\D/g, ''), phone: (s.phone ?? '').replace(/\D/g, '').slice(-10),

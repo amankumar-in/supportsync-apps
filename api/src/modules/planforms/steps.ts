@@ -79,6 +79,14 @@ defineAction({
   },
 });
 defineAction({
+  name: 'record_billing_readiness', title: 'Record billing readiness of an assessment', effect: 'change', permission: ['billing.submit'], description: 'Billing staff record whether an assessment on a plan’s form is ready to bill, and what is missing when it is not. It is its own status: the clinical approval and the plan’s answer do not set it, and it sets neither.',
+  input: z.object({ form_id: formId, status: z.enum(['ready', 'not_ready'], 'Billing readiness is required.').describe('Ready to bill or not.'), note: z.string().trim().max(1000).nullish().describe('What is missing, when it is not ready.') }),
+  run: async (ctx, i) => {
+    const { record: r } = await load(ctx, i.form_id); if (r.form_kind !== 'assessment') throw conflict('Billing readiness is recorded for assessments only.'); if (['superseded', 'cancelled'].includes(String(r.status))) throw conflict('This version is no longer in use.'); if (i.status === 'not_ready' && !i.note) throw fieldError('note', 'Say what is missing.');
+    await save(ctx, i.form_id, { billing_status: i.status, billing_by: ctx.user.id, billing_at: now().toISOString(), billing_note: i.note || null }, i.status === 'ready' ? 'Ready to bill' : `Not ready to bill: ${i.note}`); return view(ctx, i.form_id);
+  },
+});
+defineAction({
   name: 'approve_plan_form_other_way', title: 'Approve another way to send a form', effect: 'change', permission: ['notes.cosign'], description: 'A supervisor lets one form go to the plan another way than the approved one, such as fax while the portal is down, with the reason.',
   input: z.object({ form_id: formId, via: z.enum(['portal', 'secure_email', 'fax', 'mail', 'phone', 'in_person'], 'Way is required.').describe('The way it may go.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('Why.') }),
   run: async (ctx, i) => { const { record: r } = await load(ctx, i.form_id); if (r.status !== 'finalized') throw conflict('Only a final form that was not sent yet needs this.'); await save(ctx, i.form_id, { route_exception: { via: i.via, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() } }, `Another way approved: ${i.reason}`); return view(ctx, i.form_id); },

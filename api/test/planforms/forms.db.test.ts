@@ -82,7 +82,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
       member_id: member.id, person_first_name: 'Nora', person_last_name: `Zztestvega${n}`, person_dob: '1975-04-04', person_cin: cin, source_organization_id: org.id,
       referrer_name: 'Casey Planner', referrer_phone: '8055550140', referrer_email: 'casey@example.invalid', reason: 'Fictional: frequent emergency visits.', ...extra.referral,
     }, { system: true });
-    if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'complete', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
+    if (extra.verified !== false) await engine.createRecord(intake, 'eligibility_check', { member_id: member.id, payer_id: extra.payer ?? cencal.id, service_date: '2027-01-11', status: 'active', active: true, run_at: '2027-01-11T18:00:00Z', method: 'manual' }, { system: true });
     return { member, referral, org, cin };
   };
   const requiredEntries = async (id: string) => {
@@ -139,7 +139,7 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(control(v, /Date of Referral/).text).toBe('01/10/2027');
     expect(control(v, /Referring Individual Name/).text).toBe('Casey Planner');
 
-    await engine.createRecord(intake, 'eligibility_check', { member_id: unverified.member.id, payer_id: cencal.id, service_date: '2027-01-12', status: 'complete', active: true, run_at: '2027-01-12T17:00:00Z', method: 'manual' }, { system: true });
+    await engine.createRecord(intake, 'eligibility_check', { member_id: unverified.member.id, payer_id: cencal.id, service_date: '2027-01-12', status: 'active', active: true, run_at: '2027-01-12T17:00:00Z', method: 'manual' }, { system: true });
     v = await forms.view(intake, draft.id);
     expect(v.identity.ok).toBe(true);
     expect(control(v, /Member First Name/).text).toBe('Nora');
@@ -396,6 +396,11 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     await expect(forms.requestReview(intake, id, supervisor.user.id)).rejects.toThrow(new RegExp(`${asked - 10} questions are unanswered`));
     await expect(forms.requestReview(intake, id, intake.user.id, 'The member asked to stop')).rejects.toThrow(/cannot review your own work/);
     expect((await forms.requestReview(intake, id, supervisor.user.id, 'The member asked to stop')).review).toMatchObject({ status: 'pending', requestedBy: 'Ida Intake', unansweredReason: 'The member asked to stop' });
+    // Blank required answers are the author's tasks, one for each page that has them.
+    const blanks = await db.query<{ source_key: string; assignee_id: string }>(`select source_key, assignee_id from o_task where agency_id = $1 and source_key like $2 and status not in ('done', 'cancelled')`, [intake.agency.id, `plan_form:${id}:blank:%`]);
+    const missing = (await forms.view(intake, id)).controls.filter((c) => c.required && c.mode !== 'never' && c.type === 'text' && !c.text);
+    expect(blanks.length > 0).toBe(missing.length > 0);
+    for (const task of blanks) expect(task.assignee_id).toBe(intake.user.id);
     // Only the person who sent it can take it back.
     await expect(forms.withdrawReview(supervisor, id)).rejects.toThrow(/Only the person who sent it/);
     expect((await forms.withdrawReview(intake, id)).review).toMatchObject({ status: null });
@@ -585,6 +590,20 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // The Spanish edition prints one row fewer for oral health and is read the same way.
     const careplan = await import('../../src/modules/planforms/careplan.js');
     expect(careplan.goalRows(maps.formSet('cencal_ecm')!.forms.find((f) => f.id === 'FORM-D-ES')!)).toHaveLength(25);
+  });
+  it('keeps clinical approval, billing readiness and the plan’s answer as three statuses, none set from another (CLIN-098)', async () => {
+    const actions = await import('../../src/platform/actions.js'); await import('../../src/modules/planforms/steps.js'); const biller = await people('Bo Biller', 'billing_specialist');
+    const record = (who: Ctx, input: Record<string, unknown>) => actions.runAction(who, 'record_billing_readiness', input) as Promise<any>;
+    const { member, referral } = await adultCase(); const episode = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: cencal.id, referral_id: referral.id, stage: 'outreach', care_manager_id: intake.user.id }, { system: true });
+    await engine.createRecord(intake, 'authorization', { member_id: member.id, payer_id: cencal.id, episode_id: episode.id, program_id: program.id, type: 'initial', status: 'approved', plan_reference: 'W3333333', start_date: '2027-01-11', end_date: '2027-07-11' }, { system: true });
+    const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id; const three = async () => { const v = await forms.view(intake, id); return [v.review?.status ?? null, v.billing?.status ?? null, v.answer?.value ?? null]; };
+    expect(await three()).toEqual([null, null, null]); expect((await forms.view(biller, id)).can.billing).toBe(true); expect((await forms.view(readOnly, id)).can.billing).toBe(false);
+    await expect(record(readOnly, { form_id: id, status: 'ready' })).rejects.toThrow(); await expect(record(biller, { form_id: id, status: 'not_ready' })).rejects.toThrow(/what is missing/);
+    expect((await record(biller, { form_id: id, status: 'not_ready', note: 'No visit date' })).billing).toMatchObject({ status: 'not_ready', by: 'Bo Biller', note: 'No visit date' }); expect(await three()).toEqual([null, 'not_ready', null]);
+    await db.query(`update o_plan_form set review_status = 'approved' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', null]);
+    await db.query(`update o_plan_form set status = 'rejected', answer = 'rejected', answered_on = '2027-01-20' where id = $1`, [id]); expect(await three()).toEqual(['approved', 'not_ready', 'rejected']);
+    await record(biller, { form_id: id, status: 'ready' }); expect(await three()).toEqual(['approved', 'ready', 'rejected']);
+    const other = (await forms.start(intake, { formId: 'FORM-D-EN', episodeId: episode.id })).id; await expect(record(biller, { form_id: other, status: 'ready' })).rejects.toThrow(/assessments only/);
   });
   it('one assessment: the plan’s form is the assessment where the plan has one, set per payer', async () => {
     const assessment = await import('../../src/modules/planforms/assessment.js');

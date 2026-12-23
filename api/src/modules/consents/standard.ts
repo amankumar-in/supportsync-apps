@@ -55,7 +55,7 @@ export const FRAME = {
 /** The kinds of consent, for the member app in Spanish. A form's own approved Spanish title comes first. */
 export const CONSENT_NAMES_ES: Record<string, string> = {
   privacy_notice: 'Aviso de prácticas de privacidad', services: 'Consentimiento para servicios', telehealth_video: 'Visitas por video', telehealth_audio: 'Visitas por teléfono', recording: 'Grabación', ai_assistance: 'Ayuda de inteligencia artificial',
-  text_messaging: 'Mensajes de texto', photo: 'Fotografía', release_of_information: 'Autorización para compartir información', other: 'Otro',
+  text_messaging: 'Mensajes de texto', photo: 'Fotografía', medication_history: 'Historial de medicamentos de farmacias', release_of_information: 'Autorización para compartir información', other: 'Otro',
 };
 const YES_NO = ['Yes', 'No'];
 export interface StarterForm {

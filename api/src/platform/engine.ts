@@ -53,7 +53,8 @@ async function loadAgencySetup(agencyId: string) {
 
   const picklists = new Map<string, PicklistOption[]>();
   for (const list of allPicklists()) picklists.set(list.key, list.options);
-  for (const o of picklistOverrides) picklists.set(o.key, o.options);
+  // An agency's own list keeps what the standard list says about a value (won or lost, its chance) until the agency says something else.
+  for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => ({ ...base.find((b) => b.value === v.value), ...v })) : o.options); }
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -217,6 +218,7 @@ export function relativeRange(token: string, timezone: string): [string | null, 
     case 'next_30_days': return [today, addDays(today, 29)];
     case 'next_90_days': return [today, addDays(today, 89)];
     case 'past': return [null, addDays(today, -1)];
+    case 'before_now': return [null, today];
     case 'future': return [addDays(today, 1), null];
     case 'month_to_date': return [monthStart, today];
     default: throw badRequest(`Unknown date range "${token}".`);
@@ -279,6 +281,8 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
       return isArray ? `cardinality(${col}) > 0` : isText ? `(${col} is not null and ${col} <> '')` : `${col} is not null`;
     case 'relative': {
       if (!isDate) throw badRequest(`"${field.label}" is not a date.`);
+      // A time of day that has gone by, such as the hour by which a lead should have an answer.
+      if (value === 'before_now' && field.type === 'datetime') return `${col} < ${sql.p(now())}`;
       const [from, to] = relativeRange(String(value), ctx.agency.timezone);
       const dateCol = dateColFn();
       const parts = [];
@@ -541,7 +545,7 @@ export async function lookupSearch(ctx: Ctx, key: string, q: string, limit = 20,
   // A second line that tells similar names apart: record number and date of birth when the record has them.
   const extras = ['number', 'date_of_birth'].filter((k) => object.fieldMap.has(k));
   const rows = await query<{ id: string; name: string | null; number?: string | null; date_of_birth?: string | Date | null }>(
-    `select t.id, ${nameExpr(object.base)} || case when ${retired} then ' (' || replace(t."${chooses ? out.field : 'id'}"::text, '_', ' ') || ')' else '' end as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${retired}, ${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
+    `select t.id, ${nameExpr(object.base)} || case when ${retired} then ' (' || replace(t."${chooses ? out.field : 'id'}"::text, '_', ' ') || ')' else '' end as name${extras.map((k) => `, t."${k}"`).join('')} from ${tableOf(object.base)} t where ${where} order by ${chooses ? `${retired}, ` : ''}${nameExpr(object.base)} asc nulls last limit ${Math.min(limit, 50)}`,
     sql.params,
   );
   const dob = (v: unknown) => { if (!v) return null; const d = typeof v === 'string' ? v.slice(0, 10) : (v as Date).toISOString().slice(0, 10); return `born ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}/${d.slice(0, 4)}`; };
@@ -813,6 +817,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
 
     const issues: FieldIssue[] = [];

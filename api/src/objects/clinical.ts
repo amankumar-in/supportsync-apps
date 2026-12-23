@@ -38,7 +38,7 @@ const keepDefaults = () => {};
 list('form_category', 'Form category', [c('note_template', 'Note template'), c('instrument', 'Screening tool'), c('assessment', 'Assessment'), c('consent', 'Consent'), c('intake', 'Intake'), c('other', 'Other')]);
 list('form_status', 'Form status', [c('draft', 'Draft', 'default'), c('published', 'Published', 'green'), c('retired', 'Retired', 'default', true)], true);
 list('form_filler', 'Completed by', [c('staff', 'Staff'), c('member', 'Member (through a link)')], true);
-list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form')], true);
+list('form_license_status', 'License status', [c('public_domain', 'Public domain'), c('free_with_attribution', 'Free to use with credit'), c('permission_needed', 'Permission needed', 'red'), c('government_form', 'Government form'), c('agency_owned', 'Our own form'), c('not_recorded', 'License not recorded', 'red')], true);
 list('form_response_status', 'Response status', [c('draft', 'In progress', 'default'), c('completed', 'Completed', 'blue'), c('signed', 'Signed', 'green'), c('amended', 'Amended', 'cyan')], true);
 list('form_answer_source', 'Answers given', [c('in_person', 'In person'), c('phone', 'By phone'), c('video', 'By video'), c('paper', 'From paper')], true);
 list('form_signature_status', 'Signature', [c('waiting', 'Waiting for signature', 'gold'), c('signed', 'Signed', 'green'), c('declined', 'Declined', 'orange')], true);
@@ -49,7 +49,7 @@ list('review_state', 'Review', [c('not_needed', 'Not needed', 'default'), c('pen
 list('review_item_type', 'Review type', [c('cosign', 'Note co-signature'), c('assessment', 'Assessment'), c('care_plan', 'Care plan'), c('screening_override', 'Screening score override'), c('closure_request', 'Closure request'), c('unable_to_reach', 'Unable-to-reach proposal'), c('reauthorization', 'Reauthorization packet'), c('other', 'Other')]);
 list('review_item_status', 'Review status', [c('pending', 'Pending', 'gold'), c('approved', 'Approved', 'green', true), c('returned', 'Returned for changes', 'orange', true), c('cancelled', 'Canceled', 'default', true)], true);
 list('encounter_status', 'Encounter status', [c('completed', 'Completed', 'green'), c('attempted', 'Attempted, not reached', 'gold'), c('no_show', 'No-show', 'orange'), c('cancelled', 'Canceled', 'default'), c('failed', 'Failed', 'red')], true);
-list('note_restriction_reason', 'Restriction reason', [c('part2', 'Substance use treatment record (42 CFR Part 2)'), c('minor_consent', 'Service a minor consented to'), c('safety', 'Safety'), c('other', 'Other')]);
+list('note_restriction_reason', 'Restriction reason', [c('part2', 'Substance use treatment record (42 CFR Part 2)'), c('minor_consent', 'Service a minor consented to'), c('safety', 'Safety'), c('county_service', 'Counseling or group for a county'), c('other', 'Other')]);
 list('group_attendance_status', 'Attendance', [c('attended', 'Attended', 'green'), c('late', 'Arrived late', 'gold'), c('left_early', 'Left early', 'gold'), c('absent', 'Absent', 'default'), c('no_show', 'No-show', 'orange'), c('excused', 'Excused', 'default')], true);
 list('group_session_status', 'Session status', [c('draft', 'Draft', 'default'), c('notes_created', 'Notes created', 'green')], true);
 
@@ -117,7 +117,7 @@ list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low',
 list('consent_type', 'Consent type', [
   c('ascmi_ab133', 'ASCMI, AB 133 form (DHCS 0303)'), c('ascmi_non_ab133', 'ASCMI, Non-AB 133 form (DHCS 0309)'), c('release_of_information', 'Release of information'),
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
-  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
+  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
@@ -205,7 +205,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'),
     pick('status', 'Status', 'form_response_status', { default: 'draft', readOnly: true }), text('language', 'Language', { default: 'en', maxLength: 5 }),
     pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
-    pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
+    pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
     text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
@@ -215,12 +215,12 @@ defineObject({
     datetime('signed_at', 'Signed date', { readOnly: true }), user('signed_by', 'Signed by', { readOnly: true }), text('signer_name', 'Signer name', { readOnly: true }), text('signer_credentials', 'Signer credentials', { readOnly: true }), text('content_hash', 'Signature hash', { readOnly: true }),
     pick('review_status', 'Review status', 'review_state', { default: 'not_needed', readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Review date', { readOnly: true }), area('review_comment', 'Reviewer comments', { readOnly: true }),
     ref('prior_response_id', 'Prior response', 'form_response', { readOnly: true }), bool('is_reassessment', 'Reassessment', { readOnly: true }), date('next_due', 'Next due date'),
-    json('override', 'Score override', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
+    json('override', 'Score override', { readOnly: true }), json('level_of_care', 'Level of care', { readOnly: true }), json('amendments', 'Amendments', { readOnly: true, ownScreen: true }), json('history', 'Version history', { readOnly: true, ownScreen: true }),
     text('link_token_hash', 'Member link', { readOnly: true, sensitive: true }), datetime('link_expires_at', 'Link expiration', { readOnly: true }), datetime('link_used_at', 'Member submitted date', { readOnly: true }),
     ref('note_id', 'Note', 'note'), bool('sensitive', 'Restricted', { help: 'Only users with sensitive-record access can open it.' }),
   ],
   sections: [
-    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
+    { key: 'main', label: 'Form', columns: 3, fields: ['number', 'form_id', 'version', 'member_id', 'episode_id', 'program_id', 'status', 'fill_source', 'answer_source', 'language', 'administered_on', 'due_date', 'next_due', 'sensitive', 'note_id'] },
     { key: 'result', label: 'Result', columns: 3, fields: ['total_score', 'score_band', 'outcome', 'stop_reason', 'flags', 'practice_mode'] },
     { key: 'sign', label: 'Signature', columns: 3, fields: ['completed_at', 'completed_by', 'verified', 'verified_by', 'verified_at', 'signed_at', 'signed_by', 'signer_name', 'signer_credentials', 'review_status', 'reviewed_by', 'reviewed_at', 'review_comment'] },
   ],
@@ -561,8 +561,9 @@ defineObject({
     date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason'), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
+    bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
   ],
-  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'notes'] }],
+  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes'] }],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
@@ -570,6 +571,11 @@ defineObject({
       const start = toDay(next.start_date ?? existing?.start_date); const stop = toDay(next.stop_date ?? existing?.stop_date);
       if (start && stop && stop < start) throw badRequest('The stop date is before the start date.');
       if (next.stop_date && next.status === undefined && (existing?.status ?? 'active') === 'active') next.status = 'stopped';
+      // The next injection follows from the last one and the interval, unless a date is given.
+      if ((next.injection_last_on !== undefined || next.injection_every_days !== undefined) && next.injection_next_on === undefined) {
+        const last = toDay(next.injection_last_on !== undefined ? next.injection_last_on : existing?.injection_last_on); const every = Number(next.injection_every_days ?? existing?.injection_every_days ?? 0);
+        if (last && every >= 1) { next.injection_next_on = addDays(last, every); next.long_acting = true; }
+      }
     },
   },
 });
@@ -692,7 +698,7 @@ defineObject({
     // Transitional care (rules in modules/clinical/tcs-rules.ts): who confirmed the path, what was found, and the clocks that follow.
     pick('status', 'Status', 'transition_status', { default: 'open', readOnly: true }), json('steps', 'Step history', { readOnly: true }),
     pick('care_path', 'Care path', 'care_path', { readOnly: true }), json('screen_answers', 'Risk screen', { readOnly: true }), user('screened_by', 'Path confirmed by', { readOnly: true }), date('screened_on', 'Path confirmed on', { readOnly: true }), area('screen_note', 'Risk screen note', { readOnly: true }),
-    datetime('plan_aware_at', 'Plan notified of the event', { max: 0 }), datetime('manager_told_at', 'Care manager notified', { readOnly: true }), bool('direct_notice', 'Notice came directly from the facility'),
+    datetime('plan_aware_at', 'Plan notified of the event', { max: 0 }), datetime('manager_told_at', 'Care manager notified', { readOnly: true }), bool('direct_notice', 'Notice came directly from the facility'), ref('custody_stay_id', 'Custody stay', 'custody_stay', { readOnly: true }),
     date('visit_due', 'Provider visit due', { readOnly: true }), text('visit_provider', 'Follow-up provider', { readOnly: true }), ref('visit_moved_to_id', 'Visit counts from transition', 'transition_event', { readOnly: true }), ref('prior_transition_id', 'Earlier transition', 'transition_event', { readOnly: true }),
     date('assessed_on', 'Discharge risk assessment', { readOnly: true }), user('assessed_by', 'Assessed by', { readOnly: true }), area('destination', 'Destination and support', { readOnly: true }), area('safety_barriers', 'Home safety', { readOnly: true }), area('medical_barriers', 'Medical needs', { readOnly: true }), area('social_barriers', 'Social barriers', { readOnly: true }), text('assessment_shared_with', 'Assessment shared with', { readOnly: true }),
     date('summary_requested_on', 'Discharge summary requested', { readOnly: true }), date('summary_received_on', 'Discharge summary received', { readOnly: true }), pick('plan_accepted', 'Member agrees with the discharge plan', 'yes_no_unknown', { readOnly: true }), pick('plan_understood', 'Member explained the plan back', 'yes_no_unknown', { readOnly: true }), text('plan_language', 'Language of the discharge plan', { readOnly: true }),
@@ -998,11 +1004,12 @@ defineObject({
     pick('loop_status', 'Referral status', 'referral_loop_status', { default: 'pending', readOnly: true }), date('last_status_on', 'Last status date', { readOnly: true }), json('status_history', 'Status history', { readOnly: true }),
     pick('closure_reason', 'Loop closure reason', 'referral_loop_closure', { readOnly: true }), date('closed_on', 'Closed date', { readOnly: true }),
     pick('outcome', 'Outcome', 'referral_out_outcome'), date('outcome_date', 'Outcome date'), area('outcome_notes', 'Outcome notes'), date('first_service_on', 'First service date'),
+    ref('screening_response_id', 'Screening', 'form_response', { readOnly: true }), area('screening_summary', 'Screening result', { readOnly: true }),
     date('follow_up_date', 'Next follow-up date'), user('follow_up_owner_id', 'Follow-up owner', { default: '$me' }), ref('follow_up_task_id', 'Follow-up task', 'task', { readOnly: true }), num('follow_up_count', 'Follow-up count', { readOnly: true, default: 0 }),
     ref('prior_referral_id', 'Prior referral', 'referral_out'), ref('goal_id', 'Care plan goal', 'care_plan_goal'), ref('note_id', 'From note', 'note'), pick('priority', 'Priority', 'priority', { default: 'normal' }),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'member_id', 'episode_id', 'service', 'service_detail', 'priority', 'organization_id', 'organization_name', 'contact_id', 'contact_name', 'contact_phone', 'reason', 'goal_id', 'prior_referral_id', 'screening_response_id', 'screening_summary'] },
     { key: 'sent', label: 'Information sent', columns: 3, fields: ['what_was_sent', 'route', 'sent_on', 'sent_by', 'consent_basis', 'consent_id', 'disclosure_id'] },
     { key: 'loop', label: 'Status and outcome', columns: 3, fields: ['plan_tracked', 'authorization_decision_on', 'plan_denied', 'loop_status', 'last_status_on', 'closure_reason', 'closed_on', 'outcome', 'outcome_date', 'first_service_on', 'outcome_notes'] },
     { key: 'follow', label: 'Follow-up', columns: 3, fields: ['follow_up_date', 'follow_up_owner_id', 'follow_up_task_id', 'follow_up_count'] },

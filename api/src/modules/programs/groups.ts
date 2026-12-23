@@ -2,12 +2,11 @@
 // Domestic violence groups: their own permission, survivor and accountability participants never together, a safe-contact check before every message, neutral words (PROG-227).
 // Group counseling: the size per facilitator is a program rule, and going past it opens a review (PROG-228).
 import { query } from '../../db/client.js';
-import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { now } from '../../lib/clock.js';
+import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import type { HookContext } from '../../platform/types.js';
-import { dvContactProblem, dvGroupProblem } from './county.js';
+import { dvGroupProblem } from './county.js';
 import { ruleFor, ruleNumber } from './rules.js';
 import { DV, isDvService } from './services-list.js';
 
@@ -48,21 +47,7 @@ export function assertGroupService(ctx: Ctx, next: unknown, before?: unknown): v
   if (next !== undefined && (next ?? null) !== (before ?? null) && (isDvService(next) || isDvService(before)) && !ctx.can('dv.roster')) throw forbidden('Your role does not include these groups.');
 }
 
-/** Why a message may not go to a member now, in words that give nothing away to people outside the group. Every message to a member asks this first. */
-export async function safeContactProblem(agencyId: string, memberId: string, today: string): Promise<string | null> {
-  return (await dvContactProblem(query, agencyId, memberId, today)) ? 'Contact details need a safety check first.' : null;
-}
-/** Asks the person who holds the referral to make that check. One task per referral, closed by the check. */
-export async function askSafeContact(ctx: Ctx, memberId: string, fallback: string | null): Promise<void> {
-  const [r] = await query<{ id: string; owner_id: string | null; episode_id: string | null }>(`select id, owner_id, episode_id from o_county_authorization where agency_id = $1 and member_id = $2 and service = any($3::text[]) and status = 'active' and deleted_at is null order by received_at desc limit 1`, [ctx.agency.id, memberId, DV]); if (!r) return;
-  const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: 'Check how to reach the participant safely', description: 'A message was not sent because the contact details were not checked in the last 30 days.', assignee_id: r.owner_id ?? fallback, member_id: memberId, episode_id: r.episode_id, due_date: agencyToday(ctx), source: 'County referral', source_key: `county:${r.id}:safe_contact` });
-}
-/** When each person's contact was last checked, for the roster of a domestic violence group. */
-export async function safeContacts(ctx: Ctx, memberIds: string[]): Promise<Map<string, { referral_id: string; ok: boolean; on: string | null }>> {
-  const today = agencyToday(ctx); const rows = memberIds.length ? await query<{ id: string; member_id: string; ok: boolean | null; on: string | null }>(`select distinct on (member_id) id, member_id, safe_contact_confirmed as ok, to_char(safe_contact_on, 'YYYY-MM-DD') as on from o_county_authorization where agency_id = $1 and member_id = any($2::uuid[]) and service = any($3::text[]) and status = 'active' and deleted_at is null order by member_id, received_at desc`, [ctx.agency.id, memberIds, DV]) : [];
-  return new Map(rows.map((r) => [r.member_id, { referral_id: r.id, ok: Boolean(r.ok === true && r.on && r.on >= addDays(today, -30)), on: r.on }]));
-}
+export { askSafeContact, safeContactProblem, safeContacts } from './safe-contact.js';
 
 /** Who may be served in a session on its day: an approved authorization of the plan, or an active county referral, which is what authorizes a county's services. Null: not judged. */
 export async function authorizedFor(ctx: Ctx, row: Row, memberIds: string[], day: string): Promise<Map<string, boolean | null>> {

@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { UserInput } from '../../platform/FieldInput';
 import { errorText, useBootstrap, useRefreshMessaging } from './data';
-import { dateFormats } from '../../lib/dates-input';
+import { DATE_FORMATS } from '../../lib/dates-input';
 
 interface Mine { signature: string | null; outOfOffice: { from: string | null; until: string | null; coverUserId?: string | null; coverQueueId?: string | null; note?: string | null } }
 
@@ -38,7 +38,7 @@ export function MySettings() {
         </Card>
         <Card title="Time away" loading={isLoading}>
           {away && <Alert type="info" showIcon className="ss-gap-bottom" title="Away now · New replies go to your cover" />}
-          <Form.Item name="range" label="Away dates" extra="With no cover, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={dateFormats('MMM D, YYYY')} allowEmpty={[true, true]} /></Form.Item>
+          <Form.Item name="range" label="Away dates" extra="With no cover, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={DATE_FORMATS} allowEmpty={[true, true]} /></Form.Item>
           <Space size="middle" wrap className="msg-form-row">
             <Form.Item name="coverUserId" label="Cover"><UserInput /></Form.Item>
             <Form.Item name="coverQueueId" label="Cover team inbox"><Select allowClear placeholder="Conversation’s team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>

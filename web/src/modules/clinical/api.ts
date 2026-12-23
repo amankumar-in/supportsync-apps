@@ -60,7 +60,7 @@ export interface ResponseRow extends RecordRow {
   override: Record<string, unknown> | null; unanswered?: unknown;
 }
 export interface TaskRef { id: string; subject?: string; priority?: string; due_date?: string | null; owner_id?: string | null; _name?: string | null }
-export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow }
+export interface ResponseView { response: ResponseRow; definition: FormDefinition; evaluation: FormEvaluation | null; watermark: string | null; tasks?: TaskRef[]; needsSignature?: boolean; prior?: ResponseRow; crisisProtocol?: string | null }
 export interface ScorePoint { id?: string; administered_on: string; total_score: number | null; score_band: string | null; outcome: string | null }
 export type ResponsePrint = PrintPayload;
 
@@ -83,6 +83,7 @@ export interface ClinicalSettings {
   noteLateEntryHours: number; noteSignDueHours: number; cosignRoles: string[]; cosignNoteTypes: string[]; copyForwardFields: string[]; draftVersionMinutes: number;
   carePlanReviewMonths: number; carePlanRequiresAssessment: boolean; consentReminderDays: number; housingConsentRequired: boolean;
   transitionFollowUpDays: number; referralStaleDays: number; referralFollowUpDays: number; screeningDesignated: boolean; reassessmentMonths: number | null; consentChecklist: string[];
+  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
 }
 export interface SettingsView { settings: ClinicalSettings; info: Record<string, { label: string; confirmed: boolean; source: string }>; defaults: ClinicalSettings }
 export const useClinicalSettings = () => useClinical<SettingsView>(['settings'], '/settings');

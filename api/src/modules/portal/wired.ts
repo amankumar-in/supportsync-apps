@@ -16,7 +16,8 @@ import { agencyHas } from '../platform-console/entitlements.js';
 import { startVisitConsent, visitConsentForm, type VisitConsent } from '../consents/portal.js';
 import { publicAppointmentAction } from '../scheduling/booking.js';
 import { expandRows, instanceId, loadEventRow, loadRows, parseInstanceId, type EventRow } from '../scheduling/events.js';
-import { allowed, assertAllowed, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
+import { sensitiveEpisodes } from '../members/episode-privacy.js';
+import { allowed, assertAllowed, episodeItem, episodeRules, displayName, followUp, logEvent, NEUTRAL, portalCtx, type View } from './service.js';
 
 const neutral = () => new HttpError(403, 'nothing_to_show', NEUTRAL);
 const has = (view: View, module: string) => agencyHas(view.agency, module);
@@ -61,9 +62,10 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
     const types = typeIds.length ? await query<{ id: string; name: string }>(`select id, name from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [view.agency.id, typeIds]) : [];
     const again = await (await import('./self-booking.js')).againFor(view);
-    const typeName = new Map(types.map((t) => [t.id, t.name]));
+    const typeName = new Map(types.map((t) => [t.id, t.name])); const joinMinutes = (await import('../visits/settings.js')).visitSettings(view.agency).joinButtonMinutes;
+    const rules = await episodeRules(view);
     const all = instances
-      .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status))
+      .filter((i) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(i.row.status) && rules.see('appointments', i.row.episode_id))
       .map((i): PortalAppointment => {
         const row = i.row;
         const person = row.staff_id ? staff.get(row.staff_id) : undefined;
@@ -80,7 +82,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
           can_confirm: !past && oneOff && (row.status === 'scheduled' || (row.status === 'requested' && Boolean(row.proposed_at))), can_ask: !past,
-          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - 10 * 60_000,
+          again: past && Boolean(row.appointment_type_id) && again.has(row.appointment_type_id!), join_soon: video && !past && at.getTime() < i.start.getTime() - joinMinutes * 60_000,
           can_check_in: arrivalOpen(row, i.start, i.end, at), arrived: ['checked_in', 'in_session'].includes(row.status), sign_first: null,
         };
       });
@@ -91,7 +93,7 @@ export async function listAppointments(view: View): Promise<{ available: boolean
       if (!needed.has(type)) needed.set(type, Boolean(await visitConsentForm(view, type, view.lang === 'es' ? 'spanish' : 'english')));
       if (needed.get(type)) a.sign_first = type;
     }
-    return { available: true, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
+    return { available: true, join_minutes: joinMinutes, upcoming: all.filter((a) => !a.past), past: all.filter((a) => a.past).reverse().slice(0, 20) };
   });
 }
 
@@ -102,6 +104,7 @@ export async function appointmentFor(view: View, id: string): Promise<{ row: Eve
   const row = isUuid(rowId) ? await loadEventRow(view.agency.id, rowId) : null;
   const memberIds = Array.isArray(row?.member_ids) ? (row!.member_ids as string[]) : [];
   if (!row || row.kind !== 'appointment' || (row.member_id !== view.member.id && !memberIds.includes(view.member.id))) throw neutral();
+  await assertAllowed(view, { scope: 'appointments', ...(await episodeItem(view, row.episode_id)) }, 'appointment');
   return { row, occurrence };
 }
 /** Joins the video visit for the member's own appointment, from the member app, with no second sign-in. A helper joins under their own name, shown as a helper. */
@@ -196,15 +199,16 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
 
 // ---------- Documents to sign (documents module) ----------
 
-interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
+interface SignerLine { wants_paper_at: Date | null; id: string; request_id: string; kind: string; member_id: string | null; contact_id: string | null; episode_id: string | null; position: number; status: SignerStatus; title: string; order_mode: 'sequential' | 'parallel'; expires_at: Date | null; staff_explain_needed: boolean }
 
 async function signerLines(view: View): Promise<SignerLine[]> {
   const rows = await query<SignerLine>(
-    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.title, r.order_mode, r.expires_at
+    `select s.id, s.request_id, s.kind, s.member_id, s.contact_id, s.position, s.status, s.staff_explain_needed, s.wants_paper_at, r.episode_id, r.title, r.order_mode, r.expires_at
        from sig_signer s join o_signature_request r on r.id = s.request_id
       where s.agency_id = $1 and r.agency_id = $1 and r.deleted_at is null and r.status in ('sent','viewed','partly_signed') and r.member_id = $2 order by r.sent_at desc nulls last, s.position`, [view.agency.id, view.member.id]);
+  const rules = await episodeRules(view);
   const byRequest = new Map<string, SignerLine[]>();
-  for (const row of rows) byRequest.set(row.request_id, [...(byRequest.get(row.request_id) ?? []), row]);
+  for (const row of rows.filter((r) => rules.see('todos', r.episode_id))) byRequest.set(row.request_id, [...(byRequest.get(row.request_id) ?? []), row]);
   const mine: SignerLine[] = [];
   for (const lines of byRequest.values()) {
     const active = new Set(activeSigners(lines.map((l) => ({ id: l.id, position: l.position, status: l.status })), lines[0]!.order_mode));
@@ -262,10 +266,22 @@ export async function openToSign(view: View, signerId: string) {
 export async function listForms(view: View) {
   if (!has(view, 'clinical') || !allowed(view, { scope: 'todos' }).allow) return [];
   return safely('forms', [], async () => {
-    const rows = await query<{ id: string; form_name: string; due_date: string | null }>(
-      `select id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
-    return rows.map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
+    const rules = await episodeRules(view);
+    const rows = await query<{ id: string; episode_id: string | null; form_name: string; due_date: string | null }>(
+      `select id, episode_id, form_name, due_date::text as due_date from o_form_response where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'draft' and fill_source = 'member' and coalesce(practice_mode, false) = false order by due_date nulls last, created_at`, [view.agency.id, view.member.id]);
+    return rows.filter((r) => rules.see('todos', r.episode_id)).map((r) => ({ id: r.id, source: 'form' as const, title: r.form_name, due_on: r.due_date, can_open: true }));
   });
+}
+
+/** Opens one of the member's own waiting forms: a link for this sitting, to the same page a form link leads to. */
+export async function openForm(view: View, id: string) {
+  noPreview(view);
+  const form = (await listForms(view)).find((f) => f.id === id);
+  if (!form) throw neutral();
+  const { token, hash } = newToken();
+  await query(`update o_form_response set link_token_hash = $3, link_expires_at = $4, link_used_at = null where agency_id = $1 and id = $2 and status = 'draft'`, [view.agency.id, id, hash, new Date(now().getTime() + 2 * 3600_000)]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'form_opened', detail: { form: id } });
+  return { path: `/form/${token}` };
 }
 
 export async function callMeAboutForm(view: View, id: string) {
@@ -287,14 +303,16 @@ export async function callMeAboutSign(view: View, id: string) {
 
 // ---------- My documents (documents module) ----------
 
-interface DocRow { id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
+interface DocRow { episodes: string[]; id: string; name: string; kind: string; mime: string; size: number; sha256: string; sensitive: boolean | null; document_date: string | null; created_at: Date; shared_at: Date | null; viewed_at: Date | null }
 
 async function documentRows(view: View): Promise<DocRow[]> {
   const rows = await query<DocRow>(
-    `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at
+    `select d.id, d.name, d.kind, d.mime, d.size::int as size, d.sha256, d.sensitive, d.document_date::text as document_date, d.created_at, s.shared_at, s.viewed_at,
+            coalesce((select array_agg(l.record_id::text) from doc_link l where l.agency_id = d.agency_id and l.document_id = d.id and l.object = 'episode'), '{}') as episodes
        from o_document d left join portal_share s on s.agency_id = d.agency_id and s.kind = 'document' and s.ref_id = d.id and s.member_id = $2
       where d.agency_id = $1 and d.member_id = $2 and d.deleted_at is null and (d.kind = 'signed' or s.id is not null) order by coalesce(s.shared_at, d.created_at) desc limit 200`, [view.agency.id, view.member.id]);
-  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true }).allow);
+  const rules = await episodeRules(view);
+  return rows.filter((d) => allowed(view, { scope: 'documents', sensitive: d.sensitive === true }).allow && rules.see('documents', ...d.episodes));
 }
 
 export async function listDocuments(view: View) {
@@ -329,12 +347,15 @@ export async function storeUpload(view: View, fileName: string, received: Receiv
   const kept = await keepBlob(view.agency.id, received, mime);
   if (!kept.scan.clean) throw badRequest('This file did not pass the safety check, so it was not saved.');
   let documentId: string | null = null;
+  const episodeId = about.episodeId ?? null;
+  // A paper about a sensitive Episode is as private as the Episode.
+  const sensitive = view.member.is_minor_consent || Boolean(episodeId && (await sensitiveEpisodes(view.agency.id, view.member.id)).has(episodeId));
   if (has(view, 'documents')) {
     try {
       // The document service answers with the new record, so this write may read back what it filed (and only that: nothing here is shown to the member).
       const doc = await createDocument(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (helper, member website)`, view.ip, view.member.care_manager_id, ['document.view', 'member.view', 'phi.sensitive']), {
         name, sha256: kept.sha256, size: kept.size, mime, memberId: view.member.id, source: 'member_app', description: `Member reported - not verified. Sent in the member website by ${view.self ? 'the member' : `${view.actorName} (helper)`}.${about.asked ? ` Request: ${about.asked}` : ''}`,
-        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive: view.member.is_minor_consent,
+        tags: ['member reported'], links: [{ object: 'member', recordId: view.member.id }, ...(about.episodeId ? [{ object: 'episode', recordId: about.episodeId }] : [])], sensitive,
       });
       documentId = doc.id;
     } catch (error) { console.error('Member website: the upload was kept but could not be filed as a document', error); }
@@ -352,10 +373,10 @@ export async function carePlan(view: View) {
   if (!has(view, 'clinical')) return { available: false, shared: false };
   await assertAllowed(view, { scope: 'care_plan' }, 'care_plan');
   return safely('care plan', { available: false, shared: false } as Record<string, unknown>, async () => {
-    const [plan] = await query<{ id: string; summary: string | null; member_words: string | null; strengths: string | null; start_date: string | null; review_due: string | null; summary_shared_at: Date }>(
-      `select id, summary, member_words, strengths, start_date::text as start_date, review_due::text as review_due, summary_shared_at from o_care_plan
+    const [plan] = await query<{ id: string; episode_id: string | null; summary: string | null; member_words: string | null; strengths: string | null; start_date: string | null; review_due: string | null; summary_shared_at: Date }>(
+      `select id, episode_id, summary, member_words, strengths, start_date::text as start_date, review_due::text as review_due, summary_shared_at from o_care_plan
         where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and summary_shared_at is not null order by version desc nulls last, created_at desc limit 1`, [view.agency.id, view.member.id]);
-    if (!plan) return { available: true, shared: false };
+    if (!plan || !(await episodeRules(view)).see('care_plan', plan.episode_id)) return { available: true, shared: false };
     const goals = await query<{ id: string; goal: string; member_words: string | null; status: string | null; target_date: string | null; progress_pct: number | null }>(
       `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and coalesce(withheld, false) = false order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const actions = await query<{ goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
@@ -382,9 +403,10 @@ export async function careTeam(view: View) {
   const backup = view.member.backup_care_manager_id ? staff.get(view.member.backup_care_manager_id) : undefined;
   if (backup && backup.name !== lead?.name) people.push({ name: backup.name, role: backup.title ?? 'Backup care manager', phone: view.agency.phone, lead: false });
   if (has(view, 'clinical')) {
-    const extra = await safely('care team', [], () => query<{ name: string; role: string | null; phone: string | null; user_id: string | null }>(
-      `select name, role, phone, user_id from o_care_team_member where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(active, true) and (end_date is null or end_date >= $3::date) order by is_primary desc nulls last, name limit 30`, [view.agency.id, view.member.id, view.today]));
-    for (const person of extra) {
+    const extra = await safely('care team', [], () => query<{ name: string; role: string | null; phone: string | null; user_id: string | null; episode_id: string | null }>(
+      `select name, role, phone, user_id, episode_id from o_care_team_member where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(active, true) and (end_date is null or end_date >= $3::date) order by is_primary desc nulls last, name limit 30`, [view.agency.id, view.member.id, view.today]));
+    const rules = await episodeRules(view);
+    for (const person of extra.filter((x) => rules.see('care_plan', x.episode_id))) {
       if (person.user_id && (person.user_id === view.member.care_manager_id || person.user_id === view.member.backup_care_manager_id)) continue;
       people.push({ name: person.name, role: words(person.role), phone: person.phone ?? null, lead: false });
     }

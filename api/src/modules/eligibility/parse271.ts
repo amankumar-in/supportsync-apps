@@ -127,7 +127,7 @@ function readBenefit(segment: Segment, delimiters: Delimiters): Benefit {
   const composite = parts(segment, 13, delimiters.component);
   const quantityQualifier = el(segment, 9);
   return {
-    code, label: benefitCodes[code] ?? `Benefit ${code}`,
+    code, label: benefitCodes[code] ?? `Unrecognized code ${code}`,
     coverageLevel: el(segment, 2), coverageLevelLabel: coverageLevels[el(segment, 2)] ?? '',
     serviceTypeCodes, serviceTypes: serviceTypeCodes.map(serviceTypeLabel),
     insuranceType: el(segment, 4), insuranceTypeLabel: insuranceTypes[el(segment, 4)] ?? '',
@@ -262,7 +262,12 @@ export interface CostShare {
   period: string; coverageLevel: string;
   inNetwork: string; authorizationRequired: string;
   notes: string[];
+  /** Visits, days or other quantities the payer named, in words: "12 visits per calendar year". */
+  limits?: string[];
 }
+
+export interface CoveragePeriod { plan: string; insuranceType: string; status: 'active' | 'inactive'; from: string | null; to: string | null }
+export interface NamedContact { role: string; name: string; id: string; phone: string }
 
 export interface OtherPayer {
   name: string; id: string;
@@ -292,6 +297,12 @@ export interface EligibilitySummary {
   /** The dates the payer shows for the Qualified Medicare Beneficiary program. */
   qmb?: { from: string | null; to: string | null } | null;
   costShares: CostShare[];
+  /** Every plan and period in the answer, by start date. */
+  periods?: CoveragePeriod[];
+  /** Other numbers the payer sent: plan number, Medicaid ID, case number. */
+  identifiers?: Array<{ label: string; value: string }>;
+  /** People and organizations the payer named, with how to reach them. */
+  contacts?: NamedContact[];
   serviceTypes: Array<{ code: string; label: string; status: 'active' | 'inactive' | 'not_covered' | 'unknown' }>;
   messages: string[];
   rejections: Rejection[];
@@ -300,6 +311,7 @@ export interface EligibilitySummary {
   retryable: boolean;
 }
 
+const inWords = (d: string): string => new Date(`${d}T00:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'short', day: 'numeric', year: 'numeric' });
 const firstDate = (dates: DateInfo[], qualifiers: string[], side: 'from' | 'to'): string | null => {
   for (const q of qualifiers) {
     const found = dates.find((d) => d.qualifier === q && d[side]);
@@ -318,6 +330,27 @@ export function readMediCalText(text: string): { aidCode: string; countyCode: st
   const none = /\bNO\s+(?:SOC|SHARE OF COST)\b/i.test(text);
   return { aidCode: aid?.[1]?.toUpperCase() ?? '', countyCode: county?.[1] ?? '', shareOfCost: none ? 0 : soc ? Number(soc[1]) : null };
 }
+
+const unitWords: Record<string, string> = { VS: 'visits', DY: 'days', HS: 'hours', UN: 'units', MN: 'months', FL: 'units' };
+/** The quantities of one benefit line, in words. */
+export function limitWords(b: Benefit): string[] {
+  const out: string[] = []; const per = b.timePeriodLabel ? ` per ${b.timePeriodLabel.toLowerCase()}` : '';
+  if (b.quantity !== null) out.push(`${b.quantity} ${(b.quantityLabel || (b.quantityQualifier ? `unrecognized unit ${b.quantityQualifier}` : 'units')).toLowerCase()}${per}`);
+  for (const d of b.deliveries) if (d.quantity !== null) out.push(`${d.quantity} ${unitWords[d.quantityQualifier] ?? quantityQualifiers[d.quantityQualifier]?.toLowerCase() ?? 'units'}${d.period ? ` per ${d.periodCount && d.periodCount > 1 ? `${d.periodCount} ` : ''}${d.period.toLowerCase()}` : ''}`);
+  return [...new Set(out)];
+}
+const START = ['356', '346', '307', '291', '348', '539']; const END = ['357', '347', '349', '540'];
+function periodsOf(benefits: Benefit[]): CoveragePeriod[] {
+  const seen = new Map<string, CoveragePeriod>();
+  for (const b of benefits) {
+    const active = activeBenefitCodes.has(b.code); if ((!active && !inactiveBenefitCodes.has(b.code)) || (b.serviceTypeCodes.length && !b.serviceTypeCodes.includes('30') && !b.dates.length)) continue;
+    const from = firstDate(b.dates, START, 'from'); const to = firstDate(b.dates, END, 'to') ?? b.dates.find((d) => ['307', '291'].includes(d.qualifier) && d.to && d.from && d.to !== d.from)?.to ?? null;
+    const p: CoveragePeriod = { plan: b.planDescription, insuranceType: b.insuranceTypeLabel || (b.insuranceType ? `Unrecognized code ${b.insuranceType}` : ''), status: active ? 'active' : 'inactive', from, to }; if (p.plan || p.insuranceType || from || to) seen.set(JSON.stringify(p), p);
+  }
+  return [...seen.values()].sort((a, b) => (a.from ?? '').localeCompare(b.from ?? '') || (a.to ?? '9999').localeCompare(b.to ?? '9999'));
+}
+/** Who a member may be told to call: provider, plan and the organizations that decide on services. */
+const REACH = ['P3', 'Y2', 'X3', '1I', 'I3'];
 
 export function summarize271(parsed: Parsed271): EligibilitySummary {
   const person = parsed.patient === 'dependent' && parsed.dependent ? parsed.dependent : parsed.subscriber;
@@ -363,7 +396,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
 
   const costShares: CostShare[] = benefits.filter((b) => costKinds[b.code]).map((b) => ({
     kind: costKinds[b.code]!, label: b.label, serviceTypes: b.serviceTypes, serviceTypeCodes: b.serviceTypeCodes, amount: b.amount, percent: b.percent,
-    period: b.timePeriodLabel, coverageLevel: b.coverageLevelLabel, inNetwork: b.inNetwork, authorizationRequired: b.authorizationRequired, notes: b.messages,
+    period: b.timePeriodLabel, coverageLevel: b.coverageLevelLabel, inNetwork: b.inNetwork, authorizationRequired: b.authorizationRequired, notes: b.messages, limits: limitWords(b),
   }));
   const spendDown = benefits.filter((b) => b.code === 'Y');
   const socTotal = spendDown.find((b) => b.timePeriod !== '29' && b.amount !== null)?.amount ?? null;
@@ -423,7 +456,7 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
   const first = rejections[0];
   const headline =
     status === 'active' ? `Coverage is active${planName ? ` with ${planName}` : ''}${shareOfCost ? `, with a share of cost of $${shareOfCost.toFixed(2)}` : ''}.`
-    : status === 'inactive' ? `Coverage is not active on this date${coverageEnd ? ` (ended ${coverageEnd})` : ''}.`
+    : status === 'inactive' ? `Coverage is not active on this date${coverageEnd ? ` (ended ${inWords(coverageEnd)})` : ''}.`
     : status === 'not_found' ? first?.meaning ?? 'The payer could not find this member.'
     : status === 'payer_unavailable' ? 'The payer’s system could not answer right now. Nothing is known about coverage from this check.'
     : status === 'rejected' ? first?.meaning ?? 'The payer rejected the request.'
@@ -439,7 +472,10 @@ export function summarize271(parsed: Parsed271): EligibilitySummary {
     countyCode: reference(['ZZ'], /COUNTY|CNTY/i) || countyFromAddress || fromText.countyCode,
     shareOfCost, shareOfCostRemaining: socRemaining,
     managedCarePlan, primaryCareProvider: pcp?.name ?? '', primaryCareProviderPhone: pcp?.contacts.find((c) => c.phone)?.phone ?? '',
-    otherPayers, medicare, qmb, costShares, serviceTypes: serviceTypesOut, messages, rejections,
+    otherPayers, medicare, qmb, costShares, periods: periodsOf(benefits),
+    identifiers: [...new Map(references.filter((r) => r.value && !['6P', '1L', 'M7', 'MRC', 'ZZ', 'CE', 'SY', 'EJ'].includes(r.qualifier)).map((r) => [`${r.qualifier}:${r.value}`, { label: r.label.startsWith('Reference ') ? `Unrecognized code ${r.qualifier}` : r.label, value: r.value }])).values()],
+    contacts: [...new Map(everyEntity.filter((x) => REACH.includes(x.entity.entityCode) && x.entity.name).map(({ entity: e }) => [`${e.entityCode}:${e.name}`, { role: entityCodes[e.entityCode]!, name: e.name, id: e.id, phone: e.contacts.find((c) => c.phone)?.phone ?? '' }])).values()],
+    serviceTypes: serviceTypesOut, messages, rejections,
     payerName: parsed.payer?.name ?? '', payerId: parsed.payer?.id ?? '',
     traceNumber: subscriberTraces.find((t) => t.type === '2')?.number ?? '', payerTraceNumber: subscriberTraces.find((t) => t.type === '1')?.number ?? '',
     retryable: status === 'payer_unavailable' && rejections.filter((r) => ['42', '80'].includes(r.code)).every((r) => r.retry),

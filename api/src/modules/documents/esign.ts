@@ -122,7 +122,7 @@ const METHOD_LABEL: Record<string, string> = {
   verbal: 'Gave verbal consent, recorded by staff', paper: 'Signed on paper',
 };
 const EVENT_LABEL: Record<string, string> = {
-  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', visit_signing_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
+  created: 'Request created', sent: 'Sent for signature', link_issued: 'New private link issued', in_visit_started: 'Signing started during a video visit', in_person_started: 'In-person signing started on a staff device', viewed: 'Opened the document',
   identity_passed: 'Identity check passed', identity_failed: 'Identity check failed', code_sent: 'One-time code sent', consented: 'Agreed to use electronic records and signatures', explained: 'Answered the understanding question correctly',
   check_missed: 'Answered the understanding question incorrectly', summary_read: 'Read what the document is about', staff_explain_needed: 'Needs a staff member to explain the document', staff_explained: 'A staff member explained the document',
   screen_again: 'Chose to sign on a screen after all', signed: 'Signed', verbal_recorded: 'Verbal consent recorded by staff', declined: 'Declined to sign', reminded: 'Reminder sent', voided: 'Voided', expired: 'Expired', completed: 'Completed and sealed', copy_downloaded: 'Downloaded their signed copy',
@@ -642,7 +642,7 @@ export async function startInPerson(ctx: Ctx, id: string, signerId: string, visi
   const at = now().getTime(); const own = request.expires_at ? new Date(request.expires_at).getTime() : Infinity;
   const token = await issueToken(signer, new Date(visitId ? Math.min(at + VISIT_LINK_HOURS * 3600_000, own) : at + 30 * 60_000), visitId ? null : ctx.user.id, visitId);
   await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end, identity_verified_at = case when $2 then $3::timestamptz else identity_verified_at end where id = $1`, [signer.id, Boolean(visitId), now()]);
-  await record(ctx.agency.id, id, signerId, visitId ? 'visit_signing_started' : 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip, ...(visitId ? { visit: visitId } : {}) });
+  await record(ctx.agency.id, id, signerId, visitId ? 'in_visit_started' : 'in_person_started', { by: ctx.user.id, by_name: ctx.user.name, ip: ctx.ip, ...(visitId ? { visit: visitId } : {}) });
   return { url: `/sign/${token}`, token };
 }
 
@@ -912,6 +912,9 @@ export async function publicSendCode(token: string, ip: string) {
 
 export async function publicIdentity(token: string, input: { date_of_birth?: string; phone_last4?: string; code?: string; password?: string }, ip: string) {
   const { signer, agency, request } = await openSession(token);
+  // The try is counted before the answer is known: many guesses sent at the same moment are many tries.
+  const [tried] = await query<{ identity_attempts: number }>(`update sig_signer set identity_attempts = identity_attempts + 1 where id = $1 and identity_attempts < $2 returning identity_attempts`, [signer.id, MAX_IDENTITY_ATTEMPTS]);
+  if (!tried) throw badRequest(PROBLEM_TEXT.locked);
   let ok = false;
   if (signer.identity_check === 'dob_phone') {
     const [member] = await query<{ date_of_birth: string | null; phone: string | null; phone_alt: string | null }>(`select date_of_birth, phone, phone_alt from o_member where id = $1 and agency_id = $2`, [signer.member_id, agency.id]);
@@ -922,16 +925,15 @@ export async function publicIdentity(token: string, input: { date_of_birth?: str
     const [row] = await query<{ code_hash: string; expires_at: Date; attempts: number }>(`select code_hash, expires_at, attempts from sig_code where signer_id = $1`, [signer.id]);
     ok = Boolean(row) && new Date(row!.expires_at).getTime() > now().getTime() && row!.attempts < 5 && row!.code_hash === hashCode(signer.id, String(input.code ?? '').replace(/\D/g, ''));
     if (row && !ok) await query(`update sig_code set attempts = attempts + 1 where signer_id = $1`, [signer.id]);
-    if (ok) await query(`delete from sig_code where signer_id = $1`, [signer.id]);
+    if (ok) ok = (await query(`delete from sig_code where signer_id = $1 returning signer_id`, [signer.id])).length > 0;
   } else if (signer.identity_check === 'password') {
     // Opened from the member website: the signed-in person enters their password again for this document (FORM-202).
     const [account] = await query<{ password: string | null }>(`select password from account where user_id = $1 and password is not null limit 1`, [signer.stepup_user]);
     ok = Boolean(account?.password) && await verifyPassword({ hash: account!.password!, password: String(input.password ?? '') });
   } else ok = true;
   if (!ok) {
-    await query(`update sig_signer set identity_attempts = identity_attempts + 1 where id = $1`, [signer.id]);
     await record(agency.id, request.id, signer.id, 'identity_failed', { method: signer.identity_check, ip });
-    const left = MAX_IDENTITY_ATTEMPTS - signer.identity_attempts - 1;
+    const left = MAX_IDENTITY_ATTEMPTS - tried.identity_attempts;
     throw badRequest(left > 0 ? `That does not match our records. You have ${left} ${left === 1 ? 'try' : 'tries'} left.` : PROBLEM_TEXT.locked);
   }
   await query(`update sig_signer set identity_verified_at = $2, identity_attempts = 0 where id = $1`, [signer.id, now()]);

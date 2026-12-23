@@ -38,6 +38,8 @@ export async function requireBookingCode(agency: AgencyRow, pageId: string, inpu
   const [row] = await query<{ id: string; code_hash: string; attempts: number }>(`select id, code_hash, attempts from booking_code where agency_id = $1 and booking_page_id = $2 and contact = $3 and used_at is null and expires_at > $4 order by created_at desc limit 1`, [agency.id, pageId, contactKey(input), at]);
   if (!input.code?.trim()) throw badRequest('Enter the code we sent you.');
   if (!row || row.attempts >= 5) throw badRequest('This code has expired. Ask for a new one.');
-  if (hash(row.id, input.code.trim()) !== row.code_hash) { await query(`update booking_code set attempts = attempts + 1 where id = $1`, [row.id]); throw badRequest('That code is not right. Check it and try again.'); }
-  await query(`update booking_code set used_at = $2 where id = $1`, [row.id, at]);
+  // The try is counted before the answer is known, and the code is used up in one step: guesses or bookings sent at the same moment can't share it.
+  if (!(await query(`update booking_code set attempts = attempts + 1 where id = $1 and attempts < 5 and used_at is null returning id`, [row.id])).length) throw badRequest('This code has expired. Ask for a new one.');
+  if (hash(row.id, input.code.trim()) !== row.code_hash) throw badRequest('That code is not right. Check it and try again.');
+  if (!(await query(`update booking_code set used_at = $2 where id = $1 and used_at is null returning id`, [row.id, at])).length) throw badRequest('This code has expired. Ask for a new one.');
 }
