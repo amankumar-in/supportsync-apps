@@ -43,8 +43,9 @@ type Reason = keyof typeof HOLD_REASONS;
 const reasons = Object.keys(HOLD_REASONS) as [Reason, ...Reason[]];
 const reviewKey = (id: string) => `note_hold:${id}:review`;
 
-interface Hold { held_by_license: string | null; id: string; note_id: string; reason: Reason; detail: string | null; held_by_name: string; held_at: Date; review_on: string }
-const openHold = async (agencyId: string, noteId: string): Promise<Hold | null> => (await query<Hold>(
+export interface Hold { held_by_license: string | null; id: string; note_id: string; reason: Reason; detail: string | null; held_by_name: string; held_at: Date; review_on: string }
+/** Is this note held, on which ground, by whom and until when it is looked at again. Everything that gives notes to somebody (the member website, a records packet) asks here. */
+export const openHold = async (agencyId: string, noteId: string): Promise<Hold | null> => (await query<Hold>(
   `select id, note_id, reason, detail, held_by_license, held_by_name, held_at, review_on::text as review_on from portal_note_hold where agency_id = $1 and note_id = $2 and ended_at is null`, [agencyId, noteId]))[0] ?? null;
 
 /** The note as this staff member may open it: whoever cannot open it cannot hold it. */

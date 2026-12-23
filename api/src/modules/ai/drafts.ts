@@ -11,6 +11,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import { assistantProblem } from '../assistant/settings.js';
 import { ctxForUser } from '../reports/store.js';
 import { readerOf } from './generate.js';
@@ -73,6 +74,8 @@ defineAction({
     if (await assistantProblem(ctx)) return { drafts: [] }; const on = aiSettings(ctx.agency).drafts; const out = [];
     const rows = await query<Draft>(`select * from ai_draft where agency_id = $1 and status = 'ready' and ${i.record_id ? `record_type = $3 and record_id = $4 and (owner_id = $2 or $5)` : `owner_id = $2`} order by made_at desc limit 60`, i.record_id ? [ctx.agency.id, ctx.user.id, i.record_type ?? '', i.record_id, ctx.can('notes.cosign')] : [ctx.agency.id, ctx.user.id]);
     for (const d of rows) {
+      // A draft is work: whoever cannot change that kind of record has nothing to do with it.
+      if (getObject(d.record_type) && !ctx.can(`${d.record_type}.edit`)) continue;
       if (!on[d.kind]) continue; if (kinds.get(d.kind)?.still && !(await kinds.get(d.kind)!.still!(d))) { await query(`update ai_draft set status = 'replaced', decided_at = $2 where id = $1 and status = 'ready'`, [d.id, now()]); continue; }
       let member: string | null = null; if (d.member_id) { const m = await getRecord(ctx, 'member', d.member_id).catch(ifMissing(null)); if (!m) continue; member = `${String(m.last_name)}, ${String(m.preferred_name || m.first_name)}`; } out.push(shown(d, member));
     }

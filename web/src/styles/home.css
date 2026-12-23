@@ -12,8 +12,9 @@
 .hm-counts b { font-size: var(--ss-text-section); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--ss-ink); }
 .hm-counts .is-late b { color: var(--ss-bad); }
 .hm-counts .is-none b { color: var(--ant-color-text-tertiary); font-weight: 500; }
-.hm-lines { display: grid; margin: 0; padding: 0; list-style: none; }
-.hm-lines li { display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
+.hm-counts small { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-size: var(--ss-text-small); }
+.hm-lines { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
+.hm-lines li { min-width: 0; display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
 @media (max-width: 900px) { .hm-two { gap: var(--ss-32) var(--ss-col); } }
 @media (max-width: 600px) { .hm-start, .hm-counts { grid-template-columns: minmax(0, 1fr); } }
 .hm-below { margin-top: var(--ss-32); }

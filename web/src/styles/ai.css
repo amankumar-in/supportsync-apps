@@ -19,7 +19,7 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 .ai-change { flex: 1; min-width: 0; }
 .ai-change p { margin: 4px 0 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) {
-  .ai-drafts .ant-card-extra, .ai-wide, .ai-quote, .ai-more { display: none; }
+  .ai-drafts .ai-note, .ai-wide, .ai-quote, .ai-more { display: none; }
   .ai-review .ant-card-body { display: flex; flex-direction: column; }
   .ai-review-head { display: contents; }
   .ai-review-act.is-top { order: 9; margin-top: 16px; }
