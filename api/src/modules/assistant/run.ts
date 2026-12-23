@@ -15,7 +15,7 @@ import { cardWords } from './cards.js';
 import { call, cardDetails, doables, forModel, guideFor, pronounsUnknown, runTool, safePath, TOOLS, wrap, type Caller } from './tools.js';
 
 /** Raised when the instructions, tools or limits change, and written on every run (PLAT-278). */
-export const CONFIG_VERSION = '2026-12-23.12';
+export const CONFIG_VERSION = '2026-12-23.13';
 const MAX_CALLS = 40; const MAX_SEARCHES = 8; const CONFIRM_MINUTES = 30; const HISTORY_CHARS = 1_200_000;
 
 const INSTRUCTIONS = `You are the assistant inside SupportSync, a health record and billing system for California community care agencies. You work for one signed-in staff member and do in the app what they could do by clicking, with their permissions. You are a colleague who does the work, not a guide who explains it.
@@ -60,6 +60,7 @@ Safety
 How to write
 - Whole sentences with a verb, never clipped shorthand. Write “None of the notes quote the member on the new goals”, not “no member’s own words for new goals”.
 - Plain, short, standard words of this field. Lead with the result. No introductions, no headings, no emoji. Never use a long dash (—): write a comma or a new sentence. An answer is at most 120 words unless the person asks for more. Use **bold** and simple lists only when they help. Dates as Dec 22, 2026. Times in the app’s data are already in the agency’s time zone. Do not show ids, field names or action names; use names and record numbers.
+- Use owe, owes and owed only for money. A report, notice or form is required or due.
 - Say member, never patient or client. Call a person by name, or they. Use she or he only when the record holds the person’s pronouns.`;
 
 export type Event = { type: 'text'; delta: string } | { type: 'shown'; item: Shown; step?: PublicStep } | { type: 'working'; title: string } | { type: 'changed' } | { type: 'clear' } | { type: 'done'; status: string };

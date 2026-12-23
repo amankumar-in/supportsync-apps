@@ -4,6 +4,7 @@ import { ArrowLeftOutlined, BankOutlined, CopyOutlined, PrinterOutlined } from '
 import { Alert, App, Badge, Breadcrumb, Button, Card, DatePicker, Form, Input, InputNumber, Result, Skeleton, Statistic, Tabs, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
+import { HoldMoney } from './PayerCredits';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
@@ -131,7 +132,7 @@ export function RemittancePage() {
   const pick = usePickLabel();
   const [params, setParams] = useSearchParams();
   const canView = can('remittance.view');
-  const canPost = can('billing.post');
+  const canPost = can('billing.post'); const [holding, setHolding] = useState(false);
   const query = useRemittance(canView ? id : null);
 
   if (!canView) return <BillingPage title="Remittance"><NoAccess what="see remittances" /></BillingPage>;
@@ -161,8 +162,9 @@ export function RemittancePage() {
       title={<><Tooltip title="Back to remittances"><Button type="text" icon={<ArrowLeftOutlined />} aria-label="Back to remittances" className="bl-no-print" onClick={() => navigate(paths.remittances)} /></Tooltip> Remittance {r.number}</>}
       tag={<PickTag list="remit_status" value={r.status} fallback="New" />}
       about={`${label(r, 'payer_id', r.payer_name_on_file ?? 'Payer')} · ${pick('remit_source', r.source) || 'Remittance'}`}
-      actions={<Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
+      actions={<>{canPost && Number(r.unposted ?? 0) > 0.004 && r.payer_id && <Button onClick={() => setHolding(true)}>Hold as unapplied</Button>}<Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button></>}
     >
+      <HoldMoney open={holding} onClose={() => setHolding(false)} payerId={r.payer_id} remittanceId={r.id} max={Number(r.unposted ?? 0)} />
       <Breadcrumb className="ss-breadcrumb bl-no-print" items={[{ title: <Link to={paths.remittances}>Remittances</Link> }, { title: r.number }]} />
       <div className="bl-rem-tiles">
         <Card size="small"><Statistic title="Payment" value={money(r.total_paid)} /><span className="bl-hint">{formatDate(r.payment_date)}{r.payment_method ? ` · ${pick('payment_method', r.payment_method)}` : ''}</span></Card>

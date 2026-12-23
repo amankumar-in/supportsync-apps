@@ -184,7 +184,7 @@ export async function referralGuide(ctx: Ctx, id: string): Promise<ReferralGuide
     const tellUs = decided ? addCalendarDays(decided, 1) : null;
     planDuties.push({ key: 'notice', label: 'The plan tells the referring agency its decision', due: tellUs, state: decided ? 'done' : 'later', note: decided ? 'Recorded here when you entered the decision date.' : 'Within 24 hours of deciding.' });
     const closureDue = addBusinessDays(sent, 7, calendar);
-    planDuties.push({ key: 'closure', label: 'The plan sends the closure reason and date', due: closed ? toDay(r.closed_on) : closureDue, state: closed ? 'done' : !decided ? 'later' : history.length > 1 ? 'waiting' : 'later', note: 'Within two business days of processing the closure, and at most seven business days from receiving it. Not owed when the member, a guardian, family or friends made the referral.' });
+    planDuties.push({ key: 'closure', label: 'The plan sends the closure reason and date', due: closed ? toDay(r.closed_on) : closureDue, state: closed ? 'done' : !decided ? 'later' : history.length > 1 ? 'waiting' : 'later', note: 'Within two business days of processing the closure, and at most seven business days from receiving it. Not required when the member, a guardian, family or friends made the referral.' });
     planDuties.push({ key: 'inquiry', label: 'The plan answers a status question', due: null, state: 'later', note: 'Within one business day of being asked.' });
   }
   let suggestion: ReferralGuide['suggestion'] = null;

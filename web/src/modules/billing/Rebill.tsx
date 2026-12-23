@@ -24,7 +24,7 @@ function allowed(claim: Claim): Kind[] {
   if (claim.frequency === '8' || ['voided', 'superseded'].includes(claim.status)) return [];
   if (claim.status === 'rejected') return ['resend', 'void'];
   if (claim.status === 'approved') return ['resend', 'void'];
-  if (SENT.includes(claim.status)) return [...(claim.primary_claim_id ? [] : ['corrected' as Kind]), ...(['adjudicated', 'closed'].includes(claim.status) && !claim.primary_claim_id ? ['next_payer' as Kind] : []), 'void'];
+  if (SENT.includes(claim.status)) return [...(claim.primary_claim_id ? [] : ['corrected' as Kind]), ...(['adjudicated', 'closed'].includes(claim.status) ? ['next_payer' as Kind] : []), 'void'];
   return [];
 }
 

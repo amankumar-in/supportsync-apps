@@ -1,5 +1,6 @@
 // Remittances: recording what a payer paid and decided, matching it to claims and charges, posting
 // it to the ledger, and opening follow-up for denials, underpayments and money taken back.
+import { registerDdl } from '../../platform/ddl.js';
 import { lineCode } from './checks.js';
 import { codeMeaning, primeCodeSets } from './code-sets.js';
 import { query } from '../../db/client.js';
@@ -30,6 +31,19 @@ export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
   if (closed[0]) throw badRequest(`${date.slice(0, 7)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 
+/** Payer money that is on no charge yet (payer-credit.ts). It counts as posted on the remittance it came with. */
+registerDdl(
+  `create table if not exists payer_credit (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, number text not null, payer_id uuid not null, remittance_id uuid, amount numeric not null, left_amount numeric not null, received_on date not null,
+     kind text not null, reference text, comment text not null, created_by text not null, created_by_name text not null, created_at timestamptz not null)`,
+  `create unique index if not exists payer_credit_number on payer_credit (agency_id, number)`,
+  `create index if not exists payer_credit_payer on payer_credit (agency_id, payer_id)`,
+  `create table if not exists payer_credit_move (
+     id uuid primary key default gen_random_uuid(), agency_id uuid not null, credit_id uuid not null references payer_credit(id) on delete cascade, kind text not null, amount numeric not null, reason text not null, service_line_id uuid, other_credit_id uuid,
+     status text not null default 'done', by_id text not null, by_name text not null, at timestamptz not null, decided_by text, decided_by_name text, decided_at timestamptz, decision_note text, method text, sent_on date, proof text)`,
+  `create index if not exists payer_credit_move_credit on payer_credit_move (credit_id)`,
+);
+
 /** Brings a charge's paid, adjusted and balance amounts up to date from the ledger. */
 export async function recomputeLine(ctx: Ctx, lineId: string, result?: string | null): Promise<RecordRow> {
   const line = await get(ctx, 'service_line', lineId);
@@ -53,7 +67,7 @@ export async function recomputeLine(ctx: Ctx, lineId: string, result?: string | 
   return update(ctx, 'service_line', lineId, patch);
 }
 
-async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
+export async function postEntry(ctx: Ctx, data: Row): Promise<RecordRow> {
   return create(ctx, 'billing_transaction', { status: 'posted', ...data });
 }
 
@@ -80,7 +94,7 @@ async function openWorkItem(ctx: Ctx, input: { type: string; claim: Row; lineId:
   const owner = billingSettings(ctx).followUpOwnerId ?? (input.claim.prepared_by as string | null) ?? (await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and r.key = 'billing_specialist' and m.status = 'active' order by m.created_at limit 1`, [ctx.agency.id]))[0]?.user_id ?? null;
   return create(ctx, 'work_item', { type: input.type, status: 'open', priority: input.amount >= 500 ? 'high' : 'normal', claim_id: input.claim.id, service_line_id: input.lineId, member_id: input.claim.member_id, payer_id: input.claim.payer_id, ...data, assignee_id: owner, owner_id: null });
 }
-export { openWorkItem, refreshRemittance };
+export { openWorkItem };
 
 function summary(adjustments: Adjustment[]): string {
   return adjustments.map((a) => `${a.group}-${a.reason} ${round2(a.amount).toFixed(2)}`).join('; ').slice(0, 250);
@@ -131,13 +145,15 @@ async function postLine(ctx: Ctx, remit: Row, lineRow: Row, postedOn: string): P
   return plan;
 }
 
-async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<RecordRow> {
+export async function refreshRemittance(ctx: Ctx, remittanceId: string): Promise<RecordRow> {
   const remit = await get(ctx, 'remittance', remittanceId);
   const sums = await query<{ posted: number; total: number; open: number }>(
     `select coalesce(sum(paid) filter (where posted and not coalesce(reversed, false)), 0)::float as posted, coalesce(sum(paid), 0)::float as total, count(*) filter (where not posted)::int as open from o_remittance_line where agency_id = $1 and deleted_at is null and remittance_id = $2`,
     [ctx.agency.id, remittanceId],
   );
-  const posted = round2(sums[0]!.posted);
+  // Money set aside as an unapplied credit is accounted for too.
+  const [held] = await query<{ total: number }>(`select coalesce(sum(amount), 0)::float as total from payer_credit where agency_id = $1 and remittance_id = $2`, [ctx.agency.id, remittanceId]);
+  const posted = round2(sums[0]!.posted + (held?.total ?? 0));
   const unposted = round2(n(remit.total_paid) + n(remit.provider_adjustment_total) - posted);
   // Nothing left to post and no deposit yet: posted, waiting for the bank deposit.
   let status: string = posted === 0 && sums[0]!.open > 0 ? 'new' : Math.abs(unposted) < 0.005 && sums[0]!.open === 0 ? 'posted' : 'posting';
@@ -156,8 +172,8 @@ async function afterClaimPosted(ctx: Ctx, claimId: string, remit: Row, payerClai
   const saved = await recomputeClaim(ctx, claimId);
   // Claim status 19, 20 or 21 on the remittance: the payer forwarded the claim to the next payer. Wait for that payer's remittance.
   const forwarded = await rows(ctx, 'remittance_line', `t.claim_id = $2 and t.remittance_id = $3 and t.claim_status_code in ('19', '20', '21')`, [claimId, remit.id], 'limit 1');
-  if (forwarded[0] && !saved.primary_claim_id) { await update(ctx, 'claim', claimId, { crossover_forwarded_on: isoDate(remit.payment_date) ?? today(ctx), crossover_note: 'Forwarded to the next payer by the first payer. Waiting for that payer’s remittance.' }); return; }
-  if (billingSettings(ctx).autoSecondary && !saved.primary_claim_id && n(saved.balance) > 0.005) {
+  if (forwarded[0]) { await update(ctx, 'claim', claimId, { crossover_forwarded_on: isoDate(remit.payment_date) ?? today(ctx), crossover_note: 'Forwarded to the next payer by the first payer. Waiting for that payer’s remittance.' }); return; }
+  if (billingSettings(ctx).autoSecondary && n(saved.balance) > 0.005) {
     try { await createSecondaryClaim(ctx, claimId); } catch (error) { console.error('Billing: could not build the claim to the next payer', error); }
   }
 }

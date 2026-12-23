@@ -152,7 +152,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   note to charge, approved authorization to assessment). The next screen opens filled in with what is already known.
 - **Money**: a signed, billable note makes the charge; the charge makes the claim. A Medi-Cal member is never billed.
   What pays for a service is on the charge (`billing/service-funding.ts`): a charge that is not wholly the plan's gets no claim. Remittances post only after a person
-  agrees unless the agency turns on automatic posting. National coding edits are shared tables loaded by script; each payer says whether they apply.
+  agrees unless the agency turns on automatic posting. Payer money on no charge is a credit (`billing/payer-credit.ts`); every move is a ledger entry and a refund needs a second person. National coding edits are shared tables loaded by script; each payer says whether they apply.
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
   The first signed ECM service sets the benefit start, and the care manager confirms the enrollment (`confirm_enrollment`). A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
