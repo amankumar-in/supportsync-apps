@@ -27,7 +27,7 @@ export async function credentialGate(agencyId: string, userId: string, action: '
   return evaluateCredentialGate(creds, settings.credentialRules, action, onDate?.slice(0, 10) ?? todayIn(settings.timezone));
 }
 
-export interface TrainingGateAnswer extends TrainingGateResult { enforced: boolean; missingCourses: Array<{ courseId: string; title: string; link: string | null; reason: string }>; message: string | null }
+export interface TrainingGateAnswer extends TrainingGateResult { missingCourses: Array<{ courseId: string; title: string; link: string | null; reason: string }>; message: string | null }
 
 export async function requirementRows(agencyId: string): Promise<RequirementLike[]> {
   const rows = await query<Record<string, unknown>>(
@@ -58,7 +58,7 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
     `select r.key as role_key, p.program_ids from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = $2`,
     [agencyId, userId],
   );
-  if (!person) return { allowed: true, missing: [], grace: [], enforced: settings.trainingGateOn, missingCourses: [], message: null };
+  if (!person) return { allowed: true, missing: [], grace: [], missingCourses: [], message: null };
   const [requirements, completions] = await Promise.all([
     requirementRows(agencyId),
     query<Record<string, unknown>>(`select * from o_training_completion where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId]),
@@ -68,13 +68,11 @@ export async function trainingGate(agencyId: string, userId: string, programId?:
   const ids = [...new Set(result.missing.map((m) => m.courseId))];
   const courses = ids.length ? await query<{ id: string; title: string; link: string | null }>(`select id, title, link from o_training_course where agency_id = $1 and id = any($2::uuid[])`, [agencyId, ids]) : [];
   const missingCourses = result.missing.map((m) => { const c = courses.find((x) => x.id === m.courseId); return { courseId: m.courseId, title: c?.title ?? 'Training', link: c?.link ?? null, reason: m.reason === 'pending_verification' ? 'Certificate pending verification' : 'Not completed' }; });
-  return { ...result, enforced: settings.trainingGateOn, missingCourses, message: result.allowed ? null : `Training to finish first: ${missingCourses.map((c) => c.title).join('; ')}.` };
+  return { ...result, missingCourses, message: result.allowed ? null : `Required training is missing: ${missingCourses.map((c) => c.title).join('; ')}.` };
 }
 
-/** Refuses a person who may not be given a case: an essential credential has expired under a blocking rule, or a training the agency requires first is not finished. */
-export async function assertAssignable(agencyId: string, userId: string, programId: string | null): Promise<void> {
+/** Refuses a person who may not be given a case: an essential credential has expired under a blocking rule. Missing training is said to whoever assigns and never stops them, so that no member goes without a care manager. */
+export async function assertAssignable(agencyId: string, userId: string): Promise<void> {
   const credential = await credentialGate(agencyId, userId, 'schedule');
   if (!credential.allowed) throw badRequest(`This person cannot be assigned the case: ${credential.blocks.map((b) => `${b.name} expired on ${readableDay(b.expiredOn)}`).join('; ')}.`);
-  const training = await trainingGate(agencyId, userId, programId);
-  if (training.enforced && !training.allowed) throw badRequest(`This person cannot be assigned the case yet. ${training.message ?? ''}`.trim());
 }

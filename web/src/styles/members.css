@@ -127,3 +127,4 @@
 .cs-scroll { overflow-x: auto; }
 .mb-sticky.is-alert { background: var(--ant-color-error-bg); }
 .mb-sticky.is-alert > .anticon { color: var(--ant-color-error-text); }
+.cs-corrected strong { text-decoration: line-through; color: var(--ant-color-text-secondary); }

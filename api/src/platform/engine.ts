@@ -167,6 +167,7 @@ function fieldFor(object: ResolvedObject, key: string): FieldDef {
 
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't'): string {
+  if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   const col = columnExpr(field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
@@ -429,7 +430,8 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
 }
 
 function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], system = false): string {
-  const list = sort?.length ? sort : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
+  const open = system || readsStaffPrivate(ctx) ? sort : sort?.filter((s) => !object.fields.find((f) => f.key === s.field)?.privateOf);
+  const list = open?.length ? open : object.defaultSort ? [object.defaultSort] : [{ field: 'created_at', dir: 'desc' as const }];
   const parts = list.map(({ field: key, dir }) => {
     const field = fieldFor(object, key);
     const direction = dir === 'asc' ? 'asc nulls last' : 'desc nulls last';
@@ -443,6 +445,10 @@ function orderSql(ctx: Ctx, object: ResolvedObject, sort: ListOptions['sort'], s
   parts.push('t.id asc');
   return parts.join(', ');
 }
+
+/** Fields about a staff member that colleagues don't read (`privateOf`). Whoever manages staff, pay or HR reads them for everyone, and only they filter, sort and report by them. */
+export const readsStaffPrivate = (ctx: Pick<Ctx, 'can'>) => ['workforce.manage', 'workforce.hr', 'time.manage'].some((p) => ctx.can(p));
+const keptPrivate = (ctx: Ctx, field: FieldDef, row: Record<string, unknown>) => Boolean(field.privateOf) && row[field.privateOf!] !== ctx.user.id && !readsStaffPrivate(ctx);
 
 const maskSsn = (value: unknown) => (typeof value === 'string' && value.length >= 4 ? `•••-••-${value.slice(-4)}` : value ? '•••••' : null);
 
@@ -475,6 +481,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         record[field.key] = field.format === 'ssn' ? maskSsn(record[field.key]) : '•••••';
         masked.push(field.key);
       }
+      if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
       if (field.type === 'lookup' && field.ref && isUuid(value)) {
         if (!lookupIds.has(field.ref)) lookupIds.set(field.ref, new Set());
@@ -910,6 +917,7 @@ async function save(ctx: Ctx, key: string, id: string | null, input: Record<stri
         if (!existing && field.required && !options.incomplete) issues.push({ path: field.key, message: `${field.label} is required.` });
         continue;
       }
+      if (field.privateOf && existing && !options.system && keptPrivate(ctx, field, existing)) continue;
       if (field.sensitive && !canSensitive) {
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;

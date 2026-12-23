@@ -205,6 +205,15 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   }
 }
 
+/** A no ends the calls and visits still to make and the member's open to-dos for this case, without saying why to them; a wish to hear about other programs becomes a task (MEMB-210, 212). */
+async function afterDecline(ctx: Ctx, episode: RecordRow, attempt: RecordRow) {
+  const tasks = await query<{ id: string }>(`select id from o_task where agency_id = $1 and episode_id = $2 and deleted_at is null and type in ('outreach_attempt', 'call') and status not in ('done', 'cancelled')`, [ctx.agency.id, episode.id]);
+  for (const t of tasks) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member declined' }, { system: true, reason: 'The member declined' });
+  await query(`update portal_todo set status = 'cancelled', cancel_reason = 'No longer needed', updated_at = $3 where agency_id = $1 and episode_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.id, now()]);
+  const lead = (episode.care_manager_id as string | null) ?? (attempt.staff_id as string | null) ?? ctx.user.id;
+  if (attempt.wants_other_programs === true) await createTask(ctx, { subject: 'Offer other programs, and start a referral out if wanted', assignee_id: lead, due_date: addDays(todayIn(ctx), 7), member_id: String(attempt.member_id), episode_id: String(episode.id), source: 'outreach_attempt', source_key: `decline:${String(episode.id)}:other-programs` });
+}
+
 export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   const episode = await episodeFor(ctx, attempt);
   if (!episode) return;
@@ -223,6 +232,7 @@ export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
   await patchEpisode(ctx, episode, patch, 'Outreach attempt recorded');
   // The member said no before enrollment: the case goes to closing with the reason they gave.
   const said = String(attempt.comment ?? '').trim();
+  if (attempt.outcome === 'declined') await afterDecline(ctx, episode, attempt);
   if (attempt.outcome === 'declined' && said && !attempt.corrects_id && ['referral', 'outreach'].includes(String(episode.stage ?? 'referral'))) await (await import('./care-rules.js')).closeAfterDecline(ctx, await getRecord(ctx, 'episode', String(episode.id), SYS), said);
 }
 

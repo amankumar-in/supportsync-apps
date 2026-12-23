@@ -2,8 +2,8 @@
 import { fromAgencyWall } from '../../lib/agencyTime';
 import dayjs from 'dayjs';
 
-export type ClockState = { on: false } | { on: true; prompt: boolean; state: 'out' | 'work' | 'meal'; since: string | null; day: string; worked_ms: number; stale: boolean; place: string | null; meal_due: { meal: 1 | 2; by: string } | null };
-export interface Entry { id: string; user_id: string; day: string; kind: 'work' | 'meal'; start_at: string; end_at: string | null; status: 'open' | 'closed' | 'void'; source: string; place: string | null; void_reason: string | null }
+export type ClockState = { on: false } | { on: true; state: 'out' | 'work' | 'meal'; since: string | null; day: string; worked_ms: number; stale: boolean; meal_due: { meal: 1 | 2; by: string } | null };
+export interface Entry { id: string; user_id: string; day: string; kind: 'work' | 'meal'; start_at: string; end_at: string | null; status: 'open' | 'closed' | 'void'; source: string; void_reason: string | null }
 export interface Hours { regular: number; overtime: number; double: number }
 export interface Day { day: string; entries: Entry[]; minutes: number; hours: Hours; off: Array<{ kind: 'time_off' | 'holiday'; type: string; minutes: number }>; meals: Array<{ meal: 1 | 2; problem: 'missing' | 'late' | 'short' }>; decision: { premium: boolean; note: string | null; by_name: string } | null; missing_out: boolean }
 export interface Range { start: string; end: string }
@@ -13,11 +13,13 @@ export interface CardSummary {
 }
 export interface Change { id: string; entry_id: string; action: 'add' | 'change' | 'void'; before: Partial<Entry> | null; after: Partial<Entry> | null; reason: string; by_name: string; at: string }
 export interface Correction { id: string; user_id: string; name: string; entry_id: string | null; action: 'add' | 'change' | 'void'; day: string; kind: string | null; start_at: string | null; end_at: string | null; reason: string; status: string; decided_by_name: string | null; note: string | null; old_start?: string | null; old_end?: string | null }
+export interface Visits { count: number; start: string; end: string }
 export interface CardView {
+  /** Days with visits but no hours. */ visits: Record<string, Visits>; /** Minutes nobody split by funding source yet. */ not_split: number;
   card: CardSummary & { days: Day[] }; voided: Entry[]; history: { changes: Change[]; comments: Array<{ id: string; entry_id: string; by_name: string; text: string; at: string }> }; requests: Correction[]; clock: boolean; today: string; mine: boolean; previous: Range; next: Range; approver: string | null;
   can: Record<'edit' | 'request' | 'comment' | 'submit' | 'withdraw' | 'approve' | 'send_back' | 'reopen' | 'decide', boolean>; submit_problem: string | null;
 }
-export interface TeamView { period: Range; today: string; previous: Range; next: Range; can_export: boolean; requests: Correction[]; working: Array<{ id: string; user_id: string; name: string; kind: string; start_at: string; shift_start: string; place: string | null; missing_out: boolean }>; cards: Array<CardSummary & { own: boolean }> }
+export interface TeamView { period: Range; today: string; previous: Range; next: Range; can_export: boolean; requests: Correction[]; working: Array<{ id: string; user_id: string; name: string; kind: string; start_at: string; shift_start: string; missing_out: boolean }>; cards: Array<CardSummary & { own: boolean }> }
 export interface Source { id: string; name: string; type: string; cost_code: string | null; payer_id: string | null; grant_id: string | null; active: boolean }
 export interface GridRow { activity: string; funding_source_id: string; program_id: string | null; cost_code: string | null; note: string | null; minutes: Record<string, number> }
 export interface Program { id: string; name: string; code: string | null }

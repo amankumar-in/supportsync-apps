@@ -300,7 +300,7 @@ async function buildOutreach(b: BuildContext): Promise<Built[]> {
   const tz = b.ctx.agency.timezone || 'America/Los_Angeles';
   const rows = await query<Record<string, unknown>>(
     `select o.id, o.method, o.staff_id, to_char((o.attempted_at at time zone $5)::date, 'YYYY-MM-DD') as attempted_on, e.id as episode_id, e.number as episode_number,
-            m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, sa.staff_classification as classification
+            m.id as member_id, m.first_name, m.last_name, m.cin, m.plan_member_id, m.mrn, to_char(m.date_of_birth, 'YYYY-MM-DD') as dob, u.name as staff_name, coalesce(o.staff_classification, sa.staff_classification) as classification
        from o_outreach_attempt o join o_episode e on e.id = o.episode_id join o_program p on p.id = e.program_id join o_member m on m.id = o.member_id left join "user" u on u.id = o.staff_id left join staff_account sa on sa.user_id = o.staff_id and sa.agency_id = o.agency_id
       where o.agency_id = $1 and o.deleted_at is null and e.deleted_at is null and p.type = 'ecm' and e.payer_id = $2 and coalesce(o.not_billable_reason, '') <> 'no_contact_consent'
         and (o.attempted_at at time zone $5)::date between $3::date and $4::date

@@ -7,6 +7,7 @@ import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
+import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 
 
 export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
@@ -18,9 +19,9 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
   /** The records behind a tile, so that its list opens with exactly those. */
   const list = async (sql: string, params: unknown[] = [A]) => (await query<{ id: string }>(`${sql} limit 1000`, params)).map((r) => r.id);
   const one = async (sql: string, params: unknown[] = [A]) => Number((await query<{ n: number }>(sql, params))[0]?.n ?? 0);
-  const open = `o_episode e where e.agency_id = $1 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' ${scopeSql}`;
+  const open = `o_episode e where e.agency_id = $1 and ${OPEN_CASE} ${scopeSql}`;
 
-  const [pendingReferrals, unassigned, missedOutreach, assessmentsDue, carePlansDue, authWindows, transitions, approvals, reviews, held, workload, clocks, rtf] = await Promise.all([
+  const [pendingReferrals, unassigned, missedOutreach, assessmentsDue, carePlansDue, authWindows, transitions, approvals, reviews, held, people, clocks, rtf, cases] = await Promise.all([
     list(`select r.id from o_referral r where r.agency_id = $1 and r.deleted_at is null and r.direction = 'in' and r.status in ('new','in_review','waiting')`),
     list(`select e.id from ${open} and e.care_manager_id is null`),
     // In outreach, assigned more than 7 days ago, and no attempt in the last 7 days.
@@ -34,14 +35,12 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
     one(`select count(*)::int as n from o_review_item where agency_id = $1 and deleted_at is null and status = 'pending' and (reviewer_id = $2 or reviewer_id is null)`, [A, ctx.user.id]),
     // Billing holds as a count only (CM-101); the list behind it is for people who may see charges.
     one(`select count(*)::int as n from o_service_line where agency_id = $1 and deleted_at is null and status = 'held'`),
-    query<{ user_id: string; caseload: number; overdue_tasks: number; no_contact: number }>(
+    query<{ user_id: string; overdue_tasks: number; no_contact: number }>(
       `select m.user_id,
-              (select count(*)::int from o_episode e where e.agency_id = $1 and e.deleted_at is null and coalesce(e.stage, 'referral') <> 'closed' and e.care_manager_id = m.user_id) as caseload,
               (select count(*)::int from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = m.user_id and t.status in ('open','in_progress','waiting') and t.due_date < $2::date) as overdue_tasks,
               (select count(*)::int from o_episode e where e.agency_id = $1 and e.deleted_at is null and e.stage in ('outreach','enrolled') and e.care_manager_id = m.user_id and (e.last_contact_on is null or e.last_contact_on < $3::date)) as no_contact
          from membership m join role r on r.id = m.role_id
-        where m.agency_id = $1 and m.status = 'active' and r.key in ('care_manager','clinician','trainee','supervisor') ${team ? `and m.team_id = '${team.replace(/[^0-9a-f-]/gi, '')}'` : ''}
-        order by 2 desc`, [A, today, `${today.slice(0, 7)}-01`]),
+        where m.agency_id = $1 and m.status = 'active' and r.key in ('care_manager','clinician','trainee','supervisor') ${team ? `and m.team_id = '${team.replace(/[^0-9a-f-]/gi, '')}'` : ''}`, [A, today, `${today.slice(0, 7)}-01`]),
     query<{ label: string | null; confirmed: boolean; overdue: number; soon: number }>(
       `select s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               count(*) filter (where s.due_date < $2::date)::int as overdue, count(*) filter (where s.due_date >= $2::date)::int as soon
@@ -51,7 +50,9 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all') {
     query<{ status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null }>(
       `select status, number, error_count, warning_count, to_char(period_start, 'YYYY-MM-DD') as period_start from o_exchange_file
         where agency_id = $1 and deleted_at is null and kind = 'ECM_RTF' and direction = 'outbound' order by created_at desc limit 1`, [A]),
+    caseCounts(A),
   ]);
+  const workload = people.map((p) => ({ ...p, caseload: cases.get(p.user_id)?.led ?? 0, backup: cases.get(p.user_id)?.backup ?? 0 })).sort((a, b) => b.caseload - a.caseload || b.backup - a.backup);
   return {
     today, scope: team ? 'team' : 'all', hasTeam: Boolean(ctx.membership.team_id),
     counts: { pendingReferrals: pendingReferrals.length, unassigned: unassigned.length, missedOutreach: missedOutreach.length, assessmentsDue: assessmentsDue.length, carePlansDue: carePlansDue.length, authWindows: authWindows.length, transitions, approvals, reviews, held },

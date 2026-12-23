@@ -52,4 +52,14 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments: needs, reassessment, measures, transitions (adds to the builder row) | 2026-12-23 | record a change, assign a measure, accept a need, Z code dialog; web, phone, dark | Risk level not looked at: no formula in the sample agency. |
 | Lab result trend dialog | 2026-12-23 | web, phone, dark | |
 | `/notes/groups` and `/notes/groups/:id` | 2026-12-23 | Record a past session, roll call, write, create, read one by one to the signature (web light, phone dark) | The signature itself in the browser; tablet |
+| One completed or draft form, and its print view | 2026-12-23 | Menu, sign confirmation, send dialog with QR (web, phone) | Print view looked at in light only |
+| `/setup/forms` and the form builder | 2026-12-23 | Menus, new form, form settings, question library, import, publish, field panels, all six tabs (web, phone) | Scoring, Logic, and Versions seen with no rules or one version |
+| `/form/:token` (a member’s private link and a handed-over device) | 2026-12-23 | List to Thank you, return to staff (phone) | The page keeps the light look on a dark device |
+| `/my` to-do list and `/my/forms/:id` | 2026-12-23 | The list and the form (web, phone; light, dark) | Sending from the member website not walked in a browser |
+| Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
+
+| `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| `/workforce/time` (My time card, Team, Staff time, Reports, Payroll files) | 2026-12-23 | Walked by hand: a day, add hours, add a row; web, phone, dark | The clock is one button, also on a phone |
+| `/workforce/time-off` with its five tabs | 2026-12-23 | Walked by hand: request, decide; web, phone, dark | |
+| `/admin/time-cards` (General, Staff) | 2026-12-23 | Web, phone | The other three tabs restyled, not looked at |
 | Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |

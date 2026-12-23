@@ -43,32 +43,32 @@ describe.skipIf(!url)('staff time', () => {
     await set.saveTimeSettings(admin, { overtime: 'federal' }); expect((await set.saveTimeSettings(admin, { overtime: 'california' })).confirmed.overtime).toBeUndefined();
   });
 
-  it('clocks in, takes a meal and clocks out at the server’s time', async () => {
-    time('2026-12-07', '08:00'); const started = await entries.punch(worker, 'in', { place: 'office', comment: 'Opened the office' }); expect(started).toMatchObject({ state: 'work', stale: false });
+  it('clocks in, out for a meal, and in and out again at the server’s time', async () => {
+    time('2026-12-07', '08:00'); const started = await entries.punch(worker, 'in', { comment: 'Opened the office' }); expect(started).toMatchObject({ state: 'work', stale: false });
     expect(Math.abs(Date.parse(started.on ? started.meal_due!.by : '') - Date.parse(iso('2026-12-07', '13:00')))).toBeLessThan(5000);
     await expect(entries.punch(worker, 'in', {})).rejects.toThrow(/already/); time('2026-12-07', '12:45'); await work.runTimeNow(agencyId); await work.runTimeNow(agencyId);
     expect(await db.query(`select 1 from notification where agency_id = $1 and user_id = $2 and title = 'Your meal period is due'`, [agencyId, worker.user.id])).toHaveLength(1);
-    await entries.punch(worker, 'meal_start', {}); await expect(entries.punch(worker, 'meal_start', {})).rejects.toThrow(/already started/); time('2026-12-07', '13:20'); await entries.punch(worker, 'meal_end', {}); time('2026-12-07', '18:34'); expect(await entries.punch(worker, 'out', {})).toMatchObject({ state: 'out' });
-    const monday = await dayOf('2026-12-07'); expect(monday.entries.map((e) => e.kind)).toEqual(['work', 'meal', 'work']); expect(monday).toMatchObject({ minutes: 599, hours: { regular: 480, overtime: 119, double: 0 }, meals: [] });
+    await entries.punch(worker, 'out'); time('2026-12-07', '13:20'); await entries.punch(worker, 'in'); time('2026-12-07', '18:34'); expect(await entries.punch(worker, 'out', {})).toMatchObject({ state: 'out' });
+    const monday = await dayOf('2026-12-07'); expect(monday.entries.map((e) => e.kind)).toEqual(['work', 'work']); expect(monday).toMatchObject({ minutes: 599, hours: { regular: 480, overtime: 119, double: 0 }, meals: [] });
     expect((await cards.openCard(worker, worker.user.id)).history.comments[0]).toMatchObject({ text: 'Opened the office', by_name: 'Zztest Worker' });
     await expect(engine.updateRecord(admin, 'time_entry', monday.entries[0]!.id, { start_at: iso('2026-12-07', '07:00') })).rejects.toThrow(/time card/);
   });
 
   it('keeps each person to their own card, and supervisors to their team', async () => {
     await expect(cards.openCard(other, worker.user.id)).rejects.toThrow(/own time card/); expect((await cards.openCard(boss, worker.user.id)).can).toMatchObject({ edit: true, approve: false }); expect((await cards.teamCards(boss)).cards.map((c) => c.user_id)).toEqual([worker.user.id]);
-    expect((await engine.listRecords(other, 'time_entry', {})).total).toBe(0); expect((await engine.listRecords(boss, 'time_entry', {})).total).toBe(3); expect((await engine.listRecords(worker, 'time_entry', {})).total).toBe(3);
+    expect((await engine.listRecords(other, 'time_entry', {})).total).toBe(0); expect((await engine.listRecords(boss, 'time_entry', {})).total).toBe(2); expect((await engine.listRecords(worker, 'time_entry', {})).total).toBe(2);
   });
 
   it('asks for the end of a shift nobody clocked out of', async () => {
     time('2026-12-08', '08:00'); await entries.punch(worker, 'in', {}); time('2026-12-09', '08:00'); expect(await entries.clockState(worker)).toMatchObject({ stale: true, day: '2026-12-08' }); await expect(entries.punch(worker, 'out', {})).rejects.toThrow(/earlier shift/);
-    await work.runTimeNow(agencyId); expect((await tasks('time_entry:'))[0]).toMatchObject({ assignee_id: worker.user.id, status: 'open' }); await expect(entries.finishShift(worker, { end_at: iso('2026-12-09', '09:00'), reason: 'Forgot' })).rejects.toThrow(/future/);
-    await entries.finishShift(worker, { end_at: iso('2026-12-08', '14:00'), reason: 'Forgot to clock out' }); await work.runTimeNow(agencyId); expect((await tasks('time_entry:'))[0]).toMatchObject({ status: 'done' });
+    await work.runTimeNow(agencyId); expect(await tasks('time_entry:')).toHaveLength(0); await expect(entries.finishShift(worker, { end_at: iso('2026-12-09', '09:00'), reason: 'Forgot' })).rejects.toThrow(/future/);
+    await entries.finishShift(worker, { end_at: iso('2026-12-08', '14:00'), reason: 'Forgot to clock out' });
     const tuesday = await dayOf('2026-12-08'); expect(tuesday).toMatchObject({ minutes: 360, meals: [{ meal: 1, problem: 'missing' }] }); expect(tuesday.entries[0]!.source).toBe('staff');
   });
 
   it('sends a correction to the supervisor and keeps the old values', async () => {
     const day = '2026-12-09'; time(day, '18:00'); const add = { action: 'add' as const, user_id: worker.user.id, day, start_at: iso(day, '09:00'), end_at: iso(day, '13:00'), reason: 'Site had no internet' };
-    expect(await entries.changeTime(worker, add)).toEqual({ applied: false }); const [r] = (await cards.teamCards(boss)).requests as Array<{ id: string }>; expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ assignee_id: boss.user.id });
+    expect(await entries.changeTime(worker, add)).toEqual({ applied: false }); await expect(entries.changeTime(worker, add)).rejects.toThrow(/already waiting/); const [r] = (await cards.teamCards(boss)).requests as Array<{ id: string }>; expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ assignee_id: boss.user.id });
     await expect(cards.submitCard(worker, day, true)).rejects.toThrow(/waiting/); await expect(entries.decideRequest(worker, r!.id, { approve: true })).rejects.toThrow(/supervisor/); await entries.decideRequest(boss, r!.id, { approve: true }); expect((await tasks(`time_request:${r!.id}`))[0]).toMatchObject({ status: 'done' });
     const entry = (await dayOf(day)).entries[0]!; await expect(entries.changeTime(boss, { ...add, start_at: iso(day, '10:00'), end_at: iso(day, '12:00'), reason: 'Overlap' })).rejects.toThrow(/overlaps/);
     expect(await entries.changeTime(boss, { action: 'change', entry_id: entry.id, user_id: worker.user.id, day, end_at: iso(day, '14:00'), reason: 'Worked another hour' })).toEqual({ applied: true });
@@ -95,6 +95,21 @@ describe.skipIf(!url)('staff time', () => {
     const a = await reports.attendance(boss, { from: '2026-12-06', to: '2026-12-12' }); expect(a.rows).toHaveLength(1); expect(a.rows[0]).toMatchObject({ days: 3, worked: 1259, changes: 3 });
   });
 
+  it('puts approved hours nobody split into staff time under the agency’s own funds, and takes them out when the card opens again', async () => {
+    const auto = () => db.query<{ date: string; minutes: number; type: string }>(`select t.date::text as date, t.minutes::int as minutes, f.type from o_staff_time t join o_funding_source f on f.id = t.funding_source_id where t.agency_id = $1 and t.user_id = $2 and t.activity = 'unassigned' and t.from_card and t.deleted_at is null order by t.date`, [agencyId, worker.user.id]);
+    const rows = await auto(); expect(rows.reduce((n, r) => n + r.minutes, 0)).toBe(1259); expect(new Set(rows.map((r) => r.type))).toEqual(new Set(['agency_unfunded']));
+    await cards.returnCard(boss, worker.user.id, '2026-12-12', 'Split by plan first'); expect(await auto()).toHaveLength(0); expect((await cards.openCard(boss, worker.user.id, '2026-12-12')).not_split).toBe(1259);
+    await cards.approveCard(boss, worker.user.id, '2026-12-12', 'Checked again'); expect((await auto()).reduce((n, r) => n + r.minutes, 0)).toBe(1259);
+  });
+
+  it('offers a day with a visit and no hours on the card, and says nothing about days without visits', async () => {
+    time('2026-12-16', '18:00'); const m = await engine.createRecord(admin, 'member', { first_name: 'Zztest', last_name: 'Visited', date_of_birth: '1970-01-01', status: 'active' }, { system: true });
+    const calendar = await (await import('../../src/modules/scheduling/access.js')).ensurePersonalCalendar(worker, worker.user.id);
+    const visit = (from: string, to: string, status: string) => engine.createRecord(admin, 'calendar_event', { calendar_id: calendar.id, kind: 'appointment', title: 'ZZTEST visit', staff_id: worker.user.id, member_id: m.id, start_at: iso('2026-12-15', from), end_at: iso('2026-12-15', to), status }, { system: true });
+    await visit('09:00', '10:00', 'completed'); await visit('13:00', '14:30', 'confirmed'); await visit('16:00', '17:00', 'cancelled_by_member'); const { visits } = await cards.openCard(worker, worker.user.id, '2026-12-15');
+    expect(visits).toEqual({ '2026-12-15': { count: 2, start: iso('2026-12-15', '09:00'), end: iso('2026-12-15', '14:30') } });
+  });
+
   it('puts approved time off on the card', async () => {
     const off = await engine.createRecord(admin, 'time_off_request', { user_id: worker.user.id, type: 'vacation', start_date: '2026-12-17', end_date: '2026-12-21' }, { system: true }); await db.query(`update o_time_off_request set status = 'approved' where id = $1`, [off.id]);
     const { card } = await cards.openCard(worker, worker.user.id, '2026-12-14'); expect(card.days.filter((d) => d.off.length).map((d) => d.day)).toEqual(['2026-12-17', '2026-12-18']); expect(card.totals.off).toBe(960);
@@ -112,7 +127,7 @@ describe.skipIf(!url)('staff time', () => {
     const row = { activity: 'training', funding_source_id: source.id, program_id: program, cost_code: null, note: null }; await expect(staffTime.saveWeek(worker, '2026-12-14', [{ ...row, funding_source_id: agencyId, minutes: { '2026-12-14': 60 } }])).rejects.toThrow(/Funding source/);
     await expect(staffTime.saveWeek(worker, '2026-12-14', [{ ...row, minutes: { '2026-12-15': 60 } }])).rejects.toThrow(/future/); await staffTime.saveWeek(worker, '2026-12-14', [{ ...row, minutes: { '2026-12-14': 90 } }]);
     const again = await staffTime.saveWeek(worker, '2026-12-14', [{ ...row, minutes: { '2026-12-14': 120 } }]); expect(again.rows).toMatchObject([{ activity: 'training', minutes: { '2026-12-14': 120 } }]);
-    await expect(staffTime.saveWeek(worker, '2026-12-07', [{ ...row, minutes: { '2026-12-07': 60 } }])).rejects.toThrow(/approved/); const r = await reports.staffTimeReport(boss, { from: '2026-12-01', to: '2026-12-31' }); expect(r.people.find((p) => p.user_id === worker.user.id)).toMatchObject({ entered: 120, clocked: 1259 });
+    await expect(staffTime.saveWeek(worker, '2026-12-07', [{ ...row, minutes: { '2026-12-07': 60 } }])).rejects.toThrow(/approved/); const r = await reports.staffTimeReport(boss, { from: '2026-12-01', to: '2026-12-31' }); expect(r.people.find((p) => p.user_id === worker.user.id)).toMatchObject({ entered: 1379, clocked: 1259 });
     const [g] = await db.query<{ id: string }>(`insert into o_funding_source (agency_id, name, type, active) values ($1, 'ZZTEST Grant money', 'grant', true) returning id`, [agencyId]); expect((await staffTime.week(trainee, trainee.user.id)).sources.some((s) => s.id === g!.id)).toBe(false); expect((await staffTime.week(worker, worker.user.id)).sources.some((s) => s.id === g!.id)).toBe(true);
   });
 
