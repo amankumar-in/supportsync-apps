@@ -206,7 +206,10 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   // Without a written agreement a text stays under 160 characters: the shortest words then, which also stand in for a longer template of the agency.
   const brief = channel === 'sms' && (long(body.text, chosen.lang) || (video && !body.text.includes(join!) && long(`${body.text} ${video}`, chosen.lang))) && await needsShortText(agency.id, memberId, to);
   if (brief && long(body.text, chosen.lang)) body = fill(row.rrule ? shortWords(purpose, lang, details).replace(` ${REPLY[lang]}`, '') : shortWords(purpose, lang, details));
-  // The member's own link into a video visit stands in every message that tells its time.
+  // The member's own link into a video visit stands in every message that tells its time. Where one short text cannot hold both the
+  // usual words and the link, the link goes: without it the member cannot get into the visit.
+  const linked = brief && video && long(`${body.text} ${video}`, chosen.lang) ? `${sender}: ${lang === 'es' ? 'visita por video' : 'video visit'}${details ? ` ${when.date}, ${when.time}` : ''}: ${join}` : null;
+  if (linked && !long(linked, chosen.lang)) body = { ...body, text: linked };
   const withVideo = !video || body.text.includes(join!) || (brief && long(`${body.text} ${video}`, chosen.lang)) ? body.text : channel === 'sms' ? `${body.text} ${video}` : /\n\n[^\n]*$/.test(body.text) ? body.text.replace(/\n\n([^\n]*)$/, (_m, last: string) => `\n\n${video}\n\n${last}`) : `${body.text}\n\n${video}`;
   const words = chosen.templateId ? composeOutside(channel, 'operational', withVideo, { agencyName: sender, subject: subject.text || null, lang: chosen.lang }) : { subject: channel === 'email' ? subject.text : null, body: withVideo };
   const quiet = await discreetFor(agency, memberId, channel, withVideo, chosen.lang); if (quiet === null) return channel === 'sms' && canEmail && !options.channel && !options.channels?.length ? composeMemberMessage(agency, row, memberId, purpose, { ...options, channel: 'email' }) : { ok: false, reason: 'call_only' };

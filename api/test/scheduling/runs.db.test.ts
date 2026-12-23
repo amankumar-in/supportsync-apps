@@ -70,17 +70,55 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
     expect(line.instance_id).toBe(`${id}_20270519T090000`);
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-19', instance_ids: [line.instance_id] })).sent).toBe(1);
     const [own] = await db.query<any>(`select confirm_token, rrule from o_calendar_event where series_id = $1`, [id]);
-    expect(own.rrule).toBeNull(); expect((await outbox(who))[0].body).toContain(own.confirm_token);
+    // Without a written agreement the text stays short: no link, and “1” confirms this date and not the series.
+    expect(own.rrule).toBeNull(); const [text] = await outbox(who);
+    expect(text.body).toContain('Reply 1 to confirm, 2 to change.'); expect(text.body).not.toContain('http'); expect(text.body.length).toBeLessThan(160);
+    await db.query(`update outbox_message set status = 'sent', sent_at = $2 where id = $1`, [text.id, clock.now()]);
+    const { memberTextReply } = await import('../../src/modules/scheduling/booking.js');
+    expect(await memberTextReply(ana.agency, text.to_address, 'confirm')).toMatchObject({ memberId: who });
+    const statuses = await db.query<any>(`select id = $1::uuid as series, status from o_calendar_event where id = $1::uuid or series_id = $1`, [id]);
+    expect(statuses.map((e) => `${e.series ? 'series' : 'date'} ${e.status}`).sort()).toEqual(['date confirmed', 'series scheduled']);
     const [later] = (await run(ana, 'list_reminder_run', { date: '2027-05-19' })).lines;
     expect(later.state).toBe('already_reminded');
     expect((await run(ana, 'list_reminder_run', { date: '2027-05-26' })).lines[0].state).toBe('ready');
   });
 
-  it('tells the most sensitive members only to call, by text and by email', async () => {
-    const dv = await member('Dogwood', { safety_flags: ['domestic_violence_concern'] }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
+  it('gives the link of that date to a member who agreed in writing to texts', async () => {
+    const who = await member('Cypress'); const [m] = await db.query<any>(`select phone from o_member where id = $1`, [who]);
+    const { addAgreement } = await import('../../src/modules/messaging/agreements.js');
+    await addAgreement(ana.agency.id, { object: 'member', id: who, memberId: who }, { channel: 'sms', address: m.phone, basis: 'written', topics: ['appointments'], how: 'paper', documentId: who, agreedOn: '2027-05-01', by: ana.user.id });
+    const id = await visit(13, 15, who, { rrule: 'FREQ=WEEKLY;COUNT=2' });
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [`${id}_20270513T150000`] })).sent).toBe(1);
+    const [own] = await db.query<any>(`select confirm_token from o_calendar_event where series_id = $1`, [id]);
+    expect((await outbox(who))[0].body).toContain(own.confirm_token);
+  });
+
+  it('puts the link into a video visit in the short text, before the other words', async () => {
+    const who = await member('Iris'); const a = await visit(25, 9, who);
+    await db.query(`update o_calendar_event set location_type = 'telehealth', telehealth_url = 'https://video.example.test/r/zz' where id = $1`, [a]);
+    expect((await run(ana, 'send_reminder_run', { date: '2027-05-25', instance_ids: [a] })).sent).toBe(1);
+    const [text] = await outbox(who);
+    expect(text.body).toBe('ZZTEST Run Agency: video visit Tue, May 25, 9:00 AM: https://video.example.test/r/zz'); expect(text.body.length).toBeLessThan(160);
+  });
+
+  it('adds the way to stop to every text, also one written for nobody on file', async () => {
+    const { queueOutbox } = await import('../../src/modules/scheduling/tables.js');
+    const put = async (body: string, language?: 'es') => (await db.query<any>(`select body from outbox_message where id = $1`, [await queueOutbox({ agencyId: ana.agency.id, channel: 'sms', to: '8055550111', body, language, kind: 'booking_code', at: clock.now() })]))[0].body;
+    expect(await put('ZZTEST: your code is 1.')).toBe('ZZTEST: your code is 1. Reply STOP to opt out.');
+    expect(await put('ZZTEST: cambie aquí: https://x.example.test/a', 'es')).toBe('ZZTEST: cambie aquí: https://x.example.test/a\nResponda STOP para no recibir más mensajes.');
+    expect(await put('ZZTEST: hi. Reply STOP to opt out.')).toBe('ZZTEST: hi. Reply STOP to opt out.');
+  });
+
+  it('tells the most sensitive members only to call, by text to the safe number and by email', async () => {
+    const dv = await member('Dogwood', { safety_flags: ['domestic_violence_concern'], safe_phone: '8055550177' }); const minor = await member('Elm', { is_minor_consent: true, ok_text: false, written_language: 'spanish' });
     const a = await visit(13, 9, dv); const b = await visit(13, 10, minor, { start_at: at(13, 14), end_at: at(13, 15) });
     expect((await run(ana, 'send_reminder_run', { date: '2027-05-13', instance_ids: [a, b] })).sent).toBe(2);
-    expect((await outbox(dv))[0].body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.');
+    const [told] = await outbox(dv);
+    expect(told.body).toBe('ZZTEST Run Agency: Please call us. Reply STOP to opt out.'); expect(told.to_address).toContain('8055550177');
+    // With no safe number on record the everyday phone is never texted.
+    const other = await member('Juniper', { safety_flags: ['domestic_violence_concern'] });
+    const c = await visit(27, 9, other); await run(ana, 'send_reminder_run', { date: '2027-05-27', instance_ids: [c] });
+    expect((await outbox(other)).map((o) => [o.channel, o.body])).toEqual([['email', 'Please call ZZTEST Run Agency.']]);
     const [mail] = await outbox(minor);
     for (const words of [mail.subject, mail.body]) { expect(words).not.toMatch(/\d/); expect(words).not.toMatch(/http|cita|appointment/); }
     const { messageMember } = await import('../../src/modules/scheduling/notify.js');

@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { optOutIn } from '../messaging/rules.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { memberLink } from '../portal/links.js';
 import { takeInquiry } from '../crm/inquiries.js';
@@ -390,7 +391,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   } else if (link?.member_id) await messageMember(agency, row, link.member_id, 'created');
   if (phone && input.ok_text === true && !link?.member_id) {
     const es = bookerLang === 'es';
-    await queueOutbox({ agencyId: agency.id, channel: 'sms', to: phone, eventId: row.id, kind: 'booking_confirmation', at: now(),
+    await queueOutbox({ agencyId: agency.id, channel: 'sms', to: phone, eventId: row.id, kind: 'booking_confirmation', at: now(), language: es ? 'es' : 'en',
       body: tidyStops(page.mode === 'instant'
         ? (es ? `${agency.name}: su cita quedó programada para el ${when.text}. Para cambiar o cancelar: ${manage}` : `${agency.name}: you're booked for ${when.text}. Change or cancel: ${manage}`)
         : (es ? `${agency.name}: recibimos su solicitud para el ${when.text} y le confirmaremos pronto. ${manage}` : `${agency.name}: we got your request for ${when.text} and will confirm soon. ${manage}`)) });
@@ -466,7 +467,7 @@ export async function memberTextReply(agency: AgencyRow, phone: string, kind: 'c
   // Nothing waits, or two people on one phone have something waiting: nobody can say whose answer it is. The text stands in the inbox and nothing changes.
   if (new Set(reminded.map((e) => e.member_id)).size !== 1) return null;
   const memberId = reminded[0]!.member_id!; const spanish = messageLanguage((await loadMemberContact(agency.id, memberId))?.written_language) === 'es';
-  const say = (en: string, es: string) => ({ text: spanish ? es : en, memberId });
+  const say = (en: string, es: string) => ({ text: `${spanish ? es : en} ${optOutIn(spanish ? 'es' : 'en')}`, memberId });
   const { createTask } = await import('../clinical/common.js');
   const { systemCtxFor } = await import('../workflow/store.js');
   const ctx = systemCtxFor(agency);
