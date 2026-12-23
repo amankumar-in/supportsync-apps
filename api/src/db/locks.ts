@@ -16,6 +16,7 @@ export const LOCKS = {
   'automatic payments': 81612,
   workflows: 7_340_021,
   'functions and views': 81520,
+  'tables at start-up': 81521,
 } as const;
 export type LockName = keyof typeof LOCKS;
 
