@@ -12,6 +12,7 @@ import type { ClaimDoc } from './edi837.js';
 import type { FormBox } from './forms.js';
 import type { ScrubIssue, ScrubResult } from './claim-scrub.js';
 import { get, n, rows, type Row } from './store.js';
+import type { RejectionReason } from './rejection-words.js';
 
 /** The edition of the claim checks. Raise it when a check is added, removed or changes its answer, so that an approval says which checks it passed. */
 export const CHECKER_VERSION = '2026.12.1';
@@ -96,6 +97,17 @@ export function fixPlace(issue: ScrubIssue, claim: Row, doc: ClaimDoc, staff: Ma
   if (issue.field === 'payer') return place('payer', claim.payer_id); if (issue.field === 'contract') return place('payer_contract', claim.contract_id);
   if (issue.field === 'facility') return place('claim', claim.id, 'facility'); if (issue.field === 'payer_claim_number') return place('claim', claim.original_claim_id, 'payer_claim_number');
   return issue.field && CLAIM_FIELDS.includes(issue.field) ? place('claim', claim.id, issue.field) : null;
+}
+/** Why the payer turned the claim back, each reason with the record and field where it is put right. */
+export function placedRejection(submissions: Row[], claim: Row, doc: ClaimDoc): Array<RejectionReason & { fix: FixPlace | null }> {
+  const last = submissions.find((s) => s.status === 'rejected'); if (claim.status !== 'rejected' || !last) return [];
+  const owner = { billing_provider: claim.billing_provider_id, coverage: claim.coverage_id, member: claim.member_id, payer: claim.payer_id, claim: claim.id, original_claim: claim.original_claim_id };
+  return ((last.rejection ?? []) as RejectionReason[]).map((r) => {
+    const p = r.place; if (!p) return { ...r, fix: null };
+    // A rendering provider sent for the whole claim has no line of its own: the first charge carries it.
+    const id = p.object === 'service_line' ? doc.lines[(p.line ?? 1) - 1]?.serviceLineId : owner[p.object];
+    return { ...r, fix: id ? { object: p.object === 'original_claim' ? 'claim' : p.object, id: String(id), field: p.field, ...(p.line ? { line: p.line } : {}) } : null };
+  });
 }
 /** The findings on file, each with the record and field where it is put right. */
 export async function placedFindings(ctx: Ctx, claim: Row, doc: ClaimDoc): Promise<{ passed: boolean; version: string | null; checked_at: string | null; errors: Array<ScrubIssue & { fix: FixPlace | null }>; warnings: Array<ScrubIssue & { fix: FixPlace | null }> } | null> {

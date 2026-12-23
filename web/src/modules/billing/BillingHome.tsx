@@ -142,11 +142,11 @@ export function BillingHome() {
           {dash.error ? <LoadError error={dash.error} onRetry={() => void dash.refetch()} title="Could not load metrics" /> : !d ? <Skeleton active paragraph={{ rows: 2 }} /> : (
             <dl className="bl-kpis">
               <Kpi label="Days in A/R" value={d.daysInAr === null ? '—' : Number(d.daysInAr).toLocaleString('en-US', { maximumFractionDigits: 1 })} hint="Open balance ÷ average daily charges, last 90 days" />
-              <Kpi label="Clean claim rate" value={percent(d.cleanClaimRate)} hint="Passed scrub on first submission" />
-              <Kpi label="First-pass acceptance" value={percent(d.firstPassAcceptanceRate)} hint="Accepted on first submission" />
-              <Kpi label="Denial rate" value={percent(d.denialRate)} hint="Denied lines in the period" />
-              <Kpi label="Days to payment" value={d.daysToPayment.median === null ? '—' : String(d.daysToPayment.median)} hint={d.daysToPayment.claims ? `Median of ${count(d.daysToPayment.claims, 'paid claim')}` : 'No paid claims'} />
-              <Kpi label="Open A/R" value={usd(d.aging.total)} hint="Open balance on submitted claims" />
+              <Kpi label="Clean claim rate" value={percent(d.cleanClaimRate)} hint="Taken in by the payer without a rejection" />
+              <Kpi label="First-pass rate" value={percent(d.firstPassRate)} hint="Decided without a rejection, denial or correction" />
+              <Kpi label="Denial rate" value={percent(d.denialRate)} hint="Denied, of the lines payers decided in the period" />
+              <Kpi label="Days to payment" value={d.daysToPayment.median === null ? '—' : String(d.daysToPayment.median)} hint={d.daysToPayment.claims ? `Median of ${count(d.daysToPayment.claims, 'paid claim')}, last 180 days` : 'No paid claims'} />
+              <Kpi label="Open A/R" value={usd(d.aging.total)} hint="What payers still have to pay" />
             </dl>
           )}
           <Row gutter={[16, 16]} className="ss-gap-top">

@@ -10,7 +10,7 @@ import type { Situation } from '../../ui/Page';
 import { Stages, Status } from '../../ui/Page';
 import { billingPost, useBillingRefresh, useSettings } from './data';
 import { count, errorText, FormDialog, paths, PickTag, usePickLabel } from './shared';
-import type { Claim, ClaimFinding, ScrubIssue, Submission } from './types';
+import type { Claim, ClaimFinding, ScrubIssue, Submission, RejectionReason } from './types';
 
 export const SENT = ['submitted', 'accepted', 'adjudicated', 'closed'];
 export const WAY_LABEL: Record<string, string> = { edi_837p: 'Electronic file', portal: 'Payer’s website', paper: 'Paper', invoice: 'Invoice' };
@@ -51,6 +51,11 @@ export function claimFindings(all: ClaimFinding[], tone: 'bad' | 'warn', o: Para
   const missing = all.filter(what); if (missing.length < 2) return all.map((f) => claimFinding(f, tone, o));
   const words = missing.map((f) => { const w = what(f)!; return w.charAt(0).toLowerCase() + w.slice(1); });
   return [{ ...claimFinding(missing[0]!, tone, o), title: `Institutional details are missing: ${words.slice(0, -1).join(', ')} and ${words.at(-1)}` }, ...all.filter((f) => !missing.includes(f)).map((f) => claimFinding(f, tone, o))];
+}
+
+/** What the payer turned back, one line for each reason, with the way to the field. The words of its file are under "Show details". */
+export function rejections(reasons: RejectionReason[], o: Parameters<typeof claimFinding>[2]): Situation[] {
+  return reasons.map((r) => ({ ...claimFinding({ code: 'rejection', message: r.text, fix: r.fix } as ClaimFinding, 'bad', o), details: r.detail }));
 }
 
 // ----- Approval -----

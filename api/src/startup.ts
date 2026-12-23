@@ -3,7 +3,7 @@
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
 import { query } from './db/client.js';
 import { now } from './lib/clock.js';
-import { repairOldBillingTasks } from './modules/billing/old-tasks.js';
+import { repairClaimMoney, repairOldBillingTasks } from './modules/billing/old-tasks.js';
 import { repairRemittanceDates } from './modules/billing/remittance-dates.js';
 import { repairProgramRequirements } from './modules/casework/program-repair.js';
 import { markAreasWithoutNeed, removePartsOfDeletedPlans } from './modules/clinical/careplans.js';
@@ -48,6 +48,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'rule_templates', failed: 'Message templates of automation rules could not be moved', run: moveRuleTemplates },
   { key: 'signature_names', failed: 'Names of signatures could not be repaired', run: () => repairSignatureNames() },
   { key: 'billing_tasks', failed: 'Old billing tasks could not be repaired', run: repairOldBillingTasks },
+  { key: 'claim_money', failed: 'Balances of replaced claims could not be repaired', run: repairClaimMoney },
   { key: 'remittance_dates', failed: 'Remittance dates could not be repaired', run: repairRemittanceDates },
   { key: 'program_requirements', failed: 'Requirements of other programs could not be corrected', run: repairProgramRequirements },
   { key: 'appointment_types', failed: 'Starter appointment types could not be made', run: ensureStarterAppointmentTypes },

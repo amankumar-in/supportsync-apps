@@ -9,7 +9,7 @@ const url = process.env.TEST_REPORTS_DATABASE_URL ?? process.env.TEST_DATABASE_U
 describe.skipIf(!url)('billing and notes reports against the tables', () => {
   let b: Awaited<ReturnType<typeof billingAgency>>; let run: typeof import('../../src/modules/reports/run.js'); let library: typeof import('../../src/modules/reports/library.js'); let metrics: typeof import('../../src/modules/reports/metrics.js'); let billing: typeof import('../../src/modules/billing/reports.js');
   const REASON = { acknowledgeWarnings: true, reason: 'ZZTEST: warnings checked against the note' };
-  const send = async (claimId: string) => { const batch = await b.claims.createBatch(b.approver, { claimIds: [claimId] }); await b.claims.transmitBatch(b.approver, batch.id); };
+  const send = async (claimId: string) => { const batch = await b.claims.createBatch(b.approver, { claimIds: [claimId] }); await b.claims.transmitBatch(b.approver, batch.id); await b.sql(`update o_claim set submitted_at = '2026-11-20T18:00:00Z' where id = $1`, [claimId]); };
   const sent = async () => { const x = await b.approvedClaim(); await send(x.claim.id); return x; };
   let trace = 0;
   const answer = async (claimId: string, paid: number, more: Record<string, unknown> = {}, payerId: string = b.payer.id) => (await b.posting.createManualRemittance(b.ctx, { payerId, paymentDate: '2026-12-01', paymentReference: `ZZ-${(trace += 1)}`, totalPaid: paid, lines: [{ claimId, paid, payerClaimNumber: `PCN-${trace}`, ...more }] })).remittance;
@@ -39,7 +39,7 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     const paid = await sent(); await answer(paid.claim.id, 75); const gone = await b.claims.voidClaim(b.approver, paid.claim.id, 'ZZTEST: service was not delivered'); await b.claims.approveClaim(b.ctx, gone.voidClaim!.id, REASON); await send(gone.voidClaim!.id);
     const early = await b.approvedClaim(); await b.claims.voidClaim(b.ctx, early.claim.id, 'ZZTEST: built by mistake');
     // Corrected from 75 to 50 and sent again: one service, two claims.
-    const wrong = await sent(); await b.engine.updateRecord(b.ctx, 'claim', wrong.claim.id, { payer_claim_number: 'PCN-ORIG' }, { system: true }); const right = await b.claims.replaceClaim(b.approver, wrong.claim.id, 'ZZTEST: units were wrong'); await b.claims.correctLine(b.approver, wrong.line.id, { units: 2, charge: 50 }, 'ZZTEST: units were wrong'); await b.claims.approveClaim(b.ctx, right.id, REASON); await send(right.id);
+    const wrong = await sent(); await b.engine.updateRecord(b.ctx, 'claim', wrong.claim.id, { payer_claim_number: 'PCN-ORIG' }, { system: true }); const right = await b.claims.replaceClaim(b.approver, wrong.claim.id, 'ZZTEST: units were wrong'); await b.claims.correctLine(b.approver, wrong.line.id, { units: 2, charge: 50 }, 'ZZTEST: units were wrong'); await b.claims.acceptCheck(b.approver, wrong.line.id, 'units_changed', 'ZZTEST: two units, see the note'); await b.claims.approveClaim(b.ctx, right.id, REASON); await send(right.id);
     // Written off with a second person, and one write-off nobody decided yet.
     for (const approve of [true, false]) { const x = await sent(); await answer(x.claim.id, 0, { denied: true, adjustments: [{ group: 'CO', reason: '29', amount: 75 }] }); const [asked] = await b.posting.requestWriteOff(b.ctx, { claimId: x.claim.id, reason: 'timely_filing', notes: 'ZZTEST' }); if (approve) await b.posting.decideWriteOff(b.approver, asked!.id, true); }
     // Paid, then the payer took the money back; and a posting a person undid.
@@ -134,5 +134,21 @@ describe.skipIf(!url)('billing and notes reports against the tables', () => {
     const check = (where: string, object: string, filters: Array<{ field: string; op: string; value?: unknown }> = []) => { for (const x of filters) { const field = objects.get(object)?.fields.find((y: any) => y.key === x.field) as any; if (!field) continue; const list = field.picklist && lists.get(field.picklist); if (!list || !['eq', 'ne', 'in', 'not_in'].includes(x.op)) continue; for (const v of [x.value].flat()) if (!list.has(String(v))) wrong.push(`${where}: ${x.field} ${String(v)}`); } };
     for (const r of [...library.LIBRARY_REPORTS.map((x) => ({ key: x.key, d: x.definition })), ...metrics.METRICS.map((x) => ({ key: x.key, d: x as any }))]) { check(r.key, r.d.object, r.d.filters); for (const x of r.d.measures) check(r.key, r.d.object, x.filters); for (const x of r.d.related ?? []) check(r.key, x.object, x.filters); }
     expect(wrong).toEqual([]);
+  });
+
+  it('the billing pages give the same figures as the reports: days to payment, first pass, days in A/R and the work queues', async () => {
+    const year = { from: '2026-01-01', to: '2026-12-31' }; const paid = await one(`select count(*)::int as n from o_claim where agency_id = $1 and submitted_at is not null and total_paid > 0 and paid_on >= agency_day(agency_id, submitted_at)`);
+    const dar = await billing.daysInAr(b.ctx); expect.soft(dar.daysToPayment.claims, 'a denial is not a payment').toBe(paid.n);
+    const first = totals(await report('first_pass_rate')); const shown = await billing.cleanClaimRate(b.ctx, year); expect.soft({ decided: shown.decided, clean: shown.right }, 'a corrected claim was not right the first time').toEqual({ decided: first.claims, clean: first.clean });
+    // The same rate, the same answer: the metric library, the report and the billing page.
+    const denial = await billing.denialReport(b.ctx, year); expect(totals(await report('denial_rate')).rate).toBeCloseTo(denial.denialRate!, 1); expect(await metric('denial_rate')).toBeCloseTo(denial.denialRate!, 1); expect(first.rate).toBeCloseTo(shown.firstPassRate!, 1);
+    expect(await metric('days_to_payment')).toBe(dar.daysToPayment.median); expect(dar.outstanding).toBe(await metric('open_balance'));
+    // 75 for every service on a sent claim, 50 for the corrected one; the voided one is not billed any more.
+    expect(dar.chargesLast90Days).toBe(75 * 10 + 50); expect(dar.daysInAr).toBeCloseTo(dar.outstanding / (800 / 90), 1);
+    expect(await plain(`select 1 from o_claim where agency_id = $1 and total_paid = 0 and paid_on is not null and not exists (select 1 from o_billing_transaction x where x.claim_id = o_claim.id and x.type = 'payment')`), 'a denied claim has no payment date').toEqual([]);
+    // A charge the first payer decided and a second payer has: its 15 stands on two claims and is owed once. Decide the second claim too, so that both stand in the queue.
+    const [second] = await plain(`select id from o_claim where agency_id = $1 and primary_claim_id is not null`); await answer(second!.id, 0, { denied: true, adjustments: [{ group: 'CO', reason: '45', amount: 0 }] }, b.payer2.id);
+    const queue = (await billing.workQueues(b.ctx)).queues.find((x) => x.key === 'balance')!; const once = await one(`select sum(l.balance)::float as n from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and c.status = 'adjudicated' and l.balance > 0`); expect.soft(queue.amount, 'a charge with two payers counts once').toBe(once.n);
+    const claims = (await billing.dashboard(b.ctx, year)).claims; expect.soft(claims.reduce((sum: number, c: any) => sum + c.balance, 0), 'also on the billing home').toBe((await one(`select sum(l.balance)::float as n from o_service_line l join o_claim c on c.id = l.claim_id where l.agency_id = $1 and c.status not in ('voided', 'superseded') and l.voided_at is null`)).n);
   });
 });

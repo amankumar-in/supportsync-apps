@@ -9,7 +9,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import { ANSWERED, ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { ANSWERED, ATTEMPT_COUNTS, chart, cols, CORRECTED, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
@@ -111,15 +111,15 @@ const ALL_REPORTS: LibraryReport[] = [
     rows: [g('payer_id')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }], chart: chart('stacked_bar', 'balance'),
     columns: cols('claim_id', 'number', 'member_id', 'payer_id', 'service_date', 'calc:age', 'charge', 'balance', 'claim_id.status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
   }),
-  report('denial_rate', 'Denial rate', 'Billing', 'Share of the service lines a payer decided that it denied, by month of service.', {
-    object: 'remittance_line', filters: ANSWERED, rows: [g('service_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'service_date' },
+  report('denial_rate', 'Denial rate', 'Billing', 'Share of the service lines a payer decided that it denied, by month of the remittance.', {
+    object: 'remittance_line', filters: ANSWERED, rows: [g('remittance_id.payment_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'remittance_id.payment_date' },
   }),
   report('top_denial_reasons', 'Top denial reasons', 'Billing', 'Denials and rejections by root cause, largest first.', {
     object: 'work_item', filters: [f('type', 'in', ['denial', 'rejection'])], rows: [g('root_cause')], measures: [count('Items'), { id: 'amount', fn: 'sum', field: 'amount', label: 'Amount at risk' }], sort: { by: 'count', dir: 'desc' }, limit: 10, chart: chart('bar'),
     dashboardFields: { date: 'received_on' },
   }),
   report('days_to_payment', 'Days to payment', 'Billing', 'Days from sending a claim to the payer’s payment, by payer.', {
-    object: 'claim', filters: [f('paid_on', 'is_not_empty'), f('submitted_at', 'is_not_empty'), f('total_paid', 'gt', 0)], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
+    object: 'claim', filters: [...PAID_CLAIMS, f('calc:days', 'gte', 0)], calcs: [{ id: 'days', label: 'Days to payment', formula: 'DATEDIFF([paid_on], [submitted_at])', format: 'days' }], rows: [g('payer_id')],
     measures: [{ id: 'avg_days', fn: 'avg', field: 'calc:days', label: 'Average days', format: 'days', decimals: 1 }, { id: 'median_days', fn: 'median', field: 'calc:days', label: 'Median days', format: 'days', decimals: 1 }, count('Claims paid')], chart: chart('bar', 'avg_days'), dashboardFields: { date: 'paid_on' },
   }),
   report('unbilled_charges', 'Unbilled charges', 'Billing', 'Charges ready to bill, for the record only or on hold that are not on a claim yet.', {

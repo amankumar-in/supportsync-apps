@@ -404,7 +404,7 @@ export async function billingRoutes(app: FastifyInstance) {
               count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + $3::int))::int as deadline_risk,
               coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null and ($4::boolean is not true or approved_at is not null)), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
          from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays, settings.chargeApproval]);
-    const claimCounts = await query<Row>(`select status, count(*)::int as count, coalesce(sum(total_charge), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('draft', 'approved', 'rejected', 'submitted', 'accepted') group by 1`, [ctx.agency.id]);
+    const claimCounts = await query<Row>(`select status, count(*)::int as count, coalesce(sum(total_charge) filter (where primary_claim_id is null and coalesce(frequency, '1') <> '8'), 0)::float as amount from o_claim where agency_id = $1 and deleted_at is null and status in ('draft', 'approved', 'rejected', 'submitted', 'accepted') group by 1`, [ctx.agency.id]);
     return { asOf: day, charges: counts[0], claims: claimCounts, holds: (await reports.holdsByReason(ctx)).byFirstReason };
   });
 
@@ -913,7 +913,7 @@ export async function billingRoutes(app: FastifyInstance) {
   app.get('/api/billing/reports/denials', async (request) => reports.denialReport(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/appeals', async (request) => { const ctx = await report(request); const r = range.parse(request.query); const [from, to] = reports.defaultRange(ctx, r.from, r.to); return denials.appealReport(ctx, from, to); });
   app.get('/api/billing/reports/write-offs', async (request) => { const ctx = await report(request); const r = range.parse(request.query); const [from, to] = reports.defaultRange(ctx, r.from, r.to); return denials.writeOffReport(ctx, from, to); });
-  app.get('/api/billing/reports/days-in-ar', async (request) => reports.daysInAr(await report(request), z.object({ asOf: date.optional() }).parse(request.query).asOf));
+  app.get('/api/billing/reports/days-in-ar', async (request) => reports.daysInAr(await report(request)));
   app.get('/api/billing/reports/clean-claim-rate', async (request) => reports.cleanClaimRate(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/activity', async (request) => reports.activityByPeriod(await report(request), range.parse(request.query)));
   app.get('/api/billing/reports/unbilled', async (request) => reports.unbilled(await report(request)));

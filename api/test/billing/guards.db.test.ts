@@ -48,6 +48,16 @@ describe.skipIf(!url)('claim guards', () => {
     await db.query(`update o_service_line set claim_id = null where id = $1`, [l.id]); await db.query(`update o_claim set status = 'voided' where id = $1`, [claim.id]); expect(await set([[grant.id, 100]])).toEqual({ applied: false }); await expect(act(bill, 'decide_service_funding', { charge_id: l.id, approve: true })).rejects.toThrow('someone else'); await act(admin, 'decide_service_funding', { charge_id: l.id, approve: true }); expect(await read('service_line', l.id)).toMatchObject({ status: 'non_billable', funding_request: null });
   });
 
+  it('treats care after a release from custody as ECM: its codes, and never a bill to the member', async () => {
+    const { whyNotMemberBillable } = await import('../../src/modules/billing/member-billing.js'); const lines = await import('../../src/modules/billing/lines.js');
+    const made = await Promise.all(['reentry', 'prerelease', 'tcs', 'ccm'].map((type) => engine.createRecord(bill, 'program', { name: `ZZTEST ${type}`, code: `ZZ${type}`, type, status: 'active' }, { system: true })));
+    // No payer and no coverage on file: the program alone says that Medi-Cal pays.
+    const person = await engine.createRecord(bill, 'member', { first_name: 'ZZTEST', last_name: 'Released', date_of_birth: '1990-01-01' }, { system: true });
+    for (const program of made) for (const financialClass of ['self_pay', 'sliding_fee', null] as const) expect((await whyNotMemberBillable(bill, { memberId: person.id, date: '2026-11-03', programId: program.id, financialClass }))?.code, String(program.type)).toBe('medi_cal');
+    const [ecm, after, before] = await Promise.all([null, made[0]!.id, made[1]!.id].map(async (id) => (await lines.codeOptions(bill, { programId: id ?? (await engine.createRecord(bill, 'program', { name: 'ZZTEST ecm', code: 'ZZecm2', type: 'ecm', status: 'active' }, { system: true })).id, date: '2026-11-03' })).options.map((o) => o.code)));
+    expect(ecm).toContain('G9008'); expect(after).toEqual(ecm); expect(before).not.toContain('G9008');
+  });
+
   it('holds a community health worker charge until its proof is on file, and says what is used', async () => {
     at('2026-12-20'); const chw = (await make('program', { name: 'ZZTEST CHW', type: 'chw', status: 'active' })).id; const m = await make('member', { first_name: 'Zztest', last_name: 'Limits', date_of_birth: '1980-01-02', status: 'active' }); await make('episode', { member_id: m.id, program_id: chw, stage: 'outreach', care_manager_id: cm.user.id });
     const visit = async (day: string, units: number) => (await lines.recheckLine(admin, (await make('service_line', { member_id: m.id, payer_id: plan, program_id: chw, service_date: day, service_code: '98960', units, minutes: 60, status: 'ready', rendering_user_id: cm.user.id, place_of_service: '12' })).id)) as any;

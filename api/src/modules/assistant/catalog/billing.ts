@@ -123,8 +123,8 @@ route('GET /api/billing/reports/ar-aging', 'get_receivables_aging', 'Get receiva
 route('GET /api/billing/reports/denials', 'get_denial_report', 'Get denial report', 'read', 'Returns denials for a date range.');
 route('GET /api/billing/reports/appeals', 'get_appeal_report', 'Get appeals report', 'read', 'Returns disputes and appeals for a date range.');
 route('GET /api/billing/reports/write-offs', 'get_write_off_report', 'Get write-off report', 'read', 'Returns write-offs for a date range.');
-route('GET /api/billing/reports/days-in-ar', 'get_days_in_receivables', 'Get days in receivables', 'read', 'Returns days in accounts receivable as of a date.');
-route('GET /api/billing/reports/clean-claim-rate', 'get_clean_claim_rate', 'Get clean claim rate', 'read', 'Returns the share of claims accepted the first time for a date range.');
+route('GET /api/billing/reports/days-in-ar', 'get_days_in_receivables', 'Get days in receivables', 'read', 'Returns today’s days in accounts receivable and the median days to payment.');
+route('GET /api/billing/reports/clean-claim-rate', 'get_clean_claim_rate', 'Get clean claim rate', 'read', 'Returns the first-pass rate (decided with no rejection, denial or correction) and the clean claim rate (taken in by the payer without a rejection) of claims sent in a date range.');
 route('GET /api/billing/reports/activity', 'get_billing_activity_report', 'Get billing activity by period', 'read', 'Returns billing activity by period.');
 route('GET /api/billing/reports/unbilled', 'get_unbilled_report', 'Get unbilled charges report', 'read', 'Returns services not yet billed.');
 route('GET /api/billing/reports/holds', 'get_billing_holds_report', 'Get holds by reason', 'read', 'Returns held charges grouped by hold reason.');

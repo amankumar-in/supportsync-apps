@@ -13,7 +13,7 @@ interface DenialReport {
   topReasons: Array<{ code: string; meaning: string; lines: number; amount: number }>; byPayer: Array<{ id: string; name: string; lines: number; denied: number; denialRate: number | null }>;
   rootCauses: Array<{ root_cause: string | null; items: number; amount: number; closed: number; recovered: number }>; rejections: number; note: string;
 }
-interface CleanRate { submitted: number; decided: number; clean: number; cleanClaimRate: number | null; firstPassAcceptanceRate: number | null; note: string }
+interface CleanRate { sent: number; decided: number; right: number; firstPassRate: number | null; answered: number; takenIn: number; cleanClaimRate: number | null; note: string }
 
 export function DenialsReportTab() {
   const { from, to, periodQuery } = useReportParams();
@@ -37,8 +37,8 @@ export function DenialsReportTab() {
               <Stats items={[
                 { label: 'Denial rate by lines', value: percent(r.denialRate), hint: `${r.linesDenied} of ${count(r.linesAdjudicated, 'line')} adjudicated` },
                 { label: 'Denial rate by amount', value: percent(r.denialRateByAmount), hint: <><Money value={r.amountDenied} /> denied</> },
-                { label: 'Clean claim rate', value: clean.data ? percent(clean.data.cleanClaimRate) : '…', hint: clean.data ? `${clean.data.clean} of ${count(clean.data.decided, 'adjudicated claim')}` : undefined },
-                { label: 'First-pass acceptance rate', value: clean.data ? percent(clean.data.firstPassAcceptanceRate) : '…', hint: clean.data ? `of ${count(clean.data.submitted, 'claim')} submitted` : undefined },
+                { label: 'Clean claim rate', value: clean.data ? percent(clean.data.cleanClaimRate) : '…', hint: clean.data ? `${clean.data.takenIn} of ${count(clean.data.answered, 'claim')} taken in without a rejection` : undefined },
+                { label: 'First-pass rate', value: clean.data ? percent(clean.data.firstPassRate) : '…', hint: clean.data ? `${clean.data.right} of ${count(clean.data.decided, 'claim')} with an answer were right the first time` : undefined },
                 { label: 'Rejections', value: r.rejections, hint: <Link to={`${paths.followUp}?type=rejection`}>View rejections</Link> },
               ]} />
               <Alert type="info" showIcon title={r.note} description={clean.data?.note} />
