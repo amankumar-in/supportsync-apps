@@ -601,4 +601,38 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     const [event] = await db.query<{ detail: { from: string; to: string } }>(`select detail from wf_event where instance_id = $1 and type = 'deadline_moved'`, [step!.instance_id]);
     expect(event!.detail).toMatchObject({ from: step!.due, to: after!.due });
   });
+
+  it('writes what a deadline rests on onto its task, names the backup, and says when a deadline is unverified', async () => {
+    const tasks = await db.query<{ deadline_label: string | null; due_date_basis: string | null; description: string }>(`select deadline_label, due_date_basis, description from o_task where agency_id = $1 and source = 'workflow' and deadline_label is not null`, [agencyId]);
+    expect(tasks.length).toBeGreaterThan(0);
+    for (const t of tasks) expect(['Law or DHCS policy', 'Plan document', 'Agency setting', 'Not confirmed']).toContain(t.deadline_label);
+    for (const t of tasks.filter((x) => x.deadline_label === 'Not confirmed')) expect(t.due_date_basis).toMatch(/^Deadline unverified/);
+    const member = await make('member', { first_name: 'ZZTEST Backup', last_name: 'Example', date_of_birth: '1970-02-03', status: 'active' });
+    const episode = await make('episode', { member_id: member.id, program_id: program.id, payer_id: payer.id, stage: 'referral', care_manager_id: careManager.user.id, backup_care_manager_id: intakeB.user.id, supervisor_id: supervisor.user.id });
+    await settle();
+    const made = await db.query<{ assignee_id: string; backup_assignee_id: string | null }>(`select assignee_id, backup_assignee_id from o_task where agency_id = $1 and episode_id = $2 and source = 'workflow'`, [agencyId, episode.id]);
+    expect(made.length).toBeGreaterThan(0);
+    for (const t of made.filter((x) => x.assignee_id !== intakeB.user.id)) expect(t.backup_assignee_id).toBe(intakeB.user.id);
+  });
+
+  it('tells the supervisor once when a deadline is at risk, and follows up on a plan’s deadline without calling staff late', async () => {
+    const [a, b] = await db.query<{ id: string; instance_id: string; step_key: string }>(
+      `select s.id, s.instance_id, s.step_key from wf_step s join wf_instance i on i.id = s.instance_id where s.agency_id = $1 and i.status = 'active' and s.status = 'available' and not s.routine and s.owner_id = $2 limit 2`, [agencyId, careManager.user.id]);
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const set = (id: string, due: string, party: string) => db.query(`update wf_step set due_date = $2::date, escalated_at = null, reminders_sent = '[]', deadline = $3 where id = $1`, [id, due, JSON.stringify({ confirmed: true, label: 'LAW', party, reminders: [], escalateAfterDays: 0, escalateTo: 'supervisor', text: 'ZZTEST rule', date: due })]);
+    await set(a!.id, day(1), 'agency'); await set(b!.id, day(-3), 'plan');
+    await runtime.tickWorkflows(agencyId); await runtime.tickWorkflows(agencyId);
+    expect(await db.query(`select 1 from notification where agency_id = $1 and user_id = $2 and title like 'At risk%' and body = 'ZZTEST rule'`, [agencyId, supervisor.user.id])).toHaveLength(1);
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [agencyId, `wfplan:${b!.instance_id}:${b!.step_key}`])).toHaveLength(1);
+    expect(await db.query(`select 1 from wf_event where agency_id = $1 and instance_id = $2 and step_key = $3 and type = 'step_escalated' and at > now() - interval '1 minute'`, [agencyId, b!.instance_id, b!.step_key])).toHaveLength(0);
+  });
+
+  it('lets no rule sign, send a claim or move a date the law sets', async () => {
+    const { lockedForRules } = await import('../../src/modules/workflow/actions.js');
+    const [step] = await db.query<{ task_id: string }>(`select task_id from wf_step where agency_id = $1 and task_id is not null and deadline->>'label' = 'LAW' and (deadline->>'confirmed')::boolean limit 1`, [agencyId]);
+    expect(await lockedForRules(agencyId, 'task', step!.task_id, { due_date: '2027-01-01' })).toMatch(/law or a health plan/);
+    expect(await lockedForRules(agencyId, 'note', 'x', { signed_at: 'now' })).toMatch(/cannot sign/);
+    expect(await lockedForRules(agencyId, 'claim', 'x', { status: 'sent' })).toMatch(/claim/);
+    expect(await lockedForRules(agencyId, 'task', step!.task_id, { priority: 'high' })).toBeNull();
+  });
 });

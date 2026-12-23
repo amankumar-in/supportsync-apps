@@ -87,6 +87,8 @@ describe.skipIf(!url)('overdue tasks', () => {
     setNow('2027-03-03T17:00:00Z'); await run(); await run();
     expect((await read(id)).escalated_backup_at).toBeTruthy();
     expect((await notices(ben)).slice(before).filter((n) => n.title === 'A task is overdue' && n.body === 'Call the plan')).toHaveLength(1);
+    // The task's own history says it was escalated, and by whom (TASK-103, TASK-244).
+    expect((await db.query(`select summary from audit_log where agency_id = $1 and record_id = $2 and summary ilike '%escalat%'`, [admin.agency.id, id])).length).toBeGreaterThan(0);
     expect(await due(id)).toBe('2027-03-01');
   });
 
