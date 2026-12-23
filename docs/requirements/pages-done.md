@@ -26,3 +26,4 @@ A page stands here only when it and everything that opens on it follow `docs/des
 | Member, Care, Assessments | 2026-12-23 | Assigned forms and grouped lists (web light, phone dark) | |
 
 | `/county-referrals`, `/county-referrals/:id` | 2026-12-23 | 2026-12-23 | With New referral, verifying beside the document, the safety check (also on the group roster), record contact, extension, answer, new version, closing, county reports |
+| Object manager: `/setup/objects`, `/setup/objects/:object` with Fields, Page layout, List columns, Labels | 2026-12-23 | New and changed fields, formula test, total, dependent values, access by role, where used, change type, delete, restore, drag by mouse and keyboard, publish (web); every tab and the new field panel (phone); light and dark | Dragging by touch not tried on a real phone |

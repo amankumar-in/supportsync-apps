@@ -1,0 +1,59 @@
+/* Setup of record types and fields. */
+.fs-plain { color: var(--ant-color-text); font-weight: 500; }
+.fs-two, .fs-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
+.fs-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fs-was { font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+.fs-show { min-width: 14em; }
+.fs-formula textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.fs-insert { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin: 0 0 var(--ss-16); }
+.fs-insert .ant-select { flex: 1 1 10em; }
+.fs-fn { display: flex; flex-direction: column; }
+.fs-fn small { white-space: normal; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.fs-tried { margin: 0 0 var(--ss-16); border-top: 1px solid var(--ss-line); }
+.fs-tried > div, .fs-map-head, .fs-map .ant-form-item, .fs-roles .ant-form-item { border-bottom: 1px solid var(--ss-line); }
+.fs-tried > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-16); padding: var(--ss-8) 0; }
+.fs-tried dd { margin: 0; text-align: right; font-weight: 500; }
+/* A name on the left, its answer on the right, one line each. */
+.fs-map { margin-bottom: var(--ss-16); }
+.fs-map-head { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--ss-16); padding: var(--ss-4) 0; font-size: var(--ss-text-small); color: var(--ant-color-text-tertiary); }
+.fs-map .ant-form-item, .fs-roles .ant-form-item { margin: 0; padding: var(--ss-8) 0; }
+.fs-map .ant-form-item > .ant-row, .fs-roles .ant-form-item > .ant-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: var(--ss-16); align-items: center; }
+.fs-map .ant-form-item-label, .fs-roles .ant-form-item-label { padding: 0 !important; }
+/* These lines state a fact or always hold an answer. */
+:is(.fs-map, .fs-roles, .ant-form) .ant-form-item:is(.fs-fixed, .fs-map *, .fs-roles *) > .ant-row > .ant-form-item-label .ant-form-item-optional { display: none; }
+.fs-roles { margin-bottom: var(--ss-8); }
+@media (max-width: 600px) { .fs-three { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fs-show { flex: 1 1 100%; } }
+.fs-narrow { max-width: 640px; }
+.fs-draft { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* Page layout: the page on the left, what is not on it on the right. */
+.fs-layout { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: var(--ss-24); align-items: start; }
+.fs-page { display: grid; gap: var(--ss-16); justify-items: start; }
+.fs-page > .fs-box { width: 100%; }
+.fs-box { border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.fs-box > header { display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-4) var(--ss-8); border-bottom: 1px solid var(--ss-line); }
+.fs-box > header .fs-grip { flex: 1; min-height: 36px; }
+.fs-box > header small { color: var(--ant-color-text-tertiary); }
+.fs-fields { display: grid; gap: var(--ss-8); padding: var(--ss-12); min-height: 56px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fs-fields.is-1 { grid-template-columns: minmax(0, 1fr); }
+.fs-fields.is-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.fs-fields.is-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.fs-fields.is-over { background: var(--ant-color-primary-bg); }
+.fs-tile { display: flex; align-items: center; min-width: 0; border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); }
+.fs-tile.is-gone, .fs-box.is-gone { opacity: 0.4; }
+.fs-tile.is-off b { color: var(--ant-color-text-tertiary); font-weight: 400; }
+.fs-tile.is-held { padding: var(--ss-8); gap: var(--ss-8); box-shadow: var(--ant-box-shadow); font-weight: 500; cursor: grabbing; }
+.fs-grip { display: flex; flex: 1; min-width: 0; align-items: center; gap: var(--ss-8); padding: var(--ss-4) var(--ss-8); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: grab; touch-action: none; }
+.fs-grip > svg, .fs-grip > .anticon { flex: none; color: var(--ant-color-text-tertiary); }
+.fs-grip span { min-width: 0; display: flex; flex-direction: column; }
+.fs-grip b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.fs-grip b i { color: var(--ant-color-error); font-style: normal; }
+.fs-grip small { color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.fs-grip:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; border-radius: var(--ant-border-radius); }
+.fs-off { position: sticky; top: 72px; display: grid; gap: var(--ss-8); max-height: calc(100vh - 96px); overflow: auto; }
+.fs-off h2 { margin: 0; font-size: var(--ant-font-size); font-weight: 600; }
+.fs-none { margin: 0; color: var(--ant-color-text-tertiary); }
+@media (max-width: 900px) {
+  .fs-layout { grid-template-columns: minmax(0, 1fr); }
+  .fs-off { position: static; max-height: none; }
+  .fs-fields.is-1, .fs-fields.is-2, .fs-fields.is-3, .fs-fields.is-4 { grid-template-columns: minmax(0, 1fr); }
+}
