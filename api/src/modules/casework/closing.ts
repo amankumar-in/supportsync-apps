@@ -18,7 +18,7 @@ import { closeReview, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
-import { rulesFor } from './program-rules.js';
+import { isEcmSql, rulesFor } from './program-rules.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { defineAction } from '../../platform/actions.js';
 import { amendmentsOf } from './amendments.js';
@@ -471,7 +471,7 @@ export async function makeGraduationReviews(): Promise<number> {
               (select count(*) from o_care_plan_goal g join o_care_plan p on p.id = g.care_plan_id where p.episode_id = e.id and p.deleted_at is null and p.status = 'active' and g.deleted_at is null and g.status = 'met') as met,
               ($1::timestamptz at time zone coalesce(a.timezone, 'America/Los_Angeles'))::date as today
          from o_episode e join agency a on a.id = e.agency_id join o_program p on p.id = e.program_id
-        where e.deleted_at is null and e.stage = 'enrolled' and p.type = 'ecm' and e.enrolled_on is not null
+        where e.deleted_at is null and e.stage = 'enrolled' and ${isEcmSql('p')} and e.enrolled_on is not null
           and not exists (select 1 from case_closing c where c.episode_id = e.id and c.status in ('review', 'in_progress', 'awaiting_approval', 'approved')))
      select id, agency_id, member_id, care_manager_id, number,
             case when goals > 0 and goals = met then 'Every goal on the care plan is marked met.' else 'The review interval your agency set has passed.' end as why,

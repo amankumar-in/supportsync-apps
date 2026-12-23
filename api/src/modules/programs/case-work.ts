@@ -8,6 +8,7 @@ import type { Ctx } from '../../lib/context.js';
 import { defineAction } from '../../platform/actions.js';
 import { getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { isEcmType } from '../casework/program-rules.js';
 import { amendmentsOf } from '../casework/amendments.js';
 import { caseProgram } from './case.js';
 
@@ -23,7 +24,7 @@ defineAction({
   run: async (ctx, i) => {
     const e = await getRecord(ctx, 'episode', i.episode_id); const program = await caseProgram(ctx, e); const type = program?.type ?? null;
     const [transfers, stays, deliveries, remediation] = await Promise.all([rows(ctx, 'care_transfer', 'from_episode_id', e.id, 'created_at'), rows(ctx, 'custody_stay', 'member_id', e.member_id, 'created_at'), type === 'cs' ? rows(ctx, 'service_delivery', 'episode_id', e.id, 'delivered_on') : null, type === 'asthma' || e.service_key === 'asthma_remediation' ? rows(ctx, 'remediation_item', 'member_id', e.member_id, 'created_at') : null]);
-    const target = type === 'ecm' ? 'ccm' : type === 'ccm' ? 'ecm' : null; const to = target ? await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and type = $2 and deleted_at is null order by name`, [ctx.agency.id, target]) : [];
+    const target = isEcmType(type) ? ['ccm'] : type === 'ccm' ? ['ecm'] : null; const to = target ? await query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and type = any($2::text[]) and deleted_at is null order by name`, [ctx.agency.id, target]) : [];
     // The state's published list about the facility, with its own date: a target date that has passed says nothing about today (PROG-180).
     const places = [...new Set((stays ?? []).map((s) => s.facility_id).filter(Boolean))]; const facilities = places.length ? await query<{ id: string; status: string; status_date: string | null; target_on: string | null; source: string; retrieved_on: string | null }>(`select id, status, to_char(status_date, 'YYYY-MM-DD') as status_date, to_char(target_on, 'YYYY-MM-DD') as target_on, source, to_char(retrieved_on, 'YYYY-MM-DD') as retrieved_on from o_facility_readiness where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, places]) : [];
     const member = await getRecord(ctx, 'member', String(e.member_id)).catch(ifMissing(null));
