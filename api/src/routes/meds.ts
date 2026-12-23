@@ -1,5 +1,6 @@
 // Medications and orders: the medication pass, orders and their steps, stored medications and counts, the monthly record,
 // results and settings. Lists of plain records go through the generic record routes.
+import { programNameSql } from '../platform/program-name.js';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
@@ -114,7 +115,7 @@ export async function medRoutes(app: FastifyInstance) {
   app.get('/api/orders/form', async (request) => {
     const ctx = await requireMember(request); const q = z.object({ member_id: uuid.optional() }).parse(request.query); const A = ctx.agency.id; if (q.member_id) await getRecord(ctx, 'member', q.member_id);
     return { prescribers: await people(A, 'orders.sign'), items: await query(`select id, name, type, code, loinc_code, unit, reference_range, specimen, fasting, questions, due_days::int as due_days from o_order_item where agency_id = $1 and deleted_at is null and active is not false order by name`, [A]), sets: await query(`select id, name, type, item_ids, reason from o_order_set where agency_id = $1 and deleted_at is null and active is not false order by name`, [A]),
-      episodes: q.member_id ? await query(`select e.id, e.number, p.name as program, e.care_manager_id from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' order by e.created_at desc`, [A, q.member_id]) : [],
+      episodes: q.member_id ? await query(`select e.id, e.number, ${programNameSql('p', 'e.member_id', 'e')} as program, e.care_manager_id from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' order by e.created_at desc`, [A, q.member_id]) : [],
       diagnoses: q.member_id && ctx.can('diagnosis.view') ? await query(`select id, code, description from o_diagnosis where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' ${ctx.can('phi.sensitive') ? '' : 'and sensitive is not true'} order by is_primary desc nulls last, description`, [A, q.member_id]) : [] };
   });
   // Results that arrived and belong to no order yet: the outside records that still hold one, in the one review queue.

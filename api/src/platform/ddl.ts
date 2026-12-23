@@ -1,5 +1,6 @@
 // Creates and extends the tables behind record types. Only ever adds (tables, columns, indexes);
 // nothing is dropped or retyped here, so start-up can never lose data.
+import { PROGRAM_FUNCTIONS } from './program-name.js';
 import { AGENCY_DAY_SQL } from '../lib/agency-date.js';
 import { query } from '../db/client.js';
 import { ownerPool } from '../db/owner.js';
@@ -106,7 +107,7 @@ async function makeTables(): Promise<void> {
   const view = (s: string) => /^\s*create or replace view/i.test(s);
   for (const statement of [...extraDdl.filter((s) => !view(s)), ...extraDdl.filter(view)]) await alone(statement);
   for (const make of extraSteps) await make();
-  await alone(TAG_FUNCTIONS);
+  await alone(TAG_FUNCTIONS); if ((await query<{ t: string | null }>(`select to_regclass('public.o_program')::text as t`))[0]!.t) await alone(PROGRAM_FUNCTIONS);
   for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
     const table = tableOf(def); await alone(sealingSql(table, sealedColumns(def), def.restrictedField ?? (def.fields.some((f) => f.key === 'sensitive') ? 'sensitive' : null)));
     await query(`create index if not exists ${table}_tagged_idx on ${table} (agency_id, member_id) where sensitive_tags is not null`);

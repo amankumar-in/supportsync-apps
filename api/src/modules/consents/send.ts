@@ -1,6 +1,7 @@
 // Giving consent forms to the person who signs. Each form becomes one signature request, in the language the person reads when
 // that wording is approved. The person marks their own answers: nothing is pre-selected and staff cannot answer for them. When
 // they have signed, on screen or on paper, the consent is recorded from what they marked. Precedent: DocuSign, Epic Welcome.
+import { programNameSql } from '../../platform/program-name.js';
 import { OWN_SUD_CONSENT, underOwnAge } from '../documents/minor-rules.js';
 import { NOBODY_WORDS, nobodyMaySign } from './hold-task.js';
 import { keptBasis } from '../documents/basis.js';
@@ -58,7 +59,7 @@ const OPEN = `('sent','viewed','partly_signed')`;
 async function childTreatment(ctx: Ctx, member: RecordRow, today: string): Promise<{ ask: boolean; on_file: string | null }> {
   const born = toDay(member.date_of_birth);
   if (!born || !underOwnAge(ageOn(born, today)) || member.is_minor_consent || member.safety_hold) return { ask: false, on_file: null };
-  const [found] = await query<{ name: string }>(`select p.name from o_episode e join o_program p on p.id = e.program_id and p.agency_id = e.agency_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' and p.part2_program limit 1`, [ctx.agency.id, member.id]);
+  const [found] = await query<{ name: string }>(`select ${programNameSql('p', 'e.member_id', 'e')} as name from o_episode e join o_program p on p.id = e.program_id and p.agency_id = e.agency_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage <> 'closed' and p.part2_program limit 1`, [ctx.agency.id, member.id]);
   return { ask: true, on_file: found?.name ?? null };
 }
 

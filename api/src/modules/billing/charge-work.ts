@@ -1,6 +1,7 @@
 // Working through charges: what a member's charge starts with, the diagnosis codes on file and where each comes from, steps on many
 // charges at once, services that share time, and the lists that show what is missing or was left out. Precedent: the charge review,
 // missing charge and claim hold worklists of ambulatory billing systems.
+import { programName, programNameSql } from '../../platform/program-name.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
 import { ifMissing, badRequest, forbidden, HttpError } from '../../lib/errors.js';
@@ -67,7 +68,7 @@ defineAction({
     return {
       episode_id: episode?.id ?? null, program_id: episode?.program_id ?? null, payer_id: first?.payer_id ?? coverages[0]?.payer_id ?? null, site_id: site?.id ?? null, place_of_service: site?.place_of_service ?? null, rendering_user_id: staff,
       supervising_user_id: await supervisorOfRecord(ctx.agency.id, staff, i.date), referring_provider: referral ?? null, coverages, authorizations, diagnoses: await diagnosisChoices(ctx, i.member_id, i.date), more_cases: episodes.length > 1,
-      names: { episode: episode ? String(episode.number ?? '') : null, program: (await find(ctx, 'program', episode?.program_id))?.name ?? null, site: site?.name ?? null },
+      names: { episode: episode ? String(episode.number ?? '') : null, program: await programName(ctx.agency.id, episode?.program_id as string | null, i.member_id), site: site?.name ?? null },
     };
   },
 });
@@ -166,7 +167,7 @@ defineAction({
   run: async (ctx, i) => {
     const line = await getRecord(ctx, 'service_line', i.charge_id);
     const params: unknown[] = [ctx.agency.id, line.member_id, line.service_date]; const open = mine(ctx, 'service_line', 't.id', params);
-    const services = await query<Row>(`select t.id, t.number, t.start_time::text as start_time, t.end_time::text as end_time, t.service_code, array_remove(array[t.modifier_1, t.modifier_2, t.modifier_3, t.modifier_4], null) as modifiers, t.units::float as units, t.status, u.name as staff, p.name as program, c.number as claim
+    const services = await query<Row>(`select t.id, t.number, t.start_time::text as start_time, t.end_time::text as end_time, t.service_code, array_remove(array[t.modifier_1, t.modifier_2, t.modifier_3, t.modifier_4], null) as modifiers, t.units::float as units, t.status, u.name as staff, ${programNameSql('p', 't.member_id')} as program, c.number as claim
       from o_service_line t left join "user" u on u.id = t.rendering_user_id left join o_program p on p.id = t.program_id left join o_claim c on c.id = t.claim_id where t.agency_id = $1 and t.deleted_at is null and t.voided_at is null and t.member_id = $2 and t.service_date = $3 and ${open} order by t.start_time nulls last, t.created_at`, params);
     return { services };
   },

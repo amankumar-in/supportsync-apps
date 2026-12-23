@@ -1,6 +1,7 @@
 // Grievances and appeals counted for a period, and the log of them as a file.
 // The log has what 42 CFR 438.416(b) asks a plan's record to hold: the reason, the dates received, reviewed and resolved, the resolution, and the
 // member's name. A plan that wants another layout gets it from its own template once that is on file; none is confirmed yet.
+import { programNameSql } from '../../platform/program-name.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
@@ -16,7 +17,7 @@ export const GRIEVANCE_BY = ['category', 'program', 'site', 'plan', 'outcome', '
 export type GrievanceBy = (typeof GRIEVANCE_BY)[number];
 const GROUP: Record<GrievanceBy, { sql: string; list?: string }> = {
   category: { sql: 't.category', list: 'grievance_category' }, outcome: { sql: 't.outcome', list: 'grievance_outcome' }, decided_by: { sql: `coalesce(t.handled_by, 'agency')`, list: 'grievance_handling' },
-  program: { sql: '(select p.name from o_program p where p.id = t.program_id)' }, site: { sql: '(select p.name from o_site p where p.id = t.site_id)' }, plan: { sql: '(select p.name from o_payer p where p.id = t.payer_id)' },
+  program: { sql: `(select ${programNameSql('gp', 't.member_id')} from o_program gp where gp.id = t.program_id)` }, site: { sql: '(select p.name from o_site p where p.id = t.site_id)' }, plan: { sql: '(select p.name from o_payer p where p.id = t.payer_id)' },
 };
 const NONE: Record<GrievanceBy, string> = { category: 'No category', program: 'No program', site: 'No site', plan: 'No health plan', outcome: 'Not decided yet', decided_by: 'Agency' };
 

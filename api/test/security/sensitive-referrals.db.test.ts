@@ -136,6 +136,19 @@ describe.skipIf(!process.env.TEST_DATABASE_URL)('a referral to a sensitive progr
     const v = await scope.runScope(scope.requestScope(null), async () => { scope.enterAgency(f.agencyId); scope.enterTags(r.id, ['sensitive_service']); return buildMergeData(f.backup, { object: 'referral', recordId: r.id }); }); expect((v.referral as any)?.number).toBeTruthy(); expect((v._held as any)?.['referral.program_id'] ?? JSON.stringify(v._held)).toContain('sensitive'); expect(JSON.stringify(v)).not.toContain('Zztestquietprogram');
   });
 
+  it('does not name the program through a filter, a group, a count, a sort order or a report, and loses no row of it', async () => {
+    const [a] = await f.db.query<any>(`select id, member_id, episode_id from o_authorization where agency_id = $1 and program_id = $2 limit 1`, [f.agencyId, program]);
+    const line = await scope.openTags('billing', () => f.engine.createRecord(f.officer, 'service_line', { member_id: a.member_id, episode_id: a.episode_id, program_id: program, payer_id: payer, service_date: '2026-12-10', units: 1, charge: 100, status: 'ready' }, { system: true, skipHooks: true, incomplete: true } as never));
+    for (const [object, id] of [['authorization', a.id], ['service_line', line.id]] as const) {
+      const list = async (body: unknown) => { const r = await ask('lead', 'POST', `/api/o/${object}/query`, body); expect(r.status, r.text).toBe(200); return r; };
+      const all = await list({}); expect((all.body.records as any[]).find((r) => r.id === id)?._labels.program_id, object).toBe('Restricted'); expect(all.text).not.toContain('Zztestquietprogram');
+      const asked = await list({ filters: [{ field: 'program_id', op: 'in', value: [program] }] }); expect([object, asked.body.total]).toEqual([object, 0]);
+      const sorted = await list({ sort: [{ field: 'program_id', dir: 'asc' }] }); expect(sorted.body.total).toBe(all.body.total);
+      const sums = await ask('lead', 'POST', `/api/o/${object}/aggregate`, { groupBy: ['program_id'] }); expect(sums.status, sums.text).toBe(200); expect(sums.text).not.toContain(program); expect(sums.text).not.toContain('Zztestquietprogram');
+      for (const definition of [{ object, columns: [{ field: 'number' }, { field: 'program_id' }, { field: 'program_id.name' }] }, { object, rows: [{ field: 'program_id' }], measures: [{ id: 'n', fn: 'count', label: 'Records' }] }]) {
+        const report = await ask('lead', 'POST', '/api/reports/run', { definition }); expect(report.status, report.text).toBe(200); expect(report.text).not.toContain('Zztestquietprogram'); expect(report.text).not.toContain(program); }
+    }
+  });
   it('closes what was written before, when an ordinary referral is moved to the program', async () => {
     const r = await ask('intake', 'POST', '/api/o/referral', details({ program_id: plain, person_first_name: 'Zztestmoved', person_last_name: 'Zztestmovedlast', person_dob: '1972-02-03', person_cin: null })); await ask('intake', 'POST', `/api/intake/referrals/${r.body.id}/request-information`, { what: 'Zztestmovedwords' });
     const m = await ask('intake', 'PATCH', `/api/o/referral/${r.body.id}`, { program_id: program }); expect(m.status, m.text).toBe(200); expect((await ask('intake', 'GET', `/api/intake/referrals/${r.body.id}`)).status).toBe(404);

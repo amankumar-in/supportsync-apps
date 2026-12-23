@@ -1,5 +1,6 @@
 // Moving a member between Enhanced Care Management and Complex Care Management. The first program goes on, under a named owner, until the plan's written acceptance is on
 // file with a date that is not in the past; then one step closes the first case and opens the second, so that never two are live (PROG-036, PROG-200 to PROG-202).
+import { programNameSql } from '../../platform/program-name.js';
 import { z } from 'zod';
 import { atOnce } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -70,7 +71,7 @@ export async function runDueTransfers(): Promise<number> {
   return n;
 }
 export async function transferOf(ctx: Ctx, episodeId: string) {
-  const [t] = await query<{ id: string; number: string; status: string; to: string; owner_user_id: string; effective_on: string | null; requested_on: string | null; rejection_reason: string | null }>(`select t.id, t.number, t.status, p.name as to, t.owner_user_id, to_char(t.effective_on, 'YYYY-MM-DD') as effective_on, to_char(t.requested_on, 'YYYY-MM-DD') as requested_on, t.rejection_reason from o_care_transfer t join o_program p on p.id = t.to_program_id where t.agency_id = $1 and t.from_episode_id = $2 and t.deleted_at is null order by t.created_at desc limit 1`, [ctx.agency.id, episodeId]);
+  const [t] = await query<{ id: string; number: string; status: string; to: string; owner_user_id: string; effective_on: string | null; requested_on: string | null; rejection_reason: string | null }>(`select t.id, t.number, t.status, ${programNameSql('p', 't.member_id')} as to, t.owner_user_id, to_char(t.effective_on, 'YYYY-MM-DD') as effective_on, to_char(t.requested_on, 'YYYY-MM-DD') as requested_on, t.rejection_reason from o_care_transfer t join o_program p on p.id = t.to_program_id where t.agency_id = $1 and t.from_episode_id = $2 and t.deleted_at is null order by t.created_at desc limit 1`, [ctx.agency.id, episodeId]);
   return t && ['requested', 'accepted'].includes(t.status) ? { ...t, note: t.status === 'accepted' ? `Takes effect on ${usDay(t.effective_on!)}` : null } : null;
 }
 export const refuseIfTransferring = async (agencyId: string, episodeId: string) => { const open = await query(`select 1 from o_care_transfer where agency_id = $1 and from_episode_id = $2 and status in ('requested', 'accepted') and deleted_at is null`, [agencyId, episodeId]); if (open.length) throw badRequest('A transfer to another program is open. Record the plan’s answer first.'); };
