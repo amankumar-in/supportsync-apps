@@ -388,17 +388,33 @@ export async function carePlan(view: View) {
     if (!plan || !(await episodeRules(view)).see('care_plan', plan.episode_id)) return { available: true, shared: false };
     const goals = await query<{ id: string; goal: string; member_words: string | null; status: string | null; target_date: string | null; progress_pct: number | null }>(
       `select id, goal, member_words, status, target_date::text as target_date, progress_pct::int as progress_pct from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and coalesce(withheld, false) = false order by position nulls last, created_at`, [view.agency.id, plan.id]);
-    const actions = await query<{ goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
-      `select goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
+    const actions = await query<{ id: string; goal_id: string; description: string; responsible_type: string | null; responsible_name: string | null; responsible_user_id: string | null; frequency: string | null; due_date: string | null; status: string | null }>(
+      `select id, goal_id, description, responsible_type, responsible_name, responsible_user_id, frequency, due_date::text as due_date, status from o_care_plan_intervention where agency_id = $1 and care_plan_id = $2 and deleted_at is null order by position nulls last, created_at`, [view.agency.id, plan.id]);
     const staff = await staffNames(view.agency.id, actions.map((a) => a.responsible_user_id));
+    const told = new Set((await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and member_id = $2 and source_key like 'plan_step:%' and deleted_at is null and status not in ('done','cancelled')`, [view.agency.id, view.member.id])).map((r) => r.source_key));
     return {
       available: true, shared: true, shared_on: plan.summary_shared_at, summary: plan.summary, in_your_words: plan.member_words, strengths: plan.strengths, started_on: plan.start_date, review_due: plan.review_due,
       goals: goals.map((g) => ({
         id: g.id, goal: g.goal, in_your_words: g.member_words, status: words(g.status), target_date: g.target_date, progress: g.progress_pct,
-        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
+        actions: actions.filter((a) => a.goal_id === g.id).map((a) => ({ id: a.id, told: told.has(stepKey(a.id)), what: a.description, who: a.responsible_type === 'member' ? 'you' : (a.responsible_user_id ? staff.get(a.responsible_user_id)?.first : null) ?? a.responsible_name ?? words(a.responsible_type), how_often: a.frequency, due: a.due_date, status: words(a.status) })),
       })),
     };
   });
+}
+
+const stepKey = (id: string) => `plan_step:${id}:done`;
+
+/** The member says a step of theirs is done. The care plan is not changed: staff confirm it first (PORT-169). */
+export async function reportStepDone(view: View, id: string) {
+  noPreview(view);
+  const plan = await carePlan(view) as { goals?: Array<{ actions: Array<{ id: string; who: string | null; what: string; told: boolean }> }> };
+  const step = plan.goals?.flatMap((g) => g.actions).find((a) => a.id === id && a.who === 'you');
+  if (!step) throw neutral();
+  if (step.told) return { ok: true };
+  const task = await followUp(view, 'Confirm a care plan step the member reports as done', `Step: ${step.what}`, 'follow_up', stepKey(id));
+  if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de cuidado.' : 'We could not send this. Please call your care team.');
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
+  return { ok: true };
 }
 
 export async function careTeam(view: View) {

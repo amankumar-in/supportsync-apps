@@ -793,6 +793,24 @@ describe.skipIf(!url)('member app journey', () => {
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where member_id = $1 and source_key = $2`, [memberId, `med_refill:${med.id}:answer`]);
     expect(tasks).toHaveLength(1); expect(tasks[0]!.subject).not.toContain('Lisinopril'); expect(tasks[0]!.description).toContain('Amount left: 3 days');
     expect((await call('GET', '/api/portal/health', staff)).statusCode).toBe(403);
+    // Conditions show only where the agency releases them, and never a social need code.
+    expect(seen.conditions).toBeNull();
+    await make('diagnosis', { kind: 'problem', description: 'ZZTEST asthma', status: 'active' }); await make('diagnosis', { kind: 'social_need', description: 'ZZTEST housing need', status: 'active' });
+    await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"show_conditions": true}') where id = $1`, [a!.agency_id]);
+    expect((await call('GET', '/api/portal/health', member)).json().conditions.map((c: { name: string }) => c.name)).toEqual(['ZZTEST asthma']);
+    // A correction to the record needs what is wrong, and goes on the same register as other records requests.
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment' })).statusCode).toBe(400);
+    expect((await call('POST', '/api/portal/records-requests', member, { want: 'amendment', note: 'ZZTEST: my address in the note is wrong.' })).statusCode).toBe(200);
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_records_request where member_id = $1 and kind = 'amendment'`, [memberId]))[0]!.n).toBe(1);
+    // A step the member says is done is told to staff once; the plan itself is not changed.
+    const [episode] = await db.query<{ id: string }>(`select id from o_episode where member_id = $1 and deleted_at is null limit 1`, [memberId]);
+    const plan = await make('care_plan', { status: 'draft', episode_id: episode?.id ?? (await make('episode', { program_id: (await db.query<{ id: string }>(`select id from o_program where agency_id = $1 limit 1`, [a!.agency_id]))[0]!.id })).id });
+    const goal = await make('care_plan_goal', { care_plan_id: plan.id, goal: 'ZZTEST sleep better', domain: 'mental_health' });
+    const step = await make('care_plan_intervention', { care_plan_id: plan.id, goal_id: goal.id, description: 'ZZTEST walk after dinner', responsible_type: 'member' });
+    await db.query(`update o_care_plan set status = 'active', summary_shared_at = now() where id = $1`, [plan.id]);
+    for (let n = 0; n < 2; n += 1) expect((await call('POST', `/api/portal/care-plan/steps/${step.id}/done`, member, {})).statusCode).toBe(200);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and source_key = $2`, [memberId, `plan_step:${step.id}:done`])).toHaveLength(1);
+    expect((await call('GET', '/api/portal/care-plan', member)).json().goals[0].actions[0].told).toBe(true);
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 

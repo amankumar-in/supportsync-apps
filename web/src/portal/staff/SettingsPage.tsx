@@ -8,7 +8,7 @@ import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
+interface Settings { show_conditions?: boolean; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
 interface Answer { settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
@@ -26,6 +26,7 @@ export function MemberAppSettingsPage() {
         <Card title="What members see" className="pa-card">
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           <Form.Item name="refills" valuePropName="checked" noStyle><Checkbox>Members can ask for a medication refill</Checkbox></Form.Item>
+          <Form.Item name="show_conditions" valuePropName="checked" noStyle><Checkbox>Members can read their list of conditions</Checkbox></Form.Item>
           <Form.Item name="todo_templates_only" valuePropName="checked" noStyle><Checkbox>Staff send to-dos from templates only</Checkbox></Form.Item>
           <Form.Item name="prepare_days" label="Ask members to get ready before a visit" extra="This many days ahead, the visit asks them to check their details, medicines and papers. 0 is off."><InputNumber min={0} max={30} precision={0} suffix="days" /></Form.Item>
         </Card>

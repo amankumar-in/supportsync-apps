@@ -228,6 +228,7 @@ function AskForVisit({ after }: { after: boolean }) {
 
 export function CarePlanPage() {
   const { t, lang } = usePortal();
+  const { message } = App.useApp();
   const plan = useQuery({ queryKey: ['portal-care-plan'], queryFn: () => papi<CarePlan>('/api/portal/care-plan') });
   const team = useQuery({ queryKey: ['portal-care-team'], queryFn: () => papi<CareTeam>('/api/portal/care-team') });
   if (plan.isLoading || team.isLoading) return <Loading />;
@@ -250,7 +251,7 @@ export function CarePlanPage() {
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
               {typeof g.progress === 'number' && <Progress percent={g.progress} size="small" aria-label={g.goal} />}
-              {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span></li>)}</ul>}
+              {g.actions.length > 0 && <ul className="pt-steps">{g.actions.map((a, i) => <li key={i}><span className="pt-list-main"><strong>{a.what}</strong><span className="pt-meta">{[a.who === 'you' ? t.youWord : a.who, a.how_often, a.due ? t.due(longDate(a.due, lang)) : null].filter(Boolean).join(' · ')}</span>{a.who === 'you' && (a.told ? <span className="pt-meta">{t.stepTold}</span> : <span><Button size="large" onClick={() => void papi(`/api/portal/care-plan/steps/${a.id}/done`, { json: {} }).then(() => plan.refetch()).catch((e: unknown) => void message.error(say(e, t)))}>{t.stepDone}</Button></span>)}</span></li>)}</ul>}
             </Card>
           ))}
         </>
