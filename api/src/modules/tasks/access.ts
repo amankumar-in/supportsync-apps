@@ -1,7 +1,7 @@
 // Who may see what a task is about (requirements 07: TASK-010, TASK-016, TASK-189). A task is given only to people
 // who can open every record it links to, and someone who cannot is told nothing about it.
 import { query } from '../../db/client.js';
-import { fieldError } from '../../platform/actions.js';
+import { fieldError } from '../../lib/errors.js';
 
 const LINKS = [['member_id', 'member', 'member'], ['episode_id', 'episode', 'episode'], ['referral_id', 'referral', 'referral'], ['lead_id', 'lead', 'lead'], ['contact_id', 'contact', 'contact'], ['opportunity_id', 'opportunity', 'opportunity']] as const;
 

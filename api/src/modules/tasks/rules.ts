@@ -1,6 +1,6 @@
 // What a task may link to and who may be on it, checked on every save (requirements 07).
 import { badRequest } from '../../lib/errors.js';
-import { fieldError } from '../../platform/actions.js';
+import { fieldError } from '../../lib/errors.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { refuseOutsider } from './access.js';
 

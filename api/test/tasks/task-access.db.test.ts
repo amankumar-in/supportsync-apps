@@ -103,4 +103,40 @@ describe.skipIf(!url)('task access and links', () => {
     await engine.updateRecord(ana, 'task', task.id, { status: 'done' });
     await expect.poll(async () => (await copies()).length).toBe(1);
   });
+
+  it('numbers each task, and copies one to several people with its checklist unticked', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    await import('../../src/modules/tasks/actions.js');
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest copy me', assignee_id: ana.user.id, due_date: '2027-03-09', description: 'Zztest words', checklist: [{ id: 'one', text: 'Zztest step', done: true }] });
+    expect(task.number).toMatch(/^T-\d{6}$/);
+    await engine.createRecord(admin, 'task', { subject: 'Zztest part', parent_task_id: task.id });
+    const { ids } = await runAction(admin, 'copy_task', { task_id: task.id, assignee_ids: [ana.user.id, ben.user.id], subtasks: true }) as { ids: string[] };
+    expect(ids).toHaveLength(2);
+    const copy = await engine.getRecord(admin, 'task', ids[1]!);
+    expect(copy).toMatchObject({ subject: 'Zztest copy me', assignee_id: ben.user.id, status: 'open', description: 'Zztest words' });
+    expect(copy.checklist).toMatchObject([{ text: 'Zztest step', done: false }]);
+    expect(copy.number).not.toBe(task.number);
+    const parts = await engine.listRecords(admin, 'task', { filters: [{ field: 'parent_task_id', op: 'eq', value: copy.id }] });
+    expect(parts.records.map((r) => r.assignee_id)).toEqual([ben.user.id]);
+  });
+
+  it('copies a task about a member to nobody when one of the people cannot open the member', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const m = await member({ care_manager_id: ana.user.id });
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest closed copy', member_id: m.id, assignee_id: ana.user.id });
+    await expect(runAction(admin, 'copy_task', { task_id: task.id, assignee_ids: [ana.user.id, ben.user.id] })).rejects.toThrow(/no copy was made/);
+    const [n] = await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and subject = 'Zztest closed copy'`, [admin.agency.id]);
+    expect(n!.n).toBe(1);
+  });
+
+  it('numbers the tasks that had no number, once', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'Zztest old' });
+    await db.query(`update o_task set number = null where id = $1`, [task.id]);
+    const { syncObjectTables } = await import('../../src/platform/ddl.js');
+    await syncObjectTables();
+    const after = await engine.getRecord(admin, 'task', task.id);
+    expect(after.number).toMatch(/^T-\d{6}$/);
+    const next = await engine.createRecord(admin, 'task', { subject: 'Zztest next' });
+    expect(next.number).not.toBe(after.number);
+  });
 });

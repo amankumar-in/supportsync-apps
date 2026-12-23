@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember } from '../lib/context.js';
 import { forbidden, notFound } from '../lib/errors.js';
+import '../modules/tasks/actions.js';
 import { myDay } from '../modules/tasks/my-day.js';
 import { addComment, dayIn, deletedTasks, installTaskEvents, restoreTask, runTaskJobsForAll, taskCounts, workloadByDay } from '../modules/tasks/service.js';
 import { addSection, changeSection, deleteSection, installMyTasks, myBoard, placeTask, queuesFor, supervises, saveTodoSettings, takeTasks, todoSettingsOf } from '../modules/tasks/my.js';

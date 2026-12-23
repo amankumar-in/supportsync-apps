@@ -24,6 +24,12 @@ registerNotificationEvent({ key: 'task.unblocked', group: 'Tasks', label: 'A tas
 
 // Tasks assigned before owners followed assignees: give each to its assignee (idempotent).
 registerDdl(`do $$ begin if exists (select 1 from information_schema.tables where table_name = 'o_task') then update o_task set owner_id = assignee_id where assignee_id is not null and owner_id is distinct from assignee_id; end if; end $$`);
+// Tasks from before every task had a short number (TASK-025): numbered in the order they were made, after any given since.
+registerDdl(`do $$ begin if exists (select 1 from information_schema.columns where table_name = 'o_task' and column_name = 'number') then
+  with old as (select id, agency_id, row_number() over (partition by agency_id order by created_at, id) as n from o_task where number is null),
+  taken as (insert into counter (agency_id, key, value) select agency_id, 'task', count(*) from old group by agency_id on conflict (agency_id, key) do update set value = counter.value + excluded.value returning agency_id, value)
+  update o_task t set number = 'T-' || lpad((taken.value - (select count(*) from old o2 where o2.agency_id = old.agency_id) + old.n)::text, 6, '0') from old join taken on taken.agency_id = old.agency_id where t.id = old.id;
+end if; end $$`);
 registerDdl(`create table if not exists task_digest_sent (agency_id uuid not null, user_id text not null, day date not null, primary key (agency_id, user_id, day))`);
 
 const link = (id: string) => `/tasks?view=all&task=${id}`;

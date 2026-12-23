@@ -711,7 +711,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', stageField: 'status', dateField: 'due_date', route: '/tasks',
+  key: 'task', label: 'Task', plural: 'Tasks', group: 'work', icon: 'check-square', numberPrefix: 'T', stageField: 'status', dateField: 'due_date', route: '/tasks',
   description: 'Tasks',
   nameField: 'subject',
   fields: [

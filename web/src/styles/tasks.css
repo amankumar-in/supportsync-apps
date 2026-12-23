@@ -228,3 +228,12 @@
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
 .todo-due .ant-input-number { width: 100%; }
+
+/* The task panel. */
+.tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }
+.tk-comment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tk-comment-edit { display: grid; gap: 8px; justify-items: end; }
+.tk-comment-edit textarea { width: 100%; }
+.tk-drawer .ant-modal-body .ant-checkbox-wrapper, .tk-copy-checks .ant-checkbox-wrapper { display: flex; }
+.tk-detail { grid-template-columns: minmax(0, 1fr); }
+.tk-detail .pg-fold > button > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
