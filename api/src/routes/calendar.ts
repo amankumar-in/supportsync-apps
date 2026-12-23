@@ -17,6 +17,7 @@ import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
+import { visitSettings } from '../modules/visits/settings.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
@@ -125,7 +126,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     const calendars = await calendarsWithLevels(ctx);
     return {
       me: { id: ctx.user.id, name: ctx.user.name, calendar_id: mine.id, is_scheduler: isScheduler(ctx), can_override_conflicts: canOverrideConflicts(ctx), can_manage_others: canManageOthers(ctx) },
-      time_zone: ctx.agency.timezone, settings: userPrefs(ctx), agency_settings: schedulingSettings(ctx.agency),
+      time_zone: ctx.agency.timezone, settings: userPrefs(ctx), agency_settings: schedulingSettings(ctx.agency), join_minutes: visitSettings(ctx.agency).joinButtonMinutes,
       calendars: calendars.map((c) => ({ id: c.id, name: c.name, type: c.type, color: c.color, description: c.description, time_zone: c.time_zone, staff_id: c.staff_id, resource_id: c.resource_id, program_id: c.program_id, site_id: c.site_id, team_id: c.team_id,
         level: c.level, is_mine: c.id === mine.id, default_reminders: c.default_reminders ?? [], default_all_day_reminders: c.default_all_day_reminders ?? [], external_url: c.external_url, external_synced_at: c.external_synced_at, external_error: c.external_error,
         ...(atLeast(c.level, 'manage') ? { agency_access: c.agency_access ?? 'details', shares: c.shares ?? [], feed_url: c.feed_token ? feedUrl(c.feed_token) : null, feed_include_details: c.feed_include_details === true } : {}) })),

@@ -16,6 +16,7 @@ import { area, bool, date, datetime, json, money, multi, num, pick, ref, tags, t
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // ----- Dropdown lists. Locked lists are ones the scheduling logic depends on; agencies edit the rest in Setup. -----
+list('session_state', 'Session', [c('member_arrived', 'Member arrived'), c('open', 'In session'), c('ended', 'Session ended'), c('draft_ready', 'Note draft ready')], true);
 list('calendar_type', 'Calendar type', [c('personal', 'Personal'), c('team', 'Shared or team'), c('resource', 'Room or resource'), c('holiday', 'Holidays'), c('external', 'Subscribed (outside calendar)')], true);
 list('calendar_access', 'Agency access', [c('none', 'Nothing (only people it is shared with)'), c('free_busy', 'See only free or busy'), c('details', 'See event details'), c('edit', 'Make changes to events')], true);
 list('calendar_share_level', 'Sharing level', [c('free_busy', 'See only free or busy'), c('details', 'See all event details'), c('edit', 'Make changes to events'), c('manage', 'Make changes and manage sharing')], true);
@@ -238,7 +239,7 @@ defineObject({
     datetime('start_at', 'Start date and time', { required: true }), datetime('end_at', 'End date and time', { required: true }), text('time_zone', 'Time zone', { maxLength: 60 }), text('end_time_zone', 'End time zone', { maxLength: 60 }),
     bool('all_day', 'All day', { default: false }), date('start_date', 'Start date'), date('end_date', 'End date'),
     pick('location_type', 'Location', 'event_location_type'), ref('site_id', 'Site', 'site'), ref('room_id', 'Room', 'schedule_resource'), json('resource_ids', 'Additional resources'),
-    text('address', 'Address', { maxLength: 500 }), text('location_notes', 'Location notes', { maxLength: 500 }), url('telehealth_url', 'Video link'), text('telehealth_room', 'Video room', { readOnly: true }), json('conference', 'Conferencing'),
+    text('address', 'Address', { maxLength: 500 }), text('location_notes', 'Location notes', { maxLength: 500 }), url('telehealth_url', 'Video link'), text('telehealth_room', 'Video room', { readOnly: true }), pick('session_state', 'Session', 'session_state', { readOnly: true }), json('conference', 'Conferencing'),
     { key: 'description', label: 'Description', type: 'richtext' },
     ref('member_id', 'Member', 'member'), json('member_ids', 'Additional members', { }),
     ref('episode_id', 'Episode', 'episode'), ref('program_id', 'Program', 'program'), ref('authorization_id', 'Authorization', 'authorization'),

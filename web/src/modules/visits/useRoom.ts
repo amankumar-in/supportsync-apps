@@ -6,10 +6,11 @@ import type { LocalMedia } from './devices';
 import { Live, type LiveStatus, type Msg } from './live';
 import { Mesh, type IceServer, type PeerMedia, type Quality } from './mesh';
 
+export const LEAVE_NOW = 'visit-leave-now';
 export type Role = 'host' | 'staff' | 'member' | 'guest';
 export interface RoomPeer { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null; media: PeerMedia | null }
 export interface WaitingPerson { id: string; name: string; role: string; since: string; consent: { accepted?: boolean; askedForStaff?: boolean } | null }
-export interface ChatLine { id: number; from: string; name: string; text: string; at: string; mine: boolean }
+export interface ChatLine { id: number; from: string; name: string; text: string; at: string; mine: boolean; file: { id: string; name: string; mime: string; size: number } | null }
 export interface Reaction { id: number; from: string; kind: string }
 /** One line on the shared whiteboard. Points are x, y pairs as fractions of the board (0 to 1). */
 export interface BoardStroke { id: string; by: string; color: string; width: number; points: number[] }
@@ -17,7 +18,7 @@ export interface BoardStroke { id: string; by: string; color: string; width: num
 export interface BreakoutState { active: boolean; mine: { id: string; name: string } | null; rooms?: Array<{ id: string; name: string; seats: Array<{ id: string; name: string; host: boolean }> }> }
 export interface BoardState { open: boolean; everyone: boolean; strokes: BoardStroke[] }
 export type RoomStatus = 'connecting' | 'waiting' | 'in' | 'removed' | 'ended' | 'left' | 'invalid';
-export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info'; name?: string; text?: string }
+export interface Notice { id: number; kind: 'asked_mute' | 'asked_stop' | 'audio_only_self' | 'audio_only_peer' | 'error' | 'reconnected' | 'info' | 'withdrawn'; name?: string; text?: string }
 
 interface PeerInfo { id: string; name: string; role: Role; guestRole: string | null; mic: boolean; cam: boolean; sharing: boolean; hand: number | null; audioOnly: boolean; quality: Quality | null }
 const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
@@ -25,10 +26,17 @@ const asPeer = (raw: Record<string, unknown>): PeerInfo => ({
   hand: typeof raw.hand === 'number' ? raw.hand : null, audioOnly: raw.audioOnly === true, quality: (raw.quality as Quality | null) ?? null,
 });
 
-export interface RecordingState { state: 'off' | 'asking' | 'on'; by: string | null; hostSeat: string | null; waitingFor: string[]; consents: Array<{ name: string; role: string; agreed: boolean; at: string }>; reason?: string; who?: string }
+export interface RecordingState { state: 'off' | 'asking' | 'on' | 'paused'; id: string | null; by: string | null; hostSeat: string | null; /** Why people are asked again: somebody came in while it was on. */ why: 'host' | 'joined' | null; /** What is said is also written down. */ words: boolean; refusedBy: string[]; endedId: string | null; waitingFor: string[]; consents: Array<{ name: string; role: string; agreed: boolean; at: string }>; reason?: string; who?: string }
 export interface RoomOptions { ticket: string; seatId: string; iceServers: IceServer[]; media: LocalMedia; onEnded?: () => void }
 
-export interface CaptionState { on: boolean; test: boolean; live: boolean; lines: Array<{ id: string; name: string; text: string; shown: number }> }
+const recordingOf = (m: Record<string, unknown>): RecordingState => ({ state: (m.state as RecordingState['state']) ?? 'off', id: (m.id as string | null) ?? null, by: (m.by as string | null) ?? null, hostSeat: (m.hostSeat as string | null) ?? null, why: (m.why as RecordingState['why']) ?? null, words: m.words === true, refusedBy: (m.refusedBy as string[]) ?? [], endedId: (m.endedId as string | null) ?? null, waitingFor: (m.waitingFor as string[]) ?? [], consents: (m.consents as RecordingState['consents']) ?? [], reason: m.reason as string | undefined, who: m.who as string | undefined });
+/** What this person sees under the picture: what was said, or its translation. */
+export type CaptionLang = 'spoken' | 'en' | 'es';
+export interface CaptionState { on: boolean; test: boolean; live: boolean; /** This person's own choice, or null when they have captions off. */ mine: CaptionLang | null; lines: Array<{ id: string; name: string; text: string; translated: boolean; language: string | null; shown: number }> }
+const mineOf = (x: unknown): CaptionLang | null => (x === 'spoken' || x === 'en' || x === 'es' ? x : null);
+export interface Observe { state: 'asking' | 'waiting' | 'agreed' | 'declined'; seat: string; name: string }
+export interface VisitTask { id: number; kind: 'sign' | 'pay'; url: string; title: string; from: string }
+export interface Closing { next: { start: string; timeZone: string; video: boolean } | null; feedback: string | null; todos: string | null }
 
 export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOptions) {
   const [status, setStatus] = useState<RoomStatus>('connecting');
@@ -43,8 +51,10 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   const [spotlight, setSpotlight] = useState<string | null>(null);
   const [board, setBoard] = useState<BoardState>({ open: false, everyone: false, strokes: [] });
   const [breakout, setBreakout] = useState<BreakoutState>({ active: false, mine: null });
-  const [recording, setRecording] = useState<RecordingState>({ state: 'off', by: null, hostSeat: null, waitingFor: [], consents: [] });
-  const [captions, setCaptions] = useState<CaptionState>({ on: false, test: false, live: false, lines: [] });
+  const [recording, setRecording] = useState<RecordingState>(() => recordingOf({}));
+  const [captions, setCaptions] = useState<CaptionState>({ on: false, test: false, live: false, mine: null, lines: [] });
+  const [isPrivate, setPrivate] = useState(false); const [savesChat, setSavesChat] = useState(false); const [observe, setObserve] = useState<Observe | null>(null); const [snapshotAsk, setSnapshotAsk] = useState<{ id: string; by: string } | null>(null); const [snapshot, setSnapshot] = useState<{ id: string; seat: string; name: string; agreed: boolean } | null>(null);
+  const [tasks, setTasks] = useState<VisitTask[]>([]); const [dropped, setDropped] = useState<{ seat: string; name: string; phone: string | null } | null>(null); const [withdrawn, setWithdrawn] = useState<string | null>(null); const [closing, setClosing] = useState<Closing | null>(null);
   const [locked, setLocked] = useState(false);
   const [hand, setHand] = useState(false);
   const [screen, setScreen] = useState<MediaStream | null>(null);
@@ -89,8 +99,8 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'welcome': {
           const you = msg.you as { id: string; name: string; role: Role; guestRole: string | null };
           setMe(you); setLocked(msg.locked === true); setCapacity(Number(msg.maxParticipants ?? 6));
-          if (msg.recording) setRecording(msg.recording as RecordingState);
-          if (msg.captions) { const c = msg.captions as { on?: boolean; test?: boolean; live?: boolean }; setCaptions({ on: c.on === true, test: c.test === true, live: c.live === true, lines: [] }); }
+          if (msg.recording) setRecording(recordingOf(msg.recording as Record<string, unknown>)); setPrivate(msg.private === true); setSavesChat(msg.saveChat === true); setDropped(null);
+          if (msg.captions) { const c = msg.captions as { on?: boolean; test?: boolean; live?: boolean; mine?: unknown }; setCaptions({ on: c.on === true, test: c.test === true, live: c.live === true, mine: mineOf(c.mine), lines: [] }); }
           const inRoom = msg.state === 'admitted';
           setStatus(inRoom ? 'in' : 'waiting');
           if (typeof msg.waitingMessage === 'string') setWaitingMessage(msg.waitingMessage);
@@ -105,7 +115,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
           wasReconnecting.current = false;
           return;
         }
-        case 'peer_joined': { const p = asPeer(msg.peer as Record<string, unknown>); peersRef.current = [...peersRef.current.filter((x) => x.id !== p.id), p]; setPeers(peersRef.current); m.remove(p.id); m.add(p.id); return; }
+        case 'peer_joined': { const p = asPeer(msg.peer as Record<string, unknown>); peersRef.current = [...peersRef.current.filter((x) => x.id !== p.id), p]; setPeers(peersRef.current); m.remove(p.id); m.add(p.id); setDropped((d) => (d?.seat === p.id ? null : d)); return; }
         case 'peer_left': { const id = String(msg.id); peersRef.current = peersRef.current.filter((x) => x.id !== id); setPeers(peersRef.current); m.remove(id); return; }
         case 'peer_state': {
           const next = asPeer(msg as Record<string, unknown>);
@@ -120,7 +130,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'waiting': setWaiting((msg.list as WaitingPerson[]) ?? []); return;
         case 'message': setStaffMessages((all) => [...all, { id: ++seq.current, from: String(msg.from ?? ''), text: String(msg.text ?? '') }]); return;
         case 'chat': {
-          setChat((all) => [...all, { id: ++seq.current, from: String(msg.from), name: String(msg.name), text: String(msg.text), at: String(msg.at), mine: msg.from === seatId }]);
+          setChat((all) => [...all, { id: ++seq.current, from: String(msg.from), name: String(msg.name), text: String(msg.text), at: String(msg.at), mine: msg.from === seatId, file: (msg.file as ChatLine['file']) ?? null }]);
           if (!chatOpen.current && msg.from !== seatId) setUnread((n) => n + 1);
           return;
         }
@@ -129,9 +139,18 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
         case 'breakout': setBreakout({ active: msg.active === true, mine: (msg.mine as BreakoutState['mine']) ?? null, rooms: msg.rooms as BreakoutState['rooms'] }); return;
         case 'host_note': note({ kind: 'info', text: `${String(msg.from ?? 'The host')}: ${String(msg.text ?? '')}` }); return;
         case 'breakout_help': note({ kind: 'info', text: `${String(msg.name ?? 'Someone')} in ${String(msg.room ?? 'a room')} is asking you to come.` }); return;
-        case 'recording': setRecording({ state: msg.state as RecordingState['state'], by: (msg.by as string | null) ?? null, hostSeat: (msg.hostSeat as string | null) ?? null, waitingFor: (msg.waitingFor as string[]) ?? [], consents: (msg.consents as RecordingState['consents']) ?? [], reason: msg.reason as string | undefined, who: msg.who as string | undefined }); return;
-        case 'captions': setCaptions({ on: msg.on === true, test: msg.test === true, live: msg.live === true, lines: [] }); return;
-        case 'caption': setCaptions((c) => ({ ...c, lines: [...c.lines, { id: `${String(msg.at ?? '')}-${String(msg.seat ?? '')}-${c.lines.length}`, name: String(msg.name ?? ''), text: String(msg.text ?? ''), shown: Date.now() }].slice(-3) })); return;
+        case 'recording': setRecording(recordingOf(msg)); return;
+        case 'withdrawn_ask': setWithdrawn(String(msg.id)); return;
+        case 'withdrawn_done': setWithdrawn(null); note({ kind: 'withdrawn', name: msg.who ? String(msg.who) : undefined, text: String(msg.choice ?? '') }); return;
+        case 'observe': setObserve({ state: msg.state as Observe['state'], seat: String(msg.seat), name: String(msg.name ?? '') }); return;
+        case 'snapshot_ask': setSnapshotAsk({ id: String(msg.id), by: String(msg.by ?? '') }); return;
+        case 'snapshot': setSnapshot({ id: String(msg.id), seat: String(msg.seat), name: String(msg.name ?? ''), agreed: msg.state === 'agreed' }); return;
+        case 'private': setPrivate(msg.on === true); return;
+        case 'task': setTasks((all) => [...all, { id: ++seq.current, kind: msg.kind as VisitTask['kind'], url: String(msg.url), title: String(msg.title ?? ''), from: String(msg.from ?? '') }]); return;
+        case 'dropped': setDropped({ seat: String(msg.seat), name: String(msg.name ?? ''), phone: (msg.phone as string | null) ?? null }); return;
+        case 'closing': setClosing({ next: (msg.next as Closing['next']) ?? null, feedback: (msg.feedback as string | null) ?? null, todos: (msg.todos as string | null) ?? null }); return;
+        case 'captions': setCaptions((c) => ({ on: msg.on === true, test: msg.test === true, live: msg.live === true, mine: mineOf(msg.mine), lines: msg.on === true ? c.lines : [] })); return;
+        case 'caption': setCaptions((c) => ({ ...c, lines: [...c.lines, { id: `${String(msg.at ?? '')}-${String(msg.seat ?? '')}-${c.lines.length}`, name: String(msg.name ?? ''), text: String(msg.text ?? ''), translated: msg.translated === true, language: (msg.language as string | null) ?? null, shown: Date.now() }].slice(-3) })); return;
         case 'board': setBoard((b) => ({ ...b, open: msg.open === true, everyone: msg.everyone === true })); return;
         case 'board_stroke': setBoard((b) => ({ ...b, strokes: [...b.strokes.filter((x) => x.id !== (msg.stroke as BoardStroke).id), msg.stroke as BoardStroke] })); return;
         case 'board_remove': setBoard((b) => ({ ...b, strokes: b.strokes.filter((x) => x.id !== msg.id) })); return;
@@ -143,7 +162,7 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
           return;
         case 'error': note({ kind: 'error', text: String(msg.message ?? '') }); return;
         case 'removed': setStatus('removed'); m.close(); return;
-        case 'ended': setStatus('ended'); m.close(); endedRef.current?.(); return;
+        case 'ended': if (msg.next !== undefined || msg.feedback !== undefined) setClosing({ next: (msg.next as Closing['next']) ?? null, feedback: (msg.feedback as string | null) ?? null, todos: (msg.todos as string | null) ?? null }); setStatus('ended'); m.close(); endedRef.current?.(); return;
         case 'gone': setStatus('invalid'); m.close(); return;
         default:
       }
@@ -154,7 +173,9 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     // Closing the tab is not leaving: the seat can come back for a while.
     const unload = () => l.stop();
     window.addEventListener('pagehide', unload);
-    return () => { window.removeEventListener('pagehide', unload); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); m.close(); };
+    // "Leave quickly": the others see that this person left, not that the connection broke, so nobody calls them back.
+    const quick = () => l.leave(); window.addEventListener(LEAVE_NOW, quick);
+    return () => { window.removeEventListener('pagehide', unload); window.removeEventListener(LEAVE_NOW, quick); if (statusRef.current === 'in' || statusRef.current === 'waiting') l.leave(); else l.stop(); m.close(); };
     // The seat does not change for the life of this screen.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ticket, seatId]);
@@ -220,7 +241,11 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
     boardClear: () => send({ t: 'board_clear' }),
     // Recording for the visit note: the host asks, each person answers, and anyone who agreed can take it back.
     recordingAsk: () => send({ t: 'recording_ask' }), recordingAnswer: (agree: boolean) => send({ t: 'recording_answer', agree }), recordingStop: () => send({ t: 'recording_stop' }),
-    captions: (on: boolean) => send({ t: 'captions', on }),
+    recordingPause: () => send({ t: 'recording_pause' }), recordingResume: () => send({ t: 'recording_resume' }), withdrawnAnswer: (choice: 'keep' | 'delete') => { send({ t: 'withdrawn_answer', choice }); setWithdrawn(null); },
+    captions: (on: boolean, lang: CaptionLang = 'spoken') => send({ t: 'captions', on, lang }),
+    observeAnswer: (seat: string, agree: boolean) => { send({ t: 'observe_answer', seat, agree }); setObserve(null); }, clearObserve: () => setObserve(null), clearDropped: () => setDropped(null),
+    snapshotAsk: (seat: string) => send({ t: 'snapshot_ask', seat }), snapshotAnswer: (id: string, agree: boolean) => { send({ t: 'snapshot_answer', id, agree }); setSnapshotAsk(null); }, clearSnapshot: () => setSnapshot(null),
+    setPrivate: (on: boolean) => send({ t: 'private', on }), taskDone: (id: number) => setTasks((all) => all.filter((x) => x.id !== id)),
     spotlight: (seat: string | null) => send({ t: 'spotlight', seat }), lowerHand: (seat: string) => send({ t: 'lower_hand', seat }),
     tellLocked: (on: boolean) => { setLocked(on); send({ t: 'locked', on }); },
     end: () => send({ t: 'end' }),
@@ -229,6 +254,6 @@ export function useRoom({ ticket, seatId, iceServers, media, onEnded }: RoomOpti
   }), [send, shareScreen, stopShare]);
 
   const withMedia: RoomPeer[] = peers.map((p) => ({ ...p, media: streams[p.id] ?? null }));
-  return { board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
+  return { isPrivate, savesChat, observe, snapshotAsk, snapshot, tasks, dropped, withdrawn, closing, board, breakout, recording, captions, status, link, me, peers: withMedia, waiting, chat, unread, waitingMessage, staffMessages, spotlight, locked, hand, screen, audioOnly, quality, notices, reactions, capacity, actions };
 }
 export type Room = ReturnType<typeof useRoom>;

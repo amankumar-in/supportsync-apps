@@ -75,6 +75,10 @@ defineObject({
   defaultSort: { field: 'created_at', dir: 'desc' },
 });
 
+definePicklist('x12_element_separator', 'Element separator', [{ value: 'star', label: 'Asterisk (*)' }, { value: 'pipe', label: 'Vertical bar (|)' }], true);
+definePicklist('x12_component_separator', 'Component separator', [{ value: 'colon', label: 'Colon (:)' }, { value: 'greater', label: 'Greater than (>)' }, { value: 'pipe', label: 'Vertical bar (|)' }], true);
+definePicklist('x12_segment_terminator', 'Segment terminator', [{ value: 'tilde', label: 'Tilde (~)' }, { value: 'exclamation', label: 'Exclamation mark (!)' }], true);
+definePicklist('x12_taxonomy', 'Taxonomy code on', [{ value: 'both', label: 'Billing and rendering provider' }, { value: 'billing', label: 'Billing provider only' }, { value: 'rendering', label: 'Rendering provider only' }, { value: 'none', label: 'Neither' }], true);
 defineObject({
   key: 'exchange_connection', label: 'Trading partner connection', plural: 'Trading partner connections', group: 'exchange', icon: 'cloud-server', hidden: true, route: '/exchange',
   description: 'Payer connection for X12 and plan files',
@@ -86,6 +90,8 @@ defineObject({
     text('receiver_id', 'Receiver ID (ISA08)', { maxLength: 15 }), pick('receiver_qualifier', 'Receiver ID type (ISA07)', 'x12_id_qualifier', { default: 'ZZ' }), text('application_receiver', 'Application receiver ID (GS03)', { maxLength: 15 }),
     pick('usage', 'Usage indicator (ISA15)', 'x12_usage', { default: 'T', required: true }),
     text('endpoint_url', 'Endpoint URL (CAQH CORE)', { maxLength: 400 }),
+    pick('element_separator', 'Element separator', 'x12_element_separator', { default: 'star' }), pick('component_separator', 'Component separator', 'x12_component_separator', { default: 'colon' }), pick('segment_terminator', 'Segment terminator', 'x12_segment_terminator', { default: 'tilde' }), pick('taxonomy_on', 'Taxonomy code on', 'x12_taxonomy', { default: 'both' }),
+    date('ids_confirmed_on', 'IDs confirmed on'), text('ids_confirmed_by', 'IDs confirmed by', { maxLength: 200, help: 'The person or letter of the payer’s EDI team.' }),
     text('companion_guide', 'Companion guide', { maxLength: 250 }), date('agreement_signed_on', 'Agreement signed date'), multi('certified', 'Certified', 'edi_transaction'),
     text('host', 'Host', { maxLength: 255 }), num('port', 'Port', { default: 22, min: 1, max: 65535 }), text('username', 'Username', { maxLength: 120 }),
     pick('auth', 'Authentication', 'exchange_sftp_auth', { default: 'password', required: true }),
@@ -97,7 +103,7 @@ defineObject({
   ],
   sections: [
     { key: 'main', label: 'Connection', columns: 2, fields: ['name', 'payer_id', 'status', 'route', 'transactions', 'usage', 'agreement_signed_on', 'certified', 'companion_guide'] },
-    { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver'] },
+    { key: 'envelope', label: 'Envelope IDs', columns: 3, fields: ['submitter_id', 'submitter_qualifier', 'receiver_id', 'receiver_qualifier', 'application_receiver', 'ids_confirmed_on', 'ids_confirmed_by', 'element_separator', 'component_separator', 'segment_terminator', 'taxonomy_on'] },
     { key: 'transfer', label: 'Transfer', columns: 2, fields: ['host', 'port', 'username', 'auth', 'secret_name', 'host_fingerprint', 'inbound_folder', 'outbound_folder', 'endpoint_url', 'notes'] },
     { key: 'test', label: 'Last test', columns: 3, fields: ['last_tested_at', 'last_test_ok', 'last_test_message', 'last_pull_at'] },
   ],
@@ -112,6 +118,8 @@ defineObject({
       if (route === 'core' && !(next.endpoint_url ?? existing?.endpoint_url)) throw badRequest('A real-time connection needs the payer’s web address.');
       const usage = String(next.usage ?? existing?.usage ?? 'T');
       if (usage === 'P' && !(next.agreement_signed_on ?? existing?.agreement_signed_on)) throw badRequest('Production files need the trading partner agreement date. Until the payer signs it and certifies testing, keep Test.');
+      if (usage === 'P' && existing?.usage !== 'P' && !((next.ids_confirmed_on ?? existing?.ids_confirmed_on) && (next.ids_confirmed_by ?? existing?.ids_confirmed_by))) throw badRequest('Production files need IDs that the payer’s EDI team confirmed. Enter who confirmed them and when.');
+      if (String(next.element_separator ?? existing?.element_separator ?? 'star') === 'pipe' && (next.component_separator ?? existing?.component_separator) === 'pipe') throw badRequest('The element separator and the component separator must differ.');
       if (host && !/^[A-Za-z0-9.-]{1,255}$/.test(host)) throw badRequest('Enter the server address without sftp:// and without a folder, for example sftp.plan.example.');
     },
   },
