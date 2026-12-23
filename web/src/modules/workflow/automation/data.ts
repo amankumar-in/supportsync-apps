@@ -2,22 +2,20 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../../lib/api';
 import type { ObjectDef } from '../../../lib/types';
-import type { MessageTemplate, Rule, RuleBody, RuleRun, Trigger } from '../types';
+import type { Rule, RuleBody, RuleRun, Trigger } from '../types';
 
 export interface RuleVersion { version: number; name: string; body: RuleBody; created_at: string; created_by: string | null }
-export interface QueuedMessage { id: string; channel: 'email' | 'sms'; status: string; hold_reason: string | null; template_key: string | null; object: string | null; record_id: string | null; to_user_id: string | null; to_member_id: string | null; created_at: string; sent_at: string | null }
-export interface StoredTemplate extends MessageTemplate { id?: string; updated_at?: string }
+export interface RuleMessage { id: string; channel: 'email' | 'sms'; status: string; reason: string | null; template: string | null; object: string | null; record_id: string | null; member_id: string | null; created_at: string; sent_at: string | null; scheduled_at: string | null }
 
 export const useRules = () => useQuery({ queryKey: ['automation', 'rules'], queryFn: () => api<{ rules: Rule[] }>('/api/automation/rules') });
 export const useRule = (id: string | undefined) => useQuery({ queryKey: ['automation', 'rule', id], queryFn: () => api<{ rule: Rule; versions: RuleVersion[] }>(`/api/automation/rules/${id}`), enabled: Boolean(id), staleTime: 0 });
-export const useTemplates = () => useQuery({ queryKey: ['automation', 'templates'], queryFn: () => api<{ templates: StoredTemplate[] }>('/api/automation/message-templates') });
 export function useRuns(params: { ruleId?: string; status?: string; page: number; pageSize: number }) {
   const search = new URLSearchParams({ page: String(params.page), pageSize: String(params.pageSize) });
   if (params.ruleId) search.set('ruleId', params.ruleId);
   if (params.status) search.set('status', params.status);
   return useQuery({ queryKey: ['automation', 'runs', params], queryFn: () => api<{ runs: RuleRun[]; total: number }>(`/api/automation/runs?${search.toString()}`), refetchInterval: 30_000 });
 }
-export const useMessages = (status: string | undefined) => useQuery({ queryKey: ['automation', 'messages', status ?? 'all'], queryFn: () => api<{ messages: QueuedMessage[] }>(`/api/automation/messages${status ? `?status=${status}` : ''}`) });
+export const useMessages = (status: string | undefined) => useQuery({ queryKey: ['automation', 'messages', status ?? 'all'], queryFn: () => api<{ messages: RuleMessage[] }>(`/api/automation/messages${status ? `?status=${status}` : ''}`) });
 
 export function useRefreshAutomation() {
   const client = useQueryClient();
@@ -33,7 +31,7 @@ export const CATEGORIES: Array<{ value: Rule['category']; label: string; color: 
 export const RUN_STATUS: Record<string, { label: string; color: string; help?: string }> = {
   success: { label: 'Success', color: 'green' }, partial: { label: 'Partial', color: 'orange', help: 'Some actions failed.' }, failed: { label: 'Failed', color: 'red' },
   waiting: { label: 'Waiting', color: 'blue', help: 'Paused by a wait action. It resumes automatically.' }, stopped_loop: { label: 'Stopped', color: 'volcano', help: 'Stopped by loop protection.' },
-  dry_run: { label: 'Test', color: 'default', help: 'Test run. Nothing was changed.' }, cancelled: { label: 'Canceled', color: 'default' }, skipped: { label: 'Skipped', color: 'default' }, conditions_not_met: { label: 'Conditions not met', color: 'default' },
+  dry_run: { label: 'Test', color: 'default', help: 'Test run. Nothing was changed.' }, cancelled: { label: 'Canceled', color: 'default' }, no_action: { label: 'No action taken', color: 'orange', help: 'Every action was skipped. Open the row to see why.' }, skipped: { label: 'Skipped', color: 'default' }, conditions_not_met: { label: 'Conditions not met', color: 'default' },
 };
 export const ACTION_STATUS: Record<string, { label: string; color: string }> = {
   done: { label: 'Done', color: 'green' }, would_do: { label: 'Would run', color: 'blue' }, skipped: { label: 'Skipped', color: 'default' }, failed: { label: 'Failed', color: 'red' }, waiting: { label: 'Waiting', color: 'blue' },

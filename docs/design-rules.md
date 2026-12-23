@@ -53,12 +53,17 @@ A fact stands once on a page. If it is in the head, it is not in a card below. I
 - Escape and a press outside close it. With words typed in it, it asks first.
 - Leave everything the page already knows filled in. Do not ask again.
 
+**One way for each of these**, never a second one: a document that is written and signed, `ui/document`; text with fields of a record in it (letters, templates), `documents/merge/MergeEditor.tsx`, with the names of
+the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; a date, `platform/FieldInput` and `platform/pickers`; a chart, `ui/Chart`.
+
 ## 6. Buttons in dialogs and panels
 - At the right end: Cancel, then the solid button, last. On a phone they share the width in the same order. A third one ("Save as draft") stands at the left.
 - The solid button names the action: "Save goal", "Send for approval". Not "OK", "Yes" or "Submit" alone. The message afterwards uses the same word: "Goal saved".
 - "Cancel" leaves without a change. "Close" is for something that was only read.
 - While it works the button shows it and cannot be pressed twice. When it fails, the panel stays open, the words stay, and the reason stands at the field or over the buttons.
 - Red only for what destroys something.
+- What may stay empty says "(optional)" by itself; the required ones say nothing and there are no stars. Do not write "(optional)" into a label.
+- Where only a few fields may change, the panel shows only those and names the record above them. Not a form of locked fields.
 
 ## 7. When to confirm
 - Only for what **cannot be taken back**, reaches somebody outside, bills, signs, or removes work: say what will happen and to how many. "Delete draft? The draft and its 3 goals are removed."
@@ -75,6 +80,7 @@ A fact stands once on a page. If it is in the head, it is not in a card below. I
 
 ## 9. Lists and tables
 - Always `platform/DataTable`. First column the name in bold; the row opens it. One status per row. Money and numbers to the right, with one total line.
+- **No solid button on every row.** A solid button repeated down a list points nowhere. A work queue's own button (Approve, Find a time) is a plain one.
 - Tabs split by state with the count. Filters stand in one row; more than three go behind Filter.
 - On a phone each row is a block: name, then "Label value" pairs. `cards` names the columns that come first, `KEEP` the ones that never go away. No table scrolls sideways.
 - Empty: "No claims" and, when the person may add one, the button. No picture.

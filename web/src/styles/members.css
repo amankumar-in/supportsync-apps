@@ -114,6 +114,10 @@
 .ap-choose .ant-form { row-gap: 12px; }
 .ap-table td:first-child { white-space: nowrap; }
 .ap-text { white-space: pre-line; overflow-wrap: anywhere; }
+.ap-note { margin-bottom: var(--ss-24); break-inside: avoid; }
+.ap-note h2 { font-size: var(--ant-font-size-lg); margin: 0; }
+.ap-note h3 { font-size: var(--ant-font-size); margin: var(--ss-8) 0 0; }
+.ap-note p { margin: 0; }
 @media (max-width: 767px) { .fs-facts { grid-template-columns: 1fr; } .fs-facts > div { grid-template-columns: 1fr; gap: 0; } .fs-top { flex-direction: column; } .fs-table { font-size: 12px; } }
 
 .mb-back { display: inline-block; font-size: 13px; margin-bottom: 2px; }

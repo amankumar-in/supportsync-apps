@@ -195,7 +195,8 @@ describe('the sending decision', () => {
     const d = evaluateSend(base({ now: night, sentLastDay: 1, body: 'SSN 123-45-6789', outsideBody: 'SSN 123-45-6789', fromApprovedTemplate: false }, { permission: false, verified: false, optedOut: true }));
     expect(d.checks.map((c) => c.code)).toEqual([...CHECK_ORDER]);
     expect(failed(d)).toEqual(['permission', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'frequency', 'quiet_hours']);
-    expect(d.reasons).toHaveLength(8);
+    // What stops it is named; that it would also wait for the morning is not, because it never goes.
+    expect(d.reasons).toHaveLength(7); expect(d.reasons.join(' ')).not.toContain('will wait');
     expect(d.outcome).toBe('block');
     expect(d.sendAt).toBeNull();
   });

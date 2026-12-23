@@ -21,6 +21,8 @@ const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ defaul
 const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ default: m.SecurityPage })));
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
+const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
+const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
 const AfterHoursPage = lazy(() => import('./pages/AfterHoursPage').then((m) => ({ default: m.AfterHoursPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
 const BookingPublicPage = lazy(() => import('./modules/calendar/public/BookingPublicPage').then((m) => ({ default: m.BookingPublicPage })));
@@ -50,6 +52,8 @@ export type Appearance = 'light' | 'dark' | 'system';
 const LOCALE: ConfigProviderProps['locale'] = { ...enUS, Pagination: { ...enUS.Pagination, items_per_page: ' per page' } };
 const DRAWER: ConfigProviderProps['drawer'] = { closable: { placement: 'end' } };
 const SELECT: ConfigProviderProps['select'] = { menuItemSelectedIcon: <Icon name="check" /> };
+/** What may stay empty says so; no stars. One way in every form. */
+const FORM: ConfigProviderProps['form'] = { requiredMark: 'optional' };
 const APPEARANCE_KEY = 'supportsync.appearance';
 const DENSITY_KEY = 'supportsync.compact';
 
@@ -111,7 +115,7 @@ export function App() {
   // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
   const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
-    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT}>
+    <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT} form={FORM}>
       <DarkContext value={dark}>
       <AntApp className="ss-app">
         <RouteBoundary whole>
@@ -124,6 +128,8 @@ export function App() {
             <Route path="/invite/:token" element={<AcceptInvitePage />} />
             <Route path="/f/:token" element={<PublicLeadFormPage />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
+            <Route path="/shared/:token" element={<SharedFilePage />} />
+            <Route path="/upload/:token" element={<UploadRequestPage />} />
             <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
             <Route path="/visit/:room" element={<VisitJoinPage />} />

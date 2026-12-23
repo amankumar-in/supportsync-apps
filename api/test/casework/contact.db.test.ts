@@ -53,6 +53,7 @@ describe.skipIf(!url)('one contact log', () => {
 
     // The member has not agreed to voicemail, so a message left on the phone is refused.
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'left_message' })).rejects.toThrow(/not agreed to voicemail/);
+    await expect(contact.logContact(admin, memberId, { method: 'email', outcome: 'no_answer' })).rejects.toThrow(/not agreed to email/);
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'no_answer', attemptedAt: '2027-03-02T18:00:00Z' })).rejects.toThrow(/future/);
     await expect(contact.logContact(admin, memberId, { method: 'phone', outcome: 'no_answer', nextAttemptOn: '2027-02-27' })).rejects.toThrow(/before this one/);
     await expect(contact.logContact(viewer, memberId, { method: 'phone', outcome: 'no_answer' })).rejects.toThrow(/cannot log contact attempts/);

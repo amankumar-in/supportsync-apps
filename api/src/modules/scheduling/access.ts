@@ -3,6 +3,7 @@
 // viewer is part of the event or may make changes on that calendar.
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { DV, isDvService } from '../programs/services-list.js';
 import { forbidden, notFound } from '../../lib/errors.js';
 import { createRecord } from '../../platform/engine.js';
 import { specialPermissions } from '../../platform/permissions.js';
@@ -69,12 +70,18 @@ export function canWriteOn(ctx: Ctx, calendar: CalendarRow, level: Level, kind: 
 
 export interface EventLike {
   calendar_id: string; kind?: string | null; organizer_id?: string | null; staff_id?: string | null; created_by?: string | null; visibility?: string | null;
-  attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
+  group_service?: unknown; attendees?: Array<{ user_id?: string; rsvp?: string | null }> | null; guest_permissions?: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;
 }
 
 export interface EventAccess { see: 'details' | 'busy' | 'none'; edit: boolean; involved: boolean }
 
 export function eventAccess(ctx: Ctx, level: Level, event: EventLike): EventAccess {
+  const access = accessOf(ctx, level, event);
+  // A domestic violence group has a roster of its own: without that permission even its own staff see only that the time is taken.
+  return isDvService(event.group_service) && !ctx.can('dv.roster') && access.see === 'details' ? { see: 'busy', edit: false, involved: false } : access;
+}
+
+function accessOf(ctx: Ctx, level: Level, event: EventLike): EventAccess {
   const me = ctx.user.id;
   const isGuest = (event.attendees ?? []).some((a) => a.user_id === me);
   const runs = event.organizer_id === me || event.staff_id === me || event.created_by === me;
@@ -156,7 +163,8 @@ export function eventRowFilter(ctx: Ctx, param: (value: unknown) => string): str
   const details = [shareIs(['details']), ...(view ? [`(c.type = 'holiday' or coalesce(c.agency_access, 'details') = 'details')`] : []), ...(scheduler ? [`c.type <> 'external'`] : [])].join(' or ');
   const any = [shareIs(null), ...(view ? [`coalesce(c.agency_access, 'details') <> 'none'`] : [])].join(' or ');
   const involved = `t.organizer_id = ${me} or t.staff_id = ${me} or t.created_by = ${me} or (jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`;
-  return `${involved} or exists (select 1 from o_calendar c where c.id = t.calendar_id and c.deleted_at is null and ((${edit}) or ((${details}) and coalesce(t.visibility, 'default') <> 'private') or ((${any}) and t.visibility = 'public')))`;
+  const open = ctx.can('dv.roster') ? 'true' : `coalesce(t.group_service, '') not in (${DV.map((s) => `'${s}'`).join(', ')})`;
+  return `${open} and (${involved} or exists (select 1 from o_calendar c where c.id = t.calendar_id and c.deleted_at is null and ((${edit}) or ((${details}) and coalesce(t.visibility, 'default') <> 'private') or ((${any}) and t.visibility = 'public'))))`;
 }
 
 /** Calendars this person can see at all, as SQL, for the generic record routes. */
@@ -281,5 +289,8 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
 export const outsideDetailAllowed = (agency: { settings: Record<string, unknown> }) => schedulingSettings(agency).outside_detail.allowed;
 /** What an entry is called wherever it leaves the product without that agreement: never a member, program or service name. */
 export const neutralTitle = (row: { kind?: string | null }) => (row.kind === 'appointment' ? 'Appointment' : row.kind === 'out_of_office' ? 'Out of office' : 'Busy');
+
+/** The title for anything that leaves the calendar: notifications, emails, outside calendars. A domestic violence group is never named there. */
+export const titleOutside = (row: { kind?: string | null; title?: unknown; group_service?: unknown }): string => (isDvService(row.group_service) ? neutralTitle(row) : String(row.title ?? ''));
 
 export const publicBaseUrl = () => (process.env.PUBLIC_WEB_URL || process.env.WEB_ORIGINS?.split(',')[0]?.trim() || 'http://localhost:5183').replace(/\/$/, '');

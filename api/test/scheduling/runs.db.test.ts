@@ -98,7 +98,7 @@ describe.skipIf(!url)('reminder runs, day route and search', () => {
 
   it('orders the field visits, hides a confidential address and says when the drive is too long', async () => {
     const open = await member('Ginkgo', { street: '1 Test Lane', city: 'Santa Maria', state: 'CA', zip: '93454' });
-    const hidden = await member('Hazel', { street: '2 Quiet Way', city: 'Santa Maria', state: 'CA', zip: '93454', confidential_address: true, care_manager_id: ana.user.id });
+    const hidden = await member('Hazel', { street: '2 Quiet Way', city: 'Santa Maria', state: 'CA', zip: '93454', confidential_address: true, confidential_reason: 'Asked by the member', care_manager_id: ana.user.id });
     await visit(17, 9, open, { location_type: 'member_home' }); await visit(17, 15, open, { location_type: 'phone' }); await visit(17, 13, hidden, { location_type: 'member_home', travel_minutes_before: 45, start_at: at(17, 10, 30), end_at: at(17, 11, 30), staff_id: ana.user.id }, admin);
     const mine = await route.dayRoute(ana, { date: '2027-05-17' });
     expect(mine.stops.map((s) => s.address)).toEqual(['1 Test Lane, Santa Maria, CA 93454', '2 Quiet Way, Santa Maria, CA 93454']);

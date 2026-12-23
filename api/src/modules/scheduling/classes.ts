@@ -17,9 +17,12 @@ import { TABLE, type EventRow } from './events.js';
 import { formatWhen, messageLanguage } from './message-language.js';
 import { callUsWords, loadMemberContact, mostSensitive, quietUntil } from './notify.js';
 import { queueOutbox } from './tables.js';
+import { titleOutside } from './access.js';
+import { authorizedFor, groupLimit, safeContactProblem, safeContacts } from '../programs/groups.js';
+import { isDvService, planService } from '../programs/services-list.js';
 
 const where = (row: EventRow, lang: 'en' | 'es', site: string | null): string => (row.location_type === 'telehealth' ? (lang === 'es' ? 'por video' : 'by video') : row.location_type === 'phone' ? (lang === 'es' ? 'por teléfono' : 'by phone') : site ?? (row.address as string | null) ?? '');
-const capacityOf = (ctx: Ctx, row: EventRow) => Number(row.capacity ?? 0) || schedulingSettings(ctx.agency).class_capacity;
+const capacityOf = async (ctx: Ctx, row: EventRow) => (await groupLimit(ctx, row, schedulingSettings(ctx.agency).class_capacity))!;
 const mask = (to: string) => (to.includes('@') ? to.replace(/^(.).*(@.*)$/, '$1…$2') : `…${to.replace(/\D/g, '').slice(-4)}`);
 
 /** What an invitation has come to, read from the roster line, the message's own delivery state and the time since. */
@@ -44,11 +47,8 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   const seeNames = ctx.can('member.view');
   const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const day = dayIn(ctx.agency.timezone, start);
-  // "Authorized" means an approved authorization for the session's program covers the day. No program on the class: not judged.
-  const programId = (row.program_id as string | null) ?? null;
-  const authorized = programId && ids.length && ctx.can('authorization.view') ? await query<{ member_id: string }>(
-    `select distinct member_id from o_authorization where agency_id = $1 and deleted_at is null and member_id = any($2::uuid[]) and program_id = $3 and status in ('approved', 'partial')
-        and (start_date is null or start_date <= $4::date) and (end_date is null or end_date >= $4::date)`, [ctx.agency.id, ids, programId, day]) : null;
+  // "Authorized" means that an authorization or county referral for the session's program covers the day. No program on the class: not judged.
+  const authorized = await authorizedFor(ctx, row, ids, day);
   const messageIds = roster.map((e) => e.invite_message_id).filter(Boolean) as string[];
   const delivery = new Map((messageIds.length ? await query<{ id: string; status: string }>(`select id, status from outbox_message where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, messageIds]) : []).map((m) => [m.id, m]));
   const people = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1)`, [[row.staff_id, row.class_plan_by, row.class_approved_by].filter(Boolean)]);
@@ -57,18 +57,20 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   const earlier = seriesId ? await query<{ id: string; start_at: Date; class_topic: string | null; class_followups: string | null; status: string; roster: RosterEntry[] | null }>(
     `select id, start_at, class_topic, class_followups, status, roster from ${TABLE} where agency_id = $1 and deleted_at is null and (series_id = $2 or id = $2) and rrule is null and start_at < $3
         and (class_topic is not null or status = 'completed') order by start_at desc limit 12`, [ctx.agency.id, seriesId, start]) : [];
-  const capacity = capacityOf(ctx, row);
+  const holds = await capacityOf(ctx, row); const dv = isDvService(row.group_service); const safe = dv ? await safeContacts(ctx, ids) : null;
   const mayEdit = ctx.can('calendar_event.edit');
   return {
     event_id: row.id, own_row: own, title: row.title, start_at: start.toISOString(), end_at: end.toISOString(), is_class: row.is_class === true, repeating: Boolean(master?.rrule ?? row.rrule ?? row.series_id),
     plan: { topic: own ? row.class_topic ?? null : null, objectives: own ? row.class_objectives ?? null : null, followups: own ? row.class_followups ?? null : null,
       written_by: own ? nameOf(row.class_plan_by) : null, approved_by: own ? nameOf(row.class_approved_by) : null, approved_at: own ? row.class_approved_at ?? null : null },
-    facilitator: nameOf(row.staff_id), capacity, capacity_from: row.capacity ? 'class' : 'agency setting (not confirmed)',
+    facilitator: nameOf(row.staff_id), capacity: holds.limit, capacity_from: holds.from, capacity_confirmed: holds.confirmed, service: planService(row.group_service)?.label ?? null, dv,
     roster: roster.map((e) => {
       const m = members.find((x) => x.id === e.member_id);
       return { member_id: e.member_id, name: seeNames && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
         invite: inviteState(ctx, e, delivery), invited_at: e.invited_at ?? null, answered_at: e.answered_at ?? null, answered_how: e.answered_how ?? null,
-        authorized: authorized ? authorized.some((a) => a.member_id === e.member_id) : null };
+        authorized: authorized.get(e.member_id) ?? null,
+        // The last check of how to reach this person; a message needs one from the last 30 days.
+        safe_contact: safe ? safe.get(e.member_id) ?? null : null };
     }),
     earlier: earlier.map((s) => ({ id: s.id, start_at: s.start_at.toISOString(), topic: s.class_topic, followups: s.class_followups, held: s.status === 'completed', attended: (s.roster ?? []).filter((r) => r.attendance === 'attended' || r.attendance === 'present').length })),
     can_edit: mayEdit, can_approve: mayEdit && (ctx.can('scheduling.manage_others') || ctx.can('setup.agency')) && row.class_plan_by !== ctx.user.id && Boolean(own && row.class_topic) && !row.class_approved_at,
@@ -101,12 +103,24 @@ export async function approveClassPlan(ctx: Ctx, id: string, occurrence?: string
   return classView(ctx, row.id);
 }
 
+/** A full group: one task for its facilitator, who decides whether there is another session, more places or a later date. */
+export async function reviewFullGroup(ctx: Ctx, row: EventRow, n: number, capacity: number): Promise<string> {
+  const key = `class_full:${row.id}`;
+  const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source_key = $2 and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]);
+  const when = formatWhen(row.start_at, ctx.agency.timezone).text;
+  return open?.id ?? (await createRecord(ctx, 'task', {
+    subject: `Class is full: review ${n === 1 ? 'a registration' : `${n} registrations`} for "${titleOutside(row)}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
+    description: `"${titleOutside(row)}" on ${when} holds ${capacity} and is full. ${n === 1 ? 'One more person was' : `${n} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
+    due_date: addDays(agencyToday(ctx), 1), source: 'Calendar', source_key: key,
+  }, { system: true })).id;
+}
+
 /** Registers members for a class. Past the capacity nobody is added: the registration is refused and a review task is made. */
 export async function registerForClass(ctx: Ctx, id: string, occurrence: string | null | undefined, memberIds: string[]) {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   const row = await sessionRow(ctx, id, occurrence);
   if (!row.is_group) throw badRequest('This is not a group session.');
-  const capacity = capacityOf(ctx, row);
+  const { limit: capacity } = await capacityOf(ctx, row);
   const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));
   const added: string[] = []; const refused: string[] = [];
   for (const memberId of [...new Set(memberIds)]) {
@@ -121,14 +135,7 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
   if (added.length) await updateRecord(ctx, 'calendar_event', row.id, { roster, is_class: true }, { system: true, reason: `Registered ${added.length} for the class` });
   let taskId: string | null = null;
   if (refused.length) {
-    const key = `class_full:${row.id}`;
-    const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source_key = $2 and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]);
-    const when = formatWhen(row.start_at, ctx.agency.timezone).text;
-    taskId = open?.id ?? (await createRecord(ctx, 'task', {
-      subject: `Class is full: review ${refused.length === 1 ? 'a registration' : `${refused.length} registrations`} for "${row.title}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
-      description: `"${row.title}" on ${when} holds ${capacity} and is full. ${refused.length === 1 ? 'One more person was' : `${refused.length} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
-      due_date: addDays(agencyToday(ctx), 1), source: 'Calendar', source_key: key,
-    }, { system: true })).id;
+    taskId = await reviewFullGroup(ctx, row, refused.length, capacity);
   }
   return { added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };
 }
@@ -138,14 +145,16 @@ interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' 
 async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>): Promise<Array<Recipient & { rawTo: string | null; sendAfter: Date | null }>> {
   const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, ctx.agency.id]) : [];
   const tz = ctx.agency.timezone || 'America/Los_Angeles';
-  const out = [];
+  const out = []; const dv = isDvService(row.group_service);
   for (const entry of (row.roster ?? []).filter((e) => e.status === 'enrolled')) {
     const member = await loadMemberContact(ctx.agency.id, entry.member_id);
     const name = member ? member.preferred_name || member.first_name : 'Member';
-    const base = { member_id: entry.member_id, name, language: messageLanguage(member?.written_language), invite: entry.invite ?? null };
+    const base = { member_id: entry.member_id, name: member ? [name, member.last_name].filter(Boolean).join(' ') : name, language: messageLanguage(member?.written_language), invite: entry.invite ?? null };
     const none = (reason: string) => ({ ...base, channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason });
     if (!member) { out.push(none('The member record could not be found.')); continue; }
     if (member.safety_hold) { out.push(none('Messages to this member are on hold for their safety.')); continue; }
+    const unsafe = await safeContactProblem(ctx.agency.id, entry.member_id, agencyToday(ctx));
+    if (unsafe) { out.push(none(unsafe)); continue; }
     if (member.reminders_exempt === true) { out.push(none('The member asked for no reminders.')); continue; }
     const canText = member.ok_text === true && Boolean(member.phone); const canEmail = member.ok_email === true && Boolean(member.email);
     const preferred = member.reminder_channel === 'text_message' ? 'sms' : member.reminder_channel === 'email' ? 'email' : null;
@@ -153,6 +162,13 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     if (!channel) { out.push(none(member.ok_text === true || member.ok_email === true ? 'The member agreed to be contacted, but no phone number or email address is on file.' : 'The member has not agreed to texts or email. Tell them in person or by phone.')); continue; }
     const lang = base.language; const when = formatWhen(row.start_at, tz, row.all_day === true, lang); const place = where(row, lang, site?.name ?? null);
     const link = `${publicBaseUrl()}/class/${tokens.get(entry.member_id) ?? 'LINK'}`;
+    if (dv) {
+      // Neutral words only: anybody may read over the person's shoulder. No class, no topic, no place.
+      const line = lang === 'es' ? `recordatorio de su cita el ${when.date} a las ${when.time}. Para decir si asistirá: ${link}` : `a reminder of your appointment on ${when.date} at ${when.time}. To say whether you will come: ${link}`;
+      const sendAfter = quietUntil(member, now(), tz); const rawTo = channel === 'sms' ? member.phone! : member.email!; const call = mostSensitive(member) ? callUsWords(ctx.agency.name, lang, channel) : null;
+      out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: call ? call.subject : channel === 'email' ? (lang === 'es' ? 'Recordatorio de su cita' : 'Reminder of your appointment') : null, text: call ? call.body : `${ctx.agency.name}: ${line}`, send_after: sendAfter ? sendAfter.toISOString() : null, sendAfter, reason: sendAfter ? 'Held until the member’s quiet hours end.' : null });
+      continue;
+    }
     const topic = row.class_topic ? (lang === 'es' ? ` Tema: ${row.class_topic}.` : ` Topic: ${row.class_topic}.`) : '';
     // One person, one message: no other member, family or roster detail is in it.
     const text = channel === 'sms'
@@ -232,9 +248,9 @@ export async function publicClassInvite(token: string) {
   const member = await loadMemberContact(agency.id, entry.member_id);
   const lang = messageLanguage(member?.written_language);
   const [site] = row.site_id ? await query<{ name: string }>(`select name from o_site where id = $1 and agency_id = $2`, [row.site_id, agency.id]) : [];
-  const cancelled = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status);
-  return { agency: agency.name, language: lang, first_name: member ? member.preferred_name || member.first_name : null, title: row.title, topic: row.class_topic ?? null,
-    when: formatWhen(row.start_at, agency.timezone || 'America/Los_Angeles', row.all_day === true, lang, true).text, where: where(row, lang, site?.name ?? null) || null,
+  const cancelled = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status); const dv = isDvService(row.group_service);
+  return { agency: agency.name, language: lang, first_name: member ? member.preferred_name || member.first_name : null, title: dv ? (lang === 'es' ? 'Cita' : 'Appointment') : row.title, topic: dv ? null : row.class_topic ?? null, neutral: dv,
+    when: formatWhen(row.start_at, agency.timezone || 'America/Los_Angeles', row.all_day === true, lang, true).text, where: dv ? null : where(row, lang, site?.name ?? null) || null,
     answer: entry.invite === 'accepted' || entry.invite === 'declined' ? entry.invite : null, over: row.start_at.getTime() < now().getTime(), cancelled };
 }
 
@@ -242,8 +258,8 @@ export async function publicClassAnswer(token: string, answer: 'accepted' | 'dec
   const found = await byToken(token);
   if (!found) throw notFound('This link');
   const { row } = found;
-  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This class was canceled.');
-  if (row.start_at.getTime() < now().getTime()) throw conflict('This class has already started.');
+  if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This session was canceled.');
+  if (row.start_at.getTime() < now().getTime()) throw conflict('This session has already started.');
   const roster = (row.roster ?? []).map((e) => (e.invite_token === token ? { ...e, invite: answer, answered_at: now().toISOString(), answered_how: 'link' as const } : e));
   // Saved directly with the time: the answer comes from the member's own link, with no staff session behind it.
   await query(`update ${TABLE} set roster = $2::jsonb, updated_at = $3 where id = $1`, [row.id, JSON.stringify(roster), now()]);

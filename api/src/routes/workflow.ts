@@ -18,6 +18,7 @@ import { initWorkflowModule } from '../modules/workflow/index.js';
 import { runJobsOnce, startJobs } from '../modules/workflow/jobs.js';
 import { actorOf, idle, progress, Run, startInstance, stepView, taskTargets, subjectLabels, userNames, withInstance, type InstanceRow, type StepRow } from '../modules/workflow/runtime.js';
 import { agencyPeople, agencySetup, saveAgencySetup } from '../modules/workflow/store.js';
+import { workflowMessages } from '../modules/workflow/messages.js';
 import { getTemplate, templates, templateSummary } from '../modules/workflow/templates/index.js';
 import { clockSchema, clockUnits, conditionOps, labelDefinitions, ruleBodySchema, sourceLabels, stepKinds, stepSchema, stepStatuses, type RuleBody, type WorkflowBody } from '../modules/workflow/types.js';
 
@@ -245,7 +246,7 @@ export async function workflowRoutes(app: FastifyInstance) {
     const [objects, picklists, people, teams, roles, messageTemplates] = await Promise.all([
       agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id), agencyPeople(ctx.agency.id),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]), query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
-      query(`select key, name, channel from wf_message_template where agency_id = $1 and active order by name`, [ctx.agency.id]),
+      query(`select id, name, channel, subject, body, approved from o_message_template where agency_id = $1 and deleted_at is null and variant_of_id is null and channel in ('email', 'sms', 'any') and active is not false and coalesce(scope, 'team') = 'team' order by name`, [ctx.agency.id]),
     ]);
     return {
       stepKinds, stepStatuses, sourceLabels: sourceLabels.map((key) => ({ key, description: labelDefinitions[key] })), clockUnits, conditionOps,
@@ -260,7 +261,7 @@ export async function workflowRoutes(app: FastifyInstance) {
       ],
       actionTypes: [
         { key: 'create_task', label: 'Create a task' }, { key: 'update_fields', label: 'Set fields' }, { key: 'change_stage', label: 'Change the stage' }, { key: 'assign_owner', label: 'Assign an owner' },
-        { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Queue an email or text message' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
+        { key: 'notify', label: 'Send a notification in the app' }, { key: 'queue_message', label: 'Send an email or text' }, { key: 'create_record', label: 'Create a record' }, { key: 'start_workflow', label: 'Start a workflow' },
         { key: 'generate_document', label: 'Ask for a document' }, { key: 'webhook', label: 'Call a web address (signed)' }, { key: 'wait', label: 'Wait, then continue (automation rules only)' },
       ],
       triggerTypes: [
@@ -577,32 +578,11 @@ export async function workflowRoutes(app: FastifyInstance) {
     return installStarterRules(ctx.agency.id);
   });
 
-  // Message templates and the queue of messages rules have prepared. Sending belongs to the messaging module.
-  const templateInput = z.object({ key: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80), name: z.string().min(2).max(160), channel: z.enum(['email', 'sms']), subject: z.string().max(300).nullable().optional(), body: z.string().min(1).max(10000), active: z.boolean().optional() });
-
-  app.get('/api/automation/message-templates', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    return { templates: await query(`select id, key, name, channel, subject, body, active, updated_at from wf_message_template where agency_id = $1 order by name`, [ctx.agency.id]) };
-  });
-
-  app.put('/api/automation/message-templates', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    const body = templateInput.parse(request.body);
-    const [row] = await query(
-      `insert into wf_message_template (agency_id, key, name, channel, subject, body, active, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$8)
-       on conflict (agency_id, key) do update set name = excluded.name, channel = excluded.channel, subject = excluded.subject, body = excluded.body, active = excluded.active, updated_at = excluded.updated_at returning *`,
-      [ctx.agency.id, body.key, body.name, body.channel, body.subject ?? null, body.body, body.active ?? true, now()],
-    );
-    return { template: row };
-  });
-
+  // The templates themselves are the one list of the messaging module (/messages/templates).
   app.get<{ Querystring: { status?: string } }>('/api/automation/messages', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
-    // Message text can name a member, so the list shows who and what kind, not the wording.
-    return { messages: await query(`select id, channel, status, hold_reason, template_key, object, record_id, to_user_id, to_member_id, source, created_at, sent_at from wf_message_queue where agency_id = $1 and ($2::text is null or status = $2) order by created_at desc limit 500`, [ctx.agency.id, request.query.status ?? null]) };
+    return { messages: await workflowMessages(ctx.agency.id, request.query.status ?? null) };
   });
 
   // ---------- Approvals ----------
