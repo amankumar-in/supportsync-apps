@@ -147,14 +147,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/clinical/responses/:id/override', async (request) => forms.overrideScreening(await requireMember(request), id.parse(request.params).id, z.object({ reason: z.enum(['HIGHER', 'LOWER']), rationale: z.string().min(10).max(4000) }).parse(request.body)));
   app.get('/api/clinical/assessment-compliance', async (request) => ({ items: await (await import('../modules/clinical/assessment-tasks.js')).complianceList(await requireMember(request)) }));
   app.get<{ Params: { memberId: string } }>('/api/clinical/members/:memberId/measures', async (request) => (await import('../modules/clinical/measures.js')).measureTrends(await requireMember(request), z.uuid().parse(request.params.memberId)));
-  app.get('/api/clinical/screening-setup', async (request) => {
-    const ctx = await requireMember(request);
-    assertCan(ctx, 'setup.customize');
-    return {
-      roles: await query(`select key, name from role where agency_id = $1 order by name`, [ctx.agency.id]),
-      instruments: await query(`select key, name from o_form_definition where agency_id = $1 and deleted_at is null and status = 'published' and category in ('instrument', 'assessment') order by name`, [ctx.agency.id]),
-    };
-  });
+  app.get('/api/clinical/screening-setup', async (request) => (await import('../modules/clinical/needs.js')).screeningChoices(await requireMember(request)));
   app.get('/api/clinical/need-codes', async (request) => (await import('../modules/clinical/needs.js')).needCodes(await requireMember(request)));
   app.get<{ Params: { memberId: string } }>('/api/clinical/members/:memberId/risk', async (request) => (await import('../modules/clinical/needs.js')).riskView(await requireMember(request), z.uuid().parse(request.params.memberId)));
   app.get('/api/clinical/override-license', async (request) => ({ license: await forms.overrideLicense(await requireMember(request)) }));
