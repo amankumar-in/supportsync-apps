@@ -189,6 +189,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/open', async (request) => wired.openToSign(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/sign/:id/call-me', async (request) => wired.callMeAboutSign(await portal.requireView(request), id.parse(request.params).id));
   app.get('/api/portal/forms', async (request) => wired.listForms(await portal.requireView(request)));
+  app.post<{ Params: { id: string } }>('/api/portal/forms/:id/open', async (request) => wired.openForm(await portal.requireView(request), id.parse(request.params).id));
   app.post<{ Params: { id: string } }>('/api/portal/forms/:id/call-me', async (request) => wired.callMeAboutForm(await portal.requireView(request), id.parse(request.params).id));
 
   app.get('/api/portal/documents', async (request) => wired.listDocuments(await portal.requireView(request)));

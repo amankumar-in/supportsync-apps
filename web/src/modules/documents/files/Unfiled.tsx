@@ -109,7 +109,7 @@ function FileForm({ item, categories, arrange, split }: { item: Item; categories
   };
   const pdf = item.document.mime === 'application/pdf';
   return (
-    <Form form={form} layout="vertical" requiredMark={false} className="dx-file-form" initialValues={{ member_id: item.document.member_id ?? undefined, category: item.document.category ?? (dictation ? 'clinical' : undefined), name: item.document.name }} onFinish={(v) => void save(v)}>
+    <Form form={form} layout="vertical" className="dx-file-form" initialValues={{ member_id: item.document.member_id ?? undefined, category: item.document.category ?? (dictation ? 'clinical' : undefined), name: item.document.name }} onFinish={(v) => void save(v)}>
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
       <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Search members" /></Form.Item>
       <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>

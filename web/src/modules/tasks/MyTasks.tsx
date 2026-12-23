@@ -21,6 +21,7 @@ export type MySort = 'manual' | 'due' | 'priority' | 'alpha';
 interface Section { id: string; name: string; builtin: string | null; position: number }
 interface Board { sections: Section[]; placements: Array<{ taskId: string; sectionId: string; position: number }>; today: string }
 
+const OVERDUE = 'overdue';
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 const sorters: Record<Exclude<MySort, 'manual'>, (a: TaskRow, b: TaskRow) => number> = {
   due: compareTasks,
@@ -59,13 +60,30 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
       const t = rows.get(p.taskId);
       if (t) map.set(p.sectionId, [...(map.get(p.sectionId) ?? []), { ...t, _pos: p.position }]);
     }
-    for (const [key, list] of map) map.set(key, [...list].sort(sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : sorters[sort]));
+    // What is late or due today is seen first, whatever section it sits in: late in its own group on top, today's under Today.
+    if (show !== 'completed') {
+      const todayId = board.data?.sections.find((s) => s.builtin === 'today')?.id;
+      for (const [key, list] of [...map]) {
+        const moved = list.filter((t) => t.status !== 'done' && t.due_date && t.due_date <= String(board.data?.today) && !(key === todayId && t.due_date === board.data?.today));
+        if (!moved.length) continue;
+        map.set(key, list.filter((t) => !moved.includes(t)));
+        for (const t of moved) {
+          const to = t.due_date! < String(board.data?.today) ? OVERDUE : todayId ?? key;
+          map.set(to, [...(map.get(to) ?? []), t]);
+        }
+      }
+    }
+    for (const [key, list] of map) map.set(key, [...list].sort(key === OVERDUE ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : sorters[sort]));
     return map;
-  }, [tasks.data, board.data, sort, filter]);
+  }, [tasks.data, board.data, sort, filter, show]);
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
+  // Overdue (when there is any) and Today stand first; the person's own order of the others is kept.
+  const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Overdue', builtin: OVERDUE, position: 0 }] : [];
+  const ordered: Section[] = [...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
+  const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
     const list = (bySection.get(sectionId) ?? []).filter((t) => t.id !== taskId);
@@ -80,7 +98,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     e.preventDefault(); e.stopPropagation();
     const id = e.dataTransfer.getData('text/task');
     setDragging(null);
-    if (id && id !== beforeId) void place(id, sectionId, beforeId);
+    if (id && id !== beforeId && sectionId !== OVERDUE) void place(id, sectionId, beforeId);
   };
   const dragProps = (t: TaskRow) => ({ draggable: true, onDragStart: (e: DragEvent) => { e.dataTransfer.setData('text/task', t.id); setDragging(t.id); }, onDragEnd: () => setDragging(null) });
 
@@ -93,8 +111,8 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     });
   };
   const moveSection = async (s: Section, dir: -1 | 1) => {
-    const i = sections.findIndex((x) => x.id === s.id);
-    const other = sections[i + dir];
+    const i = movable.findIndex((x) => x.id === s.id);
+    const other = movable[i + dir];
     if (!other) return;
     await api(`/api/tasks/my/sections/${s.id}`, { method: 'PATCH', json: { position: other.position } });
     await api(`/api/tasks/my/sections/${other.id}`, { method: 'PATCH', json: { position: s.position } });
@@ -112,11 +130,13 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
       onOk: async () => { await api('/api/tasks/my/sections', { json: { name: value } }); actions.refresh(); },
     });
   };
-  const sectionMenu = (s: Section, i: number) => ({
+  const sectionMenu = (s: Section) => ({
     items: [
       { key: 'rename', icon: <EditOutlined />, label: 'Rename' },
-      { key: 'up', label: 'Move section up', disabled: i === 0 },
-      { key: 'down', label: 'Move section down', disabled: i === sections.length - 1 },
+      ...(s.builtin === 'today' ? [] : [
+        { key: 'up', label: 'Move section up', disabled: movable.findIndex((x) => x.id === s.id) === 0 },
+        { key: 'down', label: 'Move section down', disabled: movable.findIndex((x) => x.id === s.id) === movable.length - 1 },
+      ]),
       ...(s.builtin ? [] : [{ type: 'divider' as const }, { key: 'delete', icon: <DeleteOutlined />, label: 'Delete section', danger: true }]),
     ],
     onClick: ({ key }: { key: string }) => { if (key === 'rename') renameSection(s); else if (key === 'up') void moveSection(s, -1); else if (key === 'down') void moveSection(s, 1); else if (key === 'delete') deleteSection(s); },
@@ -133,7 +153,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
     };
     return (
     <Dropdown trigger={['click']} menu={{ items: [
-      ...(sort === 'manual' ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
+      ...(sort === 'manual' && current !== OVERDUE ? [{ key: 'up', label: 'Move up', disabled: at <= 0 }, { key: 'down', label: 'Move down', disabled: at < 0 || at >= list.length - 1 }, { type: 'divider' as const }] : []),
       ...sections.filter((s) => s.id !== current).map((s) => ({ key: s.id, label: `Move to ${s.name}` })),
     ], onClick: ({ key }) => (key === 'up' ? shift(-1) : key === 'down' ? shift(1) : void place(t.id, key)) }}>
       <Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Move ${t.subject}`} />
@@ -146,7 +166,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   if (layout === 'board') {
     return (
       <div className="tk-board tk-board-my">
-        {sections.map((s) => {
+        {ordered.map((s) => {
           const list = bySection.get(s.id) ?? [];
           return (
             <section key={s.id} className={`tk-col${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
@@ -160,7 +180,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
                   </div>
                 </div>
               ))}
-              <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />
+              {s.id !== OVERDUE && <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />}
             </section>
           );
         })}
@@ -173,7 +193,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
   return (
     <div className="tk-list tk-list-my">
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
-      {sections.map((s, i) => {
+      {ordered.map((s) => {
         const list = bySection.get(s.id) ?? [];
         const closed = collapsed.includes(s.id);
         return (
@@ -182,7 +202,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => setCollapsed(closed ? collapsed.filter((x) => x !== s.id) : [...collapsed, s.id])}>
                 <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className="tk-section-name">{s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
-              <Dropdown trigger={['click']} menu={sectionMenu(s, i)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>
+              {s.id !== OVERDUE && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
             {!closed && (
               <>
@@ -191,7 +211,7 @@ export function MyTasks({ layout, show, sort, openId, onOpen, filter, onAddOnDay
                     <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} draggableProps={dragProps(t)} trailing={moveMenu(t, s.id)} />
                   </div>
                 ))}
-                {show !== 'completed' && <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />}
+                {show !== 'completed' && s.id !== OVERDUE && <InlineAdd sectionId={s.id} section={s} today={today} onAdded={actions.refresh} />}
               </>
             )}
           </section>

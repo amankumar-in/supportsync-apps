@@ -10,9 +10,10 @@ import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { fromNow, initials } from '../../lib/format';
+import { formatPhone, fromNow, initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { listRecords } from '../../lib/records';
+import { listRecords, useRecord } from '../../lib/records';
+import { phoneNotes } from '../../lib/phone-note';
 import { recordPath } from '../../platform/FieldValue';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
@@ -20,7 +21,7 @@ import { describeRepeat, formatRepeat, parseRepeat, sourceLabel, WEEKDAY_NAMES, 
 import { dateFormats } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
 import { useSize } from '../../ui/size';
-import { Fold, Notice } from '../../ui/Page';
+import { Notice } from '../../ui/Page';
 import { searchBox } from '../../ui/Choose';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { CopyTask } from './CopyTask';
@@ -58,6 +59,10 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const [posting, setPosting] = useState(false);
   const [editingComment, setEditingComment] = useState<{ id: string; text: string } | null>(null);
   const [copying, setCopying] = useState(false);
+  // Fields brought in with "Add field", for the task that is open.
+  const [addedFor, setAddedFor] = useState<{ id: string | null; labels: string[] }>({ id: null, labels: [] });
+  const added = addedFor.id === taskId ? addedFor.labels : [];
+  const setAdded = (labels: string[]) => setAddedFor({ id: taskId, labels });
   const blocker = useQuery({ queryKey: ['record', 'task', t?.blocked_by_id ?? null], queryFn: () => api<TaskRow>(`/api/o/task/${t!.blocked_by_id}`), enabled: Boolean(t?.blocked_by_id), retry: false });
   const [checklist, setChecklistState] = useState<ChecklistItem[]>([]);
   useEffect(() => { if (t) { setSubject(t.subject ?? ''); setDescription(t.description ?? ''); setChecklistState(Array.isArray(t.checklist) ? (t.checklist as ChecklistItem[]) : []); } }, [t]);
@@ -181,10 +186,11 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Notice of={[
             waiting && { tone: 'warn' as const, title: `Waiting on: ${waiting.subject}`, action: <Button size="small" onClick={() => onOpenTask(waiting.id)}>Open that task</Button> },
             fromWorkflow && step.data?.stepId ? { tone: 'info' as const, title: 'Workflow step', action: <Button size="small" onClick={() => setStepOpen(true)}>Open step</Button> } : null,
-            complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : ['Foster care', 'Medications', 'Orders'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
+            complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />
+          {t.member_id && can('member.view') && <MemberWork task={t} />}
           {(() => {
-            // Filled fields stand in the panel; empty ones wait behind More fields (design rules: no rows of empty values).
+            // Filled fields stand in the panel; an empty one comes in from "Add field" (design rules: no rows of empty values).
             const fields: Array<{ label: string; set: boolean; when?: boolean; node: ReactNode }> = [
               { label: 'Status', set: Boolean(true), node: <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Cancelled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div> },
@@ -205,18 +211,18 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Waiting on', set: Boolean(t.blocked_by_id), node: <div><dt>Waiting on</dt><dd><LookupSelect object="task" value={t.blocked_by_id} label={labels.blocked_by_id} placeholder="None" disabled={!editable} onChange={(v) => void save({ blocked_by_id: v })} ariaLabel="Waiting on task" onOpen={onOpenTask} /></dd></div> },
             ];
             const here = fields.filter((x) => x.when !== false);
-            const empty = here.filter((x) => !x.set);
+            const empty = here.filter((x) => !x.set && !added.includes(x.label));
             return (
               <>
                 <dl className="tk-fields">
-                  {here.filter((x) => x.set).map((x) => <Fragment key={x.label}>{x.node}</Fragment>)}
+                  {here.filter((x) => x.set || added.includes(x.label)).map((x) => <Fragment key={x.label}>{x.node}</Fragment>)}
                   {links.length > 0 && <div><dt>Related</dt><dd><Space wrap>{links.map((l) => <Link key={l.key} to={recordPath(l.object, l.id)}><LinkOutlined /> {l.label}</Link>)}</Space></dd></div>}
                   {t.parent_task_id && <div><dt>Part of</dt><dd><Button type="link" size="small" className="tk-link" onClick={() => onOpenTask(t.parent_task_id!)}>{labels.parent_task_id ?? 'Parent task'}</Button></dd></div>}
                 </dl>
                 {editable && empty.length > 0 && (
-                  <Fold title="More fields" summary={empty.map((x) => x.label.toLowerCase()).join(', ')}>
-                    <dl className="tk-fields">{empty.map((x) => <Fragment key={x.label}>{x.node}</Fragment>)}</dl>
-                  </Fold>
+                  <Dropdown trigger={['click']} menu={{ items: empty.map((x) => ({ key: x.label, label: x.label })), onClick: ({ key }) => setAdded([...added, key]) }}>
+                    <Button type="link" size="small" className="tk-link tk-add-field" icon={<PlusOutlined />}>Add field</Button>
+                  </Dropdown>
                 )}
               </>
             );
@@ -312,6 +318,22 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
         <Input.TextArea autoFocus value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} maxLength={250} placeholder="Reason" aria-label="Cancellation reason" />
       </Modal>
     </Drawer>
+  );
+}
+
+/** The way into the work for a task about a member: the number to call, the case, and a note (Epic In Basket's patient actions). */
+function MemberWork({ task }: { task: TaskRow }) {
+  const { can } = useMeta();
+  const member = useRecord('member', task.member_id!).data;
+  if (!member) return null;
+  const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
+  const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
+  return (
+    <div className="tk-work">
+      {phone ? <span className={notes.length ? 'tk-work-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a> {notes.join(', ')}</span> : <span>No phone</span>}
+      <Link to={`/o/member/${task.member_id}`}>Open member</Link>
+      {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}
+    </div>
   );
 }
 

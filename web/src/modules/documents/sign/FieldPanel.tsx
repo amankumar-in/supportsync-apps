@@ -1,5 +1,6 @@
 // The properties of the chosen box on the page. Precedent: the field panel of DocuSign.
 import { Button, Checkbox, Input, InputNumber, Select } from 'antd';
+import { Miss } from './Miss';
 import type { FieldProps, FieldType } from './types';
 
 export interface Box { local: string; signer: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string; choice?: string | null; name: string; props: FieldProps }
@@ -10,13 +11,15 @@ const WRITABLE = ['member.phone', 'member.email', 'member.preferred_name', 'memb
 const EMPTY_START: FieldType[] = ['signature', 'initials', 'name', 'date', 'attachment', 'approval', 'formula', 'checkbox'];
 const CHECKS = [['email', 'Email address'], ['date', 'Date'], ['number', 'Number'], ['ssn4', 'Last 4 digits'], ['zip', 'ZIP code'], ['pattern', 'Pattern']].map(([value, label]) => ({ value: value!, label: label! }));
 
-export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onEveryPage, onRemove }: { box: Box; boxes: Box[]; recipients: Array<{ value: string; label: string }>; pages: number; onPatch: (patch: Partial<Box>) => void; onCopy: () => void; onEveryPage: () => void; onRemove: () => void }) {
+export function FieldPanel({ refused, box, boxes, recipients, pages, onPatch, onCopy, onEveryPage, onRemove }: { /** The server refused the last save: what is empty is marked. */ refused?: boolean; box: Box; boxes: Box[]; recipients: Array<{ value: string; label: string }>; pages: number; onPatch: (patch: Partial<Box>) => void; onCopy: () => void; onEveryPage: () => void; onRemove: () => void }) {
   const set = (p: Partial<FieldProps>) => onPatch({ props: { ...box.props, ...p } });
   const others = boxes.filter((b) => b.name && b.local !== box.local);
+  const red = (empty: boolean) => (refused && empty ? ('error' as const) : undefined);
   const fixed = box.type === 'signature' || box.type === 'date' || box.type === 'note';
+  /** The answers a box can give, when it can only give some: nobody types a stored value to set a condition. */
+  const answersOf = (name?: string) => { const b = others.find((o) => o.name === name); return b?.type === 'checkbox' ? [{ value: 'true', label: 'Ticked' }] : b?.type === 'approval' ? ['Approved', 'Not approved'].map((v) => ({ value: v, label: v })) : b?.type === 'radio' || b?.type === 'dropdown' ? (b.props.options ?? []).map((v) => ({ value: v, label: v })) : null; };
   return (
     <div className="sg-props" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
-      <b>{FIELD_LABEL[box.type]}</b>
       <label>For<Select size="small" value={box.signer} onChange={(v) => onPatch({ signer: v })} options={recipients} /></label>
       {!fixed && <>
         <label>Label<Input size="small" value={box.label} maxLength={120} onChange={(e) => onPatch({ label: e.target.value })} /></label>
@@ -24,9 +27,9 @@ export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onE
         <label>Field name<Input size="small" value={box.name} maxLength={40} onChange={(e) => onPatch({ name: e.target.value })} /></label>
         <label>Help text<Input size="small" value={box.props.tooltip ?? ''} maxLength={200} onChange={(e) => set({ tooltip: e.target.value })} /></label>
       </>}
-      {(box.type === 'radio' || box.type === 'dropdown') && <label>Options<Select size="small" mode="tags" open={false} suffixIcon={null} value={box.props.options ?? []} onChange={(v) => set({ options: v })} /></label>}
-      {box.type === 'formula' && <label>Formula<Input size="small" value={box.props.formula ?? ''} placeholder="visits * 2" onChange={(e) => set({ formula: e.target.value })} /></label>}
-      {box.type === 'note' && <label>Note text<Input size="small" value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /></label>}
+      {(box.type === 'radio' || box.type === 'dropdown') && <label>Options<Select size="small" status={red((box.props.options ?? []).length < 2)} mode="tags" open={false} suffixIcon={null} value={box.props.options ?? []} onChange={(v) => set({ options: v })} /><Miss on={Boolean(refused) && (box.props.options ?? []).length < 2} text="Add at least two choices." /></label>}
+      {box.type === 'formula' && <label>Formula<Input size="small" status={red(!box.props.formula?.trim())} value={box.props.formula ?? ''} placeholder="visits * 2" onChange={(e) => set({ formula: e.target.value })} /><Miss on={Boolean(refused) && !box.props.formula?.trim()} text="Formula is required." /></label>}
+      {box.type === 'note' && <label>Note text<Input size="small" status={red(!box.props.value?.trim())} value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /><Miss on={Boolean(refused) && !box.props.value?.trim()} text="Note text is required." /></label>}
       {!EMPTY_START.includes(box.type) && box.type !== 'note' && <>
         <label>Fill from record<Select size="small" allowClear value={box.props.prefill || undefined} onChange={(v) => set({ prefill: v, writeback: false })} options={PREFILL} /></label>
         {!box.props.prefill && <label>Starts with<Input size="small" value={box.props.value ?? ''} maxLength={500} onChange={(e) => set({ value: e.target.value })} /></label>}
@@ -34,17 +37,21 @@ export function FieldPanel({ box, boxes, recipients, pages, onPatch, onCopy, onE
         {WRITABLE.includes(box.props.prefill ?? '') && <Checkbox checked={Boolean(box.props.writeback)} onChange={(e) => set({ writeback: e.target.checked })}>Offer changes back to the record</Checkbox>}
         {(box.type === 'text' || box.type === 'company' || box.type === 'title') && <>
           <label>Check<Select size="small" allowClear value={box.props.validation ?? undefined} onChange={(v) => set({ validation: v ?? null })} options={CHECKS} /></label>
-          {box.props.validation === 'pattern' && <label>Pattern<Input size="small" value={box.props.pattern ?? ''} onChange={(e) => set({ pattern: e.target.value })} /></label>}
+          {box.props.validation === 'pattern' && <label>Pattern<Input size="small" status={red(!box.props.pattern)} value={box.props.pattern ?? ''} onChange={(e) => set({ pattern: e.target.value })} /><Miss on={Boolean(refused) && !box.props.pattern} text="Pattern is required." /></label>}
           <label>Character limit<InputNumber size="small" min={1} max={500} value={box.props.maxLength ?? null} onChange={(v) => set({ maxLength: v ?? undefined })} /></label>
         </>}
       </>}
       {box.type !== 'signature' && others.length > 0 && <>
-        <label>Show only when<Select size="small" allowClear value={box.props.showWhen?.field} onChange={(v) => set({ showWhen: v ? { field: v, value: box.props.showWhen?.value ?? '' } : null })} options={others.map((b) => ({ value: b.name, label: b.label || b.name }))} /></label>
-        {box.props.showWhen && <label>Equals<Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} /></label>}
+        <label>Show only when<Select size="small" allowClear value={box.props.showWhen?.field} onChange={(v) => set({ showWhen: v ? { field: v, value: answersOf(v)?.[0]?.value ?? '' } : null })} options={others.map((b) => ({ value: b.name, label: b.label || b.name }))} /></label>
+        {box.props.showWhen && <label>{answersOf(box.props.showWhen.field) ? 'Is' : 'Equals'}{answersOf(box.props.showWhen.field)
+          ? <Select size="small" value={box.props.showWhen.value || undefined} onChange={(v) => set({ showWhen: { field: box.props.showWhen!.field, value: v } })} options={answersOf(box.props.showWhen.field)!} />
+          : <Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} />}</label>}
       </>}
-      <Button size="small" onClick={onCopy}>Copy</Button>
-      {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
-      <Button size="small" danger onClick={onRemove}>Remove</Button>
+      <div className="sg-props-acts">
+        <Button size="small" onClick={onCopy}>Copy</Button>
+        {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
+        <Button size="small" danger onClick={onRemove}>Remove</Button>
+      </div>
     </div>
   );
 }

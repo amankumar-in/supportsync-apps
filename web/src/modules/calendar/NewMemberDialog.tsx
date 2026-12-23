@@ -43,7 +43,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
           {same.length > 0 && <List dataSource={same} renderItem={(c) => <List.Item actions={[<Button key="u" type="primary" size="small" onClick={() => onReady(c.id, c.name)}>Use this member</Button>]}><List.Item.Meta title={c.name} description={c.reasons.join(' · ')} /></List.Item>} />}
         </>
       )}
-      <Form form={form} layout="vertical" requiredMark={false} hidden={Boolean(same)} initialValues={{ first_name: words[0], last_name: words.slice(1).join(' ') || undefined }}>
+      <Form form={form} layout="vertical" hidden={Boolean(same)} initialValues={{ first_name: words[0], last_name: words.slice(1).join(' ') || undefined }}>
         <div className="calf-form-row">
           <Form.Item className="calf-grow" name="first_name" label="First name" rules={[{ required: true, message: 'First name is required.' }]}><Input maxLength={80} autoComplete="off" /></Form.Item>
           <Form.Item className="calf-grow" name="last_name" label="Last name" rules={[{ required: true, message: 'Last name is required.' }]}><Input maxLength={80} autoComplete="off" /></Form.Item>

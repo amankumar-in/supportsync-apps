@@ -182,3 +182,10 @@ export async function mergeCatalog(ctx: Ctx, object?: string | null): Promise<Me
   if (object && !['member', 'episode'].includes(object) && getObject(object)) await add(object, object, `This ${getObject(object)!.label.toLowerCase()}`, `${object}.`);
   return groups;
 }
+
+/** The names people know merge fields by, for messages about what is not on file or not printed. */
+export async function fieldNames(ctx: Ctx, paths: string[]): Promise<string[]> {
+  if (!paths.length) return []; const bare = (path: string) => path.split('|')[0]!.trim();
+  const names = new Map((await mergeCatalog(ctx)).filter((g) => !g.list).flatMap((g) => g.fields.map((f): [string, string] => [bare(f.path), g.key === 'general' ? f.label : `${g.key === 'agency' ? 'Agency' : g.key === 'staff' ? 'Staff' : g.label}: ${f.label.charAt(0).toLowerCase()}${f.label.slice(1)}`])));
+  return [...new Set(paths.map((p) => names.get(bare(p)) ?? bare(p).split('.').at(-1)!.replaceAll('_', ' ')))];
+}

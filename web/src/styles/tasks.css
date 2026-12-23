@@ -248,3 +248,8 @@
 .tk-create-grid .ant-picker { width: 100%; }
 .tk-create-foot { width: 100%; justify-content: flex-end; }
 @media (max-width: 767px) { .tk-create-grid { grid-template-columns: minmax(0, 1fr); } }
+
+.tk-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ant-margin-xs) var(--ant-margin); }
+.tk-work-alert { color: var(--ant-color-error-text); }
+.tk-add-field.ant-btn { justify-self: start; }
+.tk-filter-field { display: grid; gap: var(--ant-margin-xxs); }

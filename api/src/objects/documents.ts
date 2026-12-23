@@ -4,9 +4,9 @@
 import { copyClause } from '../modules/documents/copy-access.js';
 import { todayAt } from '../lib/agency-date.js';
 import { now } from '../lib/clock.js';
-import { badRequest, conflict } from '../lib/errors.js';
+import { badRequest, conflict, fieldError, fieldErrors } from '../lib/errors.js';
 import { takeInternal } from '../modules/documents/internal.js';
-import { signableProblem } from '../modules/documents/signable.js';
+import { signableFields, signableProblem } from '../modules/documents/signable.js';
 import { checkMapping } from '../modules/documents/pdf.js';
 import { parseTemplate } from '../modules/documents/template.js';
 import { checkQuestions } from '../modules/consents/standard.js';
@@ -40,7 +40,7 @@ definePicklist('document_template_kind', 'Template type', [
 definePicklist('document_template_status', 'Template status', [c('draft', 'Draft', 'default'), c('active', 'Active', 'green'), c('retired', 'Retired', 'default', true)], true);
 definePicklist('signature_status', 'Signature status', [
   c('draft', 'Draft', 'default'), c('sent', 'Sent', 'blue'), c('viewed', 'Opened', 'blue'), c('partly_signed', 'Partly signed', 'orange'),
-  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Canceled', 'default', true),
+  c('completed', 'Completed', 'green', true), c('declined', 'Declined', 'red', true), c('expired', 'Expired', 'default', true), c('voided', 'Voided', 'default', true),
 ], true);
 definePicklist('signing_order', 'Signing order', [c('sequential', 'One after another, in order'), c('parallel', 'Everyone at the same time')], true);
 definePicklist('signer_identity_check', 'Identity check', [
@@ -174,8 +174,8 @@ defineObject({
       const question = String(value('check_question') ?? '').trim();
       if (question) {
         const options = value('check_options');
-        if (!Array.isArray(options) || options.filter((o) => String(o).trim()).length < 2) throw badRequest('Give at least two answer choices for the question that checks understanding.');
-        if (!options.map(String).includes(String(value('check_answer') ?? ''))) throw badRequest('Choose which answer is the correct one.');
+        if (!Array.isArray(options) || options.filter((o) => String(o).trim()).length < 2) throw fieldError('check_options', 'Give at least two answer choices for the question that checks understanding.');
+        if (!options.map(String).includes(String(value('check_answer') ?? ''))) throw fieldError('check_answer', 'Choose which answer is the correct one.');
       }
       if (next.mapping !== undefined && next.mapping !== null) next.mapping = checkMapping(next.mapping);
       if (next.questions !== undefined && next.questions !== null) next.questions = checkQuestions(next.questions);
@@ -189,14 +189,16 @@ defineObject({
       const kind = String(value('kind') ?? 'letter');
       if (value('status') === 'active') {
         if (kind === 'pdf_form' ? !value('blank_document_id') || !Array.isArray(value('mapping')) || !(value('mapping') as unknown[]).length : !String(value('body') ?? '').trim() && !(kind === 'signable' && value('blank_document_id'))) {
-          throw badRequest(kind === 'pdf_form' ? 'Add the blank form and its mapping before putting this template in use.' : 'Write the text before putting this template in use.');
+          if (kind === 'pdf_form') throw badRequest('Add the blank form and its mapping before putting this template in use.');
+          throw fieldError('body', 'Write the text before putting this template in use.');
         }
       }
       const changed = (keys: string[]) => keys.some((key) => next[key] !== undefined && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing?.[key] ?? null));
       // A document to sign is put in use only when it is complete (FORM-188, FORM-189). Consent forms are held to this when their words are approved.
       if (kind === 'signable' && !value('consent_type') && value('status') === 'active' && existing?.status !== 'active') {
-        const problem = signableProblem({ title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, check_question: question, check_options: value('check_options'), check_answer: value('check_answer') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' });
-        if (problem) throw badRequest(problem);
+        const facts = { title: String(value('name') ?? ''), body: value('body') as string, file: Boolean(value('blank_document_id')), summary: value('summary') as string, what_it_means: value('what_it_means') as string, check_question: question, check_options: value('check_options'), check_answer: value('check_answer') as string, font_size: Number(value('font_size') ?? 11), release: value('category') === 'release' };
+        const problem = signableProblem(facts);
+        if (problem) throw fieldErrors(problem, signableFields(facts));
       }
       if (existing && changed(REVIEWED)) for (const key of ['lawyer_approval', 'translator_review']) if (next[key] === undefined || next[key] === existing[key]) next[key] = null;
       if (!existing) {
@@ -248,7 +250,7 @@ defineObject({
       if (!existing && !own) throw badRequest('Start a signature request from a document or a template.');
       if (existing && !own && existing.status !== 'draft') {
         const allowed = new Set(['remind_every_days', 'owner_id', 'category']);
-        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, cancel it and send a new one.');
+        if (Object.keys(next).some((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null))) throw badRequest('This request has been sent. To change it, void it and send a new one.');
       }
     },
   },
