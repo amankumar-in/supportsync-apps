@@ -599,6 +599,9 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     expect(ticked(await forms.save(intake, id, { checks: { [box('Deceased')]: 'Yes' } }))).toEqual(['Deceased']); expect(ticked(await forms.save(intake, id, { checks: { [box('Incarcerated')]: 'Yes' } }))).toEqual(['Incarcerated']);
     const death = form.controls.find((c) => /date of death/.test(c.title ?? ''))!.name; const at = (v: View) => v.controls.find((c) => c.name === death)!; expect(at(await forms.save(intake, id, { text: { [death]: '1/9/27' } })).text).toBe('01/09/2027');
     expect((await forms.save(intake, id, { text: { [death]: '01/09/2028' } })).todo.find((t) => t.control === death)?.message).toMatch(/not come yet/);
+    // The assistant may write what happened, never who represents the member or what was covered (FORM-129).
+    const { asAssistant } = await import('../../src/modules/assistant/scope.js'); const named = (t: RegExp) => form.controls.find((c) => c.type === 'text' && t.test(c.title ?? ''))!.name; const bot = (text: Record<string, string>) => asAssistant({ runId: '00000000-0000-0000-0000-000000000000' }, () => forms.save(intake, id, { text }));
+    await expect(bot({ [named(/^Parent\/Guardian.*name$/)]: 'Zzpat Parent' })).rejects.toThrow(/Only a person may fill in this box/); expect((await bot({ [named(/how the Provider learned/)]: 'ZZTEST a call from the family' })).controls.some((c) => c.text === 'ZZTEST a call from the family')).toBe(true);
     const odd = await forms.save(intake, id, { text: { [death]: 'last week' } }); expect(at(odd).text).toBe('last week'); expect(odd.todo.find((t) => t.control === death)?.message).toMatch(/not a date/);
   });
   it('gives the plan’s ECM forms to ECM after a release from custody, and not to care before the release', async () => {

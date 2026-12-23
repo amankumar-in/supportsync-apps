@@ -82,10 +82,14 @@ export interface PageProgress { page: number; questions: number; answered: numbe
  * (Yes or No, Always to Never). Single boxes ("check all that apply") and "if yes, explain" lines may rightly stay
  * empty, so they are not counted as unanswered.
  */
+const CHECKED_FACT = /medi-cal (id|#|client)|\bcin\b|authorization (number|#)|service auth|número de (identificación|autorización)|eligib|authorized representative|parent\/guardian|\(AR\)/i;
 /** Boxes only a person may tick, whatever the record says: a population of focus and an exclusion are a reviewer's finding, and the reason services end is
  *  never taken from history. The assistant leaves them empty (research CM-R06; flow phase 14). */
 export function forPersonOnly(form: FormDef, c: { type: string; name: string; page: number }): boolean {
-  if (c.type !== 'check') return false; if (form.kind === 'discontinuation') return true; const single = form.controls.filter((x) => x.name === c.name).length === 1;
+  // A consent is the member's own word. Coverage, authorization, eligibility and who represents the member come from checked records or from a person, never from a suggestion (FORM-129).
+  if (form.kind === 'consent') return true;
+  if (c.type !== 'check') { const box = form.controls.find((x) => x.name === c.name); return Boolean(box) && (/^(payer|authorization|representative|caregiver)\.|^member\.cin/.test(box!.source ?? '') || CHECKED_FACT.test(boxName(box!))); }
+  if (form.kind === 'discontinuation') return true; const single = form.controls.filter((x) => x.name === c.name).length === 1;
   return single && (['referral', 'screening'].includes(form.kind) || (form.kind === 'care_plan' && c.page === 1));
 }
 
@@ -402,6 +406,7 @@ export async function save(ctx: Ctx, id: string, input: { text?: Record<string, 
   for (const [name, raw] of Object.entries(input.text ?? {})) {
     if (!entry.has(name) || entry.get(name)!.type !== 'text') continue;
     const value = String(raw ?? '').replace(/\r\n?/g, '\n').trim();
+    if (value && assistantScope() && forPersonOnly(form, entry.get(name)!)) throw badRequest('Only a person may fill in this box: coverage, authorization, eligibility, a representative or a consent. Leave it empty and say so.');
     const limit = max[name]?.maxLength;
     if (limit !== undefined && value.length > limit) throw badRequest(`“${inWords(entry.get(name)!) || name}” allows ${count(limit, 'character')} on the form; this has ${value.length}.`);
     const bad = await printable(value);
