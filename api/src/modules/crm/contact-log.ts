@@ -1,12 +1,13 @@
 // One contact log for leads, contacts, organizations and opportunities (precedent: Salesforce "Log a Call", HubSpot activities).
 // A call says how it went and when to try again, one entry can belong to several records, and the date of the next step becomes the
 // follow-up of the record, which is a task. On a lead the entries are contact attempts, and become the member's when it is converted.
+import { heldAbout, sayHeld } from '../../platform/holds.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, agencyToday, dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, notFound } from '../../lib/errors.js';
+import { conflict, badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -80,6 +81,8 @@ defineAction({
     if (!(await mayClear(ctx))) throw forbidden('The privacy officer decides on this note.');
     const [entry] = await query<{ id: string; object: string; record_id: string; meta: Record<string, unknown> }>(`select id, object, record_id, meta from activity where id = $1 and agency_id = $2 and deleted_at is null`, [i.entry_id, ctx.agency.id]);
     if (!entry?.meta?.held) throw notFound('Note');
+    // Removing takes the words away for good, so a hold on the whole agency stops it.
+    const holds = i.decision === 'remove' ? await heldAbout(ctx.agency.id, { memberId: null }) : []; if (holds.length) throw conflict(sayHeld(ctx, holds));
     if (i.decision === 'keep') await query(`update activity set meta = meta - 'held', updated_at = $2 where id = $1`, [entry.id, now()]);
     else await query(`update activity set deleted_at = $2, body = null, subject = null where id = $1`, [entry.id, now()]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: entry.object, recordId: entry.record_id, summary: i.decision === 'keep' ? 'Cleared a note held for review' : 'Removed a note that held member details', ip: ctx.ip });

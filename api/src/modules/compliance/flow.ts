@@ -14,7 +14,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import { settingsFor } from './settings.js';
 import type { ComplianceSettings } from './rules.js';
 
-export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action';
+export type Register = 'grievance' | 'incident_report' | 'privacy_incident' | 'records_request' | 'corrective_action' | 'legal_hold' | 'retention_rule';
 export interface Ask extends FieldDef { initial?: unknown; rows?: number; /** The values of the list that fit this step. */ choices?: string[]; /** Choices worked out for this item, instead of a list of the agency. */ options?: Array<{ value: string; label: string }>; /** The text to start from, by the answer given to another question. */ drafts?: { by: string; text: Record<string, string> }; /** The answer is a file, uploaded to the item. */ file?: boolean; /** One of the two answers is required: the other one's key. */ either?: string }
 /** One step of an item worked through fixed steps. `S` is the settings of the module that owns it (foster care uses the same flow). */
 export interface Step<S = ComplianceSettings> {
@@ -28,7 +28,7 @@ export interface Step<S = ComplianceSettings> {
 }
 
 export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
-export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty' };
+export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', compliance_duty: '/o/compliance_duty', legal_hold: '/o/legal_hold', retention_rule: '/o/retention_rule' };
 export const pathOf = (object: string, id: string) => `${PATHS[object] ?? '/compliance'}/${id}`;
 
 /** A task for a compliance item. It names the item by its number only and stays off the member's record. */

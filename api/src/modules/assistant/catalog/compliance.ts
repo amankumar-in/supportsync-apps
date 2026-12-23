@@ -18,10 +18,8 @@ route('POST /api/compliance/duties/:id/complete', 'complete_compliance_duty', 'C
 route('GET /api/compliance/policies/:id/acks', 'list_policy_acknowledgments', 'List policy acknowledgments', 'read', 'Shows who has acknowledged a policy. id: the policy.');
 route('POST /api/compliance/policies/:id/publish', 'publish_policy', 'Publish a policy', 'final', 'Publishes a policy to staff from a date, asking them to acknowledge it. id: the policy.');
 route('POST /api/compliance/policies/:id/retire', 'retire_policy', 'Retire a policy', 'final', 'Retires a policy. id: the policy.');
-route('POST /api/compliance/holds', 'place_legal_hold', 'Place a legal hold', 'final', 'Places a legal hold on a matter or member, so records cannot be deleted.', { fields: { member_id: 'member id' } });
-route('POST /api/compliance/holds/:id/release', 'release_legal_hold', 'Release a legal hold', 'final', 'Releases a legal hold, with a reason. id: the hold.');
-route('POST /api/compliance/retention/starter', 'add_starter_retention_rules', 'Add starter retention rules', 'draft', 'Adds proposed retention rules that are missing; each still needs approval.');
-route('POST /api/compliance/retention/:id/approve', 'approve_retention_rule', 'Approve a retention rule', 'final', 'Approves a retention rule written by someone else. id: the rule.');
+route('POST /api/compliance/holds', 'place_legal_hold', 'Place a legal hold', 'final', 'Places a legal hold on a member, an Episode or the whole agency, if needed for records of certain dates only, so that the records cannot be deleted.', { fields: { member_id: 'member id', episode_id: 'episode id' } });
+route('GET /api/compliance/holds/of/:id', 'member_legal_holds', 'Legal holds of a member', 'read', 'The legal holds in effect over a member. id: the member.');
 route('POST /api/compliance/access-reviews', 'start_access_review', 'Start a staff access review', 'change', 'Starts a review of who has what access.');
 route('POST /api/compliance/access-reviews/:id/decide', 'decide_staff_access', 'Decide one person\'s access', 'final', 'Marks a staff person\'s access keep or change in an open review. id: the access review.', { fields: { user_id: 'staff user id' } });
 route('GET /api/compliance/safety', 'list_safety_holds', 'List members with safety holds', 'read', 'Lists the safety register.');

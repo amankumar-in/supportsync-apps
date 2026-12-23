@@ -1,6 +1,7 @@
 // Beside the draft of a session: notes that staff dictate, a summary the member can read, the brief before a session, and the figures about both.
 // Precedents: Dragon Medical One (dictation into the chart), Abridge (patient summary beside the note), Epic's "since last visit" view.
 // Requirements: docs/requirements, TELE-105, 118, 120, 121, 125, 254.
+import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -63,7 +64,8 @@ export async function matchDictation(ctx: Ctx, id: string, i: { member_id: strin
 export async function retryDictation(ctx: Ctx, id: string) { const d = await mine(ctx, id); const stop = (await stopsFor(ctx, d.member_id))[0]; if (stop) throw conflict(stop.text); const [ok] = await query<Dictation>(`update visit_dictation set status = 'listening', problem = null where id = $1 and status = 'failed' returning ${COLUMNS}`, [d.id]); if (!ok) throw conflict('This dictation already has its text.'); await listen(ctx, ok); return oneDictation(ctx, d.id); }
 export async function dictationSound(ctx: Ctx, id: string): Promise<{ mime: string; bytes: Buffer }> { const d = await mine(ctx, id); const [r] = await query<{ sealed: Buffer | null }>(`select sealed from visit_dictation where id = $1`, [d.id]); if (!r?.sealed) throw notFound('Sound'); return { mime: d.mime, bytes: await openBytes(d.agency_id, r.sealed) }; }
 export async function dropDictation(ctx: Ctx, id: string) {
-  const d = await mine(ctx, id); await query(`update visit_dictation set sealed = null, words = null, deleted_at = $2 where id = $1`, [d.id, now()]); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2 where dictation_id = $1 and status in ('ready', 'making', 'failed')`, [d.id, now()]);
+  const d = await mine(ctx, id); const holds = await heldAbout(ctx.agency.id, { memberId: d.member_id, day: d.made_at }); if (holds.length) throw conflict(sayHeld(ctx, holds));
+  await query(`update visit_dictation set sealed = null, words = null, deleted_at = $2 where id = $1`, [d.id, now()]); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2 where dictation_id = $1 and status in ('ready', 'making', 'failed')`, [d.id, now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'visit.dictation_deleted', object: d.member_id ? 'member' : null, recordId: d.member_id, summary: 'Deleted a dictation', ip: ctx.ip, userAgent: ctx.userAgent }); return { ok: true };
 }
 const memberName = async (ctx: Ctx, id: string | null) => (id ? (await query<{ name: string }>(`select trim(coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name) as name from o_member where id = $1 and agency_id = $2`, [id, ctx.agency.id]))[0]?.name ?? null : null);
@@ -82,7 +84,7 @@ export async function myDictations(ctx: Ctx) {
 export async function tendDictations(): Promise<void> {
   for (const a of await query<{ agency_id: string; settings: Record<string, unknown> }>(`select distinct d.agency_id, a.settings from visit_dictation d join agency a on a.id = d.agency_id where d.deleted_at is null`)) {
     const days = visitSettings({ settings: a.settings } as never).capture.draftDays;
-    await query(`update visit_dictation d set sealed = null, words = null, deleted_at = $2 where d.agency_id = $1 and d.deleted_at is null and d.made_at < $3 and not exists (select 1 from visit_scribe s where s.dictation_id = d.id and s.status = 'ready')`, [a.agency_id, now(), new Date(now().getTime() - days * DAY)]);
+    await query(`update visit_dictation d set sealed = null, words = null, deleted_at = $2 where d.agency_id = $1 and d.deleted_at is null and d.made_at < $3 and not exists (select 1 from visit_scribe s where s.dictation_id = d.id and s.status = 'ready') and not exists (select 1 from o_legal_hold h where h.agency_id = d.agency_id and ${active('h')} and ${covers('h', { members: 'array_remove(array[d.member_id::text], null)', episode: 'null::text', days: 'array[agency_day(d.agency_id, d.made_at)]' })})`, [a.agency_id, now(), new Date(now().getTime() - days * DAY)]);
   }
   await query(`update visit_dictation set status = 'failed', problem = 'This was interrupted. Try again.' where status = 'listening' and made_at < $1::timestamptz - interval '30 minutes'`, [now()]);
 }

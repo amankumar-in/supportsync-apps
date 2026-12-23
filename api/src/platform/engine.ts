@@ -14,6 +14,7 @@ import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
 import { AGENCY_WIDE } from './agency-wide.js';
 import { nameSignatures } from './signatures.js';
+import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 
@@ -926,13 +927,6 @@ function jsonParam(object: ResolvedObject, key: string, value: unknown): unknown
 
 export const createRecord = (ctx: Ctx, key: string, input: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, null, input, options);
 export const updateRecord = (ctx: Ctx, key: string, id: string, patch: Record<string, unknown>, options: WriteOptions = {}) => save(ctx, key, id, patch, options);
-
-/** Refuses to delete a record that a legal hold keeps. A document counts for every member it is linked to. */
-export async function refuseHeld(ctx: Ctx, key: string, record: { id: string; member_id?: unknown }): Promise<void> {
-  if (!getObject('legal_hold')) return;
-  const ids = [key === 'member' ? record.id : record.member_id, ...(key === 'document' ? (await query<{ id: string }>(`select record_id::text as id from doc_link where document_id = $1 and object = 'member'`, [record.id])).map((x) => x.id) : [])].filter((x): x is string => typeof x === 'string');
-  if (ids.length && (await query(`select 1 from o_legal_hold where agency_id = $1 and deleted_at is null and released_on is null and (member_id is null or member_id::text = any($2::text[])) limit 1`, [ctx.agency.id, ids])).length) throw badRequest('This record is under a legal hold and cannot be deleted.');
-}
 
 /** Runs a save with every rule, hook and permission and keeps nothing. Answers with what would change (nothing: the record already matches). */
 export async function checkRecord(ctx: Ctx, key: string, id: string | null, input: Record<string, unknown>, options: WriteOptions = {}): Promise<Record<string, { from: unknown; to: unknown }>> {

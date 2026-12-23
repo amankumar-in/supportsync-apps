@@ -286,29 +286,48 @@ defineObject({
   listColumns: ['name', 'area', 'status', 'version', 'effective_on', 'review_due', 'assignee_id'], defaultSort: { field: 'name', dir: 'asc' },
   ownAccessRule: true, rowFilter: (ctx, p) => (ctx.can('compliance.manage') ? null : `t.status = 'active' or t.assignee_id = ${p(ctx.user.id)}`), writePermission: 'compliance.manage', everyoneViews: true,
 });
+list('hold_scope', 'Records covered', [c('member', 'One member'), c('episode', 'One Episode'), c('agency', 'The whole agency')], true);
+list('hold_status', 'Legal hold status', [c('active', 'In effect', 'red'), c('released', 'Released')], true);
 defineObject({
   key: 'legal_hold', label: 'Legal hold', plural: 'Legal holds', group: 'compliance', icon: 'stop', numberPrefix: 'LH', hidden: true, noClone: true, dateField: 'placed_on',
   description: 'Legal holds', nameTemplate: '{number}',
   fields: [
-    text('matter', 'Matter', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { help: 'Empty holds every record in the agency.' }), area('reason', 'Reason', { required: true }), date('placed_on', 'Placed date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }),
-    date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }),
+    text('matter', 'Name', { required: true, searchable: true }), text('matter_reference', 'Matter reference', { searchable: true, placeholder: 'Case or claim number' }), text('ordered_by', 'Ordered by', { required: true, placeholder: 'Attorney, court or agency' }), area('reason', 'Reason', { required: true }), ref('order_file_id', 'Written order', 'document'),
+    pick('scope', 'Records covered', 'hold_scope', { required: true }), ref('member_id', 'Member', 'member', { visibleWhen: { field: 'scope', in: ['member', 'episode'] } }), ref('episode_id', 'Episode', 'episode', { visibleWhen: { field: 'scope', in: ['episode'] } }),
+    date('from_on', 'Records from'), date('to_on', 'Records to', { help: 'Leave both dates empty to hold records of every date.' }), date('placed_on', 'Start date', { required: true, default: '$today', readOnly: true }), user('placed_by', 'Placed by', { default: '$me', readOnly: true }), pick('status', 'Status', 'hold_status', { required: true, default: 'active', readOnly: true }), num('record_count', 'Records held', { readOnly: true }), date('counted_on', 'Counted on', { readOnly: true }),
+    date('released_on', 'Released date', { readOnly: true }), user('released_by', 'Released by', { readOnly: true }), area('release_reason', 'Release reason', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'member_id', 'reason', 'placed_on', 'placed_by', 'released_on', 'released_by', 'release_reason'] }],
-  listColumns: ['number', 'matter', 'member_id', 'placed_on', 'placed_by', 'released_on'], defaultSort: { field: 'placed_on', dir: 'desc' },
+  sections: [{ key: 'main', label: 'Legal hold', columns: 2, fields: ['matter', 'matter_reference', 'ordered_by', 'placed_on', 'placed_by', 'reason', 'order_file_id'] }, { key: 'scope', label: 'Records covered', columns: 2, fields: ['scope', 'member_id', 'episode_id', 'from_on', 'to_on'] }, { key: 'released', label: 'Release', columns: 2, fields: ['released_on', 'released_by', 'release_reason'] }],
+  listColumns: ['matter', 'scope', 'member_id', 'record_count', 'placed_on', 'placed_by', 'status', 'number'], defaultSort: { field: 'placed_on', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('compliance.manage') || ctx.can('compliance.legal_hold') ? null : 'false'),
-  writePermission: 'compliance.legal_hold', hooks: viaSteps('legal hold', (r) => Boolean(r.released_on)),
+  writePermission: 'compliance.legal_hold', hooks: { ...viaSteps('legal hold', (r) => Boolean(r.released_on)), beforeSave: async (ctx, next, existing) => {
+    await viaSteps('legal hold', (r) => Boolean(r.released_on)).beforeSave!(ctx, next, existing); const all = { ...existing, ...next };
+    // What a hold covers never shrinks quietly: a new hold is placed, and the old one is released with its reason.
+    if (existing) { for (const k of ['scope', 'member_id', 'episode_id', 'from_on', 'to_on']) if (next[k] !== undefined && String(next[k] ?? '').slice(0, 36) !== String((existing[k] instanceof Date ? (existing[k] as Date).toISOString().slice(0, 10) : existing[k]) ?? '').slice(0, 36) && existing.scope) throw badRequest('The records covered cannot be changed. Place a new hold, then release this one.'); return; }
+    if (all.scope === 'episode') {
+      if (!all.episode_id) throw fieldError('episode_id', 'Episode is required.');
+      const [e] = await ctx.query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agencyId, all.episode_id]); if (all.member_id && e?.member_id !== all.member_id) throw fieldError('episode_id', 'This Episode belongs to another member.'); next.member_id = e?.member_id ?? null;
+    } else next.episode_id = null;
+    if (all.scope === 'agency') next.member_id = null; else if (!next.member_id) throw fieldError('member_id', 'Member is required.');
+    if (all.from_on && all.to_on && String(all.from_on) > String(all.to_on)) throw fieldError('to_on', 'Records to must be after Records from.');
+  } },
 });
+list('retention_class', 'Record type', [c('member_service', 'Member service records'), c('audit_disclosure', 'Audit trail and disclosure log'), c('compliance', 'Compliance records'), c('operational_log', 'System logs'), c('reference', 'Reference editions'), c('transient', 'Temporary files')], true);
+list('keep_unit', 'Period', [c('years', 'Years'), c('months', 'Months'), c('days', 'Days'), c('permanent', 'Permanently')], true);
+list('retention_status', 'Retention status', [c('unconfirmed', 'Not confirmed', 'gold'), c('approved', 'Approved', 'green')], true);
 defineObject({
-  key: 'retention_rule', label: 'Retention rule', plural: 'Retention rules', group: 'compliance', icon: 'history', hidden: true, noClone: true,
-  description: 'Record retention schedule', nameField: 'record_kind',
+  key: 'retention_rule', label: 'Retention period', plural: 'Retention schedule', group: 'compliance', icon: 'history', hidden: true, noClone: true,
+  description: 'How long each type of record is kept', nameField: 'record_kind',
+  // One line for each type of record. A period changes through its own step, with a reason, and needs a new approval.
   fields: [
-    text('record_kind', 'Record type', { required: true, searchable: true }), num('years', 'Years kept', { required: true, min: 1, max: 100 }), text('counted_from', 'Counted from', { required: true, placeholder: 'Last service date' }), text('minor_rule', 'Rule for minors'), text('requirement_source', 'Requirement source', { required: true }),
-    user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved date', { readOnly: true }),
+    text('record_kind', 'Record type', { required: true, searchable: true, readOnly: true }), pick('record_class', 'Type', 'retention_class', { readOnly: true }), text('includes', 'Includes', { readOnly: true }), num('years', 'Years kept', { readOnly: true, min: 1, max: 100 }), num('keep_for', 'Keep for', { readOnly: true, min: 1, max: 1000 }), pick('keep_unit', 'Period', 'keep_unit', { readOnly: true }), text('period', 'Kept for', { readOnly: true }),
+    text('counted_from', 'Counted from', { readOnly: true }), num('minor_age', 'For minors, at least until age', { readOnly: true, min: 18, max: 30 }), text('minor_rule', 'Rule for minors', { readOnly: true }), text('requirement_source', 'Source', { readOnly: true }), pick('status', 'Status', 'retention_status', { required: true, default: 'unconfirmed', readOnly: true }),
+    user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved date', { readOnly: true }), ref('approval_file_id', 'Signed approval', 'document', { readOnly: true }), user('changed_by', 'Changed by', { readOnly: true }), date('reviewed_on', 'Last reviewed', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }),
+    bool('audit_open', 'Audit in progress', { readOnly: true }), date('audit_completed_on', 'Last audit completed', { readOnly: true }), json('terms', 'Contract terms', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Retention rule', columns: 2, fields: ['record_kind', 'years', 'counted_from', 'minor_rule', 'requirement_source', 'approved_by', 'approved_on'] }],
-  listColumns: ['record_kind', 'years', 'counted_from', 'minor_rule', 'requirement_source', 'approved_by', 'approved_on'], defaultSort: { field: 'record_kind', dir: 'asc' },
-  // A change to an approved rule needs a new approval.
-  writePermission: 'compliance.manage', hooks: { beforeSave: (_ctx, next, existing) => { const system = isSystemWrite(next); if (existing && !system) { next.approved_by = null; next.approved_on = null; } } },
+  sections: [{ key: 'main', label: 'Retention', columns: 2, fields: ['period', 'counted_from', 'includes', 'minor_age', 'requirement_source', 'audit_open', 'audit_completed_on'] }, { key: 'approval', label: 'Approval', columns: 2, fields: ['approved_by', 'approved_on', 'approval_file_id', 'reviewed_on', 'reviewed_by'] }],
+  listColumns: ['record_kind', 'period', 'counted_from', 'requirement_source', 'status', 'reviewed_on'], defaultSort: { field: 'created_at', dir: 'asc' }, writePermission: 'compliance.manage',
+  hooks: { beforeSave: (_ctx, next, existing) => { if (!isSystemWrite(next)) throw badRequest(existing ? 'Change a retention period with its own step, so that the reason is kept.' : 'The retention schedule has one line for each type of record.'); }, beforeDelete: () => { throw badRequest('The retention schedule has one line for each type of record, and they are not deleted.'); } },
 });
 defineObject({
   key: 'access_review', label: 'Access review', plural: 'Access reviews', group: 'compliance', icon: 'audit', numberPrefix: 'AR', hidden: true, noClone: true, dateField: 'started_on',

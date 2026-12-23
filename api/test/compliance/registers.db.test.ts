@@ -101,11 +101,11 @@ describe.skipIf(!url)('compliance registers', () => {
   });
 
   it('keeps records under a legal hold, and sends an overdue item to the supervisor once', async () => {
-    const { placeHold, releaseHold } = await import('../../src/modules/compliance/program.js');
+    const { placeHold } = await import('../../src/modules/compliance/program.js');
     const other = (await engine.createRecord(officer, 'member', { first_name: 'Zztest', last_name: 'Held', date_of_birth: '1990-01-01' }, { system: true })).id;
-    const hold = await placeHold(officer, { matter: 'ZZTEST matter', member_id: other, reason: 'Lawsuit' });
-    await expect(engine.deleteRecord(backup, 'member', other)).rejects.toThrow(/legal hold/);
-    await releaseHold(officer, hold.id, 'Settled'); await engine.deleteRecord(officer, 'member', other, { system: true });
+    const hold = await placeHold(officer, { matter: 'ZZTEST matter', scope: 'member', ordered_by: 'ZZTEST Counsel', member_id: other, reason: 'Lawsuit' });
+    await expect(engine.deleteRecord(backup, 'member', other)).rejects.toThrow(/legal hold LH-/);
+    await steps(officer, 'legal_hold', hold.id, 'release', { reason: 'Settled' }); await engine.deleteRecord(officer, 'member', other, { system: true });
     await db.query(`update o_staff_profile set supervisor_id = $3 where agency_id = $1 and user_id = $2`, [agencyId, officer.user.id, backup.user.id]);
     f.setNow('2027-01-20T18:00:00Z');
     const first = await work.complianceUpkeep(agencyId); expect(first.escalated).toBeGreaterThan(0);

@@ -12,6 +12,7 @@ import { ensureCodes } from './modules/clinical/icd10.js';
 import { ensurePlanLibrary } from './modules/clinical/plan-start.js';
 import { ensureStarterConsentForms } from './modules/consents/forms.js';
 import { prepareCrm } from './modules/crm/start.js';
+import { ensureRetention } from './modules/compliance/keeping.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { grantModulePermissions, keepPlanFormRoles, removeReferralsFromPartnerRole } from './modules/compliance/role-sync.js';
 import { grantImportPermissions } from './modules/imports/permissions.js';
@@ -56,6 +57,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'server_operator', failed: 'The Operator of the server setting could not be added', run: grantFromServer },
   { key: 'demo_page', failed: 'The demo booking page could not be translated', run: translateDemoPage },
   { key: 'portal_requests', failed: 'Records requests from the member website could not be moved', run: adoptPortalRequests },
+  { key: 'retention_schedule', failed: 'The retention schedule could not be made', run: () => ensureRetention() },
   // The diagnosis codes that ship with the product, once per edition.
   { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },
 ];
