@@ -15,7 +15,7 @@ import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Sectio
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
 import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
-import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required } from './shared';
+import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
 const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
@@ -25,11 +25,11 @@ const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.n
 export function OverpaymentsPage() {
   const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
   const ask = (t: string) => ({ filters: [{ field: 'status', op: t === 'open' ? 'in' as const : 'not_in' as const, value: OPEN }], sort: [{ field: 'return_by', dir: t === 'open' ? 'asc' as const : 'desc' as const }] });
-  const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
+  const files = useListExport(); const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
   if (!allowed) return <Page><NoAccess what="see overpayments" /></Page>;
   return (
     <Page className="ss-list">
-      <Head title="Overpayments" actions={can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>} />
+      <Head title="Overpayments" actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To return{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'closed', label: 'Closed' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}

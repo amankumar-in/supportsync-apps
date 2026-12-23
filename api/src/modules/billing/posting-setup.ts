@@ -38,7 +38,7 @@ defineAction({
   run: async (ctx, i) => ({
     rules: (await query<Row>(`select r.*, p.name as payer from billing_posting_rule r left join o_payer p on p.id = r.payer_id where r.agency_id = $1 and ($2 or r.status in ('proposed', 'approved')) order by (r.status = 'proposed') desc, p.name nulls first, r.reason, r.asked_at desc limit 1000`, [ctx.agency.id, i.ended === true]))
       .map((r) => ({ id: r.id as string, payer_id: r.payer_id as string | null, payer: r.payer as string | null, reason: r.reason as string, meaning: carcText(r.reason), action: r.action as PostingAction, note: r.note as string, status: r.status as string, asked_by: r.asked_by_name as string, asked_at: r.asked_at, decided_by: r.decided_by_name as string | null, decided_at: r.decided_at, decision_note: r.decision_note as string | null, mine: r.asked_by === ctx.user.id })),
-    can_ask: PERMISSION.some((p) => ctx.can(p)), can_approve: ctx.can('billing.write_off'), alone: !twoPeopleRequired(ctx),
+    can_ask: PERMISSION.some((p) => ctx.can(p)), can_approve: ctx.can('billing.approve_setup'), alone: !twoPeopleRequired(ctx),
   }),
 });
 
@@ -57,7 +57,7 @@ defineAction({
 });
 
 defineAction({
-  name: 'decide_posting_rule', title: 'Decide a posting rule', effect: 'final', permission: ['billing.write_off'], description: 'A second person approves or returns a posting rule. An approved rule takes the place of the one before it for the same payer and code.',
+  name: 'decide_posting_rule', title: 'Decide a posting rule', effect: 'final', permission: ['billing.approve_setup'], description: 'A second person approves or returns a posting rule. An approved rule takes the place of the one before it for the same payer and code.',
   input: z.object({ rule_id: ruleId, approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(500).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
     const r = await rule(ctx, i.rule_id); if (r.status !== 'proposed') throw conflict('This rule was already decided.');
@@ -73,7 +73,7 @@ defineAction({
   input: z.object({ rule_id: ruleId }),
   run: async (ctx, i) => {
     const r = await rule(ctx, i.rule_id); if (!['proposed', 'approved'].includes(String(r.status))) throw badRequest('This rule is not in use.');
-    if (r.status === 'approved' && !ctx.can('billing.write_off')) throw forbidden('A rule in use is ended by someone who can approve billing.'); if (r.status === 'proposed' && r.asked_by !== ctx.user.id && !ctx.can('billing.write_off')) throw forbidden('This rule is taken back by the person who asked for it.');
+    if (r.status === 'approved' && !ctx.can('billing.approve_setup')) throw forbidden('A rule in use is ended by someone who can approve billing.'); if (r.status === 'proposed' && r.asked_by !== ctx.user.id && !ctx.can('billing.write_off')) throw forbidden('This rule is taken back by the person who asked for it.');
     await query(`update billing_posting_rule set status = 'ended', ended_at = $2, ended_by_name = $3 where id = $1`, [r.id, now(), ctx.user.name]); await closeTask(ctx, `posting-rule:${r.id}:decide`);
     await logBilling(ctx, `Ended a posting rule: ${about(r, await payerName(ctx, r.payer_id))}`, 'payer', String(r.payer_id ?? r.id)); return { status: 'ended' };
   },

@@ -302,7 +302,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     onOk: async () => { await api(`/api/views/${activeView.id}`, { method: 'DELETE' }); setViewId('all'); if (firstViews[object] === activeView.id) setFirst('all'); await client.invalidateQueries({ queryKey: ['views', object] }); },
   });
 
-  const exportFile = async (format: 'csv' | 'xlsx') => {
+  const exportFile = async (format: 'csv' | 'xlsx' | 'pdf') => {
     try {
       await download(`/api/o/${object}/export`, { ...scope, sort: order, columns, format });
     } catch (e) { message.error(e instanceof Error ? e.message : 'Could not export.'); }
@@ -312,7 +312,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Reload', onClick: () => void refetch() },
-    ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }] : []),
+    ...(can('data.export') ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }] : []),
             ...(urlState && viewId !== 'linked' ? [{ type: 'divider' as const }, activeView.id === firstView ? (firstView !== 'all' ? { key: 'unpin', icon: <Icon name="pin" />, label: 'Remove as default view', onClick: () => setFirst('all') } : null) : { key: 'pin', icon: <Icon name="pin" />, label: 'Set as default view', onClick: () => setFirst(activeView.id) }, ...(viewId !== 'viewed' ? [{ key: 'copyview', icon: <Icon name="copy" />, label: 'Copy view', onClick: () => setViewDialog('copy') }] : []), ...(mayChange ? [{ key: 'editview', icon: <Icon name="edit" />, label: 'Edit view', onClick: () => setViewDialog('edit') }, { key: 'delview', icon: <Icon name="trash" />, danger: true, label: 'Delete view', onClick: deleteView }] : [])] : []),
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${def.plural.toLowerCase()}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),

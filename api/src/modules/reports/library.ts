@@ -9,13 +9,13 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import type { Audience } from './audience.js';
 import { getSettings, saveSettings } from './store.js';
-import { ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
+import { aging, ANSWERED, ATTEMPT_COUNTS, chart, cols, count, dueCalc, f, g, normalizeDefinition, OPEN_STAGES, OPEN_WITH_PAYER, PAID_CLAIMS, ranges, rate, REACHED_OUTCOMES, RECEIVED, REFERRAL_WAY, report, SENT, type LibraryReport } from './library-parts.js';
 import { MORE_REPORTS } from './library-more.js';
 import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 14;
+export const LIBRARY_VERSION = 15;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -105,12 +105,7 @@ const ALL_REPORTS: LibraryReport[] = [
     object: 'claim', rows: [g('status')], measures: [count('Claims'), { id: 'charge', fn: 'sum', field: 'total_charge', label: 'Billed' }, { id: 'paid', fn: 'sum', field: 'total_paid', label: 'Paid' }],
     chart: chart('column', 'count'), dashboardFields: { date: 'service_from' }, showTotals: false, // a corrected claim and the one it replaced both bill the same service, so the amounts do not add up to one total
   }),
-  report('ar_aging', 'Accounts receivable aging', 'Billing', 'What payers still have to pay, by age of the service date and by payer.', {
-    object: 'service_line', filters: OPEN_WITH_PAYER, calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
-    buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
-    rows: [g('payer_id')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance' }], chart: chart('stacked_bar', 'balance'),
-    columns: cols('claim_id', 'number', 'member_id', 'payer_id', 'service_date', 'calc:age', 'charge', 'balance', 'claim_id.status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
-  }),
+  report('ar_aging', 'Accounts receivable aging', 'Billing', 'What payers still have to pay, by age of the service date and by payer.', aging(g('payer_id'))),
   report('denial_rate', 'Denial rate', 'Billing', 'Share of the service lines a payer decided that it denied, by month of the remittance.', {
     object: 'remittance_line', filters: ANSWERED, rows: [g('remittance_id.payment_date', 'month')], measures: [count('Lines answered', undefined, 'lines'), count('Denied', [f('is_denial', 'eq', true)], 'denied'), rate('rate', 'Denial rate', 'denied', 'lines')], chart: chart('line', 'rate'), dashboardFields: { date: 'remittance_id.payment_date' },
   }),
@@ -146,11 +141,12 @@ const ALL_REPORTS: LibraryReport[] = [
     measures: [{ id: 'claims', fn: 'count_distinct', field: 'claim_id', label: 'Claims' }, { id: 'billed', fn: 'sum', field: 'charge', label: 'Billed', format: 'currency' }, { id: 'paid', fn: 'sum', field: 'paid', label: 'Paid', format: 'currency' }, { id: 'adjusted', fn: 'sum', field: 'adjusted', label: 'Adjusted', format: 'currency' }, { id: 'written_off', fn: 'sum', field: 'written_off', label: 'Written off', format: 'currency' }, { id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }, rate('collected', 'Collected', 'paid', 'billed')],
     sort: { by: 'balance', dir: 'desc' }, chart: chart('bar', 'balance'), dashboardFields: { date: 'service_date' },
   }),
-  report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', {
-    object: 'service_line', filters: OPEN_WITH_PAYER, calcs: [{ id: 'age', label: 'Days since service', formula: 'DATEDIFF(TODAY(), [service_date])', format: 'days' }],
-    buckets: [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', ranges: [{ label: '0–30 days', to: 31 }, { label: '31–60 days', from: 31, to: 61 }, { label: '61–90 days', from: 61, to: 91 }, { label: '91–120 days', from: 91, to: 121 }, { label: 'Over 120 days', from: 121 }] }],
-    rows: [g('service_code')], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], chart: chart('stacked_bar', 'balance'), dashboardFields: { date: 'none' },
-  }),
+  report('ar_aging_by_procedure', 'Accounts receivable aging by procedure', 'Billing', 'Open balances of sent charges by age of the service date and by service code.', aging(g('service_code'))),
+  report('ar_aging_from_sent', 'Accounts receivable aging from the day sent', 'Billing', 'What payers still have to pay, by days since the claim was sent and by payer.', aging(g('payer_id'), '[claim_id.submitted_at]', 'Days since sent')),
+  report('ar_aging_by_class', 'Accounts receivable aging by financial class', 'Billing', 'What payers still have to pay, by age of the service date and by payer category.', aging(g('payer_id.category', undefined, 'Financial class'))),
+  report('ar_aging_by_contract', 'Accounts receivable aging by contract', 'Billing', 'What payers still have to pay, by age of the service date and by contract.', aging(g('contract_id'))),
+  report('ar_aging_by_program', 'Accounts receivable aging by program', 'Billing', 'What payers still have to pay, by age of the service date and by program.', aging(g('program_id'))),
+  report('ar_aging_by_staff', 'Accounts receivable aging by provider', 'Billing', 'What payers still have to pay, by age of the service date and by rendering provider.', aging(g('rendering_user_id'))),
   report('payments_by_payer', 'Payments by payer', 'Billing', 'Payments posted each month, less money taken back, by payer.', {
     object: 'billing_transaction', filters: [f('status', 'eq', 'posted'), f('type', 'in', ['payment', 'recoupment']), f('posted_on', 'relative', 'last_12_months')], rows: [g('payer_id')], cols: [g('posted_on', 'month')],
     measures: [{ id: 'amount', fn: 'sum', field: 'amount', label: 'Payments' }], chart: chart('stacked_column', 'amount'), dashboardFields: { date: 'posted_on' },

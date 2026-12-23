@@ -87,7 +87,7 @@ defineAction({
 
 export interface CorrectedClaim { id: string; number: string; ok: boolean; errors: number; warnings: number; message: string }
 defineAction({
-  name: 'correct_rejected_claims', title: 'Correct rejected claims', effect: 'final', permission: ['billing.submit'],
+  name: 'correct_rejected_claims', title: 'Correct rejected claims', effect: 'final', permission: ['billing.correct'],
   description: 'Returns rejected claims to draft for one reason, enters the same value on their charges when one is given, and checks them again. Each claim keeps its number and its earlier submissions. Nothing is sent: a person approves the drafts.',
   input: z.object({
     claim_ids: z.array(z.uuid()).min(1, 'Choose at least one claim.').max(200).describe('Rejected claims that need the same correction.'), reason: z.string().trim().min(3, 'Reason is required.').max(500).describe('What was wrong.'),

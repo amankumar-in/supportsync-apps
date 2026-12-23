@@ -13,10 +13,10 @@ import { Choose } from '../../ui/Choose';
 import { MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
 import { useDone } from './memberShared';
-import { count, errorText, FormDialog, LoadError, Money, paths, required, saveCsv, usePickLabel } from './shared';
+import { count, errorText, FormDialog, LoadError, Money, paths, required, usePickLabel, useListExport } from './shared';
 import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, type Contract, type Period, type Rate, type ServiceCode } from './setupData';
 import { CODE_RULE, endAfterStart, modifierFields, mods, MODIFIERS_RULE } from './SetupFeeSchedule';
-import { RATE_CSV_HEADER, rateCsvRow, SetupRatesImport } from './SetupRatesImport';
+import { SetupRatesImport } from './SetupRatesImport';
 import { None, PanelForm, useSetupSave } from './setupShared';
 
 const TABS: Array<[Period, string, string]> = [['current', 'In effect', 'No rates in effect'], ['future', 'Starting later', 'No rates that start later'], ['ended', 'Ended', 'No ended rates']];
@@ -90,6 +90,7 @@ function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contrac
 }
 
 export function SetupRates({ contract }: { contract: Contract }) {
+  const files = useListExport();
   const { can } = useMeta(); const { message, modal } = App.useApp(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams();
   const query = useAll<Rate>('rate', useMemo(() => ({ filters: [{ field: 'contract_id', op: 'eq' as const, value: contract.id }], sort: [{ field: 'service_code', dir: 'asc' as const }] }), [contract.id]));
   const [panel, setPanel] = useState<{ row: Rate | null; like?: Rate } | null>(null); const [copying, setCopying] = useState(false); const [importing, setImporting] = useState(false); const [q, setQ] = useState(''); const [group, setGroup] = useState<string>();
@@ -104,7 +105,8 @@ export function SetupRates({ contract }: { contract: Contract }) {
   } });
   if (query.error) return <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load rates" />;
   return (
-    <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? [{ key: 'out', label: 'Export CSV', onClick: () => saveCsv(`rates-${contract.number ?? 'contract'}.csv`, RATE_CSV_HEADER, rows.map(rateCsvRow)) }] : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
+    <Section title="Rates" extra={<span className="bl-row"><MoreActions label="More for these rates" items={[...(add && edit && all.length ? [{ key: 'copy', label: 'Copy to a new period', onClick: () => setCopying(true) }] : []), ...(add ? [{ key: 'in', label: 'Import CSV', onClick: () => setImporting(true) }] : []), ...(rows.length ? files('rate', { filters: [{ field: 'contract_id', op: 'eq', value: contract.id }, { field: 'id', op: 'in', value: rows.map((r) => r.id) }], sort: [{ field: 'service_code', dir: 'asc' }] }, ['service_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'staff_classification', 'telehealth', 'outreach', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'effective_from', 'effective_to', 'contract_clause', 'revenue_code', 'service_group'],
+      ['service_code', 'modifier_1', 'modifier_2', 'description', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'effective_from', 'effective_to', 'contract_clause']) : [])]} />{add && <Button type="primary" onClick={() => setPanel({ row: null })}>Add rate</Button>}</span>}>
       <Notice of={[noRate > 0 && { tone: 'warn', title: `${count(noRate, 'rate')} in effect ${noRate === 1 ? 'has' : 'have'} no amount`, why: 'Charges that need one wait and are left out of totals.' },
         unlisted.length > 0 && { tone: 'warn', title: `${count(unlisted.length, 'rate')} ${unlisted.length === 1 ? 'has a code that is' : 'have codes that are'} not in Service codes`, why: `${unlisted.slice(0, 6).join(', ')}${unlisted.length > 6 ? ` and ${unlisted.length - 6} more` : ''}. No charge can be saved with ${unlisted.length === 1 ? 'it' : 'them'} until ${unlisted.length === 1 ? 'it is' : 'they are'} added there.`, action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('codes')}>Service codes</Link> }]} />
       <div className="ss-list-toolbar">

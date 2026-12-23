@@ -14,6 +14,8 @@ import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
+import { agingRanges } from '../billing/figure-rules.js';
+import { getSettings } from './store.js';
 import { rowsOf } from './visits.js';
 import { columnExpr as fieldSql } from '../../platform/fields.js';
 import { readsStaffPrivate, seesField, GROUP_FIELD, listRecords, nameExpr, relativeRange, restrictedSql, visibleNames, type ResolvedObject } from '../../platform/engine.js';
@@ -684,7 +686,24 @@ function emptyResult(def: ReportDefinition, fiscalStart: number): ReportResult {
   };
 }
 
-export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOptions = {}): Promise<ReportResult> {
+/** No payer has this ID: a category without a payer finds nothing instead of everything. */
+const NO_PAYER = '00000000-0000-0000-0000-000000000000';
+/** A chosen category of payers is every payer that is in it today, beside the payers chosen by name. */
+async function withPayersOfCategory(ctx: Ctx, options: RunOptions): Promise<RunOptions> {
+  const chosen = options.dashboard?.payerCategory; if (!chosen?.length) return options;
+  const found = await query<{ id: string }>(`select id from o_payer where agency_id = $1 and deleted_at is null and category = any($2::text[])`, [ctx.agency.id, chosen]);
+  const payer = [...new Set([...(options.dashboard!.payer ?? []), ...found.map((p) => p.id)])];
+  return { ...options, dashboard: { ...options.dashboard, payer: payer.length ? payer : [NO_PAYER], payerCategory: undefined } };
+}
+
+/** The age of a balance in the agency's own steps (Report settings), wherever a report asks for them. */
+export async function withAgingSteps(agencyId: string, def: ReportDefinition): Promise<ReportDefinition> {
+  if (!def.buckets?.some((b) => b.steps === 'aging')) return def; const ranges = agingRanges((await getSettings(agencyId)).agingDays);
+  return { ...def, buckets: def.buckets.map((b) => (b.steps === 'aging' ? { ...b, ranges } : b)) };
+}
+
+export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptions = {}): Promise<ReportResult> {
+  let options = await withPayersOfCategory(ctx, given);
   const objects = await loadObjects(options.system ? ctx.agency.id : ctx);
   const root = objects.get(def.object);
   const fiscalStart = fiscalStartMonth(options.fiscalStart);
@@ -693,7 +712,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     return { ...emptyResult(def, fiscalStart), missing: { object: def.object, module, message: `This report needs the ${module} module, which is not switched on yet.` } };
   }
   if (!options.system && !mayRead(ctx, root.key)) throw forbidden(`Your role does not allow you to see ${root.plural.toLowerCase()}.`);
-  def = withChosenPeriod(def, objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
+  def = withChosenPeriod(await withAgingSteps(ctx.agency.id, def), objects, root, options.dashboard?.date, todayIn(ctx.agency.timezone, now()), fiscalStart);
   const picklists = await reportPicklists(ctx.agency.id, objects);
   const seconds = Math.min(Math.max(options.seconds ?? PATIENCE_SECONDS, 1), 1800);
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;

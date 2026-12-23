@@ -13,19 +13,19 @@ import { PaymentModal, ReceiptsTab } from './MemberPayment';
 import { RefundsTab, useRefunds } from './MemberRefunds';
 import { SearchBox, Toolbar, useFilters, type Filters } from './memberShared';
 import { CreateStatements, StatementsTab } from './MemberStatements';
-import { count, LoadError, Money, money, NoAccess, paths } from './shared';
+import { count, LoadError, Money, money, NoAccess, paths, useExportMenu } from './shared';
 import { TillTab } from './Till';
 
 const TABS = ['accounts', 'statements', 'receipts', 'cards', 'refunds', 'till'] as const; type Tab = (typeof TABS)[number];
 export function MemberAccountsPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const filters = useFilters(); const [paying, setPaying] = useState(false); const [making, setMaking] = useState(false);
+  const { can } = useMeta(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const filters = useFilters(); const [paying, setPaying] = useState(false); const [making, setMaking] = useState(false);
   const allowed = can('billing.post') || can('service_line.view'); const q = useBilling<Accounts>(['member-accounts'], '/member-accounts', { enabled: allowed }); const d = q.data; const refunds = useRefunds({ all: false }, Boolean(d?.on));
   if (!allowed) return <Page><NoAccess what="see member accounts" /></Page>;
   const old = params.get('member'); if (old) return <Navigate replace to={paths.memberAccount(old)} />;
   const tab: Tab = TABS.find((t) => t === params.get('tab')) ?? 'accounts'; const named = (words: string, n?: number) => <>{words}{n ? <Count n={n} /> : null}</>;
   return (
     <Page className="ss-list">
-      <Head title="Member accounts" actions={d?.on && d.can_take && <><MoreActions items={[{ key: 's', label: 'Make statements', onClick: () => setMaking(true) }]} /><Button type="primary" onClick={() => setPaying(true)}>Take payment</Button></>} />
+      <Head title="Member accounts" actions={d?.on && <><MoreActions items={[...(d.can_take ? [{ key: 's', label: 'Make statements', onClick: () => setMaking(true) }] : []), ...(tab === 'accounts' && d.accounts.length ? files('/api/billing/lists/member-accounts/file', () => ({})) : [])]} />{d.can_take && <Button type="primary" onClick={() => setPaying(true)}>Take payment</Button>}</>} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load member accounts" /> : d && !d.on ? <Notice of={[{ tone: 'info', title: 'Member billing is off', why: d.can_set_up ? undefined : 'An administrator turns it on in Billing setup.', action: d.can_set_up && <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('member')}>Set up member billing</Link> }]} /> : <>
         <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'accounts' ? {} : { tab: t })} items={[{ key: 'accounts', label: named('Balances', d?.accounts.length) }, { key: 'statements', label: 'Statements' }, { key: 'receipts', label: 'Receipts' }, { key: 'cards', label: 'Card payments' }, { key: 'refunds', label: named('Refunds', refunds.data?.refunds.length) }, { key: 'till', label: 'Till' }]} />
         <div key={tab}>{tab === 'accounts' ? <Balances data={d} filters={filters} /> : tab === 'statements' ? <StatementsTab filters={filters} /> : tab === 'receipts' ? <ReceiptsTab filters={filters} canTake={Boolean(d?.can_take)} /> : tab === 'cards' ? <PaymentLogTab filters={filters} /> : tab === 'refunds' ? <RefundsTab filters={filters} /> : <TillTab filters={filters} canTake={Boolean(d?.can_take)} />}</div>

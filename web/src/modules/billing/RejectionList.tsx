@@ -44,7 +44,7 @@ export function RejectionList({ query, filtered }: { query: ReturnType<typeof us
 }
 
 function GroupPanel({ group: g, onClose }: { group: RejectionGroup; onClose: () => void }) {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [form] = Form.useForm<{ value?: string; reason: string }>(); const canCorrect = can('billing.submit') && (!g.field || can('service_line.edit'));
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const [form] = Form.useForm<{ value?: string; reason: string }>(); const canCorrect = can('billing.correct') && (!g.field || can('service_line.edit'));
   const [chosen, setChosen] = useState<string[]>(g.claims.map((c) => c.id)); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [results, setResults] = useState<Result[] | null>(null); const [approving, setApproving] = useState<Claim[] | null>(null);
   const close = () => { if (!results && form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const run = async () => {

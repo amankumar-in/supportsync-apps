@@ -20,6 +20,7 @@ import { useCorrection } from './ChargeForm';
 import { BillMemberDialog, BillPayerDialog, blocking, ChargeStepDialog, CopayDialog, diagnosesOf, DisclosureDialog, DrugDialog, findingSituation, isOpen, takesDrug, useChargeStep, warningsOf, type ChargeStep } from './chargeShared';
 import { fixFor } from './fixes';
 import { billingPost, useBillingRefresh, useSettings } from './data';
+import { ChargeLedger } from './Ledger';
 import { RecordsCard } from './RecordsCard';
 import { codeText, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, paths, PickTag, ReasonField, usePickLabel } from './shared';
 import type { Charge, Finding } from './types';
@@ -111,7 +112,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
         {(charge.claim_id || Number(charge.paid) > 0) && <Fold title="Payments and follow-up" summary={Number(charge.paid) > 0 ? `${formatMoney(charge.paid)} paid` : 'None paid'}>
           <RecordsCard object="remittance_line" title="Payments and adjustments" addText="" empty="No payments" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['remittance_id', 'paid', 'allowed', 'patient_responsibility', 'adjustment_summary', 'posted']} />
           <RecordsCard object="work_item" title="Denials and follow-up" addText="" empty="No follow-up" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'type', 'status', 'amount', 'payer_reason_codes', 'follow_up_on']} />
-          <RecordsCard object="billing_transaction" title="Ledger" addText="" empty="No ledger entries" readOnly filters={[{ field: 'service_line_id', op: 'eq', value: charge.id }]} columns={['number', 'posted_on', 'type', 'amount', 'reference', 'reason_text']} />
+          <ChargeLedger chargeId={charge.id} />
         </Fold>}
         <Fold title="History" summary={charge.check_results?.checked_at ? `Last checked ${formatDateTime(charge.check_results.checked_at)}` : undefined}><ActivityTimeline object="service_line" id={charge.id} canAdd={canEdit} /></Fold>
       </Folds>

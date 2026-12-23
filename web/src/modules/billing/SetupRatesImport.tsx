@@ -11,19 +11,17 @@ import { formatDate } from '../../lib/format';
 import { Icon } from '../../ui/Icon';
 import { Notice, Status } from '../../ui/Page';
 import { count, errorText, Money, readFileText, saveCsv } from './shared';
-import { createRecord, pendingOf, type Contract, type Rate } from './setupData';
+import { createRecord, pendingOf, type Contract } from './setupData';
 import { DataTable } from '../../platform/DataTable';
 
 dayjs.extend(customParseFormat);
 
-export const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff classification', 'Telehealth', 'Outreach', 'Payment basis', 'Rate', 'Charge amount', 'Maximum units per day', 'Maximum units per month', 'Effective from', 'Effective to', 'Contract clause', 'Revenue code', 'Service group'];
-export const rateCsvRow = (r: Rate): Array<string | number | null> => [r.service_code, r.modifier_1, r.modifier_2, r.modifier_3, r.modifier_4, r.description, r.staff_classification, r.telehealth ? 'Yes' : 'No', r.outreach ? 'Yes' : 'No', r.payment_basis,
-  r.amount && Number(r.amount) > 0 ? Number(r.amount) : null, r.charge_amount, r.max_units_per_day, r.max_units_per_month, r.effective_from, r.effective_to, r.contract_clause, r.revenue_code ?? null, r.service_group ?? null];
+const RATE_CSV_HEADER = ['Code', 'Modifier 1', 'Modifier 2', 'Modifier 3', 'Modifier 4', 'Description', 'Staff classification', 'Telehealth', 'Outreach', 'Payment basis', 'Rate', 'Charge amount', 'Maximum units per day', 'Maximum units per month', 'Effective from', 'Effective to', 'Contract clause', 'Revenue code', 'Service group'];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 const COLUMNS: Record<string, string> = {
-  code: 'service_code', servicecode: 'service_code', procedurecode: 'service_code', modifier1: 'modifier_1', modifier2: 'modifier_2', modifier3: 'modifier_3', modifier4: 'modifier_4', description: 'description', staff: 'staff_classification', staffclassification: 'staff_classification',
-  phoneorvideo: 'telehealth', telehealth: 'telehealth', outreach: 'outreach', paid: 'payment_basis', paymentbasis: 'payment_basis', rate: 'amount', amount: 'amount', billedcharge: 'charge_amount', chargeamount: 'charge_amount',
+  code: 'service_code', servicecode: 'service_code', procedurecode: 'service_code', modifier1: 'modifier_1', modifier2: 'modifier_2', modifier3: 'modifier_3', modifier4: 'modifier_4', description: 'description', service: 'description', staff: 'staff_classification', staffclassification: 'staff_classification',
+  phoneorvideo: 'telehealth', telehealth: 'telehealth', telehealthgq: 'telehealth', outreachattemptu8: 'outreach', outreach: 'outreach', paid: 'payment_basis', paymentbasis: 'payment_basis', rate: 'amount', amount: 'amount', billedcharge: 'charge_amount', chargeamount: 'charge_amount',
   mostunitsaday: 'max_units_per_day', maxunitsperday: 'max_units_per_day', mostunitsamonth: 'max_units_per_month', maxunitspermonth: 'max_units_per_month', from: 'effective_from', effectivefrom: 'effective_from', to: 'effective_to', effectiveto: 'effective_to',
   servicegroup: 'service_group', group: 'service_group', revenuecode: 'revenue_code', contractreference: 'contract_clause', contractclause: 'contract_clause',
 };

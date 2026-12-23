@@ -2,6 +2,7 @@
 // lists them with the price they have and the price the change gives, and a person decides for each: leave it, correct the claim, or bill it again, as the
 // plan instructs. Nothing is sent by itself: a correction or a new claim is a draft that somebody checks, approves and sends. Precedent: the leading products' retroactive
 // contract maintenance, which queues affected accounts for review.
+import { assertCan } from '../../lib/context.js';
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -65,6 +66,7 @@ defineAction({
       const list = await query<Row>(`select r.line_id, r.claim_id, l.claim_id as claim_now, c.number, c.payer_claim_number, c.status from billing_retro_charge r join o_service_line l on l.id = r.line_id join o_claim c on c.id = r.claim_id where r.agency_id = $1 and r.change_id = $2 and r.line_id = any($3::uuid[]) and r.decision is null for update of r`, [ctx.agency.id, i.change_id, i.charge_ids]);
       if (!list.length) throw badRequest('These charges were already decided.');
       const results = new Map<string, string>(); const failed: string[] = [];
+      if (i.decision !== 'leave') assertCan(ctx, 'billing.correct');
       if (i.decision !== 'leave') for (const id of new Set(list.map((r) => String(r.claim_id)))) {
         const own = list.filter((r) => String(r.claim_id) === id);
         if (i.decision === 'correct' && !own[0]!.payer_claim_number) throw fieldError('charge_ids', `Claim ${String(own[0]!.number)} has no payer claim number yet. Record it on the claim first; a corrected claim must name it.`);

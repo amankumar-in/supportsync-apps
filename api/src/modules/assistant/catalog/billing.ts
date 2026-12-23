@@ -116,17 +116,6 @@ route('POST /api/billing/overpayments/:id/notice', 'check_overpayment_notice', '
 route('POST /api/billing/overpayments/:id/notice/approve', 'approve_overpayment_notice', 'Approve an overpayment notice', 'final', 'Approves the notice to the health plan; every required item and the reason must be there. id: the overpayment case.');
 route('POST /api/billing/overpayments/:id/return', 'record_overpayment_return', 'Record an overpayment returned', 'final', 'Records that an overpayment was returned, how, when and the proof. id: the overpayment case.', { fields: { on: 'date returned', proof: 'check or confirmation number, or document name' } });
 route('GET /api/billing/work-queues', 'get_billing_work_queues', 'Get billing work queues', 'read', 'Returns the billing work queues.');
-route('GET /api/billing/reports/dashboard', 'get_billing_dashboard', 'Get billing dashboard report', 'read', 'Returns headline billing figures for a date range.');
-route('GET /api/billing/reports/ar-aging', 'get_receivables_aging', 'Get receivables aging report', 'read', 'Returns unpaid money by age, by health plan or program.');
-route('GET /api/billing/reports/denials', 'get_denial_report', 'Get denial report', 'read', 'Returns denials for a date range.');
-route('GET /api/billing/reports/appeals', 'get_appeal_report', 'Get appeals report', 'read', 'Returns disputes and appeals for a date range.');
-route('GET /api/billing/reports/write-offs', 'get_write_off_report', 'Get write-off report', 'read', 'Returns write-offs for a date range.');
-route('GET /api/billing/reports/days-in-ar', 'get_days_in_receivables', 'Get days in receivables', 'read', 'Returns today’s days in accounts receivable and the median days to payment.');
-route('GET /api/billing/reports/clean-claim-rate', 'get_clean_claim_rate', 'Get clean claim rate', 'read', 'Returns the first-pass rate (decided with no rejection, denial or correction) and the clean claim rate (taken in by the payer without a rejection) of claims sent in a date range.');
-route('GET /api/billing/reports/activity', 'get_billing_activity_report', 'Get billing activity by period', 'read', 'Returns billing activity by period.');
-route('GET /api/billing/reports/unbilled', 'get_unbilled_report', 'Get unbilled charges report', 'read', 'Returns services not yet billed.');
-route('GET /api/billing/reports/holds', 'get_billing_holds_report', 'Get holds by reason', 'read', 'Returns held charges grouped by hold reason.');
-route('GET /api/billing/reports/authorization-utilization', 'get_authorization_use_report', 'Get authorization use report', 'read', 'Returns units used against authorizations and those near their limit or end.', { fields: { warnPercent: 'warn at this percent used', warnDays: 'warn this many days before the end' } });
 route('GET /api/billing/reports/period-close', 'get_period_close_checklist', 'Get period close checklist', 'read', 'Returns the checklist for closing a billing period.', { fields: { period: 'month, YYYY-MM' } });
 route('GET /api/billing/code-sets', 'list_billing_code_sets', 'List national code sets', 'read', 'Lists the loaded national code tables and editions.');
 route('GET /api/billing/code-sets/:set/codes', 'search_billing_codes', 'Search a code set', 'read', 'Searches codes in a code set as of a date. set: the code set.', { fields: { q: 'code or words', on: 'date' } });
@@ -145,7 +134,7 @@ route('POST /api/billing/reference/service-codes/seed', 'add_starter_service_cod
 route('POST /api/billing/units/preview', 'preview_billing_units', 'Preview units and price', 'read', 'Shows the units and money that minutes would make under a rule. Saves nothing.', { fields: { rate: 'dollars', chargeRate: 'dollars' } });
 skip('a person decides what is coded, held and released', 'POST /api/billing/charges/:id/override', 'PATCH /api/billing/charges/:id/correct', 'POST /api/billing/charges/:id/non-billable', 'POST /api/billing/charges/:id/restore');
 skip('charge batches are out of the screens', 'POST /api/billing/charge-batches/:id/close', 'POST /api/billing/charge-batches/:id/reopen', 'POST /api/billing/charge-batches/:id/recount');
-skip('file download', 'GET /api/billing/receipts/:id/pdf', 'GET /api/billing/statements/:id/pdf', 'GET /api/billing/member-accounts/:id/statement-preview/pdf', 'GET /api/billing/member-accounts/:id/superbill/pdf', 'GET /api/billing/payer-files/:source/:id', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'POST /api/billing/statements/mail-file');
+skip('file download', 'POST /api/billing/lists/:list/file', 'GET /api/billing/receipts/:id/pdf', 'GET /api/billing/statements/:id/pdf', 'GET /api/billing/member-accounts/:id/statement-preview/pdf', 'GET /api/billing/member-accounts/:id/superbill/pdf', 'GET /api/billing/payer-files/:source/:id', 'GET /api/billing/batches/:id/file', 'GET /api/billing/submissions/:id/file', 'POST /api/billing/statements/mail-file');
 skip('shows a payment link with a secret token', 'POST /api/billing/payments/start');
 skip('the person records the member’s consent on the screen', 'POST /api/billing/member-accounts/:id/methods', 'POST /api/billing/member-accounts/:id/plans');
 skip('runs by itself when the screen opens', 'POST /api/billing/medicare/starting-types');

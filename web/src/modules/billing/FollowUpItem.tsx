@@ -71,7 +71,7 @@ function Item({ item }: { item: WorkItem }) {
   };
 
   const waiting = work?.open ?? null; const owed = work?.balance ?? Number(item.amount ?? 0); const settled = Boolean(work && (item.type === 'underpayment' && work.expected > 0 ? work.paid + work.writtenOff >= work.expected - 0.005 : work.balance <= 0.005) && ['denial', 'underpayment', 'no_response', 'dispute', 'appeal'].includes(item.type)); const letter = !rejection && item.type !== 'overpayment' && item.type !== 'no_response';
-  const letterButton = <Button onClick={() => navigate(paths.letter(item.id))}>Letter and packet</Button>; const canCorrect = can('billing.submit');
+  const letterButton = <Button onClick={() => navigate(paths.letter(item.id))}>Letter and packet</Button>; const canCorrect = can('billing.correct');
   const main = !open || !work ? null
     : waiting ? (canEdit ? <Button type="primary" onClick={() => setDeciding(waiting)}>Record decision</Button> : null)
       : settled && canEdit ? <Button type="primary" onClick={() => setAsk('close')}>Close item</Button>
@@ -85,7 +85,7 @@ function Item({ item }: { item: WorkItem }) {
     open && letter && waiting && { key: 'letter', label: 'Letter and packet', onClick: () => navigate(paths.letter(item.id)) },
     open && item.type === 'underpayment' && correction && correction.kind !== 'open' && canCorrect && { key: 'correct', label: 'Correct claim', onClick: correct },
     open && canEdit && work?.noteId && { key: 'amend', label: 'Ask for a note amendment', onClick: () => setAsk('amend') },
-    open && can('billing.post') && item.type !== 'overpayment' && owed > 0.005 && { key: 'writeoff', label: 'Request write-off', onClick: () => setWriteOff(target()) },
+    open && can('billing.request_write_off') && item.type !== 'overpayment' && owed > 0.005 && { key: 'writeoff', label: 'Request write-off', onClick: () => setWriteOff(target()) },
     codes.length > 0 && can(entry ? 'denial_playbook.edit' : 'denial_playbook.create') && { key: 'playbook', label: entry ? 'Change playbook entry' : 'Add to playbook', onClick: () => setAsk('playbook') },
     { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('work_item', item.id)) },
     open && canEdit && !settled && work && { key: 'close', label: 'Close item', onClick: () => setAsk('close') },

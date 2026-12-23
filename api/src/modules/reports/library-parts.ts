@@ -1,4 +1,5 @@
 // Short words for writing ready-made reports, shared by library.ts and library-more.ts, and the rules several of them count by.
+import { AGING_DAYS, agingRanges, OPEN_WITH_PAYER } from '../billing/figure-rules.js';
 import type { Audience } from './audience.js';
 import type { BucketSpec, CalcSpec, ChartType, GroupSpec, MeasureSpec, RelatedSpec, ReportDefinition, ReportFilter } from './types.js';
 
@@ -31,6 +32,12 @@ export const ranges = (id: string, label: string, source: string, edges: number[
     ...edges.slice(0, -1).map((from, i) => ({ label: `${from}–${edges[i + 1]! - 1}${unit}`, from, to: edges[i + 1]! })),
     { label: `${edges[edges.length - 1]}${unit ? `${unit} or more` : '+'}`, from: edges[edges.length - 1]! },
   ],
+});
+/** The age of an open balance, in the agency's own steps. `from` says what it is counted from. */
+export const AGING: BucketSpec[] = [{ id: 'aging', label: 'Age', source: 'calc:age', other: 'Not known', steps: 'aging', ranges: agingRanges(AGING_DAYS) }];
+export const aging = (row: GroupSpec, from = '[service_date]', label = 'Days since service'): Partial<ReportDefinition> & { object: string } => ({
+  object: 'service_line', filters: OPEN_WITH_PAYER, calcs: [{ id: 'age', label, formula: `DATEDIFF(TODAY(), ${from})`, format: 'days' }], buckets: AGING, rows: [row], cols: [g('bucket:aging')], measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }],
+  chart: chart('stacked_bar', 'balance'), columns: cols('claim_id', 'number', 'member_id', 'payer_id', 'contract_id', 'service_date', 'claim_id.submitted_at', 'calc:age', 'charge', 'balance', 'claim_id.status'), showDetails: true, dashboardFields: { date: 'none' }, highlights: [{ target: 'balance', op: 'gt', value: 5000, color: 'red' }],
 });
 export const dueCalc = (field: string): CalcSpec => ({ id: 'due_status', label: 'Due', formula: `IF([${field}] < TODAY(), "Overdue", IF(DATEDIFF([${field}], TODAY()) <= 14, "Due in the next 14 days", "Due later"))` });
 export const report = (key: string, name: string, folder: string, description: string, definition: Partial<ReportDefinition> & { object: string }): LibraryReport => ({ key, name, folder, description, definition: normalizeDefinition(definition) });

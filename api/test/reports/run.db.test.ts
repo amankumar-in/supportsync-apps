@@ -451,7 +451,7 @@ describe.skipIf(!url)('reports with a database', () => {
     expect(csv).toContain('Casey Caremanager,3,4,,7');
     const pdf = await service.exportReport(admin, saved, 'pdf');
     expect(pdf.buffer.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(pdf.fileName).toMatch(/^zztest-caseload-export-\d{4}-\d{2}-\d{2}\.pdf$/);
+    expect(pdf.fileName).toMatch(/^zztest-caseload-export-PHI-\d{4}-\d{2}-\d{2}\.pdf$/);
     const logged = await db.query<{ summary: string }>(`select summary from audit_log where agency_id = $1 and action = 'export' and object = 'report' and record_id = $2 order by id`, [admin.agency.id, saved.id]);
     expect(logged.map((l) => l.summary)).toEqual([expect.stringContaining('as XLSX (12 rows)'), expect.stringContaining('as CSV'), expect.stringContaining('as PDF')]);
     await expect(service.exportReport(ctxFor(admin, admin.user, {}, { deny: ['data.export'] }), saved, 'csv')).rejects.toThrow(/cannot export/);
