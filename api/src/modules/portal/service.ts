@@ -29,7 +29,6 @@ import { appMarkRead, appMessages, appUnread, fromApp, mayWrite, staffRead, toAp
 import './tables.js';
 import { canDisclose } from '../clinical/consents.js';
 import type { DisclosureCategory } from '../clinical/rules.js';
-import { createTask } from '../clinical/common.js';
 import { approveAsked, askForApproval, mayApprove, withdrawApproval } from '../members/grant-approval.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
 import { systemCtxFor } from '../workflow/store.js';

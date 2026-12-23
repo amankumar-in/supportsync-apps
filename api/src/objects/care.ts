@@ -521,7 +521,7 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Every door keeps the same rule about a way the member has not agreed to; the system's own logs have passed the sending rules (MEMB-187).
       if (!existing && next.method !== 'mass') {
-        const [m] = await ctx.query<Record<string, unknown>>('select ok_text, ok_email, ok_voicemail, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
+        const [m] = await ctx.query<Record<string, unknown>>('select ok_text, unsafe_to_text, ok_email, ok_voicemail, phone, phone_alt, phone_no_calls, phone_alt_no_calls from o_member where id = $1 and agency_id = $2', [next.member_id, ctx.agencyId]);
         const gap = m ? consentGap(m, next.method, next.outcome) : null;
         const why = String(next.consent_exception ?? '').trim();
         if (gap && !why && !ctx.system) throw fieldError('consent_exception', `${gap.why} If this contact did take place, say why.`);
