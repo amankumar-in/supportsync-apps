@@ -72,6 +72,7 @@ export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-
 
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
+  terms_due?: boolean;
   privacy_notice?: string | null;
   signed_in: boolean; nothing: boolean; name: string; message?: string; waiting?: boolean; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
   agency?: { slug?: string; logo?: string | null; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;

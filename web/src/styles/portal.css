@@ -186,6 +186,8 @@
 .pt-doc-image { display: block; max-width: 100%; }
 .pt-main .ss-pdf-pages { margin-block: var(--ss-12); }
 .pt-notice { white-space: pre-line; }
+.pt-terms { margin-bottom: var(--ss-16); }
+.pt-terms summary { min-height: var(--ss-48); line-height: var(--ss-48); cursor: pointer; }
 /* Printing a document prints the document, not the website around it. */
 @media print { .pt-app header, .pt-bottom, .pt-foot, .pt-back-link, .pt-main .ant-btn, .pt-main .pt-no-print { display: none !important; } }
 /* "Forgot your password?" inside the dialog that asks who you are. */

@@ -268,6 +268,14 @@ async function awaitingApproval(userId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
+export async function acceptTerms(view: View) {
+  noPreview(view);
+  const account = view.account!; const version = view.settings.terms_version;
+  await query(`update portal_account set terms_version = $2, terms_accepted_at = $3 where id = $1`, [account.id, version, now()]);
+  await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: account.id, actorKind: actorKind(view), actorName: view.actorName, action: 'terms_accepted', detail: { terms_version: version } });
+  return { ok: true };
+}
+
 /** A helper with an account but nobody to help right now still gets a calm screen, not an error page. */
 export async function describeMe(request: FastifyRequest) {
   let view: View;
@@ -286,6 +294,8 @@ export async function describeMe(request: FastifyRequest) {
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
+    // A newer version of the terms than the one this person accepted is shown again (PORT-022).
+    terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
     is_adult: !view.self ? null : memberMayHaveAccount(view.member.date_of_birth, view.today, 18),
     // The Bills tab is offered only where the agency bills members at all.
     billing: await (await import('../billing/portal-billing.js')).memberSeesBills(view),
@@ -790,7 +800,7 @@ const faceFor = (agency: AgencyRow) => ({ slug: agency.slug, name: agency.name, 
 
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_email: !invite.email, terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */

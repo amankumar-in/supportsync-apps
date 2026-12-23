@@ -856,6 +856,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
+  it('asks a member to agree again only when the terms have changed', async () => {
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(false);
+    await db.query(`update portal_account set terms_version = 'ZZTEST-old' where member_id = $1 and kind = 'member'`, [memberId]);
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(true);
+    expect((await call('POST', '/api/portal/terms', member, {})).statusCode).toBe(200);
+    expect((await call('GET', '/api/portal/me', member)).json().terms_due).toBe(false);
+  });
+
   it('never shows a confidential home address back to the member website', async () => {
     await db.query(`update o_member set confidential_address = true, street = '12 ZZTEST Home Rd', mailing_street = 'PO Box 7' where id = $1`, [memberId]);
     const shown = (await call('GET', '/api/portal/profile', member)).json();

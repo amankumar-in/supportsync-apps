@@ -72,7 +72,7 @@ export function NewPasswordPage() {
 export function StartPage() {
   const { token = '' } = useParams();
   const { t, lang } = usePortal();
-  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_email: boolean; min_password: number; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false); const [asked, setAsked] = useState(false);
@@ -93,6 +93,7 @@ export function StartPage() {
         {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dobWrong }]}><BirthDate lang={lang} /></Form.Item>}
         <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, min: state.data!.min_password, message: t.passwordRule }]}><Input.Password autoComplete="new-password" /></Form.Item>
         {state.data!.languages.length > 0 && <Form.Item name="spoken" label={t.callLanguage}><Select showSearch={{ optionFilterProp: 'label' }} options={state.data!.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} /></Form.Item>}
+        {((lang === 'es' && state.data!.privacy_notice_es) || state.data!.privacy_notice) && <details className="pt-terms"><summary>{t.readNotice}</summary><p className="pt-notice">{(lang === 'es' && state.data!.privacy_notice_es) || state.data!.privacy_notice}</p></details>}
         <Form.Item name="terms" valuePropName="checked" rules={[{ validator: (_, value) => (value ? Promise.resolve() : Promise.reject(new Error(t.terms))) }]}><Checkbox>{t.terms}</Checkbox></Form.Item>
         <Button type="primary" htmlType="submit" block loading={busy}>{t.create}</Button>
       </Form>

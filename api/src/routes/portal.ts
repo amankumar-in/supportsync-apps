@@ -102,6 +102,7 @@ export async function portalRoutes(app: FastifyInstance) {
 
   // ----- The signed-in member or helper -----
   app.get('/api/portal/me', async (request) => portal.describeMe(request));
+  app.post('/api/portal/terms', async (request) => portal.acceptTerms(await portal.requireView(request)));
   app.get('/api/portal/home', async (request) => home(await portal.requireView(request)));
 
   app.get('/api/portal/todos', async (request) => portal.listTodos(await portal.requireView(request)));

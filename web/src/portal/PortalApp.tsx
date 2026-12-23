@@ -5,7 +5,7 @@
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { RouteBoundary } from '../shell/ErrorBoundary';
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
+import { Alert, Button, Card, Checkbox, ConfigProvider, Drawer, Result, Select, Skeleton } from 'antd';
 import enUS from 'antd/locale/en_US';
 import esES from 'antd/locale/es_ES';
 import { lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -114,6 +114,20 @@ const signInFor = (at: { pathname: string; search: string }, reason?: string) =>
   return `/my/sign-in${ask.size ? `?${ask}` : ''}`;
 };
 
+/** The terms changed since this person accepted them: they read the notice and agree before going on. */
+function TermsPage({ notice, onDone }: { notice?: string | null; onDone: () => void }) {
+  const { t } = usePortal(); const [agreed, setAgreed] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const accept = async () => { setBusy(true); setProblem(null); try { await papi('/api/portal/terms', { json: {} }); onDone(); } catch (e) { setProblem((e as PortalError).message || t.problem); } finally { setBusy(false); } };
+  return (
+    <>
+      <h1 className="pt-hello">{t.termsChanged}</h1>
+      {problem && <Alert type="error" showIcon title={problem} role="alert" />}
+      {notice && <Card><p className="pt-notice">{notice}</p></Card>}
+      <Card><p><Checkbox checked={agreed} onChange={(e) => setAgreed(e.target.checked)}>{t.terms}</Checkbox></p><div className="pt-actions"><Button type="primary" size="large" disabled={!agreed} loading={busy} onClick={() => void accept()}>{t.termsContinue}</Button></div></Card>
+    </>
+  );
+}
+
 function SignedIn() {
   const { t, setLang } = usePortal();
   const me = useQuery({ queryKey: ['portal-me', acting.get()], queryFn: () => papi<Me>('/api/portal/me') });
@@ -127,6 +141,7 @@ function SignedIn() {
   }
   const data = me.data!;
   if (data.nothing) return <div className="pt-center"><Result status="info" title={data.waiting ? t.accessWaiting : t.nothing} extra={<Button onClick={() => void papi('/api/auth/sign-out', { json: {} }).then(() => window.location.assign('/my/sign-in'))}>{t.signOut}</Button>} /></div>;
+  if (data.terms_due) return <Shell me={data}><TermsPage notice={data.privacy_notice} onDone={() => void me.refetch()} /></Shell>;
   return (
     <Shell me={data}>
       <Routes>
