@@ -193,6 +193,9 @@ function SettingsForm({ saved, readOnly }: { saved: BillingSettings; readOnly: b
         <Row id="s-approve" label="A person approves each charge" help="A charge goes on a claim only after someone who may submit claims approves it.">
           <Switch id="s-approve" disabled={!canEdit} checked={values.chargeApproval} onChange={(v) => set('chargeApproval', v)} />
         </Row>
+        <Row id="s-units" label="Billing confirms the units of each note" help="A charge waits until someone confirms its units under Notes, To code.">
+          <Switch id="s-units" disabled={!canEdit} checked={values.confirmNoteUnits} onChange={(v) => set('confirmNoteUnits', v)} />
+        </Row>
       </Card>
 
       <Card size="small" title="Claim submission">

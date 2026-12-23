@@ -11,6 +11,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, ifRefused } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
+import { notWaiting } from './batch-work.js';
 import { approvedRoute, requireRoute, type RouteType } from './route-register.js';
 import { find, get, rows, today, update, type Row } from './store.js';
 
@@ -150,8 +151,7 @@ defineAction({
     const claim = await get(ctx, 'claim', i.claim_id);
     if (!OPEN.includes(String(claim.status))) throw badRequest('Only a claim that has not been sent can go another way.');
     if (claim.form === 'invoice') throw badRequest('An invoice claim goes as an invoice.');
-    const [waiting] = await rows(ctx, 'claim_submission', `t.claim_id = $2 and t.status = 'drafted' and exists (select 1 from o_billing_batch b where b.id = t.batch_record_id and b.deleted_at is null and b.status in ('prepared', 'failed', 'stopped'))`, [claim.id], 'limit 1');
-    if (waiting) throw conflict(`This claim is in batch ${String(waiting.batch_id ?? '')}. Cancel the batch first.`);
+    await notWaiting(ctx, claim.id, 'so that the claim does not go twice');
     await update(ctx, 'claim', claim.id, { send_by: i.way === 'usual' ? null : i.way, approved_way: null }, `${i.way === 'usual' ? 'Goes the payer’s usual way again' : `Goes ${WAY_WORDS[i.way]}`}: ${i.reason}`);
     const { scrub } = await import('./claims.js'); const result = await scrub(ctx, claim.id);
     // An electronic claim needs more than a paper one. An approval does not cover what the new way asks for.

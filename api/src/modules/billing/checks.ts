@@ -137,7 +137,7 @@ export interface LineFacts {
   payerFound: boolean;
   contract: { found: boolean; auth_required: boolean; auth_exempt_outreach: boolean; terms_confirmed: boolean; unit_rule: string | null } ;
   rate: { found: boolean; amountSet: boolean; max_units_per_day: number | null; max_units_per_month: number | null };
-  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean };
+  units: { needsMinutes: boolean; notReportable: boolean; ruleKnown: boolean; /** The agency has every note’s units confirmed, and nobody did yet. */ toConfirm?: boolean };
   /** Why a diagnosis code on the charge cannot be billed for its date. */
   badDiagnoses?: string[];
   coverage: { found: boolean; activeOnDate: boolean; verified: boolean; verifiedActive: boolean | null; otherCoverage: boolean; detail: string; /** An open coverage change that puts this date in doubt. */ doubt?: { number: string; summary: string } | null };
@@ -289,6 +289,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (!f.contract.found) add('no_contract', 'hold', 'setup_incomplete', 'No contract with this payer covers this program on the date of service.', 'Agency administrator');
   else {
     if (!f.rate.found || !f.rate.amountSet) add('rate_not_set', 'hold', 'rate_not_set', f.rate.found ? 'The contract rate for this service is empty or zero. Enter the rate from the signed contract.' : 'The contract has no rate for this code and modifiers on the date of service.', 'Agency administrator');
+    if (f.units.toConfirm) add('units_not_confirmed', 'hold', 'units_to_confirm', 'Nobody has confirmed the units of this note yet.', 'Billing specialist');
     if (!f.units.ruleKnown) add('unit_rule_missing', 'hold', 'setup_incomplete', 'The contract does not say how minutes become units. Set the unit rule on the contract.', 'Agency administrator');
     // Research default (BILL-048, BILL-052): no unit, modifier or rate rule is used for billing until someone confirms it against the signed contract.
     if (!f.contract.terms_confirmed) add('terms_not_confirmed', 'hold', 'unit_rule_unconfirmed', 'The contract’s terms (unit rule, rates and filing rule) have not been confirmed against the signed contract, so the charge waits. An administrator confirms them in Billing setup, under Payer contracts.', 'Agency administrator');
