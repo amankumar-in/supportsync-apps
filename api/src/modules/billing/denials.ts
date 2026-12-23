@@ -81,7 +81,7 @@ function way(key: Way['key'], label: string, deadline: string | null, basis: str
  */
 export async function ways(ctx: Ctx, item: Row, steps?: StepRow[]): Promise<{ ways: Way[]; contract: { id: string; name: string; confirmed: boolean } | null }> {
   const contract = await contractOf(ctx, item);
-  const received = day(item.received_on);
+  const received = day(item.notice_on) ?? day(item.received_on);
   const warn = billingSettings(ctx).followUpWarnDays;
   const todayIs = today(ctx);
   const done = (steps ?? await listSteps(ctx, String(item.id))).filter((s) => s.decision && s.decision_on);
