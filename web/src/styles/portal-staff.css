@@ -42,3 +42,4 @@
 .ps-why summary { cursor: pointer; }
 .ps-review-file { display: block; max-width: 100%; margin: 0 auto var(--ss-12); }
 .ps-review-pdf { max-height: 50vh; overflow: auto; margin-bottom: var(--ss-12); }
+.pa-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 var(--ss-16); }

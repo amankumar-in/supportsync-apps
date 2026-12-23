@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { addDays } from '../../lib/agency-date.js';
 import { callFacts } from '../messaging/call-instead.js';
 import { noticeRows, withChoices, type NoticeChoices } from '../messaging/notices.js';
 import { teamRole } from './team.js';
@@ -75,6 +76,12 @@ export interface PortalSettings {
   /** The agency’s own words of welcome, on the member’s first page. */
   welcome_text?: string; welcome_text_es?: string;
   refill_to?: string | null;
+  review_skip?: string[];
+  /** Per to-do template: days until due when staff give no date, and the staff roles that may use it (none chosen: all). */
+  todo_rules?: Record<string, { due_days?: number | null; roles?: string[] }>;
+  /** Parts not shown to the members of a program, and the agency's own name for a part. */
+  hidden_by_program?: Record<string, string[]>;
+  labels?: Record<string, { en?: string; es?: string }>;
   name_before_sign_in?: boolean; help_line?: string;
   /** Version label of the terms of use and privacy notice shown at set-up. */
   terms_version: string;
@@ -269,12 +276,17 @@ async function viewOf(request: FastifyRequest): Promise<View> {
       await logEvent({ agencyId: agency.id, memberId: wantedMember, accountId: account.id, actorKind: 'helper', actorName: user.name, action: 'refused', detail: { reason: 'no_usable_grant' } });
       throw neutral();
     }
-    return { ...base, member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: shownOf(agency, found.scopes) };
+    const theirs = await forMember(agency, found.member.id);
+    return { ...base, agency: theirs, settings: portalSettings(theirs), member: found.member, viewer: { kind: 'helper', accountId: account.id, grant: found.grant, contact: found.contact }, self: false, scopes: shownOf(theirs, found.scopes) };
   }
-  if (own) return { ...base, member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: shownOf(agency, SCOPES) };
+  if (own) {
+    const theirs = await forMember(agency, own.id);
+    return { ...base, agency: theirs, settings: portalSettings(theirs), member: own, viewer: { kind: 'member', memberId: own.id }, self: true, scopes: shownOf(theirs, SCOPES) };
+  }
   const first = [...usable.values()][0];
   if (!first) throw neutral();
-  return { ...base, member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: shownOf(agency, first.scopes) };
+  const theirs = await forMember(agency, first.member.id);
+  return { ...base, agency: theirs, settings: portalSettings(theirs), member: first.member, viewer: { kind: 'helper', accountId: account.id, grant: first.grant, contact: first.contact }, self: false, scopes: shownOf(theirs, first.scopes) };
 }
 
 /** A helper whose access a second person has not approved yet. Said plainly, and only when approval is the one thing missing. */
@@ -321,6 +333,7 @@ export async function describeMe(request: FastifyRequest) {
     agency: { slug: view.agency.slug, name: view.agency.name, logo: (view.agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: view.agency.branding?.logoNamed === true, phone: view.agency.phone, color: view.agency.branding?.primaryColor ?? null },
     places: (view.places?.length ?? 0) > 1 ? view.places : [], place: view.account!.id,
     people: view.people, acting: { member_id: view.member.id, name: displayName(view.member), self: view.self, scopes: view.scopes },
+    labels: Object.fromEntries(Object.entries(view.settings.labels ?? {}).map(([part, l]) => [part, (view.lang === 'es' ? l.es : l.en)?.trim() || null]).filter(([, v]) => v)),
     quick_exit_url: view.settings.quick_exit_url, privacy_notice: (view.lang === 'es' && view.settings.privacy_notice_es) || view.settings.privacy_notice || null, response_time_text: view.settings.response_time_text, refills: view.settings.refills,
     // A newer version of the terms than the one this person accepted is shown again (PORT-022).
     terms_due: Boolean(account.terms_version) && account.terms_version !== view.settings.terms_version,
@@ -334,6 +347,15 @@ export async function describeMe(request: FastifyRequest) {
 }
 
 /** The parts this person may open, less what the agency does not show. */
+/** A part is left out for a member when every program they are in leaves it out (PORT-232). */
+async function forMember(agency: AgencyRow, memberId: string): Promise<AgencyRow> {
+  const by = portalSettings(agency).hidden_by_program ?? {};
+  if (!Object.values(by).some((parts) => parts.length)) return agency;
+  const programs = await query<{ id: string }>(`select distinct program_id as id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and program_id is not null and stage is distinct from 'closed'`, [agency.id, memberId]);
+  const [first, ...rest] = programs.map((p) => by[p.id] ?? []);
+  const off = (first ?? []).filter((part) => rest.every((r) => r.includes(part)));
+  return off.length ? { ...agency, settings: { ...agency.settings, portal: { ...(agency.settings?.portal as object), hidden: [...new Set([...portalSettings(agency).hidden, ...off])] } } } : agency;
+}
 const shownOf = (agency: Pick<AgencyRow, 'settings'>, scopes: readonly Scope[]): Scope[] => { const hidden = portalSettings(agency).hidden; return scopes.filter((s) => !hidden.includes(s)); };
 export const allowed = (view: View, item: Item): Decision => (item.scope && portalSettings(view.agency).hidden.includes(item.scope) ? { allow: false, reason: 'not_shown' } : decide(view.viewer, view.member, item, view.today));
 /** For one named thing a person asked for. A refusal is logged with its reason and answered with the neutral message. */
@@ -960,6 +982,8 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
   const templates = await query<{ id: string; name: string; todo_kind: string | null; title: string; body: string; spanish: boolean }>(
     `select t.id, t.name, t.todo_kind, t.subject as title, t.body, exists (select 1 from o_message_template v where v.variant_of_id = t.id and v.agency_id = t.agency_id and v.language = 'spanish' and v.approved and v.deleted_at is null and coalesce(v.active, true)) as spanish
        from o_message_template t where t.agency_id = $1 and t.channel = 'todo' and t.variant_of_id is null and t.deleted_at is null and coalesce(t.active, true) and (coalesce(t.scope, 'team') = 'team' or t.owner_id = $2) order by t.name`, [ctx.agency.id, ctx.user.id]);
+  const rule = (key: string) => settings.todo_rules?.[key];
+  const usable = (key: string) => !rule(key)?.roles?.length || rule(key)!.roles!.includes(ctx.role.id);
   const age = member.date_of_birth ? memberMayHaveAccount(member.date_of_birth, today, settings.min_member_age) : false;
   return {
     member: { id: member.id, name: displayName(member), email: member.email, has_date_of_birth: Boolean(member.date_of_birth), old_enough: age, min_age: settings.min_member_age, safety_hold: member.safety_hold, is_minor_consent: member.is_minor_consent, reads_spanish: account?.status === 'active' ? account.lang === 'es' : member.written_language === 'spanish' },
@@ -977,7 +1001,7 @@ export async function staffOverview(ctx: Ctx, memberId: string) {
         past: mine.filter((g) => g.revoked_at).map((g) => ({ id: g.id, revoked_at: g.revoked_at, revoked_by_name: g.revoked_by_name, revoked_reason: g.revoked_reason })),
       };
     }),
-    todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates], todo_templates_only: settings.todo_templates_only,
+    todos, threads, todo_templates: [...STANDARD_TODOS.map((s) => ({ id: `std:${s.key}`, name: s.en.title, todo_kind: s.kind, title: s.en.title, body: s.en.question ?? s.en.detail ?? '', detail: s.en.question ? null : s.en.detail, spanish: true, es: s.es })), ...templates].filter((x) => usable(x.id)).map((x) => ({ ...x, due_days: rule(x.id)?.due_days ?? null })), todo_templates_only: settings.todo_templates_only,
     episodes: (await query<{ id: string; number: string; program: string | null; stage: string | null }>(`select e.id, e.number, p.name as program, e.stage from o_episode e left join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null order by e.created_at`, [ctx.agency.id, memberId]))
       .map((e) => ({ ...e, label: [e.number, e.program].filter(Boolean).join(' · '), open: e.stage !== 'closed', sensitive: sensitive.has(e.id), never: sensitive.get(e.id)?.never === true })),
     facts: (await Promise.all(TODO_FACTS.map(async (fact) => ({ fact, value: await verifiedFact(ctx.agency.id, memberId, fact) })))).filter((f) => f.value),
@@ -1208,6 +1232,9 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { kind: stri
   const detail = clip(input.detail, 2000) || null;
   if (input.kind === 'review' && !detail) throw badRequest('Write what the member should read.');
   // A step of an approved care plan keeps the plan's own words.
+  const used = input.template_id ? portalSettings(ctx.agency).todo_rules?.[input.template_id] : undefined;
+  if (used?.roles?.length && !used.roles.includes(ctx.role.id) && !input.source_key) throw forbidden('Your role may not send this template.');
+  if (used?.due_days && input.due_on === undefined) input = { ...input, due_on: addDays(todayIn(ctx.agency.timezone), used.due_days) };
   if (portalSettings(ctx.agency).todo_templates_only && !input.source_key) {
     const standard = standardSpanish(input.kind, { title, question, detail });
     if (!input.template_id && !standard) throw badRequest('Choose a template. Your agency sends to-dos from templates only.');
@@ -1329,7 +1356,7 @@ export async function previewView(ctx: Ctx, memberId: string, grantId: string | 
   const today = todayIn(ctx.agency.timezone);
   const base = { agency: ctx.agency, settings: portalSettings(ctx.agency), account: null, user: null, member, today, ip: ctx.ip, preview: true, people: [] as Person[], lang: 'en' as const };
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'previewed', detail: { as: grantId ? `grant:${grantId}` : 'member' } });
-  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: shownOf(ctx.agency, SCOPES), actorName: displayName(member) };
+  if (!grantId) return { ...base, viewer: { kind: 'member', memberId }, self: true, scopes: shownOf(await forMember(ctx.agency, memberId), SCOPES), actorName: displayName(member) };
   const [grant] = await query<GrantRow>(`select ${GRANT_COLUMNS} from portal_grant g where g.agency_id = $1 and g.id = $2 and g.member_id = $3`, [ctx.agency.id, grantId, memberId]);
   if (!grant) throw notFound('Grant');
   const [contact] = await query<ContactRow>(`select ${CONTACT_COLUMNS} from o_member_contact where agency_id = $1 and id = $2`, [ctx.agency.id, grant.contact_id]);

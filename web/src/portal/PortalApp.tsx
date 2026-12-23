@@ -58,7 +58,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
     { to: '/my/bills', label: t.bills, icon: 'billing', show: Boolean(me.billing && person?.scopes.includes('billing')) },
     { to: '/my/settings', label: t.settings, icon: 'settings', show: true },
   ];
-  const tabs = all.filter((x) => x.show);
+  // The agency's own name for a part stands in place of ours.
+  const named: Record<string, string> = { '/my/messages': 'messages', '/my/care-plan': 'care_plan', '/my/health': 'health', '/my/insurance': 'coverage', '/my/bills': 'billing' };
+  const tabs = all.filter((x) => x.show).map((x) => ({ ...x, label: me.labels?.[named[x.to] ?? ''] ?? x.label }));
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
   useBrand(me.agency?.color); const leave = () => leaveQuickly(me.quick_exit_url);
   // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.

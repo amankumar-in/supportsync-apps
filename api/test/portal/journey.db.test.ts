@@ -441,6 +441,15 @@ describe.skipIf(!url)('member app journey', () => {
     expect(await ready()).toBe(false);
     await db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || '{"prepare_days": 3}') where id = (select agency_id from o_member where id = $1)`, [memberId]);
     expect(await ready()).toBe(true);
+    // The agency's own name for a part, a part left out for one program, and what goes straight onto the record.
+    const portalSet = (value: object) => db.query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{portal}', coalesce(settings->'portal', '{}') || $2::jsonb) where id = (select agency_id from o_member where id = $1)`, [memberId, JSON.stringify(value)]);
+    const [episode] = await db.query<{ program_id: string }>(`select program_id from o_episode where member_id = $1 and program_id is not null and deleted_at is null limit 1`, [memberId]);
+    await portalSet({ labels: { health: { en: 'My wellbeing' } }, ...(episode ? { hidden_by_program: { [episode.program_id]: ['care_plan'] } } : {}) });
+    const named = (await call('GET', '/api/portal/me', member)).json() as { labels: Record<string, string>; acting: { scopes: string[] } };
+    expect(named.labels.health).toBe('My wellbeing');
+    expect((await call('GET', '/api/portal/me', { ...member, 'x-language': 'es' })).json().labels.health).toBeUndefined();
+    if (episode) expect(named.acting.scopes).not.toContain('care_plan');
+    await portalSet({ labels: {}, hidden_by_program: {} });
     // Checking in shows what it asks about; what the member says is wrong reaches staff, and nothing on the chart changes.
     type Check = { done: boolean; steps: Array<{ key: string; phone?: string | null; answer: { ok: boolean; note: string | null } | null }> };
     const checkAt = `/api/portal/appointments/${later}/check-in`;

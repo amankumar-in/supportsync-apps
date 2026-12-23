@@ -8,14 +8,14 @@ import { act } from '../../modules/cards/data';
 import { LoadError } from '../../modules/clinical/shared';
 import '../../styles/portal-staff.css';
 
-interface Settings { refill_to?: string | null; welcome_text?: string; welcome_text_es?: string; name_before_sign_in?: boolean; help_line?: string; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; notes_off_reason?: string; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
-interface Answer { staff: Array<{ value: string; label: string }>; noteTypes: Array<{ value: string; label: string }>; programs: Array<{ value: string; label: string }>; settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
+interface Settings { todo_rules?: Record<string, { due_days?: number | null; roles?: string[] }>; hidden_by_program?: Record<string, string[]>; labels?: Record<string, { en?: string; es?: string }>; review_skip?: string[]; refill_to?: string | null; welcome_text?: string; welcome_text_es?: string; name_before_sign_in?: boolean; help_line?: string; show_conditions?: boolean; show_notes?: boolean; notes_off_types?: string[]; notes_off_programs?: string[]; notes_off_reason?: string; prepare_days?: number; hidden: string[]; refills: boolean; response_time_text: string; response_time_text_es: string; quick_exit_url: string; invite_hours: number; assisted_minutes: number; min_member_age: number; terms_version: string; two_people: boolean; grant_reminder_days: number; proof_policy: Record<string, string | undefined>; todo_templates_only: boolean; message_topics?: boolean; privacy_notice?: string; privacy_notice_es?: string }
+interface Answer { roles: Array<{ value: string; label: string }>; templates: Array<{ value: string; label: string }>; staff: Array<{ value: string; label: string }>; noteTypes: Array<{ value: string; label: string }>; programs: Array<{ value: string; label: string }>; settings: Settings; parts: Array<{ value: string; label: string; note?: string }>; counts: { members: number; helpers: number; waiting: number } }
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false);
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
-    try { await act('save_portal_settings', { ...rest, refill_to: rest.refill_to ?? null, help_line: rest.help_line ?? '', name_before_sign_in: rest.name_before_sign_in === true, welcome_text: rest.welcome_text ?? '', welcome_text_es: rest.welcome_text_es ?? '', response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, message_topics: rest.message_topics === true, two_people: rest.two_people === true, todo_templates_only: rest.todo_templates_only === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
+    try { await act('save_portal_settings', { ...rest, todo_rules: rest.todo_rules ?? {}, hidden_by_program: rest.hidden_by_program ?? {}, labels: rest.labels ?? {}, review_skip: rest.review_skip ?? ['preferred_name', 'pronouns'], refill_to: rest.refill_to ?? null, help_line: rest.help_line ?? '', name_before_sign_in: rest.name_before_sign_in === true, welcome_text: rest.welcome_text ?? '', welcome_text_es: rest.welcome_text_es ?? '', response_time_text: rest.response_time_text ?? '', response_time_text_es: rest.response_time_text_es ?? '', privacy_notice: rest.privacy_notice ?? '', privacy_notice_es: rest.privacy_notice_es ?? '', refills: rest.refills === true, message_topics: rest.message_topics === true, two_people: rest.two_people === true, todo_templates_only: rest.todo_templates_only === true, proof_policy: Object.fromEntries(Object.entries(rest.proof_policy ?? {}).map(([k, v2]) => [k, v2?.trim() || undefined])), hidden: data.parts.map((p) => p.value).filter((p) => !(shown ?? []).includes(p)) }); void client.invalidateQueries({ queryKey: ['member-app-settings'] }); void message.success('Member website settings saved'); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); } finally { setBusy(false); }
   };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
   return (
@@ -26,6 +26,29 @@ export function MemberAppSettingsPage() {
         <Card title="What members see" className="pa-card">
           <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           <Form.Item name="refills" valuePropName="checked" noStyle><Checkbox>Members can ask for a medication refill</Checkbox></Form.Item>
+          <Typography.Title level={5}>Names of sections</Typography.Title>
+          <p>Leave a name empty to use the standard one. A Spanish reader sees your Spanish name, or the standard Spanish one.</p>
+          {data.parts.map((p) => (
+            <div key={p.value} className="pa-pair">
+              <Form.Item name={['labels', p.value, 'en']} label={`${p.label} in English`}><Input maxLength={30} /></Form.Item>
+              <Form.Item name={['labels', p.value, 'es']} label={`${p.label} in Spanish`}><Input maxLength={30} lang="es" /></Form.Item>
+            </div>
+          ))}
+          {data.programs.length > 0 && <>
+            <Typography.Title level={5}>Sections left out for a program</Typography.Title>
+            {data.programs.map((g) => <Form.Item key={g.value} name={['hidden_by_program', g.value]} label={g.label}><Select mode="multiple" placeholder="Everything chosen above is shown" options={data.parts.map((p) => ({ value: p.value, label: p.label }))} /></Form.Item>)}
+          </>}
+          <Typography.Title level={5}>To-do templates</Typography.Title>
+          <p>Templates are added, renamed and retired under Message templates. Here, choose when each is due and who may send it.</p>
+          <details className="ps-why"><summary>Due dates and roles for each template</summary>
+            {data.templates.map((x) => (
+              <div key={x.value} className="pa-pair">
+                <Form.Item name={['todo_rules', x.value, 'due_days']} label={`${x.label}: days until due`}><InputNumber min={1} max={365} /></Form.Item>
+                <Form.Item name={['todo_rules', x.value, 'roles']} label="Roles that may send it"><Select mode="multiple" placeholder="Every role" optionFilterProp="label" options={data.roles} /></Form.Item>
+              </div>
+            ))}
+          </details>
+          <Form.Item name="review_skip" label="Member changes that need no review" extra="Phone, email and anything not chosen here wait on the record until staff verify them." className="ss-gap-top"><Select mode="multiple" options={[{ value: 'preferred_name', label: 'Preferred name' }, { value: 'pronouns', label: 'Pronouns' }, { value: 'home_address', label: 'Home address' }, { value: 'mailing_address', label: 'Mailing address' }]} /></Form.Item>
           <Form.Item name="refill_to" label="Refill requests go to" extra="Without a choice, the member’s care manager gets them." className="ss-gap-top"><Select allowClear showSearch optionFilterProp="label" options={data.staff} /></Form.Item>
           <Form.Item name="show_conditions" valuePropName="checked" noStyle><Checkbox>Members can read their list of conditions</Checkbox></Form.Item>
           <Form.Item name="show_notes" valuePropName="checked" noStyle><Checkbox>Members can read signed notes</Checkbox></Form.Item>

@@ -63,6 +63,6 @@ export async function answerCheckIn(view: View, id: string, input: { step: Exclu
 }
 
 /** For the staff page: the check-ins for this member's recent and coming visits. */
-export const checkInsOf = (agencyId: string, memberId: string) => query<{ visit: string; step: Step; ok: boolean; note: string | null; by: string | null; at: Date }>(
-  `select distinct on (detail->>'visit', detail->>'step') detail->>'visit' as visit, detail->>'step' as step, (detail->>'ok')::boolean as ok, detail->>'note' as note, actor_name as by, at
+export const checkInsOf = (agencyId: string, memberId: string) => query<{ visit: string; step: Step; ok: boolean; note: string | null; by: string | null; proxy: boolean; at: Date }>(
+  `select distinct on (detail->>'visit', detail->>'step') detail->>'visit' as visit, detail->>'step' as step, (detail->>'ok')::boolean as ok, detail->>'note' as note, actor_name as by, actor_kind = 'helper' as proxy, at
      from portal_event where agency_id = $1 and member_id = $2 and action = 'visit_checkin' and at > $3 order by detail->>'visit', detail->>'step', at desc`, [agencyId, memberId, new Date(now().getTime() - 60 * 86_400_000)]);
