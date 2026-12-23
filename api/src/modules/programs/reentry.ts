@@ -42,19 +42,22 @@ export async function checkCustody(ctx: HookContext, next: Record<string, unknow
   next.recovery_due = after && recovery !== null && notice && next.first_meeting_due && notice > String(next.first_meeting_due) ? addDays(notice, recovery) : null;
 }
 
-async function followCustody(ctx: Ctx, stay: RecordRow): Promise<void> {
+async function followCustody(ctx: Ctx, stay: RecordRow, moved: Record<string, unknown> = {}): Promise<void> {
   const at = await rulesCase(query, ctx.agency.id, stay.member_id); const today = await todayAt(query as Q, ctx.agency.id); const base = { member_id: String(stay.member_id), episode_id: at?.episode_id ?? (stay.episode_id as string | null) ?? null, assignee_id: (stay.owner_user_id as string | null) ?? at?.lead ?? null, source: 'Release from custody', priority: 'high' };
-  const key = (step: string) => `custody:${stay.id}:${step}`; const ask = async (step: string, on: boolean, subject: string, due: string | null) => { if (on) await createTask(ctx, { ...base, subject, due_date: due && due > today ? due : today, source_key: key(step) }); else await closeTask(ctx, key(step)); };
+  const key = (step: string) => `custody:${stay.id}:${step}`; 
+  // A task carries the real date, late or not, and follows it when the release date moves. Staff may set an earlier day, never a later one.
+  const ask = async (step: string, on: boolean, subject: string, due: string | null, field?: string) => {
+    if (!on) return closeTask(ctx, key(step)); const task = await createTask(ctx, { ...base, subject, due_date: due ?? today, source_key: key(step) }); if (!due) return; const at = day(task.due_date);
+    const date = !at || at > due || (field && moved[field]); if (task.subject !== subject || (date && at !== due)) { const { updateRecord } = await import('../../platform/engine.js'); await updateRecord(ctx, 'task', task.id, { subject, ...(date ? { due_date: due } : {}) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
+  };
   const inside = stay.status === 'in_custody'; const released = day(stay.released_on);
-  await ask('handoff', inside && Boolean(stay.handoff_due) && !stay.handoff_on, 'Do the warm handoff before release', day(stay.handoff_due));
+  await ask('handoff', inside && Boolean(stay.handoff_due) && !stay.handoff_on, 'Do the warm handoff before release', day(stay.handoff_due), 'handoff_due');
   await ask('prerelease', Boolean(released) && (stay.prerelease_services ?? 'unknown') === 'unknown', 'Find out whether the member received pre-release services', today);
   // One task for the first contact after a release: the meeting when there were pre-release services, else the agency's own contact. The earlier of the two dates counts.
   const contact = released && released >= addDays(today, -60) ? (await import('../clinical/transitions.js')).releaseContact(ctx) : null; const meeting = day(stay.recovery_due) ?? day(stay.first_meeting_due);
   const dues = [meeting, contact ? addDays(released!, contact.days) : null].filter((x): x is string => Boolean(x)).sort(); const spoken = !meeting && dues.length ? await query(`select 1 from o_transition_event where agency_id = $1 and custody_stay_id = $2 and type = 'custody_release' and deleted_at is null and follow_up_done_on is not null`, [ctx.agency.id, stay.id]) : [];
   const subject = meeting ? 'Hold the first meeting after release' : contact?.subject ?? ''; await ask('first', dues.length > 0 && !stay.first_meeting_on && !spoken.length, subject, dues[0] ?? null);
-  const [open] = dues.length ? await query<{ id: string; subject: string; due: string | null }>(`select id, subject, to_char(due_date, 'YYYY-MM-DD') as due from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key('first')]) : [];
-  if (open && open.subject !== subject) { const { updateRecord } = await import('../../platform/engine.js'); const due = dues[0]! > today ? dues[0]! : today; await updateRecord(ctx, 'task', open.id, { subject, ...(open.due && open.due <= due ? {} : { due_date: due }) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
-  await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, 'Hold the second meeting and reassess after release', day(stay.second_meeting_due));
+  await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, 'Hold the second meeting and reassess after release', day(stay.second_meeting_due), 'second_meeting_due');
   const [who] = await query<{ born: string | null }>(`select to_char(date_of_birth, 'YYYY-MM-DD') as born from o_member where id = $1`, [stay.member_id]);
   await ask('youth', stay.status !== 'transferred' && asksPlanAboutYouth(stay, who?.born ?? null, today), 'Ask the health plan how to refer a youth or former foster youth who leaves a jail or state prison', addDays(today, 2));
   // The case knows it too, so that the member's page and the care team do not ask again.
@@ -69,7 +72,7 @@ async function meetingsFromNote(ctx: Ctx, note: RecordRow): Promise<void> {
   if (!stay.first) await updateRecord(ctx, 'custody_stay', stay.id, { first_meeting_on: on }, { system: true, reason: `From note ${String(note.number)}` }); else if (on > stay.first) await updateRecord(ctx, 'custody_stay', stay.id, { second_meeting_on: on }, { system: true, reason: `From note ${String(note.number)}` });
 }
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
-  if (type === 'deleted') return; if (object === 'custody_stay') { await transitionsOf(ctx, record); await followCustody(ctx, record); }
+  if (type === 'deleted') return; if (object === 'custody_stay') { await transitionsOf(ctx, record); await followCustody(ctx, record, changes); }
   // A conversation on the transition's contact log is the contact after release.
   if (object === 'transition_event' && record.custody_stay_id && changes.follow_up_done_on) { const { getRecord } = await import('../../platform/engine.js'); await followCustody(ctx, await getRecord(ctx, 'custody_stay', String(record.custody_stay_id), { system: true })); }
   if (object === 'note' && changes.status) await meetingsFromNote(ctx, record);

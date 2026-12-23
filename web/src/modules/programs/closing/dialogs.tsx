@@ -102,7 +102,14 @@ export function StopDialog({ d, onClose }: P) {
   return <Ask title="Stop closing" ok="Stop closing" done="Closing stopped" onClose={onClose} run={(v) => at(d, 'cancel', { reason: v.reason })}><p className="pr-lead">The case goes back to {enrolledIn(d) ? 'Enrolled' : 'Outreach'}. What was recorded here stays in the review history.</p><Form.Item name="reason" label="Reason" rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
 }
 export function ShortNoticeDialog({ d, onClose }: P) {
-  return <Ask title="Short notice" ok="Save reason" done="Reason saved" onClose={onClose} initial={{ why: d.closing!.short_notice_reason ?? '' }} run={(v) => at(d, 'handoff', { shortNoticeReason: v.why })}><Form.Item name="why" label={`Why less than ${d.notice.days} days’ notice`} rules={words('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item></Ask>;
+  const fact = d.notice.fact; const said = d.closing!.short_notice_reason ?? ''; const was = fact?.known?.find((k) => said.startsWith(`${k}. `)); const [known, setKnown] = useState<string | undefined>(was ?? (said && fact?.known ? 'none' : undefined));
+  const ask = !fact ? `Why less than ${d.notice.days} days’ notice` : known === 'none' ? fact.none! : fact.ask;
+  return (
+    <Ask title="Short notice" ok="Save reason" done="Reason saved" onClose={onClose} initial={{ known, why: was ? said.slice(was.length + 2) : said }} run={(v) => at(d, 'handoff', { shortNoticeReason: v.known && v.known !== 'none' ? `${String(v.known)}. ${String(v.why)}` : v.why })}>
+      {fact?.known && <Form.Item name="known" label="What is known about the move" rules={need('What is known about the move')}><Select placeholder="Select" onChange={setKnown} options={[...fact.known.map((k) => ({ value: k, label: k })), { value: 'none', label: 'None of these' }]} /></Form.Item>}
+      {(!fact?.known || known) && <Form.Item name="why" label={ask} rules={words(ask)} extra={fact?.rule && known !== 'none' ? `Allows the plan a short notice to the member: ${fact.rule}.` : undefined}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={900} /></Form.Item>}
+    </Ask>
+  );
 }
 export function ResponseDialog({ d, onClose }: P) {
   const [none, setNone] = useState(false);

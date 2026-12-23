@@ -21,10 +21,10 @@ export interface View {
   /** The details of a safety closure are not shown to this person. */ restricted: boolean; /** Facts on file that the chosen reason does not match. */ contradictions: string[]; checklist: Array<{ step: string; done: { by: string; at: string } | null }>;
   handover: null | { care_plan: { number: string; path: string } | null; consent: { signed_on: string | null; path: string } | null; open_referrals: number; last_contact_on: string | null; expected_days: number | null; source: string | null; confirmed: boolean };
   amendments: Amendment[]; plan_notice: { learned_on: string | null; sender: string | null };
-  goals: { total: number; met: number; list: Array<{ id: string; goal: string; status: string; progress_pct: number | null }> }; outreach: { attempts: number; required: number | null; last: string | null } | null;
+  goals: { total: number; met: number; list: Array<{ id: string; goal: string; status: string; progress_pct: number | null }> }; outreach: { attempts: number; required: number | null; last: string | null } | null; /* outreach: only when the case ends because the member could not be reached */
   work: { tasks: Task[]; referrals: OutReferral[]; loopOpen: boolean; memberTodos: number };
-  form: { required: boolean; /** Why the plan's form does not apply to this case. */ notNeeded: string | null; plan: string | null; form: { id: string; number: string; form_title: string; status: string; sent_reference: string | null } | null; sentOn: string | null; path: string };
-  notice: { days: number; send_by: string | null; lead: number | null; short: boolean; state: 'no_end_date' | 'waiting' | 'late' | 'sent_in_time' | 'sent_short' };
+  form: { required: boolean; /** Why the plan's form does not apply to this case. */ notNeeded: string | null; plan: string | null; form: { id: string; number: string; form_title: string; status: string; answer: string | null; sent_reference: string | null } | null; sentOn: string | null; path: string };
+  notice: { days: number; send_by: string | null; lead: number | null; short: boolean; state: 'no_end_date' | 'waiting' | 'late' | 'sent_in_time' | 'sent_short'; /** What has to be on file for this reason. */ fact: { ask: string; known?: string[]; none?: string; rule: string | null } | null };
   gaps: { forApproval: string[]; forClose: string[]; todo: Array<{ part: Part; text: string; before: 'approval' | 'close' }> }; can: { edit: boolean; review: boolean }; today: string;
 }
 /** What the closing means depends on whether services ever began: before enrollment there is nothing to graduate from. */

@@ -17,7 +17,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { closeReview, openReview, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
-import { codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
+import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { defineAction } from '../../platform/actions.js';
@@ -109,8 +109,8 @@ async function openWork(ctx: Ctx, episode: RecordRow) {
 }
 
 async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {
-  const forms = await query<{ id: string; number: string; form_title: string; status: string; sent_at: Date | null; sent_via: string | null; sent_reference: string | null; acknowledged_at: Date | null; ack_reference: string | null }>(
-    `select id, number, form_title, status, sent_at, sent_via, sent_reference, acknowledged_at, ack_reference from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status not in ('cancelled', 'superseded', 'rejected') order by created_at desc limit 1`,
+  const forms = await query<{ id: string; number: string; form_title: string; status: string; answer: string | null; sent_at: Date | null; sent_via: string | null; sent_reference: string | null; acknowledged_at: Date | null; ack_reference: string | null }>(
+    `select id, number, form_title, status, answer, sent_at, sent_via, sent_reference, acknowledged_at, ack_reference from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status not in ('cancelled', 'superseded', 'rejected') order by created_at desc limit 1`,
     [ctx.agency.id, episode.id]);
   const [payer] = episode.payer_id ? await query<{ form_set: string | null; name: string }>(`select form_set, name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, episode.payer_id]) : [];
   const { options } = await import('../planforms/forms.js');
@@ -205,7 +205,8 @@ export async function closingView(ctx: Ctx, episodeId: string) {
     restricted: Boolean(row && hiddenFrom(ctx, row)), contradictions: against, checklist: steps.map((s) => ({ step: s, done: row?.checklist?.[s] ?? null })), handover: await handover(ctx, episode, row ?? null), amendments: await amendmentsOf(ctx.agency.id, String(episode.id)),
     plan_notice: { learned_on: episode.plan_notice_learned_on ?? null, sender: form.plan },
     goals: { total: goals.length, met: goals.filter((g) => g.status === 'met').length, list: goals.slice(0, 20) },
-    outreach: outreach ?? null, work, form: formOut, notice: n,
+    // Attempts and the last contact are part of this decision only when the member could not be reached.
+    outreach: reasonByCode(row?.dhcs_reason)?.means === 'unreachable' ? outreach ?? null : null, work, form: formOut, notice: { ...n, fact: ENDED_FACTS[reasonByCode(row?.dhcs_reason)?.means ?? 'other'] ?? null },
     gaps: active ? gaps(active, work, form, n, against, steps) : { forApproval: [], forClose: [], todo: [] },
     can: { edit: ctx.can('episode.edit'), review: ctx.can('notes.cosign') }, today,
   };

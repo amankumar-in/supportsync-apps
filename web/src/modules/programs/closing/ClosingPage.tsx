@@ -66,7 +66,7 @@ export function ClosingPage() {
         actions={<><MoreActions items={!closed && c && !fresh && d.can.edit ? [{ key: 'stop', label: 'Stop closing', danger: true, disabled: pen.reading, onClick: () => setOpen('stop') }] : []} />{next}</>} />
       <Columns side={<>
         {beside && work}
-        <Side title="Case"><Facts items={[['Enrolled', d.episode.enrolled_on ? formatDate(d.episode.enrolled_on) : 'Never enrolled'], steps?.end_date && !closed && ['Services end', formatDate(steps.end_date)], closed && ['Closed', formatDate(d.episode.closed_on)], closed && c?.closed_by_name && ['Closed by', c.closed_by_name], d.goals.total > 0 && ['Goals met', `${d.goals.met} of ${d.goals.total}`], d.outreach && ['Outreach attempts', `${d.outreach.attempts}${d.outreach.required ? ` of ${d.outreach.required}` : ''}`], ['Last contact', d.outreach?.last ? formatDate(d.outreach.last) : 'None']]} /></Side>
+        <Side title="Case"><Facts items={[['Enrolled', d.episode.enrolled_on ? formatDate(d.episode.enrolled_on) : 'Never enrolled'], steps?.end_date && !closed && ['Services end', formatDate(steps.end_date)], closed && ['Closed', formatDate(d.episode.closed_on)], closed && c?.closed_by_name && ['Closed by', c.closed_by_name], d.goals.total > 0 && ['Goals met', `${d.goals.met} of ${d.goals.total}`], d.outreach && ['Outreach attempts', `${d.outreach.attempts}${d.outreach.required ? ` of ${d.outreach.required}` : ''}`], d.outreach && ['Last contact', d.outreach.last ? formatDate(d.outreach.last) : 'None']]} /></Side>
       </>}>
         {!beside && work}
         <Section title={on ? 'Graduation review' : 'Closing decision'}>
@@ -92,7 +92,7 @@ export function ClosingPage() {
               ]} />}
             </Block>
             <Block part="work" title="Open work">
-              {d.work.tasks.length + d.work.referrals.length === 0 && none(Object.keys(steps.task_outcomes).length + Object.keys(steps.referral_outcomes).length ? 'All work has an outcome.' : 'No open tasks or outgoing referrals.')}
+              {d.work.tasks.length + d.work.referrals.length === 0 && none('No open tasks or outgoing referrals.')}
               <ul className="pr-past">
                 {d.work.tasks.map((t) => <li key={t.id} className="pr-acts"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>{!locked && <span><Button size="small" loading={busy === t.id} onClick={() => void run(t.id, () => at(`tasks/${t.id}`, { action: 'done' }), 'Task done')}>Done</Button><MoreActions label={`Actions for ${t.subject}`} items={[{ key: 'r', label: 'Reassign task', onClick: () => setOpen({ task: t, action: 'reassign' }) }, { key: 'c', label: 'Cancel task', danger: true, onClick: () => setOpen({ task: t, action: 'cancel' }) }]} /></span>}<small>{t.assignee ?? 'Unassigned'}{t.due_date ? `, due ${formatDate(t.due_date)}` : ''}</small></li>)}
                 {d.work.referrals.map((r) => { const done = steps.referral_outcomes[r.id]; return <li key={r.id} className="pr-acts"><Link to={`/referrals-out?open=${r.id}`}>{r.number} {option('referral_service', r.service ?? '')?.label ?? ''}</Link>{!locked && !done && <span><Button size="small" onClick={() => setOpen({ referral: r, action: 'close' })}>Close loop</Button><MoreActions label={`Actions for ${r.number}`} items={[{ key: 'h', label: 'Hand over', onClick: () => setOpen({ referral: r, action: 'hand_over' }) }]} /></span>}<small>{done ? `Handed over: ${done.reason}` : r.organization ?? 'Outgoing referral'}</small></li>; })}
@@ -109,7 +109,7 @@ export function ClosingPage() {
               <>
                 <Block part="request" title={`Discontinuation request to ${d.form.plan ?? 'the plan'}`} extra={d.notice.short && sent(d) && edit('short', Boolean(steps.short_notice_reason), 'Give reason')}>
                   <Facts items={[
-                    ['Form', d.form.form ? <><Link to={`/plan-forms/${d.form.form.id}`}>{d.form.form.number}</Link> <Status tone={sent(d) ? 'good' : 'none'}>{option('plan_form_status', d.form.form.status)?.label ?? d.form.form.status}</Status></> : 'Not started'],
+                    ['Form', d.form.form ? <><Link to={`/plan-forms/${d.form.form.id}`}>{d.form.form.number}</Link> <Status tone={sent(d) ? 'good' : 'none'}>{d.form.form.answer === 'accepted' ? 'Accepted' : option('plan_form_status', d.form.form.status)?.label}</Status></> : 'Not started'],
                     d.notice.state !== 'no_end_date' && ['Notice', d.notice.state === 'waiting' ? `Send by ${formatDate(d.notice.send_by)}, ${days(d.notice.days)} before services end` : d.notice.state === 'late' ? <Status key="n" tone="bad">{`${days(d.notice.days)} before the end is no longer possible`}</Status> : <>{`Sent ${formatDate(d.form.sentOn)}, ${(d.notice.lead ?? 0) < 0 ? `${days(-d.notice.lead!)} after services ended` : `${days(d.notice.lead ?? 0)} before services end`}`}{d.notice.state === 'sent_short' && <small className="pr-sub">{`The plan asks for ${days(d.notice.days)}`}</small>}</>],
                     steps.short_notice_reason && ['Why it was short', steps.short_notice_reason],
                   ]} />
