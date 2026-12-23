@@ -34,5 +34,11 @@ export function registerModule(module: { routes?: ModuleRoute[]; nav?: NavItem[]
   navItems.push(...(module.nav ?? []));
 }
 export const moduleRoutes = () => routes;
-export const moduleNav = () => navItems;
+/** Areas that belong to one module of the agency's package. A screen of a module the agency never had stays out of the menu; one that ended stays, to be read. Two permissions joined by & are both needed. */
+const AREA: Array<[RegExp, string]> = [
+  [/^\/workforce\/staff$/, ''], [/^\/(workforce|admin\/time-cards)/, 'workforce'], [/^\/(forms|notes|clinical|supervision|setup\/forms|admin\/medications)(\/|$)/, 'clinical'], [/^\/billing(\/|$)/, 'billing'], [/^\/eligibility(\/|$)/, 'eligibility'], [/^\/(calendar|admin\/scheduling)(\/|$)/, 'scheduling'], [/^\/admin\/video-visits/, 'telehealth'],
+  [/^\/(inbox|chat|messages)(\/|$)/, 'messaging'], [/^\/(approvals|setup\/(workflows|automation|approvals))(\/|$)/, 'workflow'], [/^\/exchange(\/|$)/, 'exchange'], [/^\/crm\//, 'crm'], [/^\/admin\/assistant/, 'assistant'], [/^\/admin\/member-app/, 'portal'], [/^\/foster(\/|$)/, 'foster'],
+];
+const areaOf = (path: string): string | undefined => { const m = AREA.find(([p]) => p.test(path))?.[1]; return m ? `module.${m}` : undefined; };
+export const moduleNav = (): NavItem[] => [...navItems.map((n) => ({ ...n, permission: [areaOf(n.path), n.permission].filter(Boolean).join('&') || undefined })), ...routes.map((r) => (r.path.startsWith('/') ? r.path : `/${r.path}`)).filter((path) => !path.includes(':') && areaOf(path) && !navItems.some((n) => n.path === path)).map((path) => ({ key: path, label: '', path, group: '', permission: areaOf(path) }))];
 export const hasRoute = (path: string) => routes.some((r) => r.path === path || r.path === `${path}/*`);

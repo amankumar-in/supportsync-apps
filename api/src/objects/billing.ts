@@ -3,6 +3,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
+import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
@@ -170,7 +171,9 @@ defineObject({
   listColumns: ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'modifier_2', 'units', 'charge', 'payer_id', 'status', 'hold_reason', 'filing_deadline'],
   defaultSort: { field: 'service_date', dir: 'desc' },
   hooks: {
-    beforeSave: (_ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
+      // Every way to a charge ends here: by hand, from a note, a visit, a month's time or an import. After the last day of billing there is none; a correction keeps its date.
+      if ((!existing || changed(next, existing, ['service_date']).length) && next.service_date) { const date = String(next.service_date).slice(0, 10); const [agency] = await ctx.query<{ id: string; status: string; timezone: string; settings: Record<string, unknown> }>(`select id, status, timezone, settings from agency where id = $1`, [ctx.agencyId]); if (!openFor(agency!, 'billing', date)) throw badRequest('Billing ended for your agency before this date of service.'); }
       if (bySystem(next)) return;
       if (!existing) throw badRequest('Charges are created from a signed note or from the billing screen, where they are coded and checked.');
       if (['on_claim', 'paid', 'denied', 'written_off'].includes(String(existing.status)) || existing.claim_id) {

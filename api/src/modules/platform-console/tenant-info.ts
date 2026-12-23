@@ -21,6 +21,8 @@ export interface PlatformInfo {
   payerPlans: Record<string, string>;
   /** What counts as an active member. The owner decides; until then nothing is counted. */
   activeMember: 'open_case' | 'service' | 'enrolled_last_day' | null;
+  /** How seats are counted in a month and what happens over a limit, in the words of the contract. Shown, never applied. */
+  seatCounting: 'assigned' | 'peak' | null; overLimit: string | null;
   graceDays: number | null; flags: Record<string, boolean>; planningFacts: Record<string, unknown>;
   compliance: Record<string, { on: boolean; question?: string; answer?: unknown; by?: string; at?: string; note?: string }>;
 }
@@ -32,7 +34,7 @@ export function platformInfo(agency: AgencyLike): PlatformInfo {
   return {
     // An agency created before the console existed is treated as a demo: it holds fictional records only.
     kind: raw.kind ?? 'demo', baaReference: raw.baaReference ?? null, baaRecordedBy: raw.baaRecordedBy ?? null, baaRecordedAt: raw.baaRecordedAt ?? null,
-    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null, activeMember: raw.activeMember ?? null,
+    orderReference: raw.orderReference ?? null, trialEndsOn: raw.trialEndsOn ?? null, prospectId: raw.prospectId ?? null, suspendedReason: raw.suspendedReason ?? null, company: raw.company === true, goAhead: raw.goAhead ?? null, payerPlans: raw.payerPlans ?? {}, graceDays: raw.graceDays ?? null, activeMember: raw.activeMember ?? null, seatCounting: raw.seatCounting ?? null, overLimit: raw.overLimit ?? null,
     flags: raw.flags ?? {}, planningFacts: raw.planningFacts ?? {}, compliance: raw.compliance ?? {},
   };
 }

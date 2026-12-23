@@ -12,7 +12,7 @@ import type { FieldDef } from '../../platform/types.js';
 import type { FileRow } from './tables.js';
 
 export const OWN_EXPORT = 'own';
-const HEAD = ['File,What it holds,Rows']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
+const HEAD = ['File,What it holds,Rows', 'Not included,About']; const SECRET = /(hash|secret|token)/; // The same columns the export leaves out.
 /** Which record type a file of our export holds: its key, "activity", or null for a file that is not of ours. */
 export function ownKind(name: string, headers: string[]): string | null {
   const key = name.split('/').at(-1)!.replace(/\.csv$/i, ''); if (HEAD.includes(headers.join())) return 'index'; if (key === 'activity' && headers[0] === 'Entry ID') return 'activity'; return headers[0] === 'Record ID' && headers.includes('Created by ID') && getObject(key) ? key : null;

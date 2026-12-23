@@ -9,7 +9,7 @@ import { registerDdl } from '../../platform/ddl.js';
 import { consoleAudit, type Operator } from './access.js';
 import { catalogEntry, entitlementsOf } from './entitlements.js';
 import { listCells } from './readiness/cells.js';
-import { loadAgency } from './tenant-info.js';
+import { loadAgency, platformInfo } from './tenant-info.js';
 import { listSeats, METERS, usageOf } from './usage.js';
 
 registerDdl(
@@ -19,7 +19,7 @@ registerDdl(
 );
 export const UNITS = { agency: 'Per agency', seat: 'Per seat', cell: 'Per health plan and program', member: 'Per active member', use: 'Per unit used', once: 'One time' } as const; export type Unit = keyof typeof UNITS;
 
-export const listPrices = () => query(`select p.*, to_char(from_on, 'YYYY-MM-DD') as from_on, to_char(to_on, 'YYYY-MM-DD') as to_on, amount::float as amount, t.name as seat_name from pc_price p left join pc_seat_type t on t.key = p.seat_type order by item, state nulls first, from_on desc`);
+export const listPrices = () => query(`select p.*, to_char(from_on, 'YYYY-MM-DD') as from_on, to_char(to_on, 'YYYY-MM-DD') as to_on, amount::float as amount, t.name as seat_name from pc_price p left join pc_seat_type t on t.key = p.seat_type order by p.item, p.state nulls first, p.from_on desc`);
 /** A price is never overwritten: a new one starts on its day and the one before it ends the day before. */
 export async function addPrice(o: Operator, i: { item: string; unit: Unit; seat_type?: string | null; amount: number; state?: string | null; from_on: string; note?: string | null }): Promise<void> {
   const item = i.item.trim(); const same = await query<{ id: string; from_on: string }>(`select id, to_char(from_on, 'YYYY-MM-DD') as from_on from pc_price where lower(item) = lower($1) and unit = $2 and coalesce(seat_type, '') = coalesce($3, '') and coalesce(state, '') = coalesce($4, '') and to_on is null order by from_on desc limit 1`, [item, i.unit, i.seat_type ?? null, i.state ?? null]); if (same[0] && same[0].from_on >= i.from_on) throw conflict('A price from this day or later exists. Choose a later start.');
@@ -44,7 +44,7 @@ export async function invoiceInputs(agencyId: string, period: string): Promise<{
   for (const l of u.lines.filter((x) => x.state !== 'not_defined')) rows.push([a.name, period, 'Used', l.dim ? `${METERS[l.meter][0]}: ${l.label}` : l.name, METERS[l.meter][1], l.n, '', l.max === null ? '' : `Limit ${l.max}`, '']); return { header: ['Agency', 'Month', 'Kind', 'Item', 'Unit', 'Quantity', 'Amount', 'Reference', 'Paid by'], rows };
 }
 /** The agency's own view: what it holds, uses and agreed. Where no amount was entered it says so, with no number. */
-export async function subscriptionOf(agencyId: string) {
-  const a = await loadAgency(agencyId); const e = entitlementsOf(a); const { types } = await listSeats(agencyId); const u = await usageOf(agencyId); const cells = await listCells(agencyId); const [changed] = await query<{ at: Date }>(`select max(at) as at from pc_audit where agency_id = $1 and area in ('entitlements', 'subscriptions', 'usage') and user_id is not null`, [agencyId]);
-  return { modules: Object.entries(e?.modules ?? {}).filter(([k, g]) => g.on && catalogEntry(k)?.scope === 'tenant').map(([k]) => catalogEntry(k)!.name), seats: types.filter((t) => t.used || t.max !== null), usage: u, order: (await orderLines(agencyId)).filter((l) => !l.to_on || l.to_on >= dayIn(a.timezone)), cells: cells.map((c) => ({ plan: c.planName, program: c.programName, level: c.level, live: c.goLive.live })), changed_at: changed?.at ?? null };
+export async function subscriptionOf(agencyId: string, period?: string) {
+  const a = await loadAgency(agencyId); const e = entitlementsOf(a); const { types } = await listSeats(agencyId); const u = await usageOf(agencyId, period); const cells = await listCells(agencyId); const [changed] = await query<{ at: Date }>(`select max(at) as at from pc_audit where agency_id = $1 and area in ('entitlements', 'subscriptions', 'usage') and user_id is not null`, [agencyId]);
+  return { modules: Object.entries(e?.modules ?? {}).filter(([k, g]) => g.on && catalogEntry(k)?.scope === 'tenant').map(([k]) => catalogEntry(k)!.name), seats: types.filter((t) => t.used || t.max !== null), usage: u, order: (await orderLines(agencyId)).filter((l) => !l.to_on || l.to_on >= dayIn(a.timezone)), cells: cells.map((c) => ({ plan: c.planName, program: c.programName, level: c.level, level_name: c.levelName, live: c.goLive.live })), units: Object.entries(UNITS).map(([value, label]) => ({ value, label })), changed_at: changed?.at ?? null, over_limit: platformInfo(a).overLimit };
 }

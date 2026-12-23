@@ -1,11 +1,13 @@
 // HTTP routes shared by every record type.
+import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
+import { holding } from '../modules/platform-console/holdings.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query } from '../db/client.js';
 import { now } from '../lib/clock.js';
-import { assertCan, isUuid, requireMember } from '../lib/context.js';
+import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { audit } from './audit.js';
 import {
@@ -68,7 +70,7 @@ export async function platformRoutes(app: FastifyInstance) {
       agencies,
       membership: ctx.membership,
       role: ctx.role,
-      permissions: [...ctx.permissions],
+      permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => o),
       picklists,
       people,

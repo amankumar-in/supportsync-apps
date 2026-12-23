@@ -17,6 +17,7 @@ import { CopyLink } from './NewAgencyPage';
 import { CellTable } from './ReadinessPage';
 import { STATUS } from '../status';
 import { PackageTab, type Entitlements } from './AgencyPackage';
+import { UsageTab } from './AgencyUsage';
 import { SendingTab } from './AgencySending';
 import { DayInput } from '../DayInput';
 
@@ -47,6 +48,7 @@ export function AgencyPage() {
               { key: 'plans', label: 'Health plans', children: <Plans id={id} manage={keys.includes('readiness.manage')} /> },
               { key: 'legal', label: 'Notices and consents', children: <Legal id={id} manage={keys.includes('readiness.manage')} /> },
               { key: 'package', label: 'Package', children: <PackageTab id={d.agency.id} held={d.entitlements} manage={keys.includes('entitlements.edit')} /> },
+              { key: 'usage', label: 'Usage and order', children: <UsageTab id={id} manage={keys.includes('entitlements.edit')} /> },
               { key: 'sending', label: 'Sending', children: <SendingTab id={id} manage={keys.includes('production.switch')} /> },
               ...(keys.includes('audit.view') ? [{ key: 'history', label: 'History', children: <AuditTable agencyId={id} /> }] : []),
             ]} />

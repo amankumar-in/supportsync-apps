@@ -30,6 +30,8 @@ export const KEEP_DAYS = 7; const PART_BYTES = 200 * 1024 * 1024; const PAGE = 1
 const SECRET = /(hash|secret|token)/; // Never leaves the server, even in a full export.
 export const csvCell = (v: unknown): string => { if (v === null || v === undefined) return ''; const raw = v instanceof Date ? v.toISOString() : typeof v === 'object' ? JSON.stringify(v) : String(v); const s = /^[=+\-@\t\r]/.test(raw) && !/^[-+]?\d+(\.\d+)?$/.test(raw) ? `'${raw}` : raw; return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
 const csv = (head: string[], rows: unknown[][]) => Buffer.from(`\uFEFF${[head, ...rows].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`, 'utf8');
+/** What the agency has here and this export does not hold. It stands in the file, so that nobody takes it for everything. */
+export const NOT_IN_EXPORT: Array<[string, string]> = [['Messages', 'The text of messages with members, of emails and texts, and of staff chat. The list of conversations is included.'], ['Workflow runs', 'Steps, decisions and history of each workflow. Tasks are included.'], ['Roles and permissions', 'Setup of the agency'], ['Settings, workflows and automation rules', 'Setup of the agency'], ['Saved reports, dashboards and schedules', 'Setup of the agency'], ['Staff passwords and sign-in codes', 'Never exported']];
 const audience = (row: ExportRow): ListOptions['filters'] => (row.group_id ? [{ field: 'member_group', op: 'in', value: [row.group_id] }] : []);
 
 type Step = (words: string) => Promise<void>;
@@ -49,6 +51,7 @@ async function recordsZip(ctx: Ctx, row: ExportRow, step: Step): Promise<ExportF
   }
   const notes = await query<Record<string, unknown>>(`select a.id, a.object, a.record_id, a.type, a.subject, a.body, a.occurred_at, u.name from activity a left join "user" u on u.id = a.user_id where a.agency_id = $1 and a.deleted_at is null and ($2::uuid[] is null or (a.object = 'member' and a.record_id = any($2))) order by a.occurred_at`, [ctx.agency.id, row.group_id ? await memberIds(ctx, row) : null]);
   if (notes.length) { entries.push({ name: 'activity.csv', data: csv(['Entry ID', 'Record type', 'Record ID', 'Type', 'Subject', 'Text', 'Date', 'Staff'], notes.map((n) => [n.id, n.object, n.record_id, n.type, n.subject, n.body, n.occurred_at, n.name])) }); index.push(['activity.csv', 'Activity on records', notes.length]); total += notes.length; }
+  const left: string[][] = [...NOT_IN_EXPORT, ...(Object.keys(PARTS) as Part[]).filter((p) => !row.parts.includes(p)).map((p) => [PARTS[p], 'Not chosen for this export']), ...(row.group_id ? [['Members outside the chosen group', 'And records that belong to no member']] : [])]; entries.unshift({ name: 'not included.csv', data: csv(['Not included', 'About'], left) });
   entries.unshift({ name: 'index.csv', data: csv(['File', 'What it holds', 'Rows'], index) }); return keep(ctx, 'records.zip', 'Records', total, buildZip(entries, now()), 'application/zip');
 }
 const keep = async (ctx: Ctx, name: string, type: string, count: number, data: Buffer, mime: string): Promise<ExportFile> => ({ name, type, count, mime, ...(await keepBuffer(ctx.agency.id, data, mime)) });

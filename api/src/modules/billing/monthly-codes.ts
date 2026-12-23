@@ -4,6 +4,7 @@
 // make no charge of their own. The month's charge is built from their total.
 // The minute thresholds are settings. The defaults (60 and 30) follow CMS's code descriptors for G0019, G0023, G0024,
 // G0140 and G0146; an agency confirms them before billing.
+import { openFor } from '../platform-console/holdings.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -58,6 +59,7 @@ export async function monthTime(ctx: Ctx, memberId: string, family: Family, mont
   const others = notes.filter((x) => !mine.includes(x));
   const counted: Array<{ id: string; number: string; date: string; minutes: number; staff_id: string | null }> = []; const leftOut: Array<{ number: string; why: string }> = [];
   for (const note of mine) {
+    if (!openFor(ctx.agency, 'billing', String(isoDate(note.service_date)))) { leftOut.push({ number: String(note.number), why: 'After the last day of billing.' }); continue; }
     const minutes = n(note.duration_minutes);
     if (!minutes) { leftOut.push({ number: String(note.number), why: 'No minutes recorded.' }); continue; }
     // Time that overlaps a note already counted for another care-management service is counted there, not here.
@@ -97,7 +99,7 @@ export async function syncMonth(ctx: Ctx, memberId: string, family: Family, mont
   for (const c of time.counted) if (c.staff_id) byStaff.set(c.staff_id, (byStaff.get(c.staff_id) ?? 0) + c.minutes);
   const rendering = [...byStaff.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   const staff = await staffFacts(ctx, rendering, monthEnd(month));
-  const serviceDate = time.counted.length ? time.counted[time.counted.length - 1]!.date : monthEnd(month);
+  const serviceDate = time.counted.length ? time.counted[time.counted.length - 1]!.date : existing[0]?.service_date ? String(isoDate(existing[0].service_date as string)) : monthEnd(month);
   const want: Array<{ code: string; units: number }> = [{ code: time.codes.base, units: time.base || 1 }, ...(time.addOn ? [{ code: time.codes.addOn, units: time.addOn }] : [])];
   let base: Row | null = null;
   const stamp = now().toISOString();
