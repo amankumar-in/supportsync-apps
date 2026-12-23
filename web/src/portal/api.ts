@@ -40,10 +40,17 @@ export async function portalDownload(path: string): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 5000);
 }
 
+/** Whose website this is before anyone signs in. The address of a link names the agency; this device remembers it for the next visit. */
+export interface Face { slug: string; name: string; phone: string | null; logo: string | null; quick_exit_url: string }
+const FACE = 'ss-portal-agency';
+export const agencyHint = { get: () => new URLSearchParams(window.location.search).get('agency') ?? localStorage.getItem(FACE), set: (slug: string | undefined) => { if (slug) localStorage.setItem(FACE, slug); } };
+/** Leaving quickly replaces this page in the history, so the Back button does not return to it. */
+export const leaveQuickly = (to?: string | null) => { void papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); window.location.replace(to || 'https://www.google.com/search?q=weather'); };
+
 export interface Person { member_id: string; name: string; self: boolean; scopes: string[]; grant_id: string | null }
 export interface Me {
   signed_in: boolean; nothing: boolean; name: string; message?: string; kind?: 'member' | 'helper'; lang?: 'en' | 'es';
-  agency?: { name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
+  agency?: { slug?: string; logo?: string | null; name: string; phone: string | null; color: string | null }; people: Person[]; acting: { member_id: string; name: string; self: boolean; scopes: string[] } | null;
   quick_exit_url?: string; response_time_text?: string; refills?: boolean; is_adult?: boolean | null; billing?: boolean;
 }
 export interface Todo { id: string; source: 'todo'; kind: 'answer' | 'upload' | 'confirm' | 'review'; title: string; detail: string | null; question: string | null; not_translated: boolean; due_on: string | null; status: string; return_reason: string | null; only_you: boolean; sent: { text: string | null; choice: string | null; file_name: string | null; at: string | null } | null }

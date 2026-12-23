@@ -61,6 +61,8 @@ export async function portalRoutes(app: FastifyInstance) {
     overdueTimer = setInterval(tick, 6 * 60 * 60 * 1000); overdueTimer.unref();
     setTimeout(tick, 60_000).unref();
   });
+  // ----- Before sign-in: whose website this is -----
+  app.get<{ Querystring: { agency?: string } }>('/api/portal/face', async (request) => portal.faceOf(z.object({ agency: z.string().regex(/^[a-z0-9-]{1,80}$/i).optional() }).parse(request.query).agency ?? null));
   // ----- Setting up: the invitation link -----
   app.get<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.inviteState(token.parse(request.params).token));
   app.post<{ Params: { token: string } }>('/api/portal/invite/:token', async (request) => portal.acceptInvite(token.parse(request.params).token,

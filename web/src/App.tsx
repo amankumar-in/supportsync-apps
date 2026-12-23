@@ -4,6 +4,7 @@ import enUS from 'antd/locale/en_US';
 import { Icon } from './ui/Icon';
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router';
+import { nameOf, setPageTitle } from './lib/title';
 import { DarkContext } from './lib/appearance';
 import { ApiError, activeAgency } from './lib/api';
 import { MetaProvider, useMetaQuery } from './lib/meta';
@@ -106,6 +107,8 @@ export function App() {
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(document.documentElement).getPropertyValue('--ss-surface').trim());
   }, [dark]);
 
+  // Pages outside the agency's shell (sign-in, the console, public links) get their name here; the shell and the member website name their own.
+  const { pathname } = useLocation(); useEffect(() => { if (!pathname.startsWith('/my')) { const name = nameOf(pathname); if (name) setPageTitle(name); } }, [pathname]);
   return (
     <ConfigProvider theme={buildTheme(brand, dark, compact, size !== 'web')} locale={LOCALE} drawer={DRAWER} select={SELECT}>
       <DarkContext value={dark}>
