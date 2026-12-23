@@ -13,8 +13,9 @@ import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
 import { earlierTime, openOffers, takeOffer } from '../modules/portal/waitlist.js';
 import { bookAgain, bookingChoices, registerForGroup, setFavorite, startBooking } from '../modules/portal/self-booking.js';
-import { portalBilling, portalPay, portalStatement } from '../modules/billing/portal-billing.js';
-import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { portalAddCard, portalBilling, portalPay, portalPlan, portalPlanCheck, portalReceiptPdf, portalStartPlan, portalStatement, portalStatementPdf, portalStopPlan, portalSuperbill } from '../modules/billing/portal-billing.js';
+import type { Paper } from '../modules/billing/member-papers.js';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { env } from '../env.js';
 import { sendUpload } from '../modules/messaging/files.js';
@@ -167,6 +168,18 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/billing', async (request) => portalBilling(await portal.requireView(request)));
   app.get<{ Params: { id: string } }>('/api/portal/billing/statements/:id', async (request) => portalStatement(await portal.requireView(request), id.parse(request.params).id));
   app.post('/api/portal/billing/pay', async (request) => portalPay(await portal.requireView(request), z.object({ amount: z.number().positive() }).parse(request.body).amount));
+  // Saving a paper out of the website asks again who it is, like every other file with care in it.
+  const file = (reply: FastifyReply, made: Paper) => reply.header('content-type', 'application/pdf').header('cache-control', 'no-store').header('content-disposition', `attachment; filename="${made.name}"`).send(made.bytes);
+  app.get<{ Params: { id: string } }>('/api/portal/billing/receipts/:id/pdf', async (request, reply) => file(reply, await portalReceiptPdf(await sure(request), id.parse(request.params).id)));
+  app.get<{ Params: { id: string } }>('/api/portal/billing/statements/:id/pdf', async (request, reply) => file(reply, await portalStatementPdf(await sure(request), id.parse(request.params).id)));
+  app.get('/api/portal/billing/superbill', async (request, reply) => file(reply, await portalSuperbill(await sure(request), z.object({ from: z.iso.date(), to: z.iso.date() }).parse(request.query))));
+  // A payment plan within the agency's limits, with automatic payments the member can stop (PORT-208).
+  const planAsk = z.object({ installment: z.number().positive(), frequency: z.enum(['weekly', 'biweekly', 'monthly']), start_date: z.iso.date() });
+  app.get('/api/portal/billing/plan', async (request) => portalPlan(await portal.requireView(request)));
+  app.post('/api/portal/billing/plan/check', async (request) => portalPlanCheck(await portal.requireView(request), planAsk.parse(request.body)));
+  app.post('/api/portal/billing/plan/card', async (request) => portalAddCard(await sure(request), z.object({ consented: z.boolean() }).parse(request.body).consented));
+  app.post('/api/portal/billing/plan', async (request) => portalStartPlan(await sure(request), planAsk.extend({ method_id: z.uuid(), consented: z.boolean() }).parse(request.body)));
+  app.post<{ Params: { id: string } }>('/api/portal/billing/plan/:id/stop', async (request) => portalStopPlan(await portal.requireView(request), id.parse(request.params).id));
   // Insurance: what is on file, and a photo of a new card for staff to review.
   app.get('/api/portal/coverage', async (request) => memberCoverage(await portal.requireView(request)));
   app.post('/api/portal/coverage/card', async (request) => {

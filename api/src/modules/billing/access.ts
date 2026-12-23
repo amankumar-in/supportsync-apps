@@ -21,7 +21,7 @@ export const mine = (ctx: Ctx, object: string, column: string, params: unknown[]
 const FIELD: Record<string, string> = {
   charge_id: 'service_line', charge_ids: 'service_line', line_id: 'service_line', lineIds: 'service_line', serviceLineId: 'service_line', service_line_id: 'service_line', service_line_ids: 'service_line', other_id: 'service_line',
   claim_id: 'claim', claim_ids: 'claim', claimId: 'claim', claimIds: 'claim', member_id: 'member', memberId: 'member', member_ids: 'member', from_member_id: 'member', to_member_id: 'member',
-  episode_id: 'episode', authorization_id: 'authorization', coverage_id: 'coverage', method_id: 'payment_method', remittance_line_id: 'remittance_line', attachment_id: 'claim_attachment',
+  episode_id: 'episode', authorization_id: 'authorization', coverage_id: 'coverage', method_id: 'payment_method', member_refund_id: 'member_refund', grant_id: 'sliding_fee_grant', remittance_line_id: 'remittance_line', attachment_id: 'claim_attachment',
 };
 const PATH: Record<string, string> = {
   charges: 'service_line', 'from-note': 'note', claims: 'claim', 'member-accounts': 'member', members: 'member', receipts: 'member_receipt', statements: 'member_statement', payments: 'processor_transaction',

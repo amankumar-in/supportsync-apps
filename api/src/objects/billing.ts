@@ -20,7 +20,7 @@ definePicklist('receipt_method', 'Payment method', [o('cash', 'Cash'), o('check'
 definePicklist('receipt_status', 'Receipt status', [o('open', 'Not issued', 'gold'), o('issued', 'Issued', 'green'), o('voided', 'Voided', 'default', true)], true);
 definePicklist('receipt_for', 'Payment for', [o('copay', 'Copay'), o('balance', 'Balance owed'), o('self_pay', 'Self-pay service'), o('prepayment', 'Payment ahead of a service')], true);
 definePicklist('statement_status', 'Statement status', [o('ready', 'Ready to send', 'gold'), o('sent', 'Sent', 'green'), o('cancelled', 'Canceled', 'default', true)], true);
-definePicklist('pay_status', 'Payment status', [o('pending', 'Pending member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
+definePicklist('pay_status', 'Payment status', [o('pending', 'Pending member', 'gold'), o('succeeded', 'Paid', 'green'), o('failed', 'Failed', 'red'), o('expired', 'Link expired', 'default', true), o('locked', 'Link closed after wrong answers', 'default', true), o('refunded', 'Refunded', 'default', true), o('partly_refunded', 'Partly refunded', 'orange')], true);
 definePicklist('pay_source', 'Source', [o('check_in', 'At check-in'), o('phone', 'By phone'), o('text_link', 'Text-to-pay link'), o('portal', 'Member website'), o('autopay', 'Automatic payment'), o('staff', 'By staff')], true);
 definePicklist('refund_status', 'Refund status', [o('requested', 'Pending approval', 'gold'), o('done', 'Refunded', 'green'), o('rejected', 'Not approved', 'default'), o('failed', 'Processor refused', 'red')], true);
 definePicklist('till_status', 'Till status', [o('open', 'Open', 'gold'), o('closed', 'Closed', 'green', true)], true);
@@ -644,7 +644,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), datetime('started_at', 'Start date', { required: true }), pick('status', 'Status', 'pay_status', { default: 'pending', required: true }), pick('source', 'Source', 'pay_source', { required: true }),
     money('amount_due', 'Amount due'), money('amount', 'Amount', { required: true }), money('posted_amount', 'Posted amount'), text('processor', 'Processor', { maxLength: 40 }), text('processor_reference', 'Processor reference', { maxLength: 120 }),
-    text('method_label', 'Payment method', { maxLength: 80 }), text('link_token', 'Link', { maxLength: 80 }), datetime('link_expires_at', 'Link expiration'), ref('receipt_id', 'Receipt', 'member_receipt'), ref('plan_id', 'Payment plan', 'payment_plan'),
+    text('method_label', 'Payment method', { maxLength: 80 }), text('link_token', 'Link', { maxLength: 80, sensitive: true }), datetime('link_expires_at', 'Link expiration'), num('check_tries', 'Wrong answers on the link', { readOnly: true }), text('check_key', 'Link check', { maxLength: 80, sensitive: true, readOnly: true }), ref('retry_id', 'Tried again as', 'processor_transaction', { readOnly: true }), ref('receipt_id', 'Receipt', 'member_receipt'), ref('plan_id', 'Payment plan', 'payment_plan'),
     text('failure_reason', 'Failure reason', { maxLength: 300 }), datetime('completed_at', 'Completed date'), user('started_by', 'Started by'), text('post_problem', 'Posting issue', { maxLength: 300 }),
     pick('refund_status', 'Refund status', 'refund_status'), money('refund_amount', 'Refund amount'), money('refunded_amount', 'Amount refunded'), text('refund_reason', 'Refund reason', { maxLength: 300 }), user('refund_requested_by', 'Refund requested by'), user('refund_decided_by', 'Refund decided by'), datetime('refund_decided_at', 'Refund decision date'), text('refund_reference', 'Refund reference', { maxLength: 120 }),
   ],
@@ -677,11 +677,59 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('method_id', 'Card on file', 'payment_method', { required: true }), money('total', 'Total', { required: true }), money('installment', 'Installment amount', { required: true }),
     pick('frequency', 'Frequency', 'plan_frequency', { required: true }), date('start_date', 'First payment date', { required: true }), date('next_due', 'Next payment date'), money('paid', 'Amount paid', { default: 0 }), num('failed_tries', 'Consecutive failures', { default: 0 }),
-    date('retry_on', 'Retry date'), pick('status', 'Status', 'plan_status', { default: 'active', required: true }), datetime('consent_at', 'Consent date', { required: true }), area('consent_text', 'Consent text'), user('recorded_by', 'Recorded by'), text('end_reason', 'End reason', { maxLength: 300 }),
+    date('retry_on', 'Retry date'), pick('status', 'Status', 'plan_status', { default: 'active', required: true }), datetime('consent_at', 'Consent date', { required: true }), text('consent_how', 'Consent method', { maxLength: 200 }), area('consent_text', 'Consent text'), user('recorded_by', 'Recorded by'), text('end_reason', 'End reason', { maxLength: 300 }),
   ],
   sections: [{ key: 'main', label: 'Payment plan', columns: 3, fields: ['number', 'member_id', 'method_id', 'total', 'installment', 'frequency', 'start_date', 'next_due', 'paid', 'failed_tries', 'retry_on', 'status', 'consent_at', 'consent_text', 'recorded_by', 'end_reason'] }],
   listColumns: ['number', 'member_id', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status'],
   hooks: { beforeSave: engineOwned('Payment plans are made and changed from Member accounts in Billing') },
+});
+
+// Money given back to a member in cash, by check or by bank transfer. A card payment is refunded on its own record.
+definePicklist('member_refund_method', 'Refund method', [o('check', 'Check'), o('cash', 'Cash'), o('bank', 'Bank transfer')], true);
+definePicklist('member_refund_status', 'Refund status', [o('requested', 'To approve', 'gold'), o('approved', 'To pay', 'gold'), o('sent', 'Refunded', 'green', true), o('returned', 'Not approved', 'default', true), o('withdrawn', 'Withdrawn', 'default', true)], true);
+defineObject({
+  key: 'member_refund', label: 'Member refund', plural: 'Member refunds', group: 'billing', icon: 'dollar', numberPrefix: 'MRF', hidden: true, phi: true, stageField: 'status',
+  description: 'Money given back to a member',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), money('amount', 'Amount', { required: true }), pick('method', 'Refund method', 'member_refund_method', { required: true }), text('reason', 'Reason', { required: true, maxLength: 300 }), pick('status', 'Status', 'member_refund_status', { default: 'requested', required: true }),
+    user('requested_by', 'Requested by', { readOnly: true }), user('decided_by', 'Decided by', { readOnly: true }), datetime('decided_at', 'Decision date', { readOnly: true }), text('decision_note', 'Decision note', { maxLength: 300 }), date('sent_on', 'Date paid'), user('sent_by', 'Paid by', { readOnly: true }), text('proof', 'Proof', { maxLength: 300 }),
+  ],
+  sections: [{ key: 'main', label: 'Refund', columns: 3, fields: ['number', 'member_id', 'amount', 'method', 'reason', 'status', 'requested_by', 'decided_by', 'decided_at', 'decision_note', 'sent_on', 'sent_by', 'proof'] }],
+  listColumns: ['number', 'member_id', 'amount', 'method', 'status', 'sent_on'],
+  defaultSort: { field: 'number', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Refunds are asked for and paid from Member accounts in Billing') },
+});
+
+// Sliding fees: the agency's scales, and what each member was found to pay.
+definePicklist('sliding_pays', 'Member pays', [o('percent', 'Percent of the charge'), o('flat', 'Flat fee')], true);
+definePicklist('income_period', 'Income period', [o('year', 'A year'), o('month', 'A month'), o('two_weeks', 'Two weeks'), o('week', 'A week')], true);
+defineObject({
+  key: 'sliding_fee_scale', label: 'Sliding fee scale', plural: 'Sliding fee scales', group: 'billing', icon: 'percentage', hidden: true, dateField: 'effective_from',
+  description: 'Sliding fee scale by income and household size',
+  nameField: 'name',
+  fields: [
+    text('name', 'Name', { required: true, maxLength: 80 }), date('effective_from', 'First day', { required: true }), date('effective_to', 'Last day'), money('income_one', 'Guideline for one person', { required: true }), money('income_more', 'Each further person', { required: true }),
+    text('source', 'Source of the guideline', { required: true, maxLength: 200 }), num('valid_months', 'Months a fee lasts', { required: true }), json('bands', 'Income bands', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Scale', columns: 3, fields: ['name', 'effective_from', 'effective_to', 'income_one', 'income_more', 'source', 'valid_months'] }],
+  listColumns: ['name', 'effective_from', 'effective_to', 'source'],
+  defaultSort: { field: 'effective_from', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Sliding fee scales are changed in Billing setup') },
+});
+defineObject({
+  key: 'sliding_fee_grant', label: 'Sliding fee', plural: 'Sliding fees', group: 'billing', icon: 'percentage', numberPrefix: 'SF', hidden: true, phi: true, dateField: 'starts_on',
+  description: 'What a member pays on the sliding fee scale',
+  nameTemplate: '{number}',
+  fields: [
+    ref('member_id', 'Member', 'member', { required: true }), ref('scale_id', 'Scale', 'sliding_fee_scale', { required: true }), num('household_size', 'Household size', { required: true }), money('income', 'Household income', { required: true, sensitive: true }), pick('income_period', 'Income period', 'income_period', { required: true }),
+    money('annual_income', 'Yearly income', { sensitive: true, readOnly: true }), num('guideline_percent', 'Percent of the poverty guideline', { readOnly: true }), pick('pays', 'Member pays', 'sliding_pays', { readOnly: true }), num('pays_value', 'Percent or fee', { readOnly: true }),
+    ref('proof_id', 'Proof of income', 'document'), text('no_proof_reason', 'Why there is no proof', { maxLength: 300 }), date('starts_on', 'First day', { required: true }), date('expires_on', 'Last day', { required: true }), text('end_reason', 'End reason', { maxLength: 300 }), user('recorded_by', 'Recorded by', { readOnly: true }),
+  ],
+  sections: [{ key: 'main', label: 'Sliding fee', columns: 3, fields: ['number', 'member_id', 'scale_id', 'household_size', 'income', 'income_period', 'annual_income', 'guideline_percent', 'pays', 'pays_value', 'proof_id', 'no_proof_reason', 'starts_on', 'expires_on', 'end_reason', 'recorded_by'] }],
+  listColumns: ['number', 'member_id', 'scale_id', 'pays', 'pays_value', 'starts_on', 'expires_on'],
+  defaultSort: { field: 'starts_on', dir: 'desc' },
+  hooks: { beforeSave: engineOwned('Sliding fees are set from Member accounts in Billing') },
 });
 
 // ----- Medicare Part B -----

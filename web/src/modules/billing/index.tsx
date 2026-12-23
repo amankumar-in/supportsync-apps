@@ -53,7 +53,7 @@ registerModule({
     { path: '/billing/overpayments/:id', element: page(() => import('./OverpaymentsPage'), 'OverpaymentPage') },
     { path: '/billing/month-close', element: page(() => import('./MonthClose'), 'MonthClosePage') },
     { path: '/billing/reports', element: page(() => import('./BillingReportsPage'), 'BillingReportsPage') },
-    { path: '/billing/member-accounts/print', element: page(() => import('./MemberPrintPage'), 'MemberPrintPage') },
+    { path: '/billing/member-accounts/:id', element: page(() => import('./MemberAccountPage'), 'MemberAccountPage') },
     { path: '/billing/member-accounts', element: page(() => import('./MemberAccountsPage'), 'MemberAccountsPage') },
     { path: '/billing/setup', element: page(() => import('./BillingSetupPage'), 'BillingSetupPage') },
   ],

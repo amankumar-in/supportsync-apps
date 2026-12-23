@@ -1,167 +1,110 @@
 // Taking a member's payment, and a receipt once it exists: give it to the member, change it or void it.
-import { MailOutlined, MessageOutlined, PrinterOutlined, StopOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Space, Typography } from 'antd';
-import dayjs from 'dayjs';
-import { useEffect, useMemo, useState } from 'react';
-import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/format';
+// Precedent: patient payments and receipts in Tebra: the amount goes to the oldest charge first, and a person can place it otherwise.
+import { Button, Drawer, Form, Input, InputNumber, type FormInstance } from 'antd';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { billingGet, useBilling, useBillingRefresh } from './data';
-import { changeReceipt, giveReceipt, takePayment, voidReceipt, type Account, type Receipt } from './memberData';
-import { errorText, Money, PickTag, ReasonModal, type ReasonRequest } from './shared';
 import { DataTable } from '../../platform/DataTable';
+import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
+import { Choose } from '../../ui/Choose';
+import { Facts, MoreActions, Nothing, Notice, Section } from '../../ui/Page';
+import { useBilling } from './data';
+import { changeReceipt, giveReceipt, HOW_LABEL, takePayment, voidReceipt, type Account, type OwedLine, type Receipt, type Receipts } from './memberData';
+import { DateRange, future, openPaper, PickFilter, SearchBox, Toolbar, useDone, type Filters } from './memberShared';
+import { count, errorText, FormDialog, FormError, LoadError, Money, money, paths, PickTag, ReasonModal, required, usePickLabel, type ReasonRequest } from './shared';
 
 const round2 = (v: number) => Math.round((v + Number.EPSILON) * 100) / 100;
+const METHODS = [{ value: 'cash', label: 'Cash' }, { value: 'check', label: 'Check' }, { value: 'money_order', label: 'Money order' }, { value: 'other', label: 'Other' }];
+interface PayForm { member_id?: string; amount: number; method: string; received_on: string; reference?: string; payment_for?: string | null; provider_id?: string | null; comment?: string }
 
 /** New payment, or a change to a receipt not yet given to the member. */
 export function PaymentModal({ open, onClose, memberId, memberName, receipt, onDone, eventId, paymentFor }: { open: boolean; onClose: () => void; memberId?: string | null; memberName?: string; receipt?: Receipt | null; onDone?: (r: Receipt) => void; /** The appointment the payment was taken at (check-in). */ eventId?: string | null; paymentFor?: string }) {
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [form] = Form.useForm();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [byHand, setByHand] = useState(false);
-  const [split, setSplit] = useState<Record<string, number>>({});
-  const chosen = Form.useWatch('member_id', form) as string | undefined;
-  const amount = Number(Form.useWatch('amount', form) ?? 0);
-  const method = Form.useWatch('method', form) as string | undefined;
-  const member = receipt?.member_id ?? chosen ?? memberId ?? null;
-  const account = useBilling<Account>(['member-account', member ?? ''], member ? `/member-accounts/${member}` : null, { enabled: open && Boolean(member) });
-  useEffect(() => {
-    if (!open) return;
-    form.resetFields(); setError(null); setSplit({});
-    form.setFieldsValue(receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? '', payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? '' } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday(), payment_for: paymentFor });
-    setByHand(false);
-  }, [open, receipt, memberId, form, paymentFor]);
+  const done = useDone(); const [split, setSplit] = useState<Record<string, number> | null>(null); if (!open) return null; const close = () => { setSplit(null); onClose(); };
+  return (
+    <FormDialog<PayForm> wide title={receipt ? `Edit ${receipt.number}` : 'Take payment'} ok={receipt ? 'Save receipt' : 'Record payment'} about={receipt?.member_name ?? memberName} onClose={close}
+      initial={receipt ? { member_id: receipt.member_id, amount: receipt.amount, method: receipt.method, received_on: receipt.received_on, reference: receipt.reference ?? undefined, payment_for: receipt.payment_for, provider_id: receipt.provider_id, comment: receipt.comment ?? undefined } : { member_id: memberId ?? undefined, method: 'cash', received_on: agencyToday(), payment_for: paymentFor }}
+      onSave={async (v) => {
+        if (split && round2(Object.values(split).reduce((s, a) => s + a, 0)) > v.amount + 0.005) throw new Error('More is placed on charges than was received.');
+        const body = { amount: v.amount, method: v.method, received_on: v.received_on, reference: (v.method !== 'cash' && v.reference?.trim()) || null, payment_for: v.payment_for ?? null, provider_id: v.provider_id ?? null, comment: v.comment?.trim() || null, ...(split ? { apply: Object.entries(split).filter(([, a]) => a > 0).map(([line_id, amount]) => ({ line_id, amount })) } : {}) };
+        const saved = await done(receipt ? changeReceipt(receipt.id, body) : takePayment({ member_id: memberId ?? v.member_id, ...(eventId ? { event_id: eventId } : {}), ...body }), (r) => (receipt ? 'Receipt saved' : `Payment recorded, receipt ${r.number}`)); onDone?.(saved);
+      }}>
+      {(form) => <>
+        {!receipt && !memberId && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" /></Form.Item>}
+        <div className="bl-form-row"><Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item><Form.Item name="received_on" label="Date received" rules={[required('Date received')]}><DateInput disabledDate={future} /></Form.Item></div>
+        <Form.Item name="method" label="Payment method" rules={[required('Payment method')]}><Choose options={METHODS} /></Form.Item>
+        <Form.Item noStyle dependencies={['method']}>{(f) => { const m = f.getFieldValue('method') as string; if (m === 'cash') return null; const words = m === 'money_order' ? 'Money order number' : m === 'check' ? 'Check number' : 'Reference'; return <Form.Item name="reference" label={words} rules={m === 'other' ? undefined : [required(words)]}><Input maxLength={60} /></Form.Item>; }}</Form.Item>
+        <div className="bl-form-row"><Form.Item name="payment_for" label="Payment for"><PicklistInput picklist="receipt_for" /></Form.Item><Form.Item name="provider_id" label="Provider"><UserInput /></Form.Item></div>
+        <Form.Item name="comment" label="Comment"><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} /></Form.Item>
+        <Allocation form={form} receipt={receipt ?? null} split={split} onSplit={setSplit} />
+      </>}
+    </FormDialog>
+  );
+}
+/** Where the money goes: the oldest charge first, as the server does it, or placed by hand. */
+function Allocation({ form, receipt, split, onSplit }: { form: FormInstance<PayForm>; receipt: Receipt | null; split: Record<string, number> | null; onSplit: (s: Record<string, number> | null) => void }) {
+  const member = Form.useWatch('member_id', { form, preserve: true }) as string | undefined; const amount = Number(Form.useWatch('amount', form) ?? 0);
+  const account = useBilling<Account>(['member-account', member ?? ''], member ? `/member-accounts/${member}` : null, { enabled: Boolean(member) });
   // What this same receipt already put on a charge is given back before the new split, so it counts as still owed here.
   const lines = useMemo(() => (account.data?.lines ?? []).map((l) => ({ ...l, owes: round2(l.owes + (receipt?.applied?.find((a) => a.line_id === l.id)?.amount ?? 0)) })).filter((l) => l.owes > 0.005), [account.data, receipt]);
   const auto = useMemo(() => { let left = amount; const out: Record<string, number> = {}; for (const l of lines) { if (left <= 0.005) break; const take = round2(Math.min(left, l.owes)); out[l.id] = take; left = round2(left - take); } return out; }, [lines, amount]);
-  const shown = byHand ? split : auto;
-  const toCharges = round2(Object.values(shown).reduce((s, v) => s + (v || 0), 0));
-  const credit = round2(amount - toCharges);
-  const submit = async () => {
-    const v = await form.validateFields().catch(() => null);
-    if (!v) return;
-    if (credit < -0.005) { setError('The amounts applied to charges exceed the payment amount.'); return; }
-    setBusy(true); setError(null);
-    try {
-      const body = { amount: v.amount, method: v.method, received_on: v.received_on, reference: v.reference || null, payment_for: v.payment_for ?? null, provider_id: v.provider_id ?? null, comment: v.comment || null, ...(byHand ? { apply: Object.entries(split).filter(([, a]) => a > 0).map(([line_id, a]) => ({ line_id, amount: a })) } : {}) };
-      const saved = receipt ? await changeReceipt(receipt.id, body) : await takePayment({ member_id: member ?? v.member_id, ...(eventId ? { event_id: eventId } : {}), ...body });
-      void message.success(receipt ? 'Receipt changed' : `Payment recorded · Receipt ${saved.number}`);
-      refresh(); onDone?.(saved); onClose();
-    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
-  };
+  if (!member) return null; if (account.error) return <FormError>{errorText(account.error)}</FormError>; if (!account.data) return null;
+  if (!lines.length) return <p className="bl-under">Nothing is owed. The payment is kept as credit.</p>;
+  const shown = split ?? auto; const credit = round2(amount - Object.values(shown).reduce((s, v) => s + (v || 0), 0));
   return (
-    <Modal open={open} onCancel={onClose} width={720} destroyOnHidden title={receipt ? `Edit receipt ${receipt.number}` : 'Take payment'} okText={receipt ? 'Save' : 'Record payment'} okButtonProps={{ loading: busy }} onOk={() => void submit()}>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark={false}>
-        {!receipt && !memberId && <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" /></Form.Item>}
-        {(receipt || memberId) && <Typography.Paragraph><strong>{receipt?.member_name ?? memberName ?? account.data?.member.name}</strong>{account.data ? <> · Amount due {formatMoney(account.data.owes)}{account.data.unapplied_credit ? ` · Unapplied credit ${formatMoney(account.data.unapplied_credit)}` : ''}</> : null}</Typography.Paragraph>}
-        <div className="bl-three">
-          <Form.Item name="amount" label="Amount received" rules={[{ required: true, message: 'Amount received is required.' }, { type: 'number', min: 0.01, message: 'Enter an amount above zero.' }]}><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>
-          <Form.Item name="method" label="Payment method" rules={[{ required: true, message: 'Payment method is required.' }]}><Select options={[['cash', 'Cash'], ['check', 'Check'], ['money_order', 'Money order'], ['other', 'Other']].map(([value, label]) => ({ value, label }))} /></Form.Item>
-          <Form.Item name="received_on" label="Date received" rules={[{ required: true, message: 'Date received is required.' }]}><DateInput /></Form.Item>
-        </div>
-        <div className="bl-three">
-          <Form.Item name="reference" label={method === 'money_order' ? 'Money order number' : 'Check number'} rules={[{ required: method === 'check' || method === 'money_order', message: 'Enter the check or money order number.' }]}><Input maxLength={60} disabled={method === 'cash'} /></Form.Item>
-          <Form.Item name="payment_for" label="Payment for"><PicklistInput picklist="receipt_for" /></Form.Item>
-          <Form.Item name="provider_id" label="Provider"><UserInput /></Form.Item>
-        </div>
-        <Form.Item name="comment" label="Comments"><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} maxLength={1000} /></Form.Item>
-      </Form>
-      {member && account.data && (lines.length ? (
-        <section aria-label="Payment allocation">
-          <div className="bl-split-head"><Typography.Text strong>Payment allocation</Typography.Text>{byHand ? <Button type="link" size="small" onClick={() => setByHand(false)}>Oldest charge first</Button> : <Button type="link" size="small" onClick={() => { setSplit(auto); setByHand(true); }}>Allocate manually</Button>}</div>
-          <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }}
-            columns={[
-              { title: 'Charge', render: (_, l) => <><span className="bl-code">{l.number}</span> {l.code ?? ''}</> },
-              { title: 'Date of service', render: (_, l) => formatDate(l.service_date) },
-              { title: 'Amount due', align: 'right', render: (_, l) => formatMoney(l.owes) },
-              { title: 'Applied', align: 'right', width: 150, render: (_, l) => (byHand ? <InputNumber size="small" aria-label={`Amount toward ${l.number}`} prefix="$" min={0} max={l.owes} precision={2} value={split[l.id] ?? 0} onChange={(v) => setSplit((s) => ({ ...s, [l.id]: Number(v ?? 0) }))} /> : formatMoney(auto[l.id] ?? 0)) },
-            ]} />
-          <Typography.Paragraph type={credit < -0.005 ? 'danger' : 'secondary'} className="bl-split-foot">{credit < -0.005 ? `${formatMoney(-credit)} over the payment amount` : credit > 0.005 ? `Unapplied credit ${formatMoney(credit)}` : amount > 0 ? 'Fully applied to charges' : ''}</Typography.Paragraph>
-        </section>
-      ) : amount > 0 ? <Alert type="info" showIcon title="No amount due" description="The full payment is saved as unapplied credit." /> : null)}
-    </Modal>
+    <Section title="Charges it pays" extra={split ? <Button size="small" type="text" onClick={() => onSplit(null)}>Oldest charge first</Button> : <Button size="small" type="text" onClick={() => onSplit(auto)}>Place by hand</Button>}>
+      <DataTable<OwedLine> opens={null} size="small" rowKey="id" pagination={false} dataSource={lines} scroll={{ x: 'max-content' }} cards={['Service', 'Owes', 'Pays']} columns={[
+        { title: 'Charge', key: 'c', render: (_, l) => <b>{l.number}</b> }, { title: 'Service', key: 's', render: (_, l) => <span className="ss-keep">{formatDate(l.service_date)}</span> }, { title: 'Owes', key: 'o', align: 'right', render: (_, l) => money(l.owes) },
+        { title: 'Pays', key: 'p', align: 'right', render: (_, l) => (split ? <InputNumber size="small" aria-label={`Amount for ${l.number}`} prefix="$" min={0} max={l.owes} precision={2} value={split[l.id] ?? 0} onChange={(v) => onSplit({ ...split, [l.id]: Number(v ?? 0) })} /> : money(auto[l.id] ?? 0)) },
+      ]} />
+      {credit < -0.005 ? <FormError>{money(-credit)} more is placed on charges than was received.</FormError> : credit > 0.005 ? <p className="bl-under">{money(credit)} is kept as credit.</p> : null}
+    </Section>
   );
 }
 
 /** One receipt: what it says, where the money went, and what can still be done with it. */
-export function ReceiptDrawer({ receipt, onClose, canTake }: { receipt: Receipt | null; onClose: () => void; canTake: boolean }) {
-  const { message } = App.useApp();
-  const { personName, meta } = useMeta();
-  const refresh = useBillingRefresh();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [reason, setReason] = useState<ReasonRequest | null>(null);
-  const [current, setCurrent] = useState<Receipt | null>(receipt);
-  useEffect(() => setCurrent(receipt), [receipt]);
-  const r = current;
+export function ReceiptPanel({ receipt, onClose, canTake }: { receipt: Receipt; onClose: () => void; canTake: boolean }) {
+  const { personName } = useMeta(); const done = useDone(); const pick = usePickLabel(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [editing, setEditing] = useState(false); const [reason, setReason] = useState<ReasonRequest | null>(null); const [r, setR] = useState(receipt);
+  const keep = (saved: Receipt) => setR({ ...r, ...saved, member_name: r.member_name, member_number: r.member_number });
   const give = async (how: 'print' | 'email' | 'text') => {
-    if (!r) return;
-    setBusy(how);
-    try {
-      const saved = await giveReceipt(r.id, how);
-      setCurrent({ ...r, ...saved, member_name: r.member_name, member_number: r.member_number });
-      refresh();
-      if (how === 'print') { const { print } = await billingGet<{ print: string }>(`/receipts/${r.id}/text`); printReceipt(meta.agency.name, r, print); } else void message.success(how === 'text' ? 'Text queued for the member' : 'Email queued for the member');
-    } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); }
+    setBusy(true); setError(null);
+    try { keep(await done(giveReceipt(r.id, how), (x) => { const waits = x.deliveries?.at(-1)?.waits; return how === 'print' ? 'Receipt printed' : `${how === 'text' ? 'Text' : 'Email'} sent${waits ? `. ${waits}` : ''}`; })); if (how === 'print') openPaper(`/receipts/${r.id}/pdf`); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
+  const voidIt = () => setReason({ title: `Void ${r.number}`, okText: 'Void receipt', danger: true, about: 'For a receipt made by mistake. Its payment is taken off the account, and the number is kept. Money that goes back to the member is a refund instead.', onSubmit: async (why) => keep(await done(voidReceipt(r.id, why), 'Receipt voided')) });
   return (
-    <Drawer open={Boolean(r)} onClose={onClose} size={560} destroyOnHidden title={r ? `Receipt ${r.number}` : ''} extra={r && <PickTag list="receipt_status" value={r.status} />}>
-      {r && (
-        <div className="bl-stack">
-          {r.status === 'voided' && <Alert type="warning" showIcon title={`Voided ${r.voided_at ? formatDateTime(r.voided_at) : ''}`} description={r.void_reason ?? undefined} />}
-          <Descriptions size="small" column={2} items={[
-            { key: 'm', label: 'Member', children: `${r.member_name}${r.member_number ? ` (${r.member_number})` : ''}` },
-            { key: 'a', label: 'Amount', children: <Money value={r.amount} strong /> },
-            { key: 'd', label: 'Date received', children: formatDate(r.received_on) },
-            { key: 'h', label: 'Payment method', children: <><PickTag list="receipt_method" value={r.method} />{r.reference ? ` ${r.reference}` : ''}</> },
-            { key: 'f', label: 'Payment for', children: r.payment_for ? <PickTag list="receipt_for" value={r.payment_for} /> : '—' },
-            { key: 't', label: 'Received by', children: r.received_by ? personName(r.received_by) : '—' },
-            ...(r.comment ? [{ key: 'c', label: 'Comments', span: 2, children: r.comment }] : []),
-          ]} />
-          <section aria-label="Payment allocation">
-            <Typography.Title level={5}>Payment allocation</Typography.Title>
-            <ul className="bl-ready-list">
-              {(r.applied ?? []).map((a) => <li key={a.line_id}>{formatMoney(a.amount)} to charge <span className="bl-code">{a.number}</span></li>)}
-              {r.unapplied > 0.005 && <li>{formatMoney(r.unapplied)} unapplied credit</li>}
-              {!(r.applied ?? []).length && !(r.unapplied > 0.005) && <li>None: receipt voided</li>}
-            </ul>
-          </section>
-          {(r.deliveries ?? []).length > 0 && (
-            <section aria-label="Delivery history">
-              <Typography.Title level={5}>Delivery history</Typography.Title>
-              <ul className="bl-ready-list">{(r.deliveries ?? []).map((d) => <li key={d.at}>{d.how === 'print' ? 'Printed' : d.how === 'text' ? 'Texted' : 'Emailed'} · {formatDateTime(d.at)}{d.by_name ? ` · ${d.by_name}` : ''}</li>)}</ul>
-            </section>
-          )}
-          {canTake && r.status !== 'voided' && (
-            <>
-              <Space wrap>
-                <Button type="primary" icon={<PrinterOutlined />} loading={busy === 'print'} onClick={() => void give('print')}>Print</Button>
-                <Button icon={<MessageOutlined />} loading={busy === 'text'} onClick={() => void give('text')}>Send text</Button>
-                <Button icon={<MailOutlined />} loading={busy === 'email'} onClick={() => void give('email')}>Send email</Button>
-                {r.status === 'open' && <Button onClick={() => setEditing(true)}>Edit</Button>}
-                <Button danger icon={<StopOutlined />} onClick={() => setReason({ title: `Void receipt ${r.number}?`, okText: 'Void receipt', danger: true, about: 'Voiding reverses every ledger entry the receipt made. The receipt number is kept. To return money to the member, issue a refund instead.', onSubmit: async (why) => { const saved = await voidReceipt(r.id, why); setCurrent({ ...r, ...saved, member_name: r.member_name, member_number: r.member_number }); refresh(); void message.success('Receipt voided'); } })}>Void</Button>
-              </Space>
-              <Typography.Text type="secondary">{r.status === 'open' ? 'You can edit the receipt until it is printed or sent.' : 'The receipt was issued and can’t be edited.'}</Typography.Text>
-            </>
-          )}
-          <PaymentModal open={editing} onClose={() => setEditing(false)} receipt={r} onDone={(saved) => setCurrent({ ...r, ...saved, member_name: r.member_name, member_number: r.member_number })} />
-          <ReasonModal request={reason} onClose={() => setReason(null)} />
-        </div>
-      )}
+    <Drawer open size={640} onClose={onClose} title={r.number} extra={canTake && r.status !== 'voided' && <div className="bl-row"><MoreActions items={[{ key: 't', label: 'Send by text', disabled: busy, onClick: () => void give('text') }, { key: 'e', label: 'Send by email', disabled: busy, onClick: () => void give('email') }, ...(r.status === 'open' ? [{ key: 'c', label: 'Edit receipt', onClick: () => setEditing(true) }] : []), { type: 'divider' as const }, { key: 'v', label: 'Void receipt', danger: true, onClick: voidIt }]} /><Button type="primary" loading={busy} onClick={() => void give('print')}>Print</Button></div>}>
+      <Notice of={[error && { tone: 'bad', title: error }, r.status === 'voided' && { tone: 'info', title: `Voided${r.voided_at ? ` ${formatDateTime(r.voided_at)}` : ''}`, why: r.void_reason }]} />
+      <Facts items={[['Status', <PickTag key="s" list="receipt_status" value={r.status} />], ['Member', <Link key="m" to={paths.memberAccount(r.member_id)}>{r.member_name}</Link>], ['Amount', <Money key="a" value={r.amount} strong />], ['Date received', formatDate(r.received_on)], ['Payment method', [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ')], r.payment_for && ['Payment for', pick('receipt_for', r.payment_for)], ['Received by', r.received_by ? personName(r.received_by) : 'Paid online'], r.provider_id && ['Provider', personName(r.provider_id)], r.comment && ['Comment', r.comment]]} />
+      {r.status !== 'voided' && <Section title="Where it went"><Facts items={[...(r.applied ?? []).map((a): [ReactNode, ReactNode] => [<Link key={a.line_id} to={`${paths.charges}?tab=all&charge=${a.line_id}`}>{a.number}</Link>, money(a.amount)]), r.unapplied > 0.005 && ['Credit', money(r.unapplied)]]} /></Section>}
+      {(r.deliveries ?? []).length > 0 && <Section title="Given to the member"><Facts items={(r.deliveries ?? []).map((d) => [HOW_LABEL[d.how] ?? d.how, `${formatDateTime(d.at)}${d.by_name ? `, ${d.by_name}` : ''}`])} /></Section>}
+      {editing && <PaymentModal open onClose={() => setEditing(false)} receipt={r} memberId={r.member_id} onDone={keep} />}
+      <ReasonModal request={reason} onClose={() => setReason(null)} />
     </Drawer>
   );
 }
-
-const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-/** Opens the receipt in a print window: the agency, the member's name, the amount and how it was paid. No service detail. */
-function printReceipt(agency: string, r: Receipt, words: string) {
-  const w = window.open('', '_blank', 'width=520,height=640');
-  if (!w) return;
-  const rows = [['Receipt', r.number], ['Date received', dayjs(r.received_on).format('MMM D, YYYY')], ['Received from', r.member_name], ['Amount', formatMoney(r.amount)], ['Payment method', `${r.method.replace('_', ' ')}${r.reference ? ` ${r.reference}` : ''}`]];
-  w.document.write(`<!doctype html><title>${esc(r.number)}</title><body><h2>${esc(agency)}</h2><table>${rows.map(([k, v]) => `<tr><th align="left">${esc(k!)}</th><td>${esc(v!)}</td></tr>`).join('')}</table><p>${esc(words.split('\n\n').slice(1).join(' '))}</p></body>`);
-  w.document.close(); w.focus(); w.print();
+export function ReceiptTable({ rows, loading, onOpen, own, empty }: { rows: Receipt[]; loading?: boolean; onOpen: (r: Receipt) => void; own?: boolean; empty: string }) {
+  const { personName } = useMeta(); const pick = usePickLabel();
+  return (
+    <DataTable<Receipt> opens={{ run: onOpen }} rowKey="id" loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Receipt', 'Received', 'Amount', 'Status']} pagination={{ pageSize: own ? 10 : 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'receipt') }} locale={{ emptyText: <Nothing title={empty} /> }} columns={[
+      ...(own ? [] : [{ title: 'Member', key: 'm', render: (_: unknown, r: Receipt) => <b className="ss-keep">{r.member_name}</b> }]), { title: 'Receipt', key: 'n', render: (_, r) => (own ? <b className="ss-keep">{r.number}</b> : r.number) }, { title: 'Received', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.received_on)}</span> }, { title: 'Payment method', key: 'h', render: (_, r) => [pick('receipt_method', r.method), r.reference].filter(Boolean).join(' ') },
+      ...(own ? [] : [{ title: 'Received by', key: 'b', render: (_: unknown, r: Receipt) => (r.received_by ? personName(r.received_by) : 'Paid online') }]), { title: 'Status', key: 's', render: (_, r) => <PickTag list="receipt_status" value={r.status} /> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong muted={r.status === 'voided'} /> },
+    ]} />
+  );
 }
 
+export function ReceiptsTab({ filters, canTake }: { filters: Filters; canTake: boolean }) {
+  const [open, setOpen] = useState<Receipt | null>(null); const { picklist } = useMeta(); const asked = new URLSearchParams(); for (const k of ['q', 'status', 'method', 'from', 'to']) { const v = filters.get(k); if (v) asked.set(k, v); }
+  const q = useBilling<Receipts>(['receipts', asked.toString()], `/receipts${asked.size ? `?${asked}` : ''}`, { keep: true }); const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
+  return (
+    <>
+      <Toolbar on={['status', 'method', 'from'].filter((k) => filters.get(k)).length} search={<SearchBox filters={filters} placeholder="Receipt, check or member" label="Search receipts" />}>
+        <DateRange filters={filters} words="Received" label="Date received" /><PickFilter filters={filters} name="method" label="Payment method" options={options('receipt_method')} /><PickFilter filters={filters} name="status" label="Status" options={options('receipt_status')} />
+      </Toolbar>
+      {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load receipts" /> : <>
+        {q.data && q.data.count > 0 && <div className="bl-totals"><Facts items={[['Receipts', q.data.count.toLocaleString('en-US')], ['Total without voided', money(q.data.total)]]} /></div>}
+        <ReceiptTable rows={q.data?.receipts ?? []} loading={q.isLoading} onOpen={setOpen} empty={asked.size ? 'Nothing found' : 'No receipts yet'} />
+      </>}
+      {open && <ReceiptPanel receipt={open} onClose={() => setOpen(null)} canTake={canTake} />}
+    </>
+  );
+}

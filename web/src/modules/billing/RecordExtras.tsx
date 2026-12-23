@@ -1,168 +1,59 @@
 // What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
-import { Service } from './Service';
-import { RecordsCard } from './RecordsCard';
-import { Alert, App, Button, Card, Skeleton, Tag, Typography } from 'antd';
+import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
-import { billingPost, useAll, useBilling, useBillingRefresh, useReport } from './data';
-import { AuthFlags, UnitsBar, type AuthUseReport, type AuthUseRow } from './ReportMoney';
-import { Stats } from './reportShared';
-import { count, DeadlineTag, errorText, label, LoadError, Money, NotConfirmedTag, NothingHere, paths, PickTag, usePickLabel, type Coded } from './shared';
-import type { Charge, Claim } from './types';
-import { Notice, type Situation } from '../../ui/Page';
-import { blocking, findingSituation, warningsOf } from './chargeShared';
 import { DataTable } from '../../platform/DataTable';
+import { Facts, Nothing, Notice, Section, Status, type Situation } from '../../ui/Page';
+import { blocking, findingSituation, warningsOf } from './chargeShared';
+import { billingPost, useAll, useBilling, useBillingRefresh } from './data';
+import { RecordsCard } from './RecordsCard';
+import { Service } from './Service';
+import { count, errorText, label, LoadError, Money, money, NotConfirmedTag, paths, PickTag, usePickLabel, type Coded } from './shared';
+import type { Charge, Claim } from './types';
 
-const NoRole = ({ what }: { what: string }) => <Alert type="info" showIcon title={`Your role can’t see ${what}`} description="Ask an administrator for access." />;
+const NoRole = ({ what }: { what: string }) => <Notice of={[{ tone: 'info', title: `Your role can’t see ${what}`, why: 'An administrator can give access.' }]} />;
 const text = (value: unknown) => (value === null || value === undefined ? '' : String(value));
 
 // ----- Member: Billing tab -----
-interface MemberBalance { balance: number; owed: number; unapplied: number; not_billable: number }
+interface Balance { member_billing: boolean; balance: number; owed: number; unapplied: number; not_billable: number; payer: { billed: number; paid: number; owes: number } | null }
 interface LedgerLine { id: string; kind: 'charge' | 'entry'; date: string; number: string | null; chargeNumber: string | null; claimId: string | null; type: string; description: string; amount: number; change: number; balance: number; by: string | null }
 interface MemberLedger { balance: number; accountBalance: number; lines: LedgerLine[] }
 
+/** Charges, claims and entries of one member. What the member owes is worked on the account; coverage has its own tab. */
 export function MemberBillingTab({ member }: { member: RecordRow }) {
-  const { can, meta } = useMeta();
-  const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const pick = usePickLabel();
-  const seeCharges = can('service_line.view');
-  const seeClaims = can('claim.view');
-  const showMoney = can('rate.view');
-  const mine = [{ field: 'member_id', op: 'eq' as const, value: member.id }];
-  const coverage = useRecords('coverage', { filters: mine, sort: [{ field: 'rank', dir: 'asc' }], pageSize: 20 }, can('coverage.view'));
-  const charges = useRecords('service_line', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges);
-  const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
-  const balance = useBilling<MemberBalance>(['member-balance', member.id], `/members/${member.id}/balance`, { enabled: seeCharges && showMoney });
-  const seeLedger = showMoney && can('billing_transaction.view');
-  const ledger = useBilling<MemberLedger>(['member-ledger', member.id], `/members/${member.id}/ledger`, { enabled: seeLedger });
-
+  const { can } = useMeta(); const pick = usePickLabel(); const seeCharges = can('service_line.view'); const seeClaims = can('claim.view'); const showMoney = can('rate.view'); const seeLedger = showMoney && can('billing_transaction.view'); const mine = [{ field: 'member_id', op: 'eq' as const, value: member.id }];
+  const charges = useRecords('service_line', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges); const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
+  const balance = useBilling<Balance>(['member-balance', member.id], `/members/${member.id}/balance`, { enabled: seeCharges }).data; const ledger = useBilling<MemberLedger>(['member-ledger', member.id], `/members/${member.id}/ledger`, { enabled: seeLedger });
   if (!seeCharges && !seeClaims) return <NoRole what="billing" />;
-  const chargeRows = (charges.data?.records ?? []) as Charge[];
-  const claimRows = (claims.data?.records ?? []) as Claim[];
-  const sum = (rows: Claim[], key: 'total_charge' | 'total_paid' | 'balance') => rows.reduce((s, r) => s + Number(r[key] ?? 0), 0);
-  const open = claimRows.filter((c) => !['voided', 'superseded'].includes(c.status));
-  const held = chargeRows.filter((c) => c.status === 'held').length;
-  const ready = chargeRows.filter((c) => c.status === 'ready').length;
-
+  const p = balance?.payer; const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
   return (
-    <div className="bl-stack bl-ext">
-      <Stats items={[
-        ...(seeCharges ? [{ label: 'Charges', value: charges.data?.total ?? '…', hint: `${ready} ready to bill · ${held} on hold` }] : []),
-        ...(seeClaims ? [{ label: 'Claims', value: claims.data?.total ?? '…' }] : []),
-        ...(seeClaims && showMoney ? [
-          { label: 'Billed', value: <Money value={sum(open, 'total_charge')} /> }, { label: 'Paid', value: <Money value={sum(claimRows, 'total_paid')} />, hint: 'Includes replaced claims, net of reversals' },
-          { label: 'Payer balance', value: <Money value={sum(open, 'balance')} strong /> },
-        ] : []),
-        ...(balance.data ? [{ label: 'Member balance', value: <Money value={balance.data.balance} />, hint: balance.data.not_billable ? <><Money value={balance.data.not_billable} /> cannot be billed to the member</> : balance.data.unapplied ? <><Money value={balance.data.unapplied} /> unapplied credit</> : undefined }] : []),
-      ]} />
-      {memberBilling && (
-        <>
-          <Link to={`/billing/member-accounts?tab=accounts&member=${member.id}`}>Member account</Link>
-          <RecordsCard object="member_statement" title="Statements" addText="" empty="No statements" readOnly filters={mine} columns={['number', 'statement_date', 'balance', 'status', 'sent_at']} />
-          <RecordsCard object="member_receipt" title="Receipts" addText="" empty="No receipts" readOnly filters={mine} columns={['number', 'received_on', 'amount', 'method', 'status']} />
-          <RecordsCard object="payment_plan" title="Payment plans" addText="" empty="No payment plans" readOnly filters={mine} columns={['number', 'total', 'paid', 'installment', 'frequency', 'next_due', 'status']} />
-        </>
-      )}
-      <RecordsCard object="monthly_service_setup" title="CHI/PIN initiations" addText="Add initiation" empty="No CHI/PIN initiations" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date']} />
-      <RecordsCard object="abn_notice" title="Advance Beneficiary Notices (ABN)" addText="Add ABN" empty="No ABNs" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
-
-      {can('coverage.view') && (
-        <section>
-          <div className="bl-row-spread bl-ext-head">
-            <Typography.Title level={5} className="bl-section-title">Coverage</Typography.Title>
-            <Link to={`/eligibility?member=${member.id}`}>Check eligibility</Link>
-          </div>
-          {coverage.error ? <LoadError error={coverage.error} onRetry={() => void coverage.refetch()} /> : (
-            <DataTable<RecordRow> opens={{ to: (r) => paths.record('coverage', r.id) }}
-              size="small" rowKey="id" loading={coverage.isLoading} dataSource={coverage.data?.records ?? []} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No coverage on file" /> }}
-              columns={[
-                { title: 'Payer', render: (_, r) => (r.payer_id ? <Link to={paths.record('payer', text(r.payer_id))}>{label(r, 'payer_id')}</Link> : '—') },
-                { title: 'Priority', render: (_, r) => (Number(r.rank) === 1 ? 'Primary' : Number(r.rank) === 2 ? 'Secondary' : r.rank ? `Rank ${text(r.rank)}` : 'None') },
-                { title: 'Member ID', render: (_, r) => <span className="bl-code">{text(r.member_number_text) || 'Missing'}</span> },
-                { title: 'Coverage dates', render: (_, r) => `${formatDate(r.effective_date) || '—'} – ${formatDate(r.end_date) || 'No end date'}` },
-                { title: 'Last verified', render: (_, r) => (r.last_verified_on ? <>{formatDate(r.last_verified_on)} <Tag color={/^active/i.test(text(r.last_verified_result)) ? 'green' : 'red'} variant="filled">{text(r.last_verified_result)}</Tag></> : <Tag color="orange" variant="filled">Not verified</Tag>) },
-              ]}
-            />
-          )}
-        </section>
-      )}
-
-      {seeCharges && (
-        <section>
-          <div className="bl-row-spread bl-ext-head">
-            <Typography.Title level={5} className="bl-section-title">Charges</Typography.Title>
-            <Link to={`${paths.charges}?member=${member.id}`}>Open charges</Link>
-          </div>
-          {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} /> : (
-            <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }}
-              size="small" rowKey="id" loading={charges.isLoading} dataSource={chargeRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No charges" /> }}
-              columns={[
-                { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
-                { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
-                { title: 'Code', render: (_, r) => <Service row={r} short /> },
-                { title: 'Units', align: 'right', dataIndex: 'units' },
-                { title: 'Status', render: (_, r) => <><PickTag list="line_status" value={r.status} />{r.status === 'held' && r.hold_reason && <div className="bl-hint">{pick('hold_reason', r.hold_reason)}</div>}</> },
-                { title: 'Claim', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
-                ...(showMoney ? [
-                  { title: 'Charge', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.charge} /> }, { title: 'Paid', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.paid} /> },
-                  { title: 'Balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} strong /> },
-                ] : []),
-              ]}
-            />
-          )}
-        </section>
-      )}
-
-      {seeClaims && (
-        <section>
-          <div className="bl-row-spread bl-ext-head">
-            <Typography.Title level={5} className="bl-section-title">Claims</Typography.Title>
-            <Link to={`${paths.claims}?member=${member.id}`}>Open claims</Link>
-          </div>
-          {claims.error ? <LoadError error={claims.error} onRetry={() => void claims.refetch()} /> : (
-            <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }}
-              size="small" rowKey="id" loading={claims.isLoading} dataSource={claimRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No claims" /> }}
-              columns={[
-                { title: 'Claim', render: (_, r) => <Link to={paths.claim(r.id)} className="ss-row-link">{r.number}</Link> },
-                { title: 'Payer', render: (_, r) => label(r, 'payer_id') },
-                { title: 'Dates of service', render: (_, r) => `${formatDate(r.service_from)}${r.service_to && r.service_to !== r.service_from ? ` – ${formatDate(r.service_to)}` : ''}` },
-                { title: 'Status', render: (_, r) => <PickTag list="claim_status" value={r.status} /> },
-                { title: 'Submitted', render: (_, r) => formatDate(r.submitted_at) || <span className="ss-empty">Not submitted</span> },
-                ...(showMoney ? [
-                  { title: 'Billed', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> },
-                  { title: 'Balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> },
-                ] : []),
-              ]}
-            />
-          )}
-        </section>
-      )}
-
-      {seeLedger && (
-        <section>
-          <div className="bl-row-spread bl-ext-head">
-            <Typography.Title level={5} className="bl-section-title">Account ledger</Typography.Title>
-            {ledger.data && <span className="bl-hint">Balance: <Money value={ledger.data.balance} strong /></span>}
-          </div>
-          {ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} /> : (
-            <DataTable<LedgerLine> opens={null}
-              size="small" rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No ledger entries" /> }}
-              columns={[
-                { title: 'Date', render: (_, r) => formatDate(r.date) },
-                { title: 'Entry', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?charge=${r.id}`}>{r.number}</Link> : <span className="bl-stack-tight">{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Open'}</Link> : r.number}<span className="bl-hint">Charge {r.chargeNumber}</span></span>) },
-                { title: 'Type', render: (_, r) => <span className="bl-stack-tight">{r.kind === 'charge' ? <span>Charge</span> : <PickTag list="billing_tx_type" value={r.type} />}{r.description && <span className="bl-hint bl-set-wrap">{r.description}</span>}{r.by && <span className="bl-hint">Posted by {r.by}</span>}</span> },
-                { title: 'Amount', align: 'right', render: (_, r) => <Money value={r.amount} /> },
-                { title: 'Balance', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
-              ]}
-            />
-          )}
-        </section>
-      )}
+    <div className="bl-tab">
+      {balance && <div className="bl-totals"><Facts items={[p && ['Billed', money(p.billed)], p && ['Paid', money(p.paid)], p && ['Payers owe', <b key="p">{money(p.owes)}</b>], balance.member_billing && ['Member owes', <Link key="m" to={paths.memberAccount(member.id)}>{money(balance.owed)}</Link>], balance.member_billing && balance.unapplied > 0.004 && ['Member’s credit', money(balance.unapplied)]]} /></div>}
+      {seeCharges && <Section title="Charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${member.id}`}>All charges</Link>}>
+        {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges yet" /> }} columns={[
+          { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' },
+          { title: 'Status', key: 't', render: (_, r) => <><PickTag list="line_status" value={r.status} />{r.status === 'held' && r.hold_reason && <span className="bl-under">{pick('hold_reason', r.hold_reason)}</span>}</> }, { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, ...(showMoney ? [amounts('charge', 'Amount'), amounts('paid', 'Paid'), amounts('balance', 'Balance')] : []),
+        ]} />}
+      </Section>}
+      {seeClaims && <Section title="Claims" count={claims.data?.total} extra={<Link to={`${paths.claims}?member=${member.id}`}>All claims</Link>}>
+        {claims.error ? <LoadError error={claims.error} onRetry={() => void claims.refetch()} title="Could not load claims" /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" loading={claims.isLoading} dataSource={(claims.data?.records ?? []) as Claim[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No claims yet" /> }} columns={[
+          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</span> }, { title: 'Status', key: 't', render: (_, r) => <PickTag list="claim_status" value={r.status} /> }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
+          ...(showMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
+        ]} />}
+      </Section>}
+      {seeLedger && <Section title="Entries" count={ledger.data?.lines.length}>
+        {ledger.error ? <LoadError error={ledger.error} onRetry={() => void ledger.refetch()} title="Could not load entries" /> : <DataTable<LedgerLine> opens={null} rowKey="id" loading={ledger.isLoading} dataSource={ledger.data?.lines ?? []} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Type', 'Amount', 'Balance']} locale={{ emptyText: <Nothing title="No entries yet" /> }} columns={[
+          { title: 'Date', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.date)}</b> }, { title: 'Charge or claim', key: 'e', render: (_, r) => (r.kind === 'charge' ? <Link to={`${paths.charges}?tab=all&charge=${r.id}`}>{r.number}</Link> : <>{r.claimId ? <Link to={paths.claim(r.claimId)}>{r.number ?? 'Claim'}</Link> : r.number}<span className="bl-under">{r.chargeNumber}</span></>) },
+          { title: 'Type', key: 't', render: (_, r) => <span className="bl-needs">{r.kind === 'charge' ? 'Charge' : pick('billing_tx_type', r.type)}{r.description && <span className="bl-under">{r.description}</span>}{r.by && <span className="bl-under">{r.by}</span>}</span> }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, r) => <Money value={r.balance} strong /> },
+        ]} />}
+      </Section>}
+      <RecordsCard object="monthly_service_setup" title="CHI and PIN initiations" addText="Add initiation" empty="No initiations" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'family', 'practitioner_id', 'initiating_visit_on', 'consent_on', 'consent_form', 'end_date']} />
+      <RecordsCard object="abn_notice" title="Advance Beneficiary Notices" addText="Add notice" empty="No notices" filters={mine} defaults={{ member_id: member.id }} columns={['number', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until']} />
     </div>
   );
 }
@@ -206,132 +97,40 @@ export function NoteChargeBanner({ note }: { note: RecordRow }) {
   })} />;
 }
 
-// ----- Authorization: units and linked charges -----
+// ----- Authorization: the charges on it -----
+/** The units and where it stands are at the top of the page (`AuthorizationStanding`), worked out by the server. Here are the charges behind them. */
 export function AuthorizationUseTab({ authorization }: { authorization: RecordRow }) {
-  const { can } = useMeta();
-  const seeCharges = can('service_line.view');
-  const canReport = can('reports.view') && can('claim.view');
-  const use = useReport<AuthUseReport>('authorization-utilization', '', canReport);
-  const charges = useRecords('service_line', { filters: [{ field: 'authorization_id', op: 'eq', value: authorization.id }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges);
-  const chargeRows = (charges.data?.records ?? []) as Charge[];
-  const fromReport = use.data?.rows.find((r) => r.id === authorization.id);
-  const authorized = authorization.units_authorized === null || authorization.units_authorized === undefined ? null : Number(authorization.units_authorized);
-  const used = Number(authorization.units_used ?? 0);
-  const row: Pick<AuthUseRow, 'units_authorized' | 'units_used' | 'units_held' | 'units_remaining' | 'number'> = fromReport ?? {
-    number: text(authorization.number), units_authorized: authorized, units_used: used, units_remaining: authorized === null ? null : authorized - used,
-    units_held: chargeRows.filter((c) => c.status === 'held').reduce((s, c) => s + Number(c.units ?? 0), 0),
-  };
-  const left = row.units_remaining;
-  const percent = authorized ? Math.round((row.units_used / authorized) * 100) : null;
-  const warnAt = use.data?.warnPercent ?? 80;
-
+  const { can } = useMeta(); const see = can('service_line.view'); const q = useRecords('service_line', { filters: [{ field: 'authorization_id', op: 'eq', value: authorization.id }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, see);
+  if (!see) return <NoRole what="charges" />; if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load charges" />;
   return (
-    <div className="bl-stack bl-ext">
-      <Card size="small" title="Units">
-        <div className="bl-stack-tight">
-          <UnitsBar row={row} />
-          <div className="bl-row">
-            {fromReport ? <AuthFlags flags={fromReport.flags} /> : percent !== null && (percent >= 100 ? <Tag color="red" variant="filled">Units exhausted</Tag> : percent >= warnAt ? <Tag color="orange" variant="filled">Units low</Tag> : <Tag color="green" variant="filled">On track</Tag>)}
-            {authorization.end_date ? <span className="bl-row">Ends <DeadlineTag date={text(authorization.end_date)} warnDays={use.data?.warnDays ?? 30} /></span> : <Tag variant="filled">No end date</Tag>}
-          </div>
-          {left !== null && left <= 0 && <Alert type="error" showIcon title="No units remaining" description="New charges are held until more units are approved." />}
-          {left !== null && left > 0 && percent !== null && percent >= warnAt && <Alert type="warning" showIcon title={`${left} ${left === 1 ? 'unit' : 'units'} remaining`} />}
-          {row.units_held > 0 && <Typography.Text type="secondary">Held units: {row.units_held}</Typography.Text>}
-        </div>
-      </Card>
-      <section>
-        <div className="bl-row-spread bl-ext-head">
-          <Typography.Title level={5} className="bl-section-title">Charges</Typography.Title>
-        </div>
-        {!seeCharges ? <NoRole what="charges" /> : charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} /> : (
-          <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }}
-            size="small" rowKey="id" loading={charges.isLoading} dataSource={chargeRows} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: <NothingHere text="No charges" /> }}
-            columns={[
-              { title: 'Charge', render: (_, r) => <Link to={`${paths.charges}?charge=${r.id}`} className="ss-row-link">{r.number}</Link> },
-              { title: 'Date of service', render: (_, r) => formatDate(r.service_date) },
-              { title: 'Code', render: (_, r) => <Service row={r} short /> },
-              { title: 'Units', align: 'right', dataIndex: 'units' },
-              { title: 'Counted', render: (_, r) => (r.auth_counted ? 'Yes' : 'No') },
-              { title: 'Status', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
-              { title: 'Claim', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> : <span className="ss-empty">—</span>) },
-            ]}
-            summary={() => (chargeRows.length ? (
-              <DataTable.Summary.Row>
-                <DataTable.Summary.Cell index={0} colSpan={3}><Typography.Text strong>Total</Typography.Text></DataTable.Summary.Cell>
-                <DataTable.Summary.Cell index={3} align="right"><Typography.Text strong>{chargeRows.reduce((s, c) => s + Number(c.units ?? 0), 0)}</Typography.Text></DataTable.Summary.Cell>
-                <DataTable.Summary.Cell index={4} colSpan={3} />
-              </DataTable.Summary.Row>
-            ) : null)}
-          />
-        )}
-      </section>
-    </div>
+    <Section title="Charges" count={q.data?.total}>
+      <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }} rowKey="id" loading={q.isLoading} dataSource={(q.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Units', 'Status']} locale={{ emptyText: <Nothing title="No charges yet" /> }} columns={[
+        { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Status', key: 't', render: (_, r) => <PickTag list="line_status" value={r.status} /> },
+        { title: 'Claim', key: 'c', render: (_, r) => (r.claim_id ? <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Claim')}</Link> : 'None') }, { title: 'Units', key: 'u', align: 'right', render: (_, r) => <>{r.units}{!r.auth_counted && <span className="bl-under">Not counted yet</span>}</> },
+      ]} />
+    </Section>
   );
 }
 
 // ----- Payer: contracts and rates -----
 export function PayerContractsTab({ payer }: { payer: RecordRow }) {
-  const { can } = useMeta();
-  const pick = usePickLabel();
-  const seeContracts = can('payer_contract.view');
-  const seeRates = can('rate.view');
-  const contracts = useRecords('payer_contract', { filters: [{ field: 'payer_id', op: 'eq', value: payer.id }], sort: [{ field: 'effective_from', dir: 'desc' }], pageSize: 50 }, seeContracts);
-  const ids = (contracts.data?.records ?? []).map((c) => c.id);
-  const rates = useAll('rate', { filters: [{ field: 'contract_id', op: 'in', value: ids }], sort: [{ field: 'service_code', dir: 'asc' }] }, seeRates && ids.length > 0);
-  const day = agencyToday();
-
-  if (!seeContracts) return <NoRole what="payer contracts" />;
-  if (contracts.isLoading) return <Skeleton active paragraph={{ rows: 5 }} />;
-  if (contracts.error) return <LoadError error={contracts.error} onRetry={() => void contracts.refetch()} />;
-  const list = contracts.data?.records ?? [];
-  if (!list.length) {
-    return (
-      <NothingHere text="No payer contracts">
-        {can('payer_contract.create') && <Link to={`${paths.setup}?tab=contracts`}><Button type="primary">Add contract</Button></Link>}
-      </NothingHere>
-    );
-  }
+  const { can } = useMeta(); const seeContracts = can('payer_contract.view'); const seeRates = can('rate.view'); const day = agencyToday(); const q = useRecords('payer_contract', { filters: [{ field: 'payer_id', op: 'eq', value: payer.id }], sort: [{ field: 'effective_from', dir: 'desc' }], pageSize: 50 }, seeContracts); const list = q.data?.records ?? [];
+  const ids = list.map((c) => c.id); const rates = useAll('rate', { filters: [{ field: 'contract_id', op: 'in', value: ids }], sort: [{ field: 'service_code', dir: 'asc' }] }, seeRates && ids.length > 0);
+  if (!seeContracts) return <NoRole what="payer contracts" />; if (q.isLoading) return <Skeleton active paragraph={{ rows: 5 }} />; if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load contracts" />;
+  if (!list.length) return <Nothing title="No contracts yet" action={can('payer_contract.create') && <Link className="ant-btn ant-btn-default" to={`${paths.setup}?tab=contracts`}>Add contract</Link>} />;
+  return <div className="bl-tab">{list.map((c) => <Contract key={c.id} c={c} edit={can('payer_contract.edit')} rates={seeRates ? (rates.data ?? []).filter((r) => r.contract_id === c.id) : null} loading={rates.isLoading} error={rates.error} day={day} />)}</div>;
+}
+function Contract({ c, rates, loading, error, day, edit }: { c: RecordRow; rates: RecordRow[] | null; loading: boolean; error: unknown; day: string; edit: boolean }) {
+  const pick = usePickLabel(); const on = (r: RecordRow) => text(r.effective_from).slice(0, 10) <= day && (!r.effective_to || text(r.effective_to).slice(0, 10) >= day); const now = (rates ?? []).filter(on); const more = (rates?.length ?? 0) - now.length;
+  const filing = c.filing_rule === 'months_after_service_month' && c.filing_months ? `End of month ${text(c.filing_months)} after the month of service` : c.timely_filing_days ? `${count(Number(c.timely_filing_days), 'day')} after the service` : 'Not set';
   return (
-    <div className="bl-stack bl-ext">
-      {list.map((contract) => {
-        const mine = (rates.data ?? []).filter((r) => r.contract_id === contract.id);
-        const current = mine.filter((r) => text(r.effective_from).slice(0, 10) <= day && (!r.effective_to || text(r.effective_to).slice(0, 10) >= day));
-        const filing = contract.filing_rule === 'months_after_service_month' && contract.filing_months
-          ? `End of month ${text(contract.filing_months)} after month of service`
-          : contract.timely_filing_days ? `${count(Number(contract.timely_filing_days), 'day')} after date of service` : null;
-        return (
-          <Card
-            key={contract.id} size="small"
-            title={<span className="bl-row">{text(contract.name)} <PickTag list="active_status" value={contract.status ?? 'active'} />{!contract.terms_confirmed && <NotConfirmedTag />}</span>}
-            extra={<Link to={`${paths.setup}?tab=contracts&contract=${contract.id}`}>{can('payer_contract.edit') ? 'Edit in Billing setup' : 'Open in Billing setup'}</Link>}
-          >
-            <dl className="bl-kv bl-ext-terms">
-              <dt>Program</dt><dd>{label(contract, 'program_id', 'All programs')}</dd>
-              <dt>Effective</dt><dd>{formatDate(contract.effective_from)} – {formatDate(contract.effective_to) || 'No end date'}</dd>
-              <dt>Unit rule</dt><dd>{pick('unit_rule', contract.unit_rule) || 'None'} {!contract.terms_confirmed && contract.unit_rule ? <NotConfirmedTag what="This unit rule" /> : null}</dd>
-              <dt>Timely filing limit</dt><dd>{filing ?? <Tag variant="filled">None</Tag>} {!contract.terms_confirmed && filing ? <NotConfirmedTag what="This filing deadline" /> : null}</dd>
-              <dt>Authorization</dt><dd>{contract.auth_required ? 'Required' : 'Not required'}</dd>
-              <dt>Claim grouping</dt><dd>{pick('claim_grouping', contract.claim_grouping) || 'One claim per member per month'}</dd>
-            </dl>
-            <Typography.Title level={5} className="bl-rep-subtitle">Current rates</Typography.Title>
-            {!seeRates ? <NoRole what="rates" /> : rates.error ? <LoadError error={rates.error} onRetry={() => void rates.refetch()} /> : (
-              <DataTable<RecordRow> opens={null}
-                size="small" rowKey="id" loading={rates.isLoading} dataSource={current} pagination={false} scroll={{ x: 'max-content' }}
-                locale={{ emptyText: <NothingHere text={mine.length ? 'No current rates' : 'No rates'} /> }}
-                columns={[
-                  { title: 'Code', render: (_, r) => <Service row={r as Coded} short /> },
-                  { title: 'Service', render: (_, r) => text(r.description) },
-                  { title: 'Staff classification', render: (_, r) => pick('staff_classification', r.staff_classification) || 'Any' },
-                  { title: 'Payment basis', render: (_, r) => pick('payment_basis', r.payment_basis) },
-                  { title: 'Rate', align: 'right', render: (_, r) => (Number(r.amount) > 0 ? <><Money value={r.amount} strong />{!contract.terms_confirmed && <> <NotConfirmedTag what="This rate" /></>}</> : <Tag color="orange" variant="filled">No rate</Tag>) },
-                  { title: 'Effective from', render: (_, r) => formatDate(r.effective_from) },
-                ]}
-              />
-            )}
-            {seeRates && mine.length > current.length && <Typography.Text type="secondary">{count(mine.length - current.length, 'more rate')} in Billing setup</Typography.Text>}
-          </Card>
-        );
-      })}
-    </div>
+    <Section title={text(c.name)} extra={<><PickTag list="active_status" value={c.status ?? 'active'} /> <Link to={`${paths.setup}?tab=contracts&contract=${c.id}`}>{edit ? 'Edit' : 'Contract'}</Link></>}>
+      {!c.terms_confirmed && <p><NotConfirmedTag /></p>}
+      <Facts items={[['Program', label(c, 'program_id', 'All programs')], ['Dates', c.effective_to ? `${formatDate(c.effective_from)} to ${formatDate(c.effective_to)}` : `From ${formatDate(c.effective_from)}`], ['Unit rule', pick('unit_rule', c.unit_rule) || 'None'], ['Last day to file', filing], ['Authorization', c.auth_required ? 'Needed' : 'Not needed'], ['Claims', pick('claim_grouping', c.claim_grouping) || 'One claim per member per month']]} />
+      {rates && (error ? <LoadError error={error} title="Could not load rates" /> : <DataTable<RecordRow> opens={null} rowKey="id" loading={loading} dataSource={now} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Rate', 'Staff']} locale={{ emptyText: <Nothing title="No current rates" /> }} columns={[
+        { title: 'Service', key: 's', render: (_, r) => <><b><Service row={r as Coded} short /></b>{r.description ? <span className="bl-under">{text(r.description)}</span> : null}</> }, { title: 'Staff', key: 'c', render: (_, r) => pick('staff_classification', r.staff_classification) || 'Any' }, { title: 'Paid by', key: 'b', render: (_, r) => pick('payment_basis', r.payment_basis) }, { title: 'From', key: 'f', render: (_, r) => <span className="ss-keep">{formatDate(r.effective_from)}</span> }, { title: 'Rate', key: 'r', align: 'right', render: (_, r) => (Number(r.amount) > 0 ? <Money value={r.amount} strong /> : <Status tone="warn">No rate</Status>) },
+      ]} />)}
+      {more > 0 && <p className="bl-under">{count(more, 'earlier or later rate')} in Billing setup</p>}
+    </Section>
   );
 }

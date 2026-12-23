@@ -85,7 +85,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
       </div>
       <Notice of={[...situations,
         charge.status === 'non_billable' && { tone: 'info' as const, title: charge.non_billable_reason ?? charge.void_reason ?? 'No reason recorded', why: [label(charge, 'non_billable_by', ''), charge.non_billable_at ? formatDateTime(charge.non_billable_at) : ''].filter(Boolean).join(', ') || undefined },
-        charge.self_pay && { tone: 'info' as const, title: 'The member is billed for this charge', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/member-accounts?tab=accounts&member=${charge.member_id}`}>Member account</Link> }]} />
+        charge.self_pay && { tone: 'info' as const, title: 'The member is billed for this charge', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`/billing/member-accounts/${charge.member_id}`}>Member account</Link> }]} />
       <Section title="Service">
         <Facts items={[
           ['Units', <>{charge.units}{charge.minutes ? `, from ${count(Number(charge.minutes), 'minute')}` : ''}</>], ['Diagnoses', dx.length ? <span className="bl-code">{dx.map((d, i) => `${String.fromCharCode(65 + i)} ${d}`).join('  ')}</span> : 'None'],

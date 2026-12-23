@@ -606,12 +606,3 @@ export async function memberLedger(ctx: Ctx, memberId: string) {
   return { memberId, balance: running, accountBalance: round2(charges.reduce((s, c) => s + n(c.balance), 0)), lines };
 }
 
-export async function postMemberPayment(ctx: Ctx, input: { memberId: string; amount: number; date: string; reference?: string | null; serviceLineId?: string | null; refund?: boolean }): Promise<RecordRow> {
-  await assertPeriodOpen(ctx, input.date);
-  const line = input.serviceLineId ? await get(ctx, 'service_line', input.serviceLineId) : null;
-  // A refund pays money back out, so it waits for a second person like a write-off (BILL-275).
-  if (input.refund) return create(ctx, 'billing_transaction', { type: 'refund', status: 'pending_approval', amount: -Math.abs(input.amount), posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null, requested_by: ctx.user.id });
-  const tx = await postEntry(ctx, { type: 'patient_payment', amount: input.amount, posted_on: input.date, member_id: input.memberId, service_line_id: line?.id ?? null, claim_id: line?.claim_id ?? null, reference: input.reference ?? null });
-  if (line) { await recomputeLine(ctx, line.id); if (line.claim_id) await recomputeClaim(ctx, String(line.claim_id)); }
-  return tx;
-}

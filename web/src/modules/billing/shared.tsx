@@ -38,7 +38,7 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 export const paths = {
   home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
   remittances: '/billing/remittances', addRemittance: '/billing/remittances/new', unapplied: '/billing/unapplied', unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: '/billing/payment-batches', paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: '/billing/deposits', posted: '/billing/posted', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: '/billing/balances', overpayments: '/billing/overpayments', overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
-  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', record: (object: string, id: string) => `/o/${object}/${id}`,
+  reports: '/billing/reports', setup: '/billing/setup', memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 
 // ----- Tags -----
