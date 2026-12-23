@@ -12,7 +12,7 @@ import { aboutRow, covers, heldIds, sayHeld, type HoldName } from '../../platfor
 import { getObject } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 
-export type RecordClass = 'member_service' | 'audit_disclosure' | 'compliance' | 'operational_log' | 'reference' | 'transient';
+export type RecordClass = 'member_service' | 'billing' | 'audit_disclosure' | 'compliance' | 'operational_log' | 'reference' | 'transient';
 export type Unit = 'years' | 'months' | 'days' | 'permanent';
 export interface Term { id: string; name: string; keep_for: number; keep_unit: Unit; source: string; document_id: string | null; added_by: string; added_on: string }
 interface Line { record_class: RecordClass; record_kind: string; includes: string; keep_for: number | null; keep_unit: Unit; counted_from: string; minor_age?: number; minor_rule?: string; requirement_source: string }
@@ -20,7 +20,9 @@ interface Line { record_class: RecordClass; record_kind: string; includes: strin
 /** What an agency starts from. Nothing counts as confirmed until the agency approves the line. */
 export const STARTER_RETENTION: Line[] = [
   // W&I 14124.1: 10 years from the final date of the contract period, the completion of any audit or the date of service, whichever is latest. 42 CFR 438.3(u): grievance and appeal records, at least 10 years.
-  { record_class: 'member_service', record_kind: 'Member service records', includes: 'Chart, signed copies, authorizations, claims, grievances and appeals', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', minor_age: 19, minor_rule: 'Health and Safety Code 123145(a): one year past age 18', requirement_source: 'Welfare and Institutions Code 14124.1; 42 CFR 438.3(h) and (u)' },
+  { record_class: 'member_service', record_kind: 'Member service records', includes: 'Chart, signed copies, authorizations, grievances and appeals', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', minor_age: 19, minor_rule: 'Health and Safety Code 123145(a): one year past age 18', requirement_source: 'Welfare and Institutions Code 14124.1; 42 CFR 438.3(h) and (u)' },
+  // The same ten years, on a line of its own, because contracts often set another period or start for billing. Its history in the audit trail counts with it.
+  { record_class: 'billing', record_kind: 'Billing records', includes: 'Charges, claims and their files, payments, ledger, month-end packets, contracts and setup changes, with their history', keep_for: 10, keep_unit: 'years', counted_from: 'Latest of contract end, audit completion or date of service', requirement_source: 'Welfare and Institutions Code 14124.1 and 42 CFR 438.3(u)' },
   { record_class: 'audit_disclosure', record_kind: 'Audit trail and disclosure log', includes: 'Audit events, disclosures, refused tries', keep_for: 6, keep_unit: 'years', counted_from: 'Date of the entry', requirement_source: '45 CFR 164.316(b)(2)(i) and 164.528(a)' },
   { record_class: 'compliance', record_kind: 'Compliance records', includes: 'Policies, incidents, records requests, access reviews', keep_for: 6, keep_unit: 'years', counted_from: 'Date created or last in effect, whichever is later', requirement_source: '45 CFR 164.316(b)(2)(i) and 164.530(j)(2)' },
   { record_class: 'operational_log', record_kind: 'System logs', includes: 'Logs without personal information', keep_for: 13, keep_unit: 'months', counted_from: 'Date of the entry', requirement_source: 'Agency decision' },
@@ -44,6 +46,7 @@ const CLASSES: Record<string, RecordClass> = { disclosure: 'audit_disclosure', d
 /** The line of the schedule a type of record falls under. The agency's own files and setup fall under none. */
 export function classOf(object: string): RecordClass | null {
   const def = getObject(object); if (!def) return null;
+  if (def.group === 'billing' && def.neverDeleted) return 'billing';
   return CLASSES[object] ?? (object === 'member' || def.phi || def.fields.some((f) => f.key === 'member_id') ? 'member_service' : null);
 }
 /** The later end of the same start. */
@@ -66,7 +69,7 @@ const free: Keeping = { kept: false, why: null, holds: [], until: null, rule: nu
 /** The periods that apply to records of these payers, longest first. */
 export async function periodsOf(agencyId: string, rule: RecordRow, payerIds: string[]) {
   const own = { name: String(rule.record_kind), keep_for: rule.keep_for === null ? null : Number(rule.keep_for), keep_unit: rule.keep_unit as Unit, source: String(rule.requirement_source ?? '') };
-  const plans = rule.record_class === 'member_service' && payerIds.length ? await query<{ name: string; years: number; source: string | null }>(`select p.name, r.retention_years::int as years, concat_ws(', ', r.source, r.retention_source) as source from o_plan_requirement r join o_payer p on p.id = r.payer_id where r.agency_id = $1 and r.deleted_at is null and r.retention_years is not null and r.payer_id = any($2::uuid[])`, [agencyId, payerIds]) : [];
+  const plans = ['member_service', 'billing'].includes(String(rule.record_class)) && payerIds.length ? await query<{ name: string; years: number; source: string | null }>(`select p.name, r.retention_years::int as years, concat_ws(', ', r.source, r.retention_source) as source from o_plan_requirement r join o_payer p on p.id = r.payer_id where r.agency_id = $1 and r.deleted_at is null and r.retention_years is not null and r.payer_id = any($2::uuid[])`, [agencyId, payerIds]) : [];
   const all = [own, ...plans.map((p) => ({ name: p.name, keep_for: p.years, keep_unit: 'years' as Unit, source: p.source ?? '' })), ...((rule.terms as Term[] | null) ?? []).map((t) => ({ name: t.name, keep_for: t.keep_for, keep_unit: t.keep_unit, source: t.source }))];
   const length = (p: (typeof all)[number]) => (p.keep_unit === 'permanent' || !p.keep_for ? Infinity : p.keep_for * { years: 365.25, months: 30.4375, days: 1 }[p.keep_unit]);
   return all.sort((a, b) => length(b) - length(a));
@@ -83,7 +86,7 @@ async function keptBy(ctx: Ctx, object: string, id: string): Promise<Keeping> {
   const members = row.members ?? [];
   // A file belongs with what it is filed on; the agency's own files are outside the schedule.
   const linked = object === 'document' ? (await query<{ object: string }>(`select distinct object from doc_link where document_id = $1`, [id])).map((l) => l.object) : [];
-  const kind = object === 'document' ? (members.length || linked.some((o) => classOf(o) === 'member_service') ? 'member_service' : linked.some((o) => classOf(o) === 'compliance') ? 'compliance' : null) : classOf(object);
+  const kind = object === 'document' ? (members.length || linked.some((o) => classOf(o) === 'member_service') ? 'member_service' : linked.some((o) => classOf(o) === 'billing') ? 'billing' : linked.some((o) => classOf(o) === 'compliance') ? 'compliance' : null) : classOf(object);
   if (!kind) return free;
   const line = async () => (await query<RecordRow>(`select *, reviewed_on::text as reviewed_on, approved_on::text as approved_on, audit_completed_on::text as audit_completed_on from o_retention_rule where agency_id = $1 and record_class = $2 and deleted_at is null order by created_at limit 1`, [ctx.agency.id, kind]))[0];
   let rule = await line(); if (!rule) { await ensureRetention(ctx.agency.id); rule = await line(); }
@@ -95,7 +98,7 @@ async function keptBy(ctx: Ctx, object: string, id: string): Promise<Keeping> {
   const [longest] = await periodsOf(ctx.agency.id, rule, payers); const facts = { name: longest!.name, period: periodText(longest!.keep_for, longest!.keep_unit), source: longest!.source };
   if (longest!.keep_unit === 'permanent' || !longest!.keep_for) return { ...free, kept: true, why: 'permanent', rule: facts, say: 'This record is kept permanently.' };
   const today = agencyToday(ctx); const starts = [...row.days, row.created];
-  if (kind !== 'member_service') starts.push(row.changed);
+  if (kind !== 'member_service' && kind !== 'billing') starts.push(row.changed);
   else {
     if (rule.audit_open === true) return { ...free, kept: true, why: 'audit', rule: facts, say: 'This record is kept while an audit is in progress.' };
     const contracts = await query<{ payer: string; ends: string | null }>(`select p.name as payer, c.effective_to::text as ends from o_payer_contract c join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.deleted_at is null and c.payer_id = any($2::uuid[])`, [ctx.agency.id, payers]);

@@ -117,7 +117,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   }
 
   const canEdit = can(`${object}.edit`) && !def.addOnly;
-  const canDelete = can(`${object}.delete`) && !def.addOnly;
+  const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
     actions: parts.some((p) => p.actions) ? parts.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>) : undefined,

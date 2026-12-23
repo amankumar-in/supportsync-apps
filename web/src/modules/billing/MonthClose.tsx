@@ -1,119 +1,154 @@
-// Month close: what is still open for a month, each with a link to where it is worked, then Close. Precedent: the close
-// checklist in athenaCollector and the "close the books" screen in QuickBooks.
-import { CheckCircleFilled, ExclamationCircleFilled, LockOutlined, UnlockOutlined } from '@ant-design/icons';
-import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Form, Input, Modal, Radio, Skeleton, Tag, Typography } from 'antd';
+// Month close: what is still open for a month, worked in its list or accepted with a note, then Close. The figures, the unbilled services and every packet of the
+// month stand beside it. Precedent: the close checklist of the leading practice systems and the "close the books" step of accounting packages.
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
-import { formatDateTime } from '../../lib/format';
+import { useSearchParams } from 'react-router';
+import { download } from '../../lib/api';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Choose, searchBox } from '../../ui/Choose';
+import { Count, Head, MoreActions, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useBillingRefresh } from './data';
-import { BillingPage, errorText, LoadError, Money, NoAccess } from './shared';
-import type { PeriodClose } from './types';
+import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, useExportMenu } from './shared';
 
 interface Month { period: string; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
+interface Months { months: Month[]; next_to_close: string | null; last_closed: string | null }
+interface Item { key: string; group: string; label: string; count: number; earlier: number; parts?: Array<{ key: string; label: string; count: number }>; state: 'clear' | 'accepted' | 'carried' | 'open'; note: { period: string; note: string; count: number; by: string; at: string } | null; done: boolean }
+interface Version { version: number; closed_by_name: string; closed_at: string; reopened_by_name: string | null; reopened_at: string | null; reopen_reason: string | null }
+interface Checklist { period: string; from: string; to: string; status: string; closedAt: string | null; closedBy: string | null; acceptedExceptions: string | null; closed_with: string | null; ready: boolean; items: Item[]; versions: Version[] }
+interface Total { payer: string; contract: string; program: string; source: string; delivered: number; delivered_amount: number; opening: number; billed: number; billed_prior: number; paid: number; contractual: number; other: number; written_off: number; outstanding: number }
+interface Unbilled { id: string | null; number: string | null; date: string; code: string | null; payer: string; program: string; amount: number; why: string }
+interface Flag { id: string | null; number: string; raised_on: string; grant: string; service: string | null; amount: number | null; outcome: string; note: string | null; by: string | null }
+interface Figures {
+  to: string; totals: Total[]; aging: { steps: string[]; rows: Array<{ payer: string; amounts: number[]; total: number }> }; sources: Array<{ source: string; services: number; amount: number; billed: number; paid: number }>;
+  loose: Array<{ type: string; label: string; payer: string; amount: number }>; unbilled: { count: number; amount: number; rows: Unbilled[] }; flags: Flag[]; lists_hidden: boolean;
+}
 const monthName = (p: string) => new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${p}-15T00:00:00Z`));
 /** Where each open item is worked. */
-const WHERE: Record<string, (p: PeriodClose) => string> = {
-  notes_without_charge: () => '/billing/charges?tab=missing', held_charges: (p) => `/billing/charges?show=held&from=${p.from}&to=${p.to}`, ready_charges: (p) => `/billing/charges?show=ready&from=${p.from}&to=${p.to}`,
-  draft_claims: () => '/billing/claims?status=draft', approved_not_sent: () => '/billing/claims?status=approved', rejected_claims: () => '/billing/claims?status=rejected', no_response: () => '/billing/claims?status=submitted',
-  unposted_remittance_lines: () => '/billing/remittances', unreconciled_remittances: () => '/billing/remittances?tab=deposit', open_follow_up: () => '/billing/follow-up', open_overpayments: () => '/billing/overpayments', pending_write_offs: () => '/billing/balances?tab=approve', open_payment_batches: () => '/billing/payment-batches',
+const WHERE: Record<string, string> = {
+  unsigned_notes: '/notes?tab=all', notes_without_charge: '/billing/charges?tab=missing', charges_to_approve: '/billing/charges?tab=approve', held_charges: '/billing/charges?tab=held', ready_charges: '/billing/charges?tab=ready', open_funding_flags: '/funding/flags',
+  draft_claims: '/billing/claims?tab=draft', approved_not_sent: '/billing/claims?tab=approved', no_acknowledgment: '/billing/claims?tab=submitted', rejected_claims: '/billing/claims?tab=rejected', no_response: '/billing/claims?tab=no_response', return_files: '/exchange?tab=send',
+  unposted_remittance_lines: '/billing/remittances?tab=post', unreconciled_remittances: '/billing/remittances?tab=deposit', open_payment_batches: '/billing/payment-batches', unapplied_credits: '/billing/unapplied', pending_write_offs: '/billing/balances?tab=approve', open_follow_up: '/billing/follow-up', open_overpayments: '/billing/overpayments',
 };
-export const saveText = (name: string, text: string) => { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); a.download = name; a.click(); URL.revokeObjectURL(a.href); };
+const GROUPS = ['Services and charges', 'Claims', 'Payments', 'Follow-up'];
+const TABS = ['checklist', 'totals', 'unbilled'] as const; type Tab = (typeof TABS)[number];
+type Asking = { kind: 'close' | 'reopen' | 'export' | 'accounts' } | { kind: 'accept'; item: Item };
 
 export function MonthClosePage() {
-  const { can, personName } = useMeta();
-  const { message } = App.useApp();
-  const refresh = useBillingRefresh();
-  const [params, setParams] = useSearchParams();
-  const months = useQuery({ queryKey: ['billing', 'months'], queryFn: () => act<{ months: Month[]; next_to_close: string | null; last_closed: string | null }>('list_billing_months', {}), enabled: can('reports.view') });
-  const list = months.data?.months ?? [];
-  const period = params.get('month') ?? months.data?.next_to_close ?? list.find((m) => m.status === 'open' && !list.some((x) => x.status === 'open' && x.period < m.period))?.period ?? list[0]?.period ?? null;
-  const picked = list.find((m) => m.period === period);
-  const check = useQuery({ queryKey: ['billing', 'month-check', period], queryFn: () => act<PeriodClose>('check_month_close', { period }), enabled: Boolean(period) });
-  const [asking, setAsking] = useState<'close' | 'reopen' | 'export' | null>(null);
-  const done = (text: string) => { void message.success(text); setAsking(null); void months.refetch(); void check.refetch(); refresh(); };
-  if (!can('reports.view')) return <NoAccess what="see month close" />;
-  const c = check.data;
-  const mayClose = can('billing.close_period');
-  const open = c?.items.filter((i) => !i.done) ?? [];
+  const { can, personName } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const files = useExportMenu(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState<Asking | null>(null);
+  const allowed = can('reports.view'); const amounts = can('rate.view'); const mayClose = can('billing.close_period'); const mayExport = can('data.export') && amounts;
+  const months = useQuery({ queryKey: ['billing', 'months'], queryFn: () => act<Months>('list_billing_months', {}), enabled: allowed }); const list = months.data?.months ?? [];
+  const next = months.data?.next_to_close ?? [...list].reverse().find((m) => m.status === 'open')?.period; const period = params.get('month') ?? (list.some((m) => m.period === next) ? next : list[0]?.period) ?? null; const picked = list.find((m) => m.period === period);
+  const check = useQuery({ queryKey: ['billing', 'month-check', period], queryFn: () => act<Checklist>('check_month_close', { period }), enabled: allowed && Boolean(period) });
+  const figures = useQuery({ queryKey: ['billing', 'month-figures', period], queryFn: () => act<Figures>('get_month_figures', { period }), enabled: allowed && amounts && Boolean(period), placeholderData: keepPreviousData });
+  if (!allowed) return <Page><NoAccess what="see month close" /></Page>;
+  const c = check.data; const f = figures.data; const tab: Tab = amounts && TABS.includes(params.get('tab') as Tab) ? (params.get('tab') as Tab) : 'checklist'; const closed = c?.status === 'closed'; const over = closed || Boolean(c?.closed_with); const left = over ? 0 : c?.items.filter((i) => !i.done).length ?? 0; const older = !months.data?.last_closed && list.some((m) => m.period < (period ?? '')); const name = period ? monthName(period) : '';
+  const set = (changes: Record<string, string | null>) => setParams((now) => { const n = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
+  const done = (text: string) => { void message.success(text); setAsking(null); void months.refetch(); void check.refetch(); void figures.refetch(); refresh(); };
+  const save = (body: object) => { const off = message.loading('Making the file', 0); void download(`/api/billing/months/${period}/file`, body).catch((e: unknown) => message.error(errorText(e, 'Could not export.'))).finally(off); };
+  const outOfOrder = picked?.status === 'open' && months.data?.next_to_close && period !== months.data.next_to_close ? months.data.next_to_close : null; const canClose = mayClose && picked?.status === 'open' && !outOfOrder;
+  const more = [
+    ...(mayExport ? [{ key: 'packet', label: closed ? 'Month-end packet' : 'Draft of the packet', onClick: () => save({ kind: 'packet' }) }] : []), ...(mayExport && f && !f.lists_hidden ? (files(`/api/billing/months/${period}/file`, () => ({ kind: 'unbilled' })).map((m) => ({ ...m, key: 'unbilled', label: 'Export unbilled services' }))) : []),
+    ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', onClick: () => setAsking({ kind: 'reopen' }) }] : []),
+  ];
   return (
-    <BillingPage title="Month close" actions={<>
-      {picked?.status === 'closed' && can('data.export') && <Button onClick={() => setAsking('export')}>Export for accounting</Button>}
-      {mayClose && picked?.status === 'closed' && period === months.data?.last_closed && <Button icon={<UnlockOutlined />} onClick={() => setAsking('reopen')}>Reopen</Button>}
-      {mayClose && picked?.status === 'open' && <Button type="primary" icon={<LockOutlined />} disabled={!c} onClick={() => setAsking('close')}>Close {period ? monthName(period) : ''}</Button>}
-    </>}>
-      {months.error ? <LoadError error={months.error} onRetry={() => void months.refetch()} /> : months.isPending ? <Skeleton active /> : (
-        <div className="bl-close">
-          <ul className="bl-close-months" aria-label="Months">
-            {list.map((m) => (
-              <li key={m.period}><button type="button" className={m.period === period ? 'is-picked' : undefined} aria-current={m.period === period} onClick={() => setParams({ month: m.period }, { replace: true })}>
-                <span>{monthName(m.period)}</span>{m.status === 'closed' ? <Tag icon={<LockOutlined />}>Closed</Tag> : m.status === 'current' ? <Tag color="blue">Current</Tag> : <Tag color="gold">Open</Tag>}
-              </button></li>
-            ))}
-          </ul>
-          <div className="bl-stack">
-            {check.error ? <LoadError error={check.error} onRetry={() => void check.refetch()} /> : !c ? <Skeleton active /> : (
-              <>
-                <Typography.Title level={4} className="ss-flush">{monthName(c.period)}</Typography.Title>
-                {c.status === 'closed' && <Alert type="info" showIcon icon={<LockOutlined />} title={`Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`} description={c.acceptedExceptions ? `Accepted: ${c.acceptedExceptions}` : undefined} />}
-                {picked?.reopen_reason && <Alert type="warning" showIcon title="Reopened" description={picked.reopen_reason} />}
-                <DataTable opens={null} rowKey="key" size="middle" pagination={false} dataSource={c.items} columns={[
-                  { title: 'Item', key: 'l', render: (_: unknown, i: PeriodClose['items'][number]) => <span className="bl-close-item">{i.done ? <CheckCircleFilled className="bl-close-ok" aria-label="Done" /> : <ExclamationCircleFilled className="bl-close-open" aria-label="Open" />}<span>{i.label}</span></span> },
-                  { title: 'Open', key: 'n', align: 'right', width: 90, render: (_: unknown, i: PeriodClose['items'][number]) => (i.done ? 'None' : <strong>{i.count}</strong>) },
-                  { title: '', key: 'a', width: 90, render: (_: unknown, i: PeriodClose['items'][number]) => (i.done || !WHERE[i.key] ? null : <Link to={WHERE[i.key]!(c)}>Open</Link>) },
-                ]} />
-                {c.totals && <dl className="bl-close-totals">{([['Charges', c.totals.charges], ['Payments', c.totals.payments], ['Adjustments', c.totals.adjustments], ['Write-offs', c.totals.writeOffs]] as Array<[string, number | undefined]>).map(([k, v]) => <div key={k}><dt>{k}</dt><dd><Money value={v ?? 0} strong /></dd></div>)}</dl>}
-              </>
-            )}
-          </div>
-        </div>
-      )}
-      {asking === 'close' && c && <WhyDialog title={`Close ${monthName(c.period)}`} okText="Close month" lead="Nothing can be posted with a date in this month after it is closed." label={open.length ? `Why ${open.length === 1 ? 'the open item is' : `the ${open.length} open items are`} accepted` : null} onClose={() => setAsking(null)} run={async (why) => { await act('close_billing_month', { period: c.period, ...(why ? { accepted_exceptions: why } : {}) }); done('Month closed'); }} />}
-      {asking === 'reopen' && c && <WhyDialog title={`Reopen ${monthName(c.period)}`} okText="Reopen" label="Reason" onClose={() => setAsking(null)} run={async (why) => { await act('reopen_billing_month', { period: c.period, reason: why }); done('Month reopened'); }} />}
-      {asking === 'export' && period && <ExportDialog period={period} onClose={() => setAsking(null)} />}
-    </BillingPage>
+    <Page className="ss-list">
+      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+        {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
+        {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>} />
+      {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
+        <Notice of={[
+          outOfOrder && { tone: 'info', title: `Close ${monthName(outOfOrder)} first`, action: <Button type="link" onClick={() => set({ month: outOfOrder })}>Go to {monthName(outOfOrder)}</Button> },
+          canClose && left > 0 && { tone: 'warn', title: `${count(left, 'item')} to work or accept before ${name} can close` },
+          closed && { tone: 'info', title: `Closed by ${personName(c.closedBy) || 'someone'}${c.closedAt ? ` on ${formatDateTime(c.closedAt)}` : ''}`, why: c.acceptedExceptions ?? undefined },
+          c.closed_with && { tone: 'info', title: `Closed with ${monthName(c.closed_with)}`, action: <Button type="link" onClick={() => set({ month: c.closed_with })}>Go to {monthName(c.closed_with)}</Button> },
+          !over && picked?.reopen_reason && { tone: 'info', title: 'This month was reopened', why: picked.reopen_reason },
+        ]} />
+        {amounts && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => set({ tab: k === 'checklist' ? null : k })} items={[{ key: 'checklist', label: <>Checklist{left > 0 && <Count n={left} />}</> }, { key: 'totals', label: 'Totals' }, { key: 'unbilled', label: <>Unbilled services{f && f.unbilled.count > 0 ? <Count n={f.unbilled.count} /> : null}</> }]} />}
+        {tab === 'checklist' ? <>
+          {GROUPS.map((g) => ({ g, items: c.items.filter((i) => i.group === g) })).filter((x) => x.items.length).map(({ g, items }) => <Section key={g} title={g}><Items items={items} closed={over} period={c.period} may={mayClose && !over} onAccept={(item) => setAsking({ kind: 'accept', item })} onBack={(item) => void act('reopen_month_item', { period, item: item.key }).then(() => done('Note taken back')).catch((e: unknown) => message.error(errorText(e)))} /></Section>)}
+          {c.versions.length > 0 && <Section title="Closed versions"><DataTable<Version> rowKey="version" pagination={false} dataSource={c.versions} opens={mayExport ? { run: (v) => save({ kind: 'packet', version: v.version }) } : null} scroll={{ x: 'max-content' }} cards={['Closed', 'Closed by', 'Reopened']} columns={[
+            { title: 'Packet', key: 'v', render: (_, v) => <b>Version {v.version}</b> }, { title: 'Closed', key: 'c', render: (_, v) => formatDateTime(v.closed_at) }, { title: 'Closed by', key: 'b', dataIndex: 'closed_by_name' },
+            { title: 'Reopened', key: 'r', render: (_, v) => (v.reopened_at ? `${formatDateTime(v.reopened_at)} by ${v.reopened_by_name}` : 'No') }, { title: 'Reason', key: 'w', render: (_, v) => v.reopen_reason ?? '' },
+          ]} /></Section>}
+        </> : figures.error ? <LoadError error={figures.error} onRetry={() => void figures.refetch()} title="Could not load the figures" /> : !f ? <Skeleton active /> : tab === 'totals' ? <Totals f={f} by={params.get('by')} onBy={(v) => set({ by: v === 'payer' ? null : v })} /> : <UnbilledList f={f} loading={figures.isPlaceholderData} />}
+      </>}
+      {asking?.kind === 'accept' && <ReasonModal onClose={() => setAsking(null)} request={{ title: 'Accept open item', okText: 'Accept', label: 'Note', about: `${asking.item.label}: ${asking.item.count}. If more is added, the item opens again.`, onSubmit: async (note) => { await act('accept_month_item', { period, item: asking.item.key, note }); done('Item accepted'); } }} />}
+      {asking?.kind === 'reopen' && <ReasonModal onClose={() => setAsking(null)} request={{ title: `Reopen ${name}`, okText: 'Reopen month', about: 'Entries can then be dated in this month again. The packet it was closed with is kept.', onSubmit: async (reason) => { await act('reopen_billing_month', { period, reason }); done('Month reopened'); } }} />}
+      {asking?.kind === 'close' && <FormDialog<{ comment?: string }> title={`Close ${name}`} ok="Close month" about={older ? 'Every month before it closes with it. Nothing can be posted with a date in these months after that.' : 'Nothing can be posted with a date in this month after it is closed.'} onClose={() => setAsking(null)} onSave={async (v) => { await act('close_billing_month', { period, ...(v.comment?.trim() ? { comment: v.comment.trim() } : {}) }); done('Month closed'); }}>
+        <Form.Item name="comment" label="Comment for the packet"><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item></FormDialog>}
+      {asking?.kind === 'export' && period && <ExportDialog period={period} onClose={() => setAsking(null)} onAccounts={() => setAsking({ kind: 'accounts' })} />}
+      {asking?.kind === 'accounts' && <AccountsDialog onClose={() => setAsking(null)} onSaved={() => done('Accounts saved')} />}
+    </Page>
   );
 }
 
-function WhyDialog({ title, okText, lead, label, run, onClose }: { title: string; okText: string; lead?: string; label: string | null; run: (why: string) => Promise<void>; onClose: () => void }) {
-  const [form] = Form.useForm<{ why?: string }>();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const go = async () => { const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null); try { await run(v.why?.trim() ?? ''); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
-  return (
-    <Modal open title={title} okText={okText} okButtonProps={{ loading: busy }} onOk={() => void go()} onCancel={onClose} width={480} destroyOnHidden>
-      {lead && <Typography.Paragraph>{lead}</Typography.Paragraph>}
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      {label && <Form form={form} layout="vertical" requiredMark={false}><Form.Item name="why" label={label} rules={[{ required: true, whitespace: true, message: 'A reason is required.' }]}><Input.TextArea maxLength={2000} autoSize={{ minRows: 3, maxRows: 8 }} /></Form.Item></Form>}
-      {!label && <Form form={form} />}
-    </Modal>
-  );
+function Items({ items, closed, period, may, onAccept, onBack }: { items: Item[]; closed: boolean; period: string; may: boolean; onAccept: (i: Item) => void; onBack: (i: Item) => void }) {
+  const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Accepted before</Status> : <Status tone="warn">Open</Status>);
+  return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', 'Open', 'From earlier months', 'Note', '']} columns={[
+    { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>}</div> },
+    { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => i.count || '' }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
+    { title: 'Note', key: 'w', width: 320, render: (_, i) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> },
+    ...(may ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),
+  ]} />;
 }
 
-const ACCOUNTS: Array<[string, string]> = [['receivable', 'Accounts receivable'], ['revenue', 'Service revenue'], ['cash', 'Cash'], ['contractual', 'Contractual adjustments'], ['write_off', 'Write-offs'], ['other_adjustment', 'Other adjustments']];
-function ExportDialog({ period, onClose }: { period: string; onClose: () => void }) {
-  const { meta, can, refresh } = useMeta();
-  const { message } = App.useApp();
-  const [form] = Form.useForm<Record<string, string>>();
-  const saved = ((meta.agency.settings as { billing?: { accounts?: Record<string, string> } }).billing?.accounts ?? {});
-  const [format, setFormat] = useState<'totals' | 'journal'>('totals');
-  const [busy, setBusy] = useState(false);
-  const mayEdit = can('setup.agency');
-  const go = async () => {
-    setBusy(true);
-    try {
-      if (format === 'journal' && mayEdit) { const v = await form.validateFields(); await act('save_accounting_accounts', v); void refresh(); }
-      const r = await act<{ file_name: string; csv: string }>('export_accounting', { period, format });
-      saveText(r.file_name, r.csv); onClose();
-    } catch (e) { if (e instanceof Error) void message.error(errorText(e)); } finally { setBusy(false); }
-  };
-  return (
-    <Modal open title={`Export ${monthName(period)} for accounting`} okText="Export" okButtonProps={{ loading: busy }} onOk={() => void go()} onCancel={onClose} width={520} destroyOnHidden>
-      <Radio.Group className="bl-stack" value={format} onChange={(e) => setFormat(e.target.value)} options={[{ value: 'totals', label: 'Totals by payer and program' }, { value: 'journal', label: 'Journal entry for QuickBooks, Sage Intacct or another package' }]} />
-      {format === 'journal' && <Form form={form} layout="vertical" className="ss-gap-top bl-close-accounts" requiredMark={false} initialValues={saved} disabled={!mayEdit}>{ACCOUNTS.map(([k, l]) => <Form.Item key={k} name={k} label={`${l} account`} rules={[{ required: true, whitespace: true, message: 'Account is required.' }]}><Input maxLength={60} /></Form.Item>)}</Form>}
-    </Modal>
-  );
+const BY = [{ value: 'payer', label: 'Payer' }, { value: 'contract', label: 'Contract' }, { value: 'program', label: 'Program' }, { value: 'source', label: 'Funding source' }] as const; type By = (typeof BY)[number]['value'];
+const NUMBERS = ['delivered', 'delivered_amount', 'opening', 'billed', 'billed_prior', 'paid', 'adjusted', 'written_off', 'outstanding'] as const; type Line = { name: string } & Record<(typeof NUMBERS)[number], number>;
+const add = <T,>(list: T[], f: (x: T) => number) => Math.round(list.reduce((s, x) => s + f(x), 0) * 100) / 100;
+const line = (name: string, list: Total[]): Line => ({ name, ...(Object.fromEntries(NUMBERS.map((k) => [k, add(list, (r) => (k === 'adjusted' ? r.contractual + r.other : r[k]))])) as Record<(typeof NUMBERS)[number], number>) });
+const strong = (on: boolean, v: number) => <Money value={v} strong={on} />;
+
+function Totals({ f, by: asked, onBy }: { f: Figures; by: string | null; onBy: (v: By) => void }) {
+  const by = BY.find((b) => b.value === asked) ?? BY[0]; const groups = new Map<string, Total[]>(); for (const r of f.totals) groups.set(r[by.value], [...(groups.get(r[by.value]) ?? []), r]);
+  const rows = [...[...groups].sort((a, b) => a[0].localeCompare(b[0])).map(([n, l]) => line(n, l)), ...(f.totals.length ? [line('Total', f.totals)] : [])]; const money = (title: string, key: (typeof NUMBERS)[number]) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Line) => strong(r.name === 'Total' || key === 'outstanding', r[key]) });
+  const aging = [...f.aging.rows, ...(f.aging.rows.length ? [{ payer: 'Total', amounts: f.aging.steps.map((_, i) => add(f.aging.rows, (r) => r.amounts[i] ?? 0)), total: add(f.aging.rows, (r) => r.total) }] : [])];
+  return <>
+    <Section title="Billed, paid and open" extra={<Select aria-label="Totals by" value={by.value} onChange={onBy} options={BY.map((b) => ({ value: b.value, label: `By ${b.label.toLowerCase()}` }))} />}>
+      <DataTable<Line> rowKey="name" opens={null} pagination={false} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Opening balance', 'Billed', 'Paid', 'Open balance']} locale={{ emptyText: <Nothing title="No charges or payments" /> }} columns={[
+        { title: by.label, key: 'name', width: 220, render: (_, r) => <div className="bl-month-name"><b>{r.name}</b></div> }, { title: 'Services', key: 'd', align: 'right', dataIndex: 'delivered' }, money('Delivered', 'delivered_amount'), money('Opening balance', 'opening'), money('Billed', 'billed'), money('Paid', 'paid'), money('Adjusted', 'adjusted'), money('Written off', 'written_off'), money('Open balance', 'outstanding'), money('Billed for earlier months', 'billed_prior')]} />
+    </Section>
+    <Section title={`Aging on ${formatDate(f.to)}`}><DataTable rowKey="payer" opens={null} pagination={false} dataSource={aging} scroll={{ x: 'max-content' }} cards={[...f.aging.steps, 'Total']} locale={{ emptyText: <Nothing title="No open balances" /> }} columns={[
+      { title: 'Payer', key: 'p', render: (_, r) => <b>{r.payer}</b> }, ...f.aging.steps.map((s, i) => ({ title: s, key: s, align: 'right' as const, render: (_: unknown, r: (typeof aging)[number]) => strong(r.payer === 'Total', r.amounts[i] ?? 0) })), { title: 'Total', key: 't', align: 'right' as const, render: (_: unknown, r: (typeof aging)[number]) => strong(true, r.total) }]} /></Section>
+    <Section title="Funding sources"><DataTable rowKey="source" opens={null} pagination={false} dataSource={f.sources} scroll={{ x: 'max-content' }} cards={['Services', 'Delivered', 'Billed', 'Paid']} locale={{ emptyText: <Nothing title="No services" /> }} columns={[
+      { title: 'Funding source', key: 's', render: (_, r) => <b>{r.source}</b> }, { title: 'Services', key: 'n', align: 'right', dataIndex: 'services' }, { title: 'Delivered', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }, { title: 'Billed', key: 'b', align: 'right', render: (_, r) => <Money value={r.billed} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, r) => <Money value={r.paid} /> }]} /></Section>
+    {f.loose.length > 0 && <Section title="Money on no charge"><DataTable rowKey={(r) => `${r.type}|${r.payer}`} opens={null} pagination={false} dataSource={f.loose} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount']} columns={[{ title: 'Type', key: 'l', render: (_, r) => <b>{r.label}</b> }, { title: 'Payer', key: 'p', dataIndex: 'payer' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }]} /></Section>}
+    {f.flags.length > 0 && <Section title="Services a plan and a grant may both pay for" count={f.flags.length}><DataTable<Flag> rowKey="number" opens={{ to: () => '/funding/flags' }} pagination={{ pageSize: 20, hideOnSinglePage: true }} dataSource={f.flags} scroll={{ x: 'max-content' }} cards={['Grant', 'Service', 'Amount', 'Outcome']} columns={[
+      { title: 'Flag', key: 'n', render: (_, r) => <b>{r.number}</b> }, { title: 'Raised', key: 'd', render: (_, r) => formatDate(r.raised_on) }, { title: 'Grant', key: 'g', dataIndex: 'grant' }, { title: 'Service', key: 's', render: (_, r) => r.service ?? 'Restricted' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => r.amount !== null && <Money value={r.amount} /> }, { title: 'Outcome', key: 'o', dataIndex: 'outcome' }, { title: 'Reason', key: 'w', render: (_, r) => r.note ?? '' }, { title: 'Decided by', key: 'b', render: (_, r) => r.by ?? '' }]} /></Section>}
+  </>;
+}
+
+function UnbilledList({ f, loading }: { f: Figures; loading: boolean }) {
+  const total = f.unbilled; if (f.lists_hidden) return <Notice of={[{ tone: 'info', title: `${count(total.count, 'service')} not billed`, why: 'The list is for people who can open every member. An admin can change your role.' }]} />;
+  return <>
+    <DataTable<Unbilled> rowKey={(r) => r.id ?? `${r.date}|${r.payer}|${r.amount}|${r.why}`} loading={loading} opens={{ to: (r) => (r.id ? `/billing/charges?tab=all&charge=${r.id}` : null) }} dataSource={total.rows} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'service') }} scroll={{ x: 'max-content' }} cards={['Date of service', 'Why', 'Payer', 'Amount']} locale={{ emptyText: <Nothing title="Every service was billed" /> }} columns={[
+      { title: 'Charge', key: 'n', render: (_, r) => <b>{r.number ?? 'Restricted'}</b> }, { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.date) }, { title: 'Service', key: 'c', render: (_, r) => r.code ?? '' }, { title: 'Why', key: 'w', dataIndex: 'why' }, { title: 'Payer', key: 'p', dataIndex: 'payer' }, { title: 'Program', key: 'g', dataIndex: 'program' }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} /> }]} />
+    {total.count > total.rows.length && <p className="ss-quiet">The first {total.rows.length} of {count(total.count, 'service')} are listed.</p>}
+  </>;
+}
+
+interface Accounts { accounts: Record<string, string>; journal: string; complete: boolean; programs: Array<{ id: string; name: string; class: string | null }> }
+const useAccounts = () => useQuery({ queryKey: ['billing', 'accounting-accounts'], queryFn: () => act<Accounts>('get_accounting_accounts', {}) });
+const KINDS = [{ value: 'totals', label: 'Totals', note: 'By payer, contract, program and funding source' }, { value: 'quickbooks', label: 'QuickBooks journal entry', note: 'CSV file' }, { value: 'intacct', label: 'Sage Intacct journal entry', note: 'CSV file' }];
+
+function ExportDialog({ period, onClose, onAccounts }: { period: string; onClose: () => void; onAccounts: () => void }) {
+  const { can } = useMeta(); const accounts = useAccounts(); const missing = accounts.data?.complete === false;
+  return <FormDialog<{ kind: string; format: string }> title={`Export ${monthName(period)} for accounting`} ok="Export" initial={{ kind: 'totals', format: 'xlsx' }} onClose={onClose} onSave={async (v) => { await download(`/api/billing/months/${period}/file`, v.kind === 'totals' ? v : { kind: v.kind, format: 'csv' }); onClose(); }}>
+    <Form.Item name="kind" label="File" rules={[{ required: true, message: 'File is required.' }]}><Choose options={KINDS} /></Form.Item>
+    <Form.Item noStyle shouldUpdate>{({ getFieldValue }) => (getFieldValue('kind') === 'totals' ? <Form.Item name="format" label="Format" rules={[{ required: true, message: 'Format is required.' }]}><Choose options={[{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'pdf', label: 'PDF' }]} /></Form.Item>
+      : missing && <Notice of={[{ tone: 'warn', title: 'Some account numbers are missing', why: can('setup.agency') ? undefined : 'Someone who can change agency settings enters them.', action: can('setup.agency') ? <Button type="link" onClick={onAccounts}>Enter accounts</Button> : undefined }]} />)}</Form.Item>
+  </FormDialog>;
+}
+
+const ACCOUNTS: Array<[string, string]> = [['receivable', 'Accounts receivable'], ['revenue', 'Service revenue'], ['cash', 'Cash'], ['contractual', 'Contractual adjustments'], ['write_off', 'Write-offs'], ['other_adjustment', 'Other adjustments'], ['unapplied', 'Unapplied credits'], ['interest', 'Interest income']];
+function AccountsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
+  const q = useAccounts(); const a = q.data; if (!a) return q.error ? <FormDialog title="Accounts and classes" ok="Save" disabled onClose={onClose} onSave={async () => undefined}><LoadError error={q.error} onRetry={() => void q.refetch()} /></FormDialog> : null;
+  return <FormDialog<Record<string, string> & { class?: Record<string, string> }> title="Accounts and classes" ok="Save" wide initial={{ ...a.accounts, journal: a.journal, class: Object.fromEntries(a.programs.map((p) => [p.id, p.class ?? ''])) } as never} onClose={onClose}
+    onSave={async ({ class: classes, ...v }) => { await act('save_accounting_accounts', { ...v, classes: a.programs.map((p) => ({ program_id: p.id, class: classes?.[p.id]?.trim() || null })) }); await q.refetch(); onSaved(); }}>
+    <div className="bl-extra-form">{ACCOUNTS.map(([k, l]) => <Form.Item key={k} name={k} label={l} rules={[{ required: true, whitespace: true, message: `${l} is required.` }]}><Input maxLength={60} /></Form.Item>)}<Form.Item name="journal" label="Journal in Sage Intacct"><Input maxLength={4} placeholder="GJ" /></Form.Item></div>
+    {a.programs.length > 0 && <Section title="Class of each program"><div className="bl-extra-form">{a.programs.map((p) => <Form.Item key={p.id} name={['class', p.id]} label={p.name}><Input maxLength={60} placeholder={p.name} /></Form.Item>)}</div></Section>}
+  </FormDialog>;
 }

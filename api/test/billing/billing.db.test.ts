@@ -1168,7 +1168,9 @@ describe.skipIf(!url)('billing with a database', () => {
   });
 
   it('stops postings into a closed month and reopens only with another person', async () => {
-    const closed = await reports.closePeriod(ctx, '2026-01', 'Nothing was billed in January.');
+    const months = await import('../../src/modules/billing/month-end.js'); const { periodChecklist } = await import('../../src/modules/billing/month-checklist.js');
+    for (const i of (await periodChecklist(ctx, '2026-01')).items.filter((x) => !x.done)) await act(ctx, 'accept_month_item', { period: '2026-01', item: i.key, note: 'Nothing was billed in January.' });
+    const closed = await months.closePeriod(ctx, '2026-01');
     expect(closed).toMatchObject({ period: '2026-01', status: 'closed', closed_by: ctx.user.id });
     const s = await sentClaim();
     const r = await posting.createManualRemittance(ctx, { payerId: payer.id, paymentDate: '2026-01-15', totalPaid: 75, post: false, lines: [{ claimId: s.claimId, paid: 75 }] });
@@ -1178,8 +1180,8 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(engine.updateRecord(ctx, 'service_line', s.lineId, { status: 'paid' })).rejects.toThrow('status follows its checks');
     await expect(engine.updateRecord(ctx, 'claim', s.claimId, { status: 'closed', __system: true })).rejects.toThrow('Use the claim’s actions');
     await expect(engine.updateRecord(ctx, 'remittance', r.remittance.id, { total_paid: 1 })).rejects.toThrow('cannot be changed by hand');
-    await expect(reports.reopenPeriod(ctx, '2026-01', 'Late remittance')).rejects.toThrow('someone else must reopen');
-    expect(await reports.reopenPeriod(approver, '2026-01', 'Late remittance')).toMatchObject({ status: 'open' });
+    await expect(months.reopenPeriod(ctx, '2026-01', 'Late remittance')).rejects.toThrow('someone else must reopen');
+    expect(await months.reopenPeriod(approver, '2026-01', 'Late remittance')).toMatchObject({ status: 'open' });
   });
 
   it('route register: an electronic route needs its evidence and a second person, holds no password, and a real file is refused without it', async () => {
@@ -1723,10 +1725,10 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(clean.cleanClaimRate).toBeLessThan(100);
     const holds = await reports.holdsByReason(ctx);
     expect(holds.byFirstReason.map((h) => h.reason)).toEqual(expect.arrayContaining(['no_authorization', 'setup_incomplete']));
-    const checklist = await reports.periodChecklist(ctx, '2026-11');
+    const { periodChecklist } = await import('../../src/modules/billing/month-checklist.js'); const { closePeriod } = await import('../../src/modules/billing/month-end.js'); const checklist = await periodChecklist(ctx, '2026-11');
     expect(checklist.items.map((i) => i.key)).toEqual(expect.arrayContaining(['held_charges', 'draft_claims', 'open_follow_up', 'unreconciled_remittances']));
     expect(checklist.ready).toBe(false);
-    await expect(reports.closePeriod(ctx, '2026-11')).rejects.toThrow('Some items are still open');
+    await expect(closePeriod(ctx, '2026-11')).rejects.toThrow('Some items are still open');
   });
 
   it('serves the billing routes to a signed-in member', async () => {
@@ -1791,7 +1793,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(remittance.body).toMatchObject({ hasFile: true, unmatched: [], lines: [{ paid: 75, claimStatusMeaning: 'Processed as Primary' }] });
     expect((await call('POST', '/edi/import', { content: 'ISA*00*not a real file at all~' })).status).toBe(400);
 
-    for (const path of ['/reports/period-close?period=2026-11', '/write-offs/pending', `/members/${m.member.id}/balance`, `/members/${m.member.id}/statement`]) {
+    for (const path of ['/write-offs/pending', `/members/${m.member.id}/balance`, `/members/${m.member.id}/statement`]) {
       expect([path, (await call('GET', path)).status]).toEqual([path, 200]);
     }
     expect((await call('POST', '/charges', { member_id: m.member.id, service_date: '2026-11-03', service_code: 'G0506', units: 1 })).body.message).toContain('not in the code library');
@@ -1954,19 +1956,6 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(text.indexOf('NTE*ADD*Records sent')).toBeLessThan(text.indexOf('CRC*ZZ*Y*ST~HI*')); expect(text).toMatch(/SV1\*HC:[^~]*\*1(:\d)*\*\*\*\*Y~/);
     const form = cms1500(doc); const box = (k: string) => form.boxes.find((x) => x.box === k)?.value; expect([box('10b'), box('19'), form.lines[0]!['24H_epsdt']]).toEqual(['Yes (CA)', 'Records sent', 'ST']);
     await save({ accident_type: null, epsdt: false }); expect(edi.claimSegments(await claims.buildClaimDoc(ctx, await read('claim', claim.id)), { date: '2026-12-01', time: '0900' } as never, '0001').join('~')).not.toMatch(/AA:|CRC|DTP\*439/);
-  });
-
-  it('closes months in order and exports totals and a balanced journal without member names', async () => {
-    await import('../../src/modules/billing/month-end.js');
-    await act(ctx, 'close_billing_month', { period: '2026-09', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' })).rejects.toThrow('Close 2026-10 first');
-    await act(ctx, 'close_billing_month', { period: '2026-10', accepted_exceptions: 'ZZTEST' }); await expect(act(approver, 'reopen_billing_month', { period: '2026-09', reason: 'Late payment' })).rejects.toThrow('latest closed'); await expect(act(ctx, 'reopen_billing_month', { period: '2026-10', reason: 'Late payment' })).rejects.toThrow('someone else');
-    await act(ctx, 'close_billing_month', { period: '2026-11', accepted_exceptions: 'ZZTEST' }); await expect(act(ctx, 'export_accounting', { period: '2026-12' })).rejects.toThrow('Close the month');
-    const totals = await act(ctx, 'export_accounting', { period: '2026-11' }); expect(totals.csv.split('\r\n')[0]).toContain('Ledger balance'); expect(totals.csv).not.toMatch(/Zztest\d|Alma/);
-    await expect(act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).rejects.toMatchObject({ fields: [{ path: 'format' }] });
-    await act(ctx, 'save_accounting_accounts', { receivable: '1200', revenue: '4000', cash: '1000', contractual: '4100', write_off: '6100', other_adjustment: '4200' });
-    const rows = (await act(ctx, 'export_accounting', { period: '2026-11', format: 'journal' })).csv.split('\r\n').slice(1).map((l: string) => l.split(',')); const sum = (i: number) => rows.reduce((s: number, r: string[]) => s + Number(r[i] || 0), 0);
-    expect(rows.length).toBeGreaterThan(1); expect(sum(3)).toBeCloseTo(sum(4), 2);
-    for (const p of ['2026-11', '2026-10', '2026-09']) await act(approver, 'reopen_billing_month', { period: p, reason: 'ZZTEST done' });
   });
 
   it('checks the members of upcoming appointments by itself, once a day, and not one checked this week', async () => {

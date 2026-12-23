@@ -1161,7 +1161,7 @@ export async function checkRecord(ctx: Ctx, key: string, id: string | null, inpu
 
 export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
   const object = await resolveObject(ctx.agency.id, key);
-  if (!options.system) assertObjectPermission(ctx, object, 'delete');
+  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted) throw badRequest(object.base.neverDeleted); }
   const record = await getRecord(ctx, key, id, { system: options.system });
   // A legal hold keeps the member's records, whoever asks for the deletion.
   if (object.base.phi) await refuseHeld(ctx, key, record);

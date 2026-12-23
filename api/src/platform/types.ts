@@ -187,6 +187,8 @@ export interface ObjectDef {
   addOnly?: boolean;
   /** Only the product's own steps add records: with `addOnly`, the general screens then offer nothing but reading. The save hook refuses the rest. */
   kept?: boolean;
+  /** What to do instead of deleting. Nobody deletes such a record, whatever the role: the screens do not offer it and the engine refuses with this sentence. The product's own undo steps still can. */
+  neverDeleted?: string;
   /** Dedicated screen that replaces the generic list page, e.g. "/calendar". */
   route?: string;
   hooks?: ObjectHooks;

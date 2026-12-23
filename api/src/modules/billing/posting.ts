@@ -30,8 +30,9 @@ export async function safePick(ctx: Ctx, list: string, value: string | null, fal
 }
 
 /** Postings cannot be dated inside a month that has been closed. */
+/** Closing a month closes every month before it, also those of the time before the agency started closing. */
 export async function assertPeriodOpen(ctx: Ctx, date: string): Promise<void> {
-  const closed = await rows(ctx, 'billing_period', `t.period = $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
+  const closed = await rows(ctx, 'billing_period', `t.period >= $2 and t.status = 'closed'`, [date.slice(0, 7)], 'limit 1');
   if (closed[0]) throw badRequest(`${usMonth(date)} is closed. Use a posting date in an open month, or ask an administrator to reopen the month.`);
 }
 

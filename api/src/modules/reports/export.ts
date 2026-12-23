@@ -275,7 +275,7 @@ function drawTable(doc: PDFKit.PDFDocument, table: FlatTable, maxRows = 2000): v
     if (kind === 'head' || kind === 'total') doc.rect(PAGE.margin, y, width, height).fill(kind === 'head' ? COLORS.head : COLORS.total);
     let x = PAGE.margin;
     texts.forEach((value, i) => {
-      doc.fillColor(COLORS.text).text(value, x + 3, y + 3, { width: widths[i]! - 6, align: numeric[i] && kind !== 'head' ? 'right' : 'left' });
+      doc.fillColor(COLORS.text).text(value, x + 3, y + 3, { width: widths[i]! - 6, align: numeric[i] ? 'right' : 'left' });
       x += widths[i]!;
     });
     doc.moveTo(PAGE.margin, y + height).lineTo(PAGE.margin + width, y + height).lineWidth(0.5).strokeColor(COLORS.line).stroke();
@@ -374,4 +374,18 @@ export async function listAs(list: ListTable, format: ExportFormat): Promise<Buf
     doc.moveDown(0.6);
     if (list.rows.length) drawTable(doc, table, 10000); else doc.fontSize(10).text('No records in this list.');
   }]);
+}
+
+export interface PaperPart { title: string; lines?: string[]; tables: Array<{ title?: string; header: string[]; /** As in `ListTable`. */ types: string[]; rows: unknown[][]; /** The last row adds the others up. */ total?: boolean; /** Said when there are no rows. */ empty?: string }> }
+/** Several tables under their own headings as one paper with a cover: the packet of a closed month. */
+export function packetPdf(parts: PaperPart[], meta: ExportMeta, cover: PdfCover): Promise<Buffer> {
+  return paper(meta, cover, parts.map((p) => p.title), parts.map((p) => (doc) => {
+    doc.x = PAGE.margin; doc.font('Helvetica-Bold').fontSize(14).fillColor(COLORS.text).text(p.title); doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted); for (const line of p.lines ?? []) doc.text(line); doc.moveDown(0.6);
+    for (const t of p.tables) {
+      if (t.title) { if (doc.y > doc.page.height - 110) doc.addPage(); doc.x = PAGE.margin; doc.font('Helvetica-Bold').fontSize(10).fillColor(COLORS.text).text(t.title).moveDown(0.3); }
+      if (t.rows.length) drawTable(doc, { header: t.header, formats: t.types.map((type) => (type === 'currency' ? { format: 'currency', decimals: 2 } : type === 'number' ? { format: 'number', decimals: 0 } : type === 'date' ? { format: 'date', decimals: 0 } : null)), rows: t.rows.map((row, i) => ({ kind: t.total && i === t.rows.length - 1 ? 'total' as const : 'leaf' as const, cells: row.map((v) => (v === null || v === undefined || v === '' ? null : typeof v === 'number' ? v : String(v))) })) }, 5000);
+      else { doc.x = PAGE.margin; doc.font('Helvetica').fontSize(9).fillColor(COLORS.muted).text(t.empty ?? 'None'); }
+      doc.moveDown(0.9);
+    }
+  }));
 }
