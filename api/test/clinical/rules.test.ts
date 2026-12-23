@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addMonths, addYears, ascmiFormFor, ascmiProblems, bmi, bmiCategory, buildAmendment, carePlanProblems, consentExpiry, consentStatus, copyForward, cosignRequirement, defaultClinicalSettings,
   diffCarePlans, hashOf, lateEntry, loopEntryProblems, mayShare, noteAging, noteContentHash, noteIsLocked, referralAging, resolveClinicalSettings, revocationEffective, signDueAt, signingProblems,
-  timesOverlap, transitionFollowUp, zonedTime, type AscmiInput, type ConsentFacts, type LoopEntry, type PlanSnapshot,
+  timesOverlap, transitionFollowUp, zonedTime, type AscmiInput, type ConsentFacts, type LoopEntry, type PlanSnapshot, saysNoNeed,
 } from '../../src/modules/clinical/rules.js';
 
 const LA = 'America/Los_Angeles';
@@ -394,6 +394,10 @@ describe('care plans', () => {
     expect(diff.interventions.added.map((a) => a.lineage_id)).toEqual(['a3']); expect(diff.interventions.removed.map((a) => a.lineage_id)).toEqual(['a2']);
   });
   it('identical versions are unchanged', () => expect(diffCarePlans(v1, structuredClone(v1)).unchanged).toBe(true));
+  it('knows an area without a need from a goal', () => {
+    for (const t of ['No need identified.', 'No needs at this time', 'No dental need', 'There is no memory or thinking need identified', 'No unmet needs were reported.', 'None', 'N/A', 'no_need', 'No need']) expect([t, saysNoNeed(t)]).toEqual([t, true]);
+    for (const t of ['Marta no longer needs a walker', 'No longer need help with meals', 'Know what help is needed', 'No falls for 3 months', 'Nora needs a ride', 'Not miss a dose', 'No more emergency visits', '']) expect([t, saysNoNeed(t)]).toEqual([t, false]);
+  });
   it('a plan is ready when every goal has an action and every state domain has a goal or “no need identified”', () => {
     expect(carePlanProblems(v1)).toEqual([]);
     expect(carePlanProblems({ ...v1, goals: [] })[0]).toBe('Add at least one goal.');
