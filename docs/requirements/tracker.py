@@ -15,7 +15,7 @@ TRACKER = os.path.join(HERE, "tracker.csv")
 STAGES = ["read", "reviewed", "fixed", "design_reviewed", "workflow_reviewed",
           "mobile_reviewed", "interconnected", "e2e_tested"]
 STATUSES = {"not_started", "in_progress", "done", "failed", "blocked"}
-VERDICTS = {"", "met", "partial", "missing", "not_applicable", "removed", "on_hold"}
+VERDICTS = {"", "met", "partial", "missing", "not_applicable", "removed", "merged", "on_hold"}
 BASE = ["id", "module_code", "module", "section", "requirement", "evidence_label",
         "benchmark_as_written", "leader", "leader_basis", "leader_source", "verdict"]
 COLS = BASE + [f"{s}_{k}" for s in STAGES for k in ("status", "by", "at", "evidence")]
