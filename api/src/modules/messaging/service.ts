@@ -21,6 +21,7 @@ import { agreementProblem, langOf, topicOf, type Topic, type MergeData,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
 import { loadAgency, messagingSettings, type MessagingSettings, userSetting } from './settings.js';
+import { safeContactProblem } from '../programs/groups.js';
 import './tables.js';
 
 const T = 'o_conversation';
@@ -520,7 +521,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
       kind: person?.kind ?? 'unknown', address, permission: person ? (channel === 'sms' ? person.okText : channel === 'email' ? person.okEmail : true) : null, verified: state.verified || (toSafe && Boolean(address)), optedOut: state.optedOut, agreement, unsafeToText: person?.unsafeToText === true, noSafePhone: toSafe && !address,
       timeZone: person?.timeZone, quietStart: person?.quietStart, quietEnd: person?.quietEnd, appAccess: person?.appAccess ?? false,
     },
-    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
+    member: person ? { safetyHold: person.safetyHold, deceased: person.deceased, caseClosed, unsafeContact: outsideChannel && person.memberId ? await safeContactProblem(agency.id, person.memberId, dayIn(agency.timezone, now())) : null } : null, helper: person?.helper ?? null, sentLastDay: counts.day, sentLastWeek: counts.week, recipients: input.recipients ?? 1,
   });
   if (outsideChannel && !person && decision.checks.some((c) => c.code === 'permission' && !c.passed)) {
     const check = decision.checks.find((c) => c.code === 'permission')!;

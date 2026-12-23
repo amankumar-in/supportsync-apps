@@ -6,7 +6,7 @@ import type { Person } from './people.js';
 import type { Check } from './rules.js';
 import { isSendUse, SEND_USES } from './uses.js';
 
-const NO_CALL = ['deceased', 'case_open', 'safety_hold'];
+const NO_CALL = ['deceased', 'case_open', 'safety_hold', 'safe_contact'];
 export async function callInstead(agencyId: string, person: Person | null, use: unknown, checks: Check[], reasons: string[], about: { object: string; id: string } | null): Promise<void> {
   if (!isSendUse(use) || !person?.memberId || person.kind !== 'member') return; const rule = SEND_USES[use]; if (!('callInstead' in rule) || checks.some((c) => !c.passed && NO_CALL.includes(c.code))) return;
   const ctx = await systemCtx(agencyId);

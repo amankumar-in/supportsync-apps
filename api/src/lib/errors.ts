@@ -22,3 +22,10 @@ export const ifMissing = <T>(empty: T) => (error: unknown): T => { if (error ins
 export const ifRefused = <T>(empty: T) => (error: unknown): T => { if (error instanceof HttpError && error.statusCode < 500) return empty; throw error; };
 /** For a side step that must not undo the main one: the failure is written to the log, not lost. */
 export const logFailure = (what: string) => (error: unknown): undefined => { console.error(`${what}:`, error instanceof Error ? error.message : error); return undefined; };
+
+/** A refusal that names the field to fix, so a form can mark it and the AI can ask for it. */
+export function fieldError(path: string, message: string): HttpError {
+  const error = new HttpError(400, 'invalid_input', message);
+  (error as HttpError & { fields?: Array<{ path: string; message: string }> }).fields = [{ path, message }];
+  return error;
+}

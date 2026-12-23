@@ -27,8 +27,16 @@ defineObject({
     pick('type', 'Program type', 'program_type', { required: true }), pick('status', 'Status', 'active_status', { default: 'active' }),
     date('start_date', 'Start date'), num('capacity', 'Member capacity'), num('caseload_target', 'Caseload target'),
     user('manager_id', 'Program manager'), area('description', 'Description'),
+    tags('aliases', 'Also known as', { searchable: true, help: 'Search finds the program by these names too.' }), pick('delivery_type', 'Delivery type', 'delivery_type'), ref('funding_source_id', 'Funding source', 'funding_source'), multi('services', 'Services', 'plan_service'), area('eligibility_notes', 'Eligibility'),
+    json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved slots', { min: 0 }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
+    text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
+    pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
   ],
-  sections: [{ key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'start_date', 'capacity', 'caseload_target', 'manager_id', 'description'] }],
+  sections: [
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'funding_source_id', 'services', 'start_date', 'manager_id', 'staff_ids', 'description', 'eligibility_notes'] },
+    { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target'] },
+    { key: 'case', label: 'Cases', columns: 2, fields: ['closing_steps', 'research'] }, { key: 'words', label: 'Words on screen', columns: 3, fields: ['word_member', 'word_episode', 'word_visit'] },
+  ],
   listColumns: ['name', 'code', 'type', 'status', 'capacity', 'manager_id'],
   related: [{ object: 'episode', field: 'program_id' }, { object: 'referral', field: 'program_id' }],
   defaultSort: { field: 'name', dir: 'asc' },
@@ -345,6 +353,8 @@ defineObject({
           if (!next.owner_id && people[0]) next.owner_id = people[0].user_id;
           if (!next.backup_owner_id) next.backup_owner_id = people.find((p) => p.user_id !== next.owner_id)?.user_id ?? supervisors.find((p) => p.user_id !== next.owner_id)?.user_id ?? null;
         }
+        // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
+        if (!next.owner_id || !next.backup_owner_id) { const admins = await ctx.query<{ user_id: string }>(`select m.user_id from membership m join role ro on ro.id = m.role_id where m.agency_id = $1 and m.status = 'active' and ro.key = 'agency_admin' order by m.created_at`, [ctx.agencyId]); next.owner_id ??= admins[0]?.user_id ?? null; next.backup_owner_id ??= admins.find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
@@ -387,6 +397,9 @@ defineObject({
     pick('not_enrolled_reason', 'Not enrolled because', 'not_enrolled_reason'), pick('cs_discontinue_code', 'Community Supports discontinuation reason', 'cs_discontinue'), pick('tr_household_code', 'Transitional Rent household', 'tr_household'), pick('tr_pof_code', 'Transitional Rent population of focus', 'tr_pof'),
     // Kept in step with the closing page, so the case, the workflow and the clocks can read them.
     date('planned_end_date', 'Planned end date', { readOnly: true }), text('closure_discussion', 'Closure discussion', { readOnly: true }), date('closure_discussed_on', 'Closure discussion date', { readOnly: true }), date('closure_plan_response_on', 'Plan response date', { readOnly: true }),
+    // The one contracted service a case is for (a Community Supports service is a case of its own), what its return file calls the case's standing, and why the member qualifies.
+    pick('service_key', 'Service', 'plan_service'), pick('cs_status', 'Community Supports status', 'cs_engagement', { readOnly: true }), area('qualification', 'Qualification evidence'),
+    pick('prerelease_services', 'Received pre-release services', 'yes_no_unknown', { default: 'unknown' }), pick('sub_status', 'Sub-status', 'episode_sub_status'), text('sub_status_reason', 'Sub-status reason', { maxLength: 200 }), date('discontinuation_recommended_on', 'Discontinuation recommended on', { readOnly: true }), date('plan_notice_learned_on', 'Learned that the plan sent its notice'),
     area('summary', 'Summary'),
     // Intake screening and the AB 133 answers, recorded by the workflow's steps (or here).
     date('exclusion_screened_on', 'Exclusion screening date'), bool('duplicative_program', 'Duplicative care management'), text('duplicative_program_name', 'Duplicative program'),
@@ -394,11 +407,11 @@ defineObject({
     bool('ab133_managed_care', 'AB 133 managed care enrollment'), bool('ab133_bh_services', 'AB 133 behavioral health services'), bool('ab133_ji_prerelease', 'AB 133 pre-release benefits'),
   ],
   sections: [
-    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'acuity', 'populations'] },
+    { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'acuity', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
     { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'next_reassessment_due', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
-    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
-    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'not_enrolled_reason', 'closure_notes'] },
+    { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
+    { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
     { key: 'links', label: 'Links', columns: 3, fields: ['referral_id', 'prior_episode_id', 'summary'] },
   ],
@@ -410,7 +423,18 @@ defineObject({
   ],
   hooks: {
     beforeSave: async (ctx, next, existing) => {
+      // A closed case is kept as it was. What comes later is an amendment with its reason (casework/amendments.ts).
+      if (existing?.stage === 'closed' && !ctx.system && Object.keys(next).some((k) => k !== 'plan_notice_learned_on' && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null))) throw badRequest('This episode is closed. Use Add amendment.');
       if (!existing || next.member_id !== undefined) await fillEpisode(ctx, next, existing);
+      // A member who returns: the new case knows the earlier one.
+      if (!existing && !next.prior_episode_id && next.member_id && next.program_id) { const [prior] = await ctx.query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and stage = 'closed' order by closed_on desc nulls last limit 1`, [ctx.agencyId, next.member_id, next.program_id]); if (prior) next.prior_episode_id = prior.id; }
+      // A program with one service needs no choice. The Community Supports standing follows the stage, in the words of its return file.
+      if (!existing || next.program_id !== undefined || next.stage !== undefined) {
+        const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { servicesOf } = await import('../modules/programs/services-list.js'); const list = servicesOf(p?.type);
+        if (!(next.service_key ?? existing?.service_key) && list.length === 1) next.service_key = list[0]!.key;
+        if (p?.type === 'cs') next.cs_status = ({ referral: 'pending', outreach: 'outreach', enrolled: 'delivering', closing: 'delivering', closed: 'discontinued' } as Record<string, string>)[String(next.stage ?? existing?.stage ?? 'referral')] ?? 'pending';
+      }
+      if (next.service_key) { const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [next.program_id ?? existing?.program_id, ctx.agencyId]); const { planService } = await import('../modules/programs/services-list.js'); if (p && planService(next.service_key)?.program !== p.type) throw badRequest('This service belongs to another program.'); }
       // Workforce: a person whose essential credential has expired under a blocking rule, or who has not finished a
       // training the agency made a condition of member work, is not given a case. A person assigns; an import does not ask.
       if (!ctx.system && next.care_manager_id && next.care_manager_id !== existing?.care_manager_id) {
@@ -500,7 +524,7 @@ defineObject({
   description: 'Service authorizations',
   nameTemplate: '{number} {plan_reference}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
+    ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('renews_id', 'Renews', 'authorization', { readOnly: true }), ref('payer_id', 'Payer', 'payer', { required: true }), ref('program_id', 'Program', 'program'),
     pick('type', 'Type', 'auth_type', { default: 'initial' }), pick('status', 'Status', 'auth_status', { default: 'draft', required: true }),
     text('plan_reference', 'Plan reference', { searchable: true }), text('service_code', 'Procedure code', { format: 'hcpcs' }), text('modifiers', 'Modifiers'), text('diagnosis_code', 'Diagnosis code', { format: 'icd10' }),
     date('requested_on', 'Request date'), date('decision_on', 'Decision date'), date('start_date', 'Start date'), date('end_date', 'End date'),
@@ -532,6 +556,13 @@ defineObject({
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
       if (start && end && end < start) throw badRequest('The authorization cannot end before it starts.');
+      // Community Supports and the other contracted services: nobody asks for, or records, an authorization for a service the agency has no contract to give (PROG-130), and an approval carries its units (PROG-139).
+      const program = (next.program_id ?? existing?.program_id) as string | undefined; const kind = String(next.type ?? existing?.type ?? 'initial');
+      if (!ctx.system && program && kind !== 'outreach') {
+        const [p] = await ctx.query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [program, ctx.agencyId]);
+        if (!existing && (next.episode_id ?? null)) { const [e] = await ctx.query<Record<string, unknown>>(`select * from o_episode where id = $1 and agency_id = $2`, [next.episode_id, ctx.agencyId]); if (e) { const { serviceOfCase } = await import('../modules/programs/services.js'); const contract = await serviceOfCase(ctx.query, ctx.agencyId, e, String(start ?? (await todayAt(ctx.query, ctx.agencyId))).slice(0, 10)); if (!contract.ok) throw badRequest(`A contract record is needed for an authorization: ${contract.why}.`); } }
+        if (p?.type === 'cs' && ['approved', 'partial'].includes(String(next.status ?? '')) && !['approved', 'partial'].includes(String(existing?.status ?? '')) && !(Number(next.units_authorized ?? existing?.units_authorized) > 0)) throw badRequest('Units approved is required for a Community Supports authorization.');
+      }
       // Units used is prior use plus counted charges; keep it in step when the prior figure is entered or changed.
       if (next.units_used_prior !== undefined) {
         const prior = Number(next.units_used_prior ?? 0);
@@ -673,7 +704,7 @@ defineObject({
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details'), { key: 'checklist', label: 'Checklist', type: 'json' }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
-    datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }),
+    datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }),
   ],
   sections: [

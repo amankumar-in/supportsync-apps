@@ -298,7 +298,7 @@ export interface SendInput {
     appAccess?: boolean;
   };
   /** The member the message is about (the recipient, or the person a helper acts for). */
-  member?: { safetyHold: boolean; deceased?: boolean; /** Set only for a message that belongs to a case and may not go out after it ended. */ caseClosed?: boolean } | null;
+  member?: { safetyHold: boolean; deceased?: boolean; /** Set only for a message that belongs to a case and may not go out after it ended. */ caseClosed?: boolean; /** Why a text or email may not use the contact details on file yet. */ unsafeContact?: string | null } | null;
   helper?: { mayReceiveMessages: boolean; validFrom: string | null; validUntil: string | null; revokedOn: string | null } | null;
   sentLastDay: number;
   sentLastWeek: number;
@@ -317,10 +317,10 @@ export interface SendDecision {
 }
 
 /** The order the checks run in. Every check runs every time; a block always wins over a hold. */
-export const CHECK_ORDER = ['audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'unsafe', 'address', 'permission', 'agreement', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
+export const CHECK_ORDER = ['audience', 'deceased', 'case_open', 'helper_scope', 'safety_hold', 'safe_contact', 'unsafe', 'address', 'permission', 'agreement', 'opt_out', 'ownership', 'wording', 'details', 'agency_name', 'length', 'frequency', 'quiet_hours'] as const;
 
 const CHECK_LABELS: Record<(typeof CHECK_ORDER)[number], string> = {
-  audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', unsafe: 'Texts are safe for the member', address: 'Phone number or email on file', agreement: 'Agreement covers this kind of text',
+  audience: 'Right kind of message for the people receiving it', deceased: 'The member is living', case_open: 'The case is open', helper_scope: 'Helper is allowed to receive messages', safety_hold: 'Safety hold', safe_contact: 'Contact details checked for safety', unsafe: 'Texts are safe for the member', address: 'Phone number or email on file', agreement: 'Agreement covers this kind of text',
   permission: 'Permission for this channel', opt_out: 'Has not opted out', ownership: 'Phone or email confirmed as theirs', wording: 'Approved wording', details: 'No personal details outside the secure inbox',
   agency_name: 'Agency name in the message', length: 'Length', frequency: 'Not too many messages', quiet_hours: 'Quiet hours',
 };
@@ -361,6 +361,8 @@ export function evaluateSend(input: SendInput): SendDecision {
     }
 
     if (outside) {
+      // Neither the member nor a helper is written to while nobody has asked how it is safe to reach the member.
+      if (input.member?.unsafeContact) fail('safe_contact', input.member.unsafeContact);
       if (channel === 'sms' && recipient.unsafeToText) fail('unsafe', 'The member is marked “Unsafe to text”. No text is sent, whatever it says.');
       // 4. Somewhere to send it.
       if (recipient.noSafePhone) fail('address', 'A “Please call us” text goes only to the member’s safe phone number, and none is on file. Record it on the member, or call.');

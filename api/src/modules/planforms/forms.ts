@@ -26,6 +26,7 @@ import { fromCarePlan, goalRows } from './careplan.js';
 import { clearHold as clearFormHold, holdReasons, holdsForEpisode, openHolds, syncHolds, type HoldRow } from './holds.js';
 import { BY_HAND, blanksOf, HAND_KINDS, isByHand, viewByHand } from './hand.js';
 import { internal } from './internal.js';
+import { ruleFor } from '../programs/rules.js';
 import { isMinor } from '../intake/elements.js';
 import { closeReview, createTask, openReview } from '../clinical/common.js';
 import { recordConsent } from '../clinical/consents.js';
@@ -225,6 +226,9 @@ export async function options(ctx: Ctx, ref: { memberId?: string | null; referra
   };
 }
 
+/** The plan's rule on language editions, when it is on file. */
+async function editionProblem(ctx: Ctx, subject: Subject, form: FormDef): Promise<string | null> { if (!subject.episode || form.language.includes('English')) return null; const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'form_language', subject.today); return rule?.value === 'english' ? 'The plan takes the English edition of its forms.' : null; }
+
 /** Opens the working draft of a form for a case, making it when there is none. */
 export async function start(ctx: Ctx, input: { formId: string; memberId?: string | null; referralId?: string | null; episodeId?: string | null }) {
   need(ctx, 'edit');
@@ -232,7 +236,7 @@ export async function start(ctx: Ctx, input: { formId: string; memberId?: string
   const set = subject.sets.find((x) => x.forms.some((f) => f.id === input.formId)) ?? null;
   const form = set?.forms.find((f) => f.id === input.formId);
   if (!set || !form) throw badRequest(subject.payer ? `${String(subject.payer.name)} has no such form here.` : 'No payer is on this case, so the plan’s forms do not apply yet.');
-  const no = refusal(subject, form);
+  const no = refusal(subject, form) ?? (await editionProblem(ctx, subject, form));
   if (no) throw conflict(no);
   const open = (await chainFor(ctx, { memberId: subject.member ? String(subject.member.id) : null, referralId: subject.referral ? String(subject.referral.id) : null, episodeId: subject.episode ? String(subject.episode.id) : null }))
     .filter((r) => r.form_set === set.key && r.form_id === form.id && caseKey(r) === subjectKey(subject, form) && !['superseded', 'cancelled'].includes(String(r.status)));
@@ -566,6 +570,8 @@ export async function startSigning(ctx: Ctx, id: string): Promise<{ requestId: s
   const no = refusal(subject, form);
   if (no) throw conflict(no);
   if (needsReview(form) && record.review_status !== 'approved') throw conflict('The reviewer approves this form before it is signed.');
+  // A form a staff member signs is signed on screen only after the plan accepted that in writing. Until then it is printed, signed by hand and uploaded (PROG-075).
+  if (form.kind !== 'consent' && subject.episode) { const rule = await ruleFor(query, ctx.agency.id, subject.episode, 'esign_accepted', subject.today); if (rule && !(rule.value === 'yes' && rule.confirmed)) throw conflict(`${String(subject.payer?.name ?? 'The plan')} has not confirmed that it accepts electronic signatures. Print the form, have it signed by hand and upload the signed copy.`); }
   const state = compute(form, subject, entriesOf(record));
   if (state.todo.some((t) => t.kind === 'conflict') || (await openHolds(String(record.id))).length) throw conflict('This form is on hold. Clear the hold before asking for a signature.');
   const tied = new Set(form.controls.filter((c) => c.name === form.tied?.control).map((c) => keyOf(c)));

@@ -1,6 +1,6 @@
 // Opportunity pipelines. An agency can run more than one: partnerships and contracts, grants, or (for SupportSync's own
 // workspace) new and existing agencies. Each stage in the dropdown list says which pipelines use it.
-import { badRequest } from '../../lib/errors.js';
+import { badRequest, fieldError } from '../../lib/errors.js';
 import type { HookContext, PicklistOption, RecordRow } from '../../platform/types.js';
 
 export const DEFAULT_PIPELINE = 'partnerships';
@@ -30,6 +30,7 @@ export async function checkOpportunity(ctx: HookContext, next: Record<string, un
     const answer = stageFor(stages, pipeline, wanted ?? null, existing ? { stage: existing.stage as string | null, pipeline: String(existing.pipeline || DEFAULT_PIPELINE) } : null);
     if ('problem' in answer) throw badRequest(answer.problem);
     next.stage = answer.stage;
+    if (answer.stage === 'lost' && existing?.stage !== 'lost' && !(next.lost_reason ?? existing?.lost_reason)) throw fieldError('lost_reason', 'Lost reason is required.');
     if (stages.find((s) => s.value === answer.stage)?.closed && !(next.close_date ?? existing?.close_date)) {
       const { todayAt } = await import('../../lib/agency-date.js');
       next.close_date = await todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId);

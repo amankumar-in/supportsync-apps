@@ -103,7 +103,10 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     eventId = (await one<{ id: string }>(`select id from o_calendar_event where opportunity_id = $1`, [opportunityId])).id;
     // The same person books again: no second organization or sale.
     const later = slots.slots.find((s) => s.start.slice(0, 10) > start.slice(0, 10))!.start;
-    await booking.publicBook('supportsync', 'demo', { ...visitor, start: later, appointment_type_id: type, answers } as never, '');
+    await booking.publicBook('supportsync', 'demo', { ...visitor, first_name: 'Someone', phone: '8055550177', start: later, appointment_type_id: type, answers } as never, '');
+    // Anybody can type an email address into a public page, so the name and number on file stay as they are.
+    expect(await db.query(`select first_name, phone from o_lead where agency_id = $1 and email = $2`, [companyId, visitor.email])).toEqual([{ first_name: 'Zztest', phone: '+18055550100' }]);
+    expect(await db.query(`select first_name, phone from o_contact where agency_id = $1 and email = $2`, [companyId, visitor.email])).toEqual([{ first_name: 'Zztest', phone: '+18055550100' }]);
     expect((await one<{ n: number }>(`select count(*)::int as n from o_opportunity where organization_id = (select organization_id from o_opportunity where id = $1)`, [opportunityId])).n).toBe(1);
   });
 

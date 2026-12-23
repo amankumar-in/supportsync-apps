@@ -8,7 +8,7 @@
 // Nothing typed by a person is placed into SQL as text. Field names are looked up in the registry
 // (which only knows keys made of a-z, 0-9 and _), values are passed as query parameters, and
 // formulas are compiled from a parsed tree (see formula.ts).
-import { query } from '../../db/client.js';
+import { query, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
@@ -419,6 +419,8 @@ export function compactParams(sql: string, params: unknown[]): { sql: string; pa
   return { sql: text, params: order.map((index) => params[index - 1]) };
 }
 const run = <T = Record<string, unknown>>(sql: string, params: unknown[]) => { const compact = compactParams(sql, params); return query<T>(compact.sql, compact.params); };
+/** The grouped figures are sorted, never hashed: database servers before the minor versions of November 2025 can lose a subtotal of a hashed "grouping sets" query without an error. */
+const runGrouped = (sql: string, params: unknown[]) => { const compact = compactParams(sql, params); return transaction(async (q) => { await q('set local enable_hashagg = off'); const rows = await q<Record<string, unknown>>(compact.sql, compact.params); await q('set local enable_hashagg to default'); return rows; }); };
 
 /** Turns "1 AND (2 OR NOT 3)" into SQL using the already-built filter conditions. */
 export function filterLogic(logic: string, parts: string[]): string {
@@ -697,7 +699,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
       const sql = `select ${[...names, groups.length ? `grouping(${names.join(', ')})::int as _lvl` : '0 as _lvl', `${anyUnnest ? 'count(distinct _id)' : 'count(*)'}::int as _n`, ...aggregates].join(', ')}
         from (select ${select.join(', ')} from ${tableOf(root.base)} t ${builder.joins.join(' ')} where ${where}) b
         ${groups.length ? `group by grouping sets (${sets.join(', ')})` : ''} limit ${MAX_GROUP_ROWS + 1}`;
-      const raw = await run<Record<string, unknown>>(sql, builder.params);
+      const raw = await (groups.length ? runGrouped(sql, builder.params) : run<Record<string, unknown>>(sql, builder.params));
       if (raw.length > MAX_GROUP_ROWS) result.warnings.push('This report has too many groups to show them all. Add a filter or group by fewer fields.');
       await assemble(ctx, result, def, groups, raw, measures, formulas, picklists, R, C);
       if (threshold) applySuppression(result, threshold, R, C);

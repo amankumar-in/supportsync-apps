@@ -1,6 +1,7 @@
 // Public booking pages, the confirm / cancel link members get, and open-slot offers to the
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
+import { takeInquiry } from '../crm/inquiries.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
@@ -282,7 +283,10 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   const labelled = labelledAnswers(page, answers).filter((a) => answerValues(a.value).length);
   let leadId: string;
   if (visitorHandler?.fits(agency)) leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization, okText: input.ok_text === true, answers, labelled, pageName: page.name, leadId: null, campaign: campaignOf(input.campaign) }, false);
-  else leadId = (await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, company: organization || null, email: email || null, phone: phone || null, sms_ok: input.ok_text === true, consent_to_contact: true, status: 'new', source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n') || null, owner_id: owner }, { system: true })).id;
+  else {
+    const said = labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n');
+    ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said } }));
+  }
   await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
@@ -341,8 +345,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
       leadId = await visitorHandler.person(ctx, { firstName, lastName, email, phone, organization: clip(input.organization, 200), okText: input.ok_text === true, answers, labelled: labelledAnswers(page, answers), pageName: page.name, leadId: link?.preset.lead_id ?? null, campaign: campaignOf(input.campaign) }, true);
     } else if (!link?.member_id && link?.preset.lead_id) leadId = link.preset.lead_id;
     else if (!link?.member_id) {
-      const lead = await createRecord(ctx, 'lead', { first_name: firstName, last_name: lastName || null, company: clip(input.organization, 200) || null, email: email || null, phone: phone || null, ...(dob ? { date_of_birth: dob } : {}), ...(cin ? { cin } : {}), ...(healthPlan ? { health_plan: healthPlan } : {}), sms_ok: input.ok_text === true, consent_to_contact: true, status: 'new', source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250), owner_id: staffId }, { system: true });
-      leadId = lead.id;
+      ({ leadId } = await takeInquiry(ctx, { ownerId: staffId, title: `Online booking: ${page.name}`, text: type.name, tell: false, facts: { first_name: firstName, last_name: lastName, company: clip(input.organization, 200), email, phone, date_of_birth: dob, cin, health_plan: healthPlan, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Booking page: ${page.name}`.slice(0, 250) } }));
     }
     const calendarId = page.calendar_id ?? (await ensurePersonalCalendar(ctx, staffId)).id;
     const others = page.assignment === 'collective' ? free.filter((id) => id !== staffId) : [];

@@ -35,6 +35,8 @@ export async function logEvent(ctx: Ctx, object: string, record: { id: string; _
 export interface TaskInput {
   subject: string; priority?: string; due_date?: string | null; assignee_id?: string | null; member_id?: string | null; episode_id?: string | null;
   type?: string; description?: string | null; source: string; source_key?: string | null;
+  /** The organization, contact, lead or opportunity it is about. */
+  links?: Partial<Record<'organization_id' | 'contact_id' | 'lead_id' | 'opportunity_id', string>>;
 }
 /** Creates a task. With a source key, an open task with the same key is reused instead of creating a second one. */
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
@@ -45,7 +47,7 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
   return createRecord(ctx, 'task', {
     subject: input.subject.slice(0, 250), priority: input.priority ?? 'normal', due_date: input.due_date ?? null, assignee_id: input.assignee_id ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id),
     member_id: input.member_id ?? null, episode_id: input.episode_id ?? null, type: input.type ?? 'follow_up', description: input.description ?? null,
-    source: input.source, source_key: input.source_key ?? null, status: 'open',
+    source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links,
   }, { system: true });
 }
 export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {

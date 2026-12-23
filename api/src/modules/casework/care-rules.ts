@@ -23,8 +23,10 @@ const NAME: Record<string, string> = { ecm: 'Enhanced Care Management', ccm: 'Co
 export async function refuseSecondCareManagement(q: Q, agencyId: string, episode: Record<string, unknown>, id: string | null): Promise<void> {
   if (!episode.member_id || !episode.program_id || episode.stage === 'closed') return;
   const [mine] = await q<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]); if (!mine || !EXCLUSIVE.includes(mine.type)) return;
+  // Two people saving at the same moment wait for each other here, so that both can't pass the check.
+  await q(`select pg_advisory_xact_lock(hashtext($1))`, [`care-management:${String(episode.member_id)}`]);
   const [other] = await q<{ number: string; type: string }>(`select e.number, p.type from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = any($3::text[]) and p.type <> $4 and ($5::uuid is null or e.id <> $5) limit 1`, [agencyId, episode.member_id, EXCLUSIVE, mine.type, id]);
-  if (other) throw badRequest(`The member has an open ${NAME[other.type]} episode (${other.number}). A member can’t have both. Close it first, or transfer the member with a new episode after the plan accepts.`);
+  if (other) throw badRequest(`The member has an open ${NAME[other.type]} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
 }
 
 /** What an episode still needs before it leaves Referral: who leads it, and any answer about coverage. Care itself never waits for this. */

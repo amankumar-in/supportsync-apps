@@ -3,6 +3,7 @@
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
 import { dayIn } from '../../lib/agency-date.js';
+import { isDvService } from '../programs/services-list.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
@@ -55,7 +56,9 @@ export async function listAppointments(view: View): Promise<{ available: boolean
     const at = now();
     const from = new Date(at.getTime() - 60 * 86_400_000);
     const to = new Date(at.getTime() + 180 * 86_400_000);
-    const rows = (await loadRows(view.agency.id, from, to, { memberIds: [view.member.id] })).filter((r) => r.kind === 'appointment');
+    const rows = (await loadRows(view.agency.id, from, to, { memberIds: [view.member.id] })).filter((r) => r.kind === 'appointment'
+      // A domestic violence group is never shown to a helper, and the member sees only its time.
+      && (view.self || !isDvService(r.group_service)));
     const { instances } = await expandRows(view.agency.id, rows, from, to, view.agency.timezone, { perSeriesLimit: 60 });
     const staff = await staffNames(view.agency.id, instances.map((i) => i.row.staff_id));
     const typeIds = [...new Set(instances.map((i) => i.row.appointment_type_id).filter((id): id is string => Boolean(id)))];
@@ -74,8 +77,8 @@ export async function listAppointments(view: View): Promise<{ available: boolean
           id: instanceId(i), start: i.start.toISOString(), end: i.end.toISOString(), time_zone: row.time_zone || view.agency.timezone,
           with_name: person?.first ?? null, with_role: person?.title ?? null,
           // The kind of visit is shown to the member only. A helper sees "Appointment".
-          kind_name: view.self && row.appointment_type_id ? typeName.get(row.appointment_type_id) ?? null : null,
-          how: row.location_type, where: (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
+          kind_name: view.self && row.appointment_type_id && !isDvService(row.group_service) ? typeName.get(row.appointment_type_id) ?? null : null,
+          how: row.location_type, where: isDvService(row.group_service) ? null : (row.address as string | null) || null, video_link: video && !past ? (row.telehealth_url as string | null) || null : null, video_here: video && !past && !row.telehealth_url && Boolean(row.telehealth_room),
           response: row.confirmation_status === 'confirmed' || row.status === 'confirmed' ? 'confirmed' : row.confirmation_status === 'declined' ? 'declined' : 'no_reply',
           waiting_for_approval: row.status === 'requested' && !row.proposed_at, past,
           offered: !past && row.status === 'requested' && Boolean(row.proposed_at),
