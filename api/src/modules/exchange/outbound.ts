@@ -292,7 +292,7 @@ async function buildEcmRtf(b: BuildContext): Promise<Built[]> {
       const gaps = await enrollmentGaps(query, b.ctx.agency.id, e, String(e.enrolled_on ?? b.periodEnd).slice(0, 10));
       for (const gap of gaps) extraNotes.push({ row: 0, column: null, label: null, level: 'error', code: 'enrollment_unsupported', message: `Reported as enrolled, but ${gap}. Correct the case before sending.`, fix: episodeLink });
     }
-    if (uncounted) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'uncounted', message: `${uncounted} contact${uncounted === 1 ? '' : 's'} in the period used a method the file has no column for (for example mail, text or email on a note) and ${uncounted === 1 ? 'is' : 'are'} not counted.`, fix: episodeLink });
+    if (uncounted) extraNotes.push({ row: 0, column: null, label: null, level: 'warning', code: 'uncounted', message: `${uncounted} contact${uncounted === 1 ? '' : 's'} in the period used a method the file has no column for (the state takes only in person or telephone and electronic contact, so mail is left out, as is a contact through a provider or family that does not say how it took place) and ${uncounted === 1 ? 'is' : 'are'} not counted.`, fix: episodeLink });
 
     Object.assign(values, agencyColumns(b, { name: R('ECM Provider Name'), npi: R('ECM Provider National Provider Identifier (NPI)'), phone: R('ECM Provider Phone Number'), produced: R('Member Information Return Transmission File Production Date (MM/DD/YYYY)'), period: R('Member Information Return Transmission File Reporting Period') }, hints));
     const loopIds = { status: R('Referral Status'), date: R('Date of Referral Status (MM/DD/YYYY)'), reason: R('Reason for Referral Loop Closure') };

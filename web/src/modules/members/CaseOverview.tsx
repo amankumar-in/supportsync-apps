@@ -2,7 +2,7 @@
 // case stands, what comes next, what holds it back and the last contacts; then coverage, authorizations, consent and the team, each a
 // quiet line that opens in place. The actions of the record (note, contact, referral, closing) are in its head (Head.tsx).
 import { useQueryClient, useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Skeleton } from 'antd';
+import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
@@ -10,6 +10,8 @@ import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
+import { DateInput } from '../../platform/FieldInput';
+import { Ask } from '../programs/Ask';
 import type { IconName } from '../../ui/Icon';
 import { Facts, Fold, Folds, Lead, Nothing, Section, Stages, Status, type Tone } from '../../ui/Page';
 import { BenefitCard } from '../benefits/BenefitCard';
@@ -52,7 +54,7 @@ function CoreServicesFold({ episodeId, today }: { episodeId: string; today: stri
 const DOC_STATE = { present: 'On file', declined: 'Declined', expired: 'Expired', missing: 'Missing' } as const;
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [conferring, setConferring] = useState(false);
+  const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
   const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
   const holds = useHolds(member);
@@ -62,14 +64,15 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const ep = d.episode;
   if (!ep) return <Nothing title="No open case" action={<Link to="/referrals"><Button>Referral inbox</Button></Link>} />;
   const refresh = () => client.invalidateQueries({ queryKey: ['case', member.id] });
-  const enroll = async (without_service?: boolean) => {
+  const enroll = async (without_service?: boolean, on?: string) => {
     setBusy(true);
-    try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: ep.id, without_service }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }
+    try { const r = await act<{ enrolled_on: string }>('confirm_enrollment', { episode_id: ep.id, without_service, on }); void message.success(`Enrolled on ${formatDate(r.enrolled_on)}.`); await client.invalidateQueries(); }
     catch (e) {
       if (e instanceof ApiError && e.code === 'no_billable_service') modal.confirm({ title: 'No billable ECM service yet', content: 'Only outreach is signed for this case. Enroll the member anyway?', okText: 'Enroll anyway', onOk: () => enroll(true) });
       else void message.error(e instanceof Error ? e.message : 'Enrollment could not be confirmed.');
     } finally { setBusy(false); }
   };
+  const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null;
   const inOutreach = async () => {
     try { await api(`/api/o/episode/${ep.id}`, { method: 'PATCH', json: { engagement_status: 'outreach_initiated', engagement_status_date: agencyToday() } }); await client.invalidateQueries(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'The status could not be saved.'); }
@@ -89,7 +92,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const named = team.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
     <div className="cs">
-      <NextStep d={d} onEnroll={() => void enroll()} busy={busy} />
+      <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
+      {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
+        <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput /></Form.Item>
+      </Ask>}
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
         ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
@@ -97,9 +103,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
         Boolean(ep.enrolled_on) && ['enrolled', 'closing', 'closed'].includes(ep.stage) && ['Enrolled', formatDate(ep.enrolled_on)],
         ['Last contact', ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'],
+        Boolean(suggested) && ep.stage === 'outreach' && ['Suggested benefit start', <>{formatDate(suggested)}<small className="cs-source">{ep.billable_status === 'yes' ? 'Billing counts this service.' : ep.billable_status === 'no' ? 'Billing does not count this service.' : 'Billable status not known.'}</small></>],
         ep.next_contact_due && ['Next contact due', due(ep.next_contact_due)],
-        ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', due(ep.assessment_due)],
-        ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', due(ep.care_plan_due)],
+        ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="cs-source">{ep.clock_sources.assessment_due.text}</small>}</>],
+        ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="cs-source">{ep.clock_sources.care_plan_due.text}</small>}</>],
       ]} />
       <Section title="Upcoming" extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {steps.length + tasks.length === 0 ? <p className="dy-none">{d.tasks.rows.length ? 'No other open tasks' : 'No open tasks'}</p> : (

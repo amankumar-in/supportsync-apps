@@ -48,10 +48,12 @@ defineObject({
     json('staff_ids', 'Program staff', { listOf: 'user' }), num('reserved_slots', 'Reserved places', { min: 0, help: 'Kept free, for example for a hospital partner. They count as taken.' }), area('closing_steps', 'Closing checklist', { help: 'One step per line. Each is confirmed before a case closes.' }),
     text('word_member', 'Word for member', { maxLength: 40, placeholder: 'Member' }), text('word_episode', 'Word for episode', { maxLength: 40, placeholder: 'Episode' }), text('word_visit', 'Word for visit', { maxLength: 40, placeholder: 'Visit' }),
     pick('research', 'Statewide rules', 'program_research', { default: 'not_researched' }),
+    json('case_statuses', 'Case statuses', { readOnly: true }), // set on the program's Case statuses tab (programs/statuses.ts)
+    bool('keeps_waitlist', 'Keeps a waitlist', { help: 'For Enhanced Care Management, which keeps none otherwise.' }),
     bool('part2_program', 'Substance use treatment program', { help: 'Treatment whose records 42 CFR Part 2 protects. A young child enrolled here signs sharing forms beside the parent.' }),
   ],
   sections: [
-    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'part2_program'] },
+    { key: 'main', label: 'Program', columns: 2, fields: ['name', 'code', 'type', 'status', 'aliases', 'delivery_type', 'services_offered', 'site_ids', 'funding_source_id', 'start_date', 'manager_id', 'staff_ids', 'record_tag', 'description', 'eligibility_notes', 'keeps_waitlist', 'part2_program'] },
     { key: 'capacity', label: 'Capacity', columns: 2, fields: ['capacity', 'reserved_slots', 'caseload_target', 'capacity_warn_percent', 'caseload_warn_percent'] },
     { key: 'eligibility', label: 'Eligibility and roles', columns: 2, fields: ['eligibility_criteria', 'intake_role_ids', 'reviewer_role_ids', 'supervisor_role_ids'] },
     { key: 'contact_days', label: 'Days between contacts, by acuity', columns: 4, fields: ['contact_days_low', 'contact_days_normal', 'contact_days_high', 'contact_days_urgent'] },
@@ -449,11 +451,11 @@ defineObject({
   fields: [
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
     date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
-    pick('urgency', 'Urgency', 'referral_urgency', { default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { required: true }), ref('payer_id', 'Payer', 'payer'),
-    datetime('received_at', 'Date received', { required: true, default: '$now' }), date('referral_date', 'Referral date'),
-    pick('origin', 'Origin', 'referral_origin'), ref('source_organization_id', 'Referring organization', 'organization'), ref('source_contact_id', 'Referring contact', 'contact'),
+    pick('urgency', 'Urgency', 'referral_urgency', { quickAdd: true, default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { quickAdd: true, required: true }), ref('payer_id', 'Payer', 'payer'),
+    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now' }), date('referral_date', 'Referral date'),
+    pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
-    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { searchable: true }), text('person_last_name', 'Last name', { searchable: true }),
+    /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
     date('person_dob', 'Date of birth'), text('person_cin', 'Medi-Cal ID (CIN)', { format: 'cin', searchable: true }), phone('person_phone', 'Phone'), bool('person_phone_unknown', 'Phone unknown', { help: 'The state form then prints 0000000000. Nobody can call this number.' }), text('person_address', 'Address'), pick('person_language', 'Language', 'language'),
     multi('populations', 'ECM populations of focus', 'ecm_population'), area('reason', 'Referral reason'), area('needs', 'Needs'), area('other_programs', 'Other programs', { }),
     // The checklist and the answers about other programs are written only by their own actions (modules/intake/criteria.ts).
@@ -470,8 +472,8 @@ defineObject({
     area('notes', 'Notes'),
   ],
   sections: [
-    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'person', label: 'Referred person', columns: 3, fields: ['member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'member_aware', 'guardian_consent', 'preferred_provider', 'referrer_recommends_self'] },
+    { key: 'main', label: 'Referral', columns: 3, fields: ['number', 'status', 'status_date', 'urgency', 'direction', 'program_id', 'payer_id', 'received_at', 'referral_date', 'owner_id', 'backup_owner_id'] },
     { key: 'source', label: 'Referral source', columns: 3, fields: ['origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship'] },
     { key: 'why', label: 'Reason', columns: 1, fields: ['populations', 'reason', 'needs', 'other_programs'] },
     { key: 'clock', label: 'Deadlines', columns: 3, fields: ['acknowledge_by', 'acknowledged_at', 'decision_due', 'decided_at', 'decline_reason', 'duplicate_of_id', 'episode_id'] },
@@ -542,7 +544,7 @@ defineObject({
     multi('populations_confirmed', 'Confirmed populations of focus', 'ecm_population'), area('populations_evidence', 'Population of focus evidence'),
     user('populations_confirmed_by', 'Populations confirmed by', { readOnly: true }), date('populations_confirmed_on', 'Populations confirmed on', { readOnly: true }),
     user('care_manager_id', 'Lead care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('backup_care_manager_id', 'Backup care manager', { roles: ['care_manager', 'clinician', 'trainee', 'supervisor'] }), user('supervisor_id', 'Supervisor'),
-    date('assigned_on', 'Assignment date'), date('outreach_started_on', 'Outreach start date'), date('eligibility_verified_on', 'Eligibility verified date', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrollment date'), date('benefit_start', 'Benefit start date'), date('benefit_end', 'Benefit end date'),
+    date('benefit_start_suggested', 'Suggested benefit start', { readOnly: true }), num('waitlist_priority', 'Waitlist priority', { min: 1, max: 100, readOnly: true }), date('waitlisted_on', 'Put on the waitlist', { readOnly: true }), date('assigned_on', 'Assignment date'), date('outreach_started_on', 'Outreach start date'), date('eligibility_verified_on', 'Eligibility verified date', { readOnly: true }), bool('hard_to_reach', 'Hard to reach', { }), num('outreach_in_person', 'In-person attempts', { readOnly: true }), num('outreach_attempts_required', 'Attempts required', { readOnly: true }), bool('outreach_minimum_met', 'Outreach minimum met', { readOnly: true }), date('enrolled_on', 'Enrollment date'), date('benefit_start', 'Benefit start date'), date('benefit_end', 'Benefit end date'),
     date('assessment_due', 'Assessment due date'), date('assessment_done', 'Assessment completion date'), date('care_plan_due', 'Care plan due date'), date('care_plan_done', 'Care plan completion date'),
     date('last_contact_on', 'Last contact date', { readOnly: true }), date('next_contact_due', 'Next contact due date'), num('outreach_attempts', 'Outreach attempts', { readOnly: true, default: 0 }),
     date('closing_started_on', 'Closing start date'), date('closed_on', 'Closure date'), pick('closure_reason', 'Closure reason', 'closure_reason'), area('closure_notes', 'Closure notes'), user('closure_approved_by', 'Closure approved by'),
@@ -564,7 +566,7 @@ defineObject({
   sections: [
     { key: 'main', label: 'Episode', columns: 3, fields: ['number', 'member_id', 'program_id', 'payer_id', 'site_id', 'stage', 'engagement_status', 'engagement_status_date', 'engagement_reason', 'consent_basis', 'consent_basis_law', 'acuity', 'acuity_reason', 'acuity_set_on', 'populations', 'service_key', 'cs_status', 'sub_status', 'sub_status_reason'] },
     { key: 'team', label: 'Team', columns: 3, fields: ['care_manager_id', 'backup_care_manager_id', 'supervisor_id', 'assigned_on'] },
-    { key: 'dates', label: 'Key dates', columns: 3, fields: ['eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
+    { key: 'dates', label: 'Key dates', columns: 3, fields: ['waitlisted_on', 'waitlist_priority', 'eligibility_verified_on', 'outreach_attempts_required', 'outreach_in_person', 'outreach_minimum_met', 'hard_to_reach', 'outreach_started_on', 'benefit_start_suggested', 'enrolled_on', 'benefit_start', 'benefit_end', 'assessment_due', 'assessment_done', 'care_plan_due', 'care_plan_done', 'last_contact_on', 'next_contact_due', 'outreach_attempts'] },
     { key: 'screening', label: 'Intake screening', columns: 3, fields: ['exclusion_screened_on', 'duplicative_program', 'duplicative_program_name', 'qualification', 'prerelease_services', 'populations_confirmed', 'populations_evidence', 'populations_confirmed_by', 'populations_confirmed_on', 'ab133_managed_care', 'ab133_bh_services', 'ab133_ji_prerelease'] },
     { key: 'closure', label: 'Closure', columns: 3, fields: ['closing_started_on', 'planned_end_date', 'closed_on', 'closure_reason', 'closure_discussion', 'closure_discussed_on', 'closure_plan_response_on', 'closure_approved_by', 'discontinuation_recommended_on', 'plan_notice_learned_on', 'not_enrolled_reason', 'closure_notes'] },
     { key: 'plan_file', label: 'Community Supports return file', columns: 3, fields: ['cs_discontinue_code', 'tr_household_code', 'tr_pof_code'] },
@@ -623,6 +625,17 @@ defineObject({
       }
       // Excluding somebody says why; staff then choose the closure reason that goes with it (MEMB-203).
       if (!ctx.system && next.engagement_status === 'excluded' && existing?.engagement_status !== 'excluded' && !String(next.engagement_reason ?? '').trim()) throw fieldError('engagement_reason', 'Say why the member is excluded.');
+      // The agency's case statuses in this program: which may follow which, and what each counts as for the state (MEMB-145).
+      const status = next.sub_status === undefined ? existing?.sub_status : next.sub_status;
+      if (status && status !== existing?.sub_status) {
+        const [program] = await ctx.query<{ case_statuses: Array<{ status: string; engagement: string | null; next: string[] }> | null }>('select case_statuses from o_program where agency_id = $1 and id = $2', [ctx.agencyId, next.program_id ?? existing?.program_id]);
+        const from = program?.case_statuses?.find((r) => r.status === existing?.sub_status); const to = program?.case_statuses?.find((r) => r.status === status);
+        if (!ctx.system && from?.next.length && !from.next.includes(String(status))) throw fieldError('sub_status', 'In this program a case cannot move to that status from the one it has. The program’s Case statuses tab lists the moves allowed.');
+        if (to?.engagement && to.engagement !== (next.engagement_status ?? existing?.engagement_status)) { next.engagement_status = to.engagement; next.engagement_status_date = await todayAt(ctx.query, ctx.agencyId); }
+      }
+      // Stage and engagement tell one story: an enrolled member is not "pending" or "in outreach" (the five state values).
+      if (stage === 'enrolled' && ['pending', 'outreach_initiated'].includes(String(next.engagement_status ?? '')) && !ctx.system) throw fieldError('engagement_status', 'The member is enrolled, so engagement can’t go back to outreach.');
+      if (stage === 'enrolled' && existing?.stage !== 'enrolled' && (next.engagement_status ?? existing?.engagement_status) !== 'accepted') { next.engagement_status = 'accepted'; next.engagement_status_date ??= await todayAt(ctx.query, ctx.agencyId); }
       const reason = next.closure_reason === undefined ? existing?.closure_reason : next.closure_reason;
       if (stage === 'closed' && !reason) throw badRequest('Choose the reason services ended before closing the episode.');
       if (stage === 'closed' && !(next.closed_on ?? existing?.closed_on)) next.closed_on = await todayAt(ctx.query, ctx.agencyId);
@@ -661,6 +674,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
     datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    pick('took_place', 'How it took place', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
     pick('place_of_service', 'Place of service', 'place_of_service', { requiredWhen: [{ field: 'method', in: ['in_person'] }] }), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), user('staff_id', 'Staff', { default: '$me' }),
     text('contact_used', 'Contact used'), bool('billable', 'Billable', { default: true }), pick('not_billable_reason', 'Non-billable reason', 'non_billable_reason', { }), area('comment', 'Comments', { requiredWhen: [{ field: 'outcome', in: ['declined'] }] }), date('next_attempt_on', 'Next attempt'),
     ref('corrects_id', 'Corrects', 'outreach_attempt'), text('source', 'Source', { readOnly: true }), text('message_id', 'Message', { readOnly: true }),
@@ -669,13 +683,13 @@ defineObject({
     pick('declined_by', 'Who decided', 'declined_by', { visibleWhen: { field: 'outcome', in: ['declined'] } }), ref('declined_contact_id', 'Representative', 'member_contact', { visibleWhen: { field: 'declined_by', in: ['representative'] }, requiredWhen: [{ field: 'declined_by', in: ['representative'] }] }),
     bool('wants_other_programs', 'Wants to hear about other programs', { visibleWhen: { field: 'outcome', in: ['declined'] } }),
   ],
-  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
+  sections: [{ key: 'main', label: 'Attempt', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'attempted_at', 'method', 'took_place', 'outcome', 'place_of_service', 'duration_minutes', 'staff_id', 'contact_used', 'billable', 'not_billable_reason', 'next_attempt_on', 'consent_exception', 'staff_classification', 'declined_by', 'declined_contact_id', 'wants_other_programs', 'comment', 'corrects_id'] }],
   listColumns: ['attempted_at', 'member_id', 'method', 'outcome', 'duration_minutes', 'staff_id', 'next_attempt_on'],
   defaultSort: { field: 'attempted_at', dir: 'desc' },
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       // What was tried stays as it was logged. A mistake is corrected with a new entry that names it, and both stay in view (MEMB-186).
-      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
+      if (existing && !ctx.system && ['member_id', 'attempted_at', 'method', 'took_place', 'outcome', 'staff_id', 'duration_minutes', 'comment', 'contact_used', 'place_of_service', 'corrects_id'].some((k) => k in next && String(next[k] ?? '') !== String(existing[k] ?? '') && !(k === 'attempted_at' && new Date(next[k] as string).getTime() === new Date(existing[k] as string).getTime()))) {
         throw badRequest('A logged attempt is not changed. Use Correct on it in Log contact, which keeps both.');
       }
       if (!existing) {

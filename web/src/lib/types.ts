@@ -5,6 +5,9 @@ export type FieldType =
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
 
 export interface FieldDef {
+  /** Also asked on the short form of a new record. */
+  quickAdd?: boolean;
+  offFilters?: boolean;
   /** A list of people ('user') or of one record type, kept as json. */
   listOf?: string;
   /** For a person field: only people with these roles are offered. */

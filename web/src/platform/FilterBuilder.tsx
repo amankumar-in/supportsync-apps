@@ -82,7 +82,8 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
   const byKey = new Map(fields.map((f) => [f.key, f])); const sets = within ?? [];
-  const fresh = (): Filter => ({ field: fields[0]!.key, op: OPS[opKind(fields[0]!)]![0]!.value });
+  const first = fields.find((f) => !f.offFilters) ?? fields[0]!;
+  const fresh = (): Filter => ({ field: first.key, op: OPS[opKind(first)]![0]!.value });
   const update = (index: number, patch: Partial<Filter>) => onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)), match, sets);
   const setSets = (next: FilterSet[]) => onChange(filters, match, next);
 
@@ -106,7 +107,7 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
               showSearch={{ optionFilterProp: 'label' }}
               value={field.key}
               onChange={(key) => { const next = byKey.get(key)!; update(index, { field: key, op: OPS[opKind(next)]![0]!.value, value: undefined }); }}
-              options={fields.map((f) => ({ value: f.key, label: f.label }))}
+              options={fields.filter((f) => !f.offFilters || f.key === field.key).map((f) => ({ value: f.key, label: f.label }))}
               aria-label="Field"
             />
             <Select className="ss-filter-op" value={filter.op} onChange={(op) => update(index, { op, value: undefined })} options={ops} aria-label="Condition" />
