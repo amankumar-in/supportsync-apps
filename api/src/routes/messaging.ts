@@ -18,7 +18,7 @@ import { cancelBroadcast, previewBroadcast, startBroadcast } from '../modules/me
 import * as chat from '../modules/messaging/chat.js';
 import { notificationEvents, prefFor, pushConfigured, vapid } from '../modules/messaging/notify.js';
 import { loadPerson, MERGE_FIELDS, normalizeAddress, peopleOnAddress, PERSON_OBJECTS } from '../modules/messaging/people.js';
-import { mergeFieldsIn, smsSegments, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
+import { mergeFieldsIn, smsSegments, TOPICS, TOPIC_KEYS, type Topic } from '../modules/messaging/rules.js';
 import { deliverDue, recordDeliveryStatus, startSender, stopSender } from '../modules/messaging/sender.js';
 import * as svc from '../modules/messaging/service.js';
 import { sendUpload } from '../modules/messaging/files.js';
@@ -322,7 +322,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const api = svc.publicApiUrl();
     return {
-      settings: messagingSettings(ctx.agency), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
+      settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
       connections: [channelStatus('sms'), channelStatus('email')],
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },

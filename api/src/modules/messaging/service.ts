@@ -16,7 +16,7 @@ import { getObject } from '../../platform/registry.js';
 import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
-import { agreementProblem, langOf, topicOf, type Topic, type MergeData,
+import { agreementProblem, langOf, TOPICS, topicOf, type Topic, type MergeData,
   type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
@@ -969,6 +969,13 @@ export async function receiveInbound(agencyId: string, input: Inbound): Promise<
 
 // ---------- A member's communication log ----------
 
+/** The numbers and the address on file that a person can agree for, each once. */
+async function numbersOf(agencyId: string, person: Person): Promise<Array<{ channel: 'sms' | 'email'; address: string; label: string }>> {
+  const [m] = person.kind === 'member' ? await query<{ phone_alt: string | null }>(`select phone_alt from o_member where agency_id = $1 and id = $2`, [agencyId, person.id]) : []; const out: Array<{ channel: 'sms' | 'email'; address: string; label: string }> = [];
+  for (const [label, value] of [[person.kind === 'member' ? 'Main phone' : 'Phone', person.phone], ['Alternate phone', m?.phone_alt], ['Safe phone', person.safePhone]] as const) { const address = normalizeAddress('sms', value); if (address && !out.some((x) => x.address === address)) out.push({ channel: 'sms', address, label }); }
+  const email = addressOf(person, 'email'); if (email) out.push({ channel: 'email', address: email, label: 'Email' }); return out;
+}
+
 export async function communicationLog(ctx: Ctx, object: string, id: string) {
   if (!ctx.can('conversation.view')) throw forbidden('Your role cannot open conversations.');
   await getRecord(ctx, object, id);
@@ -990,7 +997,8 @@ export async function communicationLog(ctx: Ctx, object: string, id: string) {
       addresses.push({ channel, address, permission: channel === 'sms' ? person.okText : person.okEmail, ...state, ...(channel === 'sms' && address && (person.kind === 'member' || person.kind === 'helper') ? { agreement: await agreementFacts(ctx.agency.id, person, 'sms', address) } : {}) });
     }
   }
-  return { blocked, other, consent, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind } : null };
+  return { blocked, other, consent, addresses, agreements: await agreementsOf(ctx.agency.id, object, id), given_topics: messagingSettings(ctx.agency).givenTopics, topics: Object.entries(TOPICS).map(([value, t]) => ({ value, label: t.label, always_written: 'never' in t })),
+    numbers: person ? await numbersOf(ctx.agency.id, person) : [], person: person ? { name: person.name, safetyHold: person.safetyHold, language: person.language, kind: person.kind, memberId: person.memberId, unsafeToText: person.unsafeToText === true } : null };
 }
 
 export async function setVerified(ctx: Ctx, input: { object: string; id: string; channel: 'sms' | 'email'; verified: boolean; how?: string | null }): Promise<void> {

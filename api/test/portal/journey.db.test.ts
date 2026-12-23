@@ -345,6 +345,20 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await mine()).electronic.on).toBe(true);
   });
 
+  it('lets the member choose what texts may be about, on the agency’s own agreement, and take it back', async () => {
+    const { STARTER_FORMS } = await import('../../src/modules/consents/standard.js'); const { agreementsOf } = await import('../../src/modules/messaging/agreements.js'); const agencyId = (await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]))[0]!.agency_id; const starter = STARTER_FORMS.find((x) => x.consent_type === 'text_messaging')!;
+    const { forms } = (await act('list_consent_forms', {})).json() as { forms: Array<{ key: string; name: string }> }; const key = forms.find((x) => x.name === 'Text messages')!.key; const prefs = async () => (await call('GET', '/api/portal/prefs', member)).json(); const open = async () => (await agreementsOf(agencyId, 'member', memberId)).filter((x) => x.channel === 'sms' && !x.ended_at);
+    await db.query(`update o_member set phone = '+18055550199' where id = $1`, [memberId]); await call('PUT', '/api/portal/prefs', member, { texts: false }); expect((await call('PUT', '/api/portal/prefs', member, { texts: true })).statusCode).toBe(200);
+    // The starter still has blanks: the member is not asked. "Send text messages" alone allows only what needs no written agreement.
+    expect(await prefs()).toMatchObject({ texts: true, text_form: false, text_topics: ['Appointments', 'Follow-up after a visit or hospital stay', 'Answers from staff'] }); expect(await open()).toMatchObject([{ basis: 'number_given', how: 'website' }]);
+    const body = starter.body.replace(/\[[^\]]+\]/g, 'Filled in by the agency.'); const saved = await act('save_consent_form', { form_key: key, name: 'Text messages', consent_type: 'text_messaging', body, questions: starter.questions }); expect(saved.statusCode, saved.body).toBe(200); await act('approve_consent_wording', { form_key: key, language: 'english', approved_by: 'ZZTEST Lawyer', approved_on: '2020-01-02' });
+    expect((await prefs()).text_form).toBe(true); const path = (await call('POST', '/api/portal/prefs/texts', member, {})).json().path as string; const done = await (await signWith(path.split('/').pop()!, ['Yes', 'Yes', 'Yes', 'No', 'No'])).sign(); expect(done.statusCode, done.body).toBe(200);
+    expect(await open()).toMatchObject([{ basis: 'written', how: 'consent_form', topics: ['appointments', 'todos', 'secure_notice'], address: '+18055550199' }]); expect(await prefs()).toMatchObject({ text_form: false, text_topics: expect.arrayContaining(['Things to do and documents to sign']) });
+    const [consent] = (await consentRows('text_messaging')).slice(-1); expect((await call('POST', `/api/portal/consents/${consent!.id}/stop`, member, {})).statusCode).toBe(200); await expect.poll(async () => (await open()).length).toBe(0); expect((await prefs()).texts).toBe(false);
+    expect((await call('PUT', '/api/portal/prefs', member, { safe_number: '123' })).statusCode).toBe(400); await call('PUT', '/api/portal/prefs', member, { safe_number: '(805) 555-0177', unsafe_to_text: true }); expect((await db.query<Record<string, unknown>>(`select safe_phone, unsafe_to_text from o_member where id = $1`, [memberId]))[0]).toEqual({ safe_phone: '+18055550177', unsafe_to_text: true });
+    await call('PUT', '/api/portal/prefs', member, { safe_number: null, unsafe_to_text: false });
+  });
+
   it('lets the member say "I\'m here", ask for an appointment, and join a video visit, from the member app', async () => {
     const at = Date.now();
     const iso = (minutes: number) => new Date(at + minutes * 60_000).toISOString();
