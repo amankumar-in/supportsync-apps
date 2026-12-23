@@ -9,6 +9,7 @@ import { followUp, loadMember, logEvent, NEUTRAL, portalCtx, type View } from '.
 
 export const PROFILE_FIELDS = ['preferred_name', 'pronouns', 'phone', 'email', 'street', 'unit', 'city', 'state', 'zip', 'mailing_street', 'mailing_unit', 'mailing_city', 'mailing_state', 'mailing_zip'] as const;
 type Field = (typeof PROFILE_FIELDS)[number];
+const HOME_FIELDS = ['street', 'unit', 'city', 'state', 'zip'];
 const HELD = new Set<string>(PROFILE_FIELDS.filter((f) => f !== 'preferred_name' && f !== 'pronouns'));
 const FIELD_NAMES: Record<Field, string> = { preferred_name: 'Preferred name', pronouns: 'Pronouns', phone: 'Phone', email: 'Email', street: 'Home address', unit: 'Home address', city: 'Home address', state: 'Home address', zip: 'Home address', mailing_street: 'Mailing address', mailing_unit: 'Mailing address', mailing_city: 'Mailing address', mailing_state: 'Mailing address', mailing_zip: 'Mailing address' };
 export interface EmergencyContact { first_name: string; last_name: string; relationship: string | null; phone: string }
@@ -21,11 +22,14 @@ const choices = async (view: View, key: string) => (await picklistOptions(view.a
 export async function getProfile(view: View) {
   own(view);
   const [[row], contact, pronouns, relationships] = await Promise.all([
-    query<Record<Field, string | null>>(`select ${PROFILE_FIELDS.join(', ')} from o_member where agency_id = $1 and id = $2`, [view.agency.id, view.member.id]), contactOf(view), choices(view, 'pronouns'), choices(view, 'relationship'),
+    query<Record<Field, string | null> & { confidential_address: boolean | null }>(`select ${PROFILE_FIELDS.join(', ')}, confidential_address from o_member where agency_id = $1 and id = $2`, [view.agency.id, view.member.id]), contactOf(view), choices(view, 'pronouns'), choices(view, 'relationship'),
   ]);
   const waiting = await checking(view.agency.id, view.member.id);
   // The member sees what they sent, marked as being checked.
-  return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...row!, ...waiting.patch, checking: Object.keys(waiting.patch), declined: waiting.declined, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
+  // An address marked confidential is never shown back, here or anywhere the website prints: the mailing address is the one that stands for it (PORT-052).
+  const { confidential_address, ...kept } = row!; const shown: Record<string, string | null> = { ...kept, ...waiting.patch };
+  if (confidential_address) for (const key of HOME_FIELDS) shown[key] = null;
+  return { name: `${view.member.first_name} ${view.member.last_name}`, date_of_birth: view.member.date_of_birth, ...(shown as Record<Field, string | null>), address_private: confidential_address === true, checking: Object.keys(waiting.patch), declined: waiting.declined, emergency: contact && { first_name: contact.first_name, last_name: contact.last_name, relationship: contact.relationship, phone: contact.phone }, choices: { pronouns, relationships } };
 }
 
 const tidy = (value: string | null | undefined, max = 120) => (value ?? '').trim().slice(0, max) || null;
@@ -35,7 +39,7 @@ export async function saveProfile(view: View, input: ProfileInput) {
   own(view); if (view.preview) throw badRequest('The preview is read-only.');
   const before = await getProfile(view); const patch: Record<string, unknown> = {}; const changed = new Set<string>();
   for (const key of PROFILE_FIELDS) {
-    if (input[key] === undefined) continue;
+    if (input[key] === undefined || (before.address_private && HOME_FIELDS.includes(key))) continue;
     let value = tidy(input[key]);
     if (key === 'phone' && value) value = tenDigits(value);
     if (key === 'email' && value && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value)) throw badRequest('Enter your email address.');

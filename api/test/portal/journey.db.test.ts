@@ -856,6 +856,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
+  it('never shows a confidential home address back to the member website', async () => {
+    await db.query(`update o_member set confidential_address = true, street = '12 ZZTEST Home Rd', mailing_street = 'PO Box 7' where id = $1`, [memberId]);
+    const shown = (await call('GET', '/api/portal/profile', member)).json();
+    expect(shown).toMatchObject({ address_private: true, street: null, mailing_street: 'PO Box 7' });
+    expect(JSON.stringify(shown)).not.toContain('ZZTEST Home Rd');
+    await db.query(`update o_member set confidential_address = false where id = $1`, [memberId]);
+  });
+
   it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
     const list = (await call('GET', '/api/portal/security', member)).json();
     expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
@@ -896,6 +904,7 @@ describe.skipIf(!url)('member app journey', () => {
       // Reading is never asked for; a new phone number is.
       expect((await call('GET', '/api/portal/profile', member)).statusCode).toBe(200);
       expect((await call('PUT', '/api/portal/profile', member, { phone: '(805) 555-0177' })).json().code).toBe('prove_again_strong');
+      expect((await call('POST', `/api/portal/helpers/${memberId}/stop`, member, {})).json().code).toBe('prove_again');
       // Sending records out asks too; reading what was asked for does not.
       expect((await call('POST', '/api/portal/health/codes', member, { shared_with: 'ZZTEST Clinic' })).json().code).toBe('prove_again');
       const release = { recipient: 'ZZTEST Clinic', contact: 'fax (805) 555-0142', what: 'My care plan', purpose: 'My new doctor', categories: ['general_medical'], until_on: '2030-01-01' };

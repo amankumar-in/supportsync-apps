@@ -250,7 +250,7 @@ export async function portalRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string } }>('/api/portal/grievances/:id/appeal', async (request) => rights.appealGrievance(await portal.requireView(request), id.parse(request.params).id, z.object({ words, wanted }).parse(request.body)));
 
   app.get('/api/portal/helpers', async (request) => portal.listHelpers(await portal.requireView(request)));
-  app.post<{ Params: { id: string } }>('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await portal.requireView(request), id.parse(request.params).id));
+  app.post<{ Params: { id: string } }>('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await sure(request), id.parse(request.params).id));
   app.post('/api/portal/helpers/ask', async (request) => portal.askAboutHelpers(await portal.requireView(request), note.parse(request.body ?? {}).note ?? null));
   app.get('/api/portal/security', async (request) => security.signIns(await portal.requireView(request), (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null));
   app.post('/api/portal/security/sign-out-all', async (request) => security.signOutEverywhere(await portal.requireView(request)));
