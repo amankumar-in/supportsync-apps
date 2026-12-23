@@ -1,5 +1,5 @@
 // HTTP routes shared by every record type.
-import { beyondHint, findBeyond, PURPOSE_KEYS } from './lookup-purposes.js';
+import { beyondHint, findBeyond, PURPOSE_KEYS, purposeFor } from './lookup-purposes.js';
 import { hideRestricted, mayHoldCodes } from '../modules/billing/restricted.js';
 import { MODULE_CATALOG } from '../modules/platform-console/entitlements.js';
 import { holding } from '../modules/platform-console/holdings.js';
@@ -75,7 +75,7 @@ export async function platformRoutes(app: FastifyInstance) {
       membership: ctx.membership,
       role: ctx.role,
       permissions: [...ctx.permissions, ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => o),
+      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); return purpose ? { ...o, fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : o; }),
       picklists,
       people,
       teams,

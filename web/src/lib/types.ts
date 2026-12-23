@@ -1,3 +1,4 @@
+import type { LookupPurpose } from './lookup';
 export type FieldType =
   | 'text' | 'textarea' | 'richtext' | 'number' | 'currency' | 'percent' | 'date' | 'datetime' | 'time' | 'boolean'
   | 'picklist' | 'multipicklist' | 'tags' | 'lookup' | 'user' | 'email' | 'phone' | 'url' | 'json' | 'autonumber';
@@ -11,7 +12,7 @@ export interface FieldDef {
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string;
   sensitive?: boolean; offByDefault?: boolean; readOnly?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
-  visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean;
+  visibleWhen?: { field: string; in: unknown[] }; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
 }
 export interface SectionDef { key: string; label: string; columns?: 1 | 2 | 3 | 4; fields: string[]; collapsed?: boolean }
 export interface RelatedDef { object: string; field: string; label?: string; columns?: string[] }

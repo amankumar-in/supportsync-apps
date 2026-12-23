@@ -1,4 +1,4 @@
-// Choosing a member from outside the caseload. A picker shows a person only the members they may open. Three kinds of work must find somebody else's member, and each is named here with who may do it,
+// Choosing a member from outside the caseload. A picker shows a person only the members they may open. Four kinds of work must find somebody else's member, and each is named here with who may do it,
 // what they must type and on which records the choice may be saved. The answer holds a name, a record number and a date of birth, enough to tell two people apart. Every such search is in the audit log.
 // Work that is not here needs no exception: assigning staff picks staff, and moving a caseload, merging duplicates and moving a charge are done by roles that see all members.
 import { query } from '../db/client.js';
@@ -19,12 +19,15 @@ const PURPOSES = {
   booking: { what: 'to book an appointment', may: (ctx) => ctx.can('scheduling.manage_others') && ctx.can('calendar_event.edit'), byName: true, saves: ['calendar_event', 'waitlist_entry', 'appointment_request', 'recall'] },
   intake: { what: 'to match a referral', may: (ctx) => ctx.can('referral.edit'), saves: ['referral'] },
   filing: { what: 'to file a document', may: (ctx) => ctx.can('document.edit'), saves: ['document'] },
-} satisfies Record<string, Purpose> as Record<'booking' | 'intake' | 'filing', Purpose>;
+  reporting: { what: 'to file a grievance or an incident', may: (ctx) => ctx.can('grievance.create') || ctx.can('incident_report.create'), saves: ['grievance', 'incident_report'] },
+} satisfies Record<string, Purpose> as Record<'booking' | 'intake' | 'filing' | 'reporting', Purpose>;
 export type PurposeKey = keyof typeof PURPOSES;
 export const PURPOSE_KEYS = Object.keys(PURPOSES) as [PurposeKey, ...PurposeKey[]];
 
 const limited = (ctx: Ctx) => ctx.role.record_access !== 'all';
 export const maySaveBeyond = (ctx: Ctx, object: string): boolean => Object.values(PURPOSES).some((p) => p.saves.includes(object) && p.may(ctx));
+/** For the forms: which purpose the member field of a record type has for this person. */
+export const purposeFor = (ctx: Ctx, object: string): PurposeKey | undefined => (limited(ctx) ? PURPOSE_KEYS.find((k) => PURPOSES[k].saves.includes(object) && PURPOSES[k].may(ctx)) : undefined);
 /** What the picker tells a person to type. Null when they see all members anyway, or have no such exception. */
 export const beyondHint = (ctx: Ctx, key: PurposeKey): 'name' | 'details' | null => (!limited(ctx) || !ctx.can('member.view') || !PURPOSES[key].may(ctx) ? null : PURPOSES[key].byName ? 'name' : 'details');
 

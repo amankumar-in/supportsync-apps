@@ -155,7 +155,7 @@ export function FieldInput({ field, initialLabel, pipeline, ...props }: InputPro
     case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffixIcon={null} />;
-    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} initialLabel={initialLabel} />;
+    case 'lookup': return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} initialLabel={initialLabel} />;
     case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} />;
     case 'email': return <Input {...(p as object)} type="email" inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     // A stored number (+18055550100) reads as people write it.

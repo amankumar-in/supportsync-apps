@@ -6,7 +6,7 @@ import { api } from './api';
 export interface LookupOption { id: string; name: string; subtitle?: string | null }
 export interface LookupFilter { field: string; op: string; value?: unknown }
 /** Work that must find a member outside the person's caseload (api/src/platform/lookup-purposes.ts). Name it on the picker; the server decides who may and writes it down. */
-export type LookupPurpose = 'booking' | 'intake' | 'filing';
+export type LookupPurpose = 'booking' | 'intake' | 'filing' | 'reporting';
 interface Found { options: LookupOption[]; hint?: 'name' | 'details' | null }
 
 export const findRecords = (object: string, ask: { q?: string; filters?: LookupFilter[]; ids?: string[]; purpose?: LookupPurpose; limit?: number }, agencyId?: string): Promise<Found> =>

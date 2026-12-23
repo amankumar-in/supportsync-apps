@@ -817,14 +817,20 @@ async function sameMember(object: ResolvedObject, columns: Record<string, unknow
   }
 }
 
-/** A member can be put on a record only by someone who may open that member, or may choose one from outside the caseload for this kind of record. Otherwise a guessed or old ID would give access. */
+/** Records that open the member to the people on them. */
+const GIVES_ACCESS = new Set(['care_team_member', 'episode']);
+/** A member can be put on a record only by someone who may open that member, may choose one from outside the caseload for this kind of record, or was given work with them:
+ *  an appointment they staff, or an open task somebody else gave them. Otherwise a guessed or old ID would give access. */
 async function ownMembers(ctx: Ctx, object: ResolvedObject, columns: Record<string, unknown>, custom: Record<string, unknown>, issues: FieldIssue[], q: typeof query): Promise<void> {
   if (ctx.role.record_access === 'all' || maySaveBeyond(ctx, object.key)) return;
   const member = getObject('member'); if (!member) return;
   for (const field of object.fields) {
     const value = field.type === 'lookup' && field.ref === 'member' ? (field.custom ? custom : columns)[field.key] : null; if (!value) continue;
     const sql = new Sql(); const open = accessSql(ctx, sql, member); const id = sql.p(value);
-    if (open && !(await q(`select 1 from o_member t where t.id = ${id} and ${open}`, sql.params)).length) issues.push({ path: field.key, message: `${field.label}: this member is outside your caseload.` });
+    const agency = sql.p(ctx.agency.id); const me = GIVES_ACCESS.has(object.key) ? null : sql.p(ctx.user.id);
+    const given = !me ? 'false' : `exists (select 1 from o_calendar_event e where e.agency_id = ${agency} and e.deleted_at is null and e.staff_id = ${me} and (e.member_id = t.id or (jsonb_typeof(e.roster) = 'array' and e.roster @> jsonb_build_array(jsonb_build_object('member_id', t.id::text)))))
+      or exists (select 1 from o_task k where k.agency_id = ${agency} and k.deleted_at is null and k.member_id = t.id and k.assignee_id = ${me} and k.created_by is distinct from ${me} and k.completed_at is null)`;
+    if (open && !(await q(`select 1 from o_member t where t.id = ${id} and t.agency_id = ${agency} and (${open} or ${given})`, sql.params)).length) issues.push({ path: field.key, message: `${field.label}: this member is outside your caseload.` });
   }
 }
 
