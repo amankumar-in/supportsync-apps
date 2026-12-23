@@ -34,6 +34,6 @@ export async function moduleRoutes(app: FastifyInstance) {
   await app.register((await import('./edi.js')).ediRoutes);
   await app.register((await import('./visits.js')).visitRoutes);
   await app.register((await import('./health-exchange.js')).healthExchangeRoutes); await app.register((await import('./fhir.js')).fhirRoutes);
-  await app.register((await import('./imports.js')).importRoutes);
+  await app.register((await import('./imports.js')).importRoutes); await app.register((await import('./migration.js')).migrationRoutes);
   await app.register((await import('./client-errors.js')).clientErrorRoutes);
 }

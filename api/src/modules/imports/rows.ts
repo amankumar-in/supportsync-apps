@@ -109,11 +109,16 @@ export class RowReader {
 /** A birth date is never in the future, so a two-digit year is read as the past; other dates may be some years ahead. */
 const lastYear = (field: FieldDef) => now().getUTCFullYear() + (/birth|dob/.test(field.key) ? 0 : 20);
 
+/** The record a merged one lives on in: two people joined after an import keep the IDs of both. */
+export async function keptRecord(agencyId: string, object: string, id: string): Promise<string> {
+  let at = id; for (let i = 0; i < 5; i++) { const [m] = await query<{ master_id: string }>(`select master_id from merge_log where agency_id = $1 and object = $2 and duplicate_id::text = $3 and undone_at is null order by merged_at desc limit 1`, [agencyId, object, at]); if (!m) return at; at = m.master_id; } return at;
+}
 export async function findLinked(ctx: Ctx, objectKey: string, text: string, system: string | null): Promise<{ id: string | null; problem: string | null }> {
   const def = getObject(objectKey); if (!def) return { id: null, problem: 'This record type is not known.' };
   const table = tableOf(def); const base = `select t.id from ${table} t where t.agency_id = $1 and t.deleted_at is null and`; const label = def.label.toLowerCase();
+  // Many systems number their records with UUIDs, so an ID of the prior system is looked up before one of ours.
+  if (system) { const [x] = await query<{ record_key: string }>(`select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and lower(external_id) = lower($4)`, [ctx.agency.id, objectKey, system, text]); const [r] = x ? await query<{ id: string }>(`${base} t.id::text = $2`, [ctx.agency.id, await keptRecord(ctx.agency.id, objectKey, x.record_key)]) : []; if (r) return { id: r.id, problem: null }; }
   if (isUuid(text)) { const [r] = await query<{ id: string }>(`${base} t.id = $2`, [ctx.agency.id, text]); return r ? { id: r.id, problem: null } : { id: null, problem: `No ${label} has the ID “${text}”.` }; }
-  if (system) { const [r] = await query<{ id: string }>(`${base} t.id::text = (select record_key from import_external_id where agency_id = $1 and object = $2 and system = $3 and lower(external_id) = lower($4))`, [ctx.agency.id, objectKey, system, text]); if (r) return { id: r.id, problem: null }; }
   const exact = [...(def.numberPrefix ? ['number'] : []), ...def.fields.filter((x) => x.unique && !x.sensitive).map((x) => x.key), ...(objectKey === 'payer' ? ['short_name', 'payer_id'] : [])];
   if (exact.length) { const rows = await query<{ id: string }>(`${base} (${exact.map((k) => `lower(t."${k}"::text) = lower($2)`).join(' or ')}) limit 2`, [ctx.agency.id, text]); if (rows.length === 1) return { id: rows[0]!.id, problem: null }; }
   // Two people can share a name, so a name alone never says which member a row is about.

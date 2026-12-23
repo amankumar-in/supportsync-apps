@@ -530,18 +530,20 @@ describe.skipIf(!url || !existsSync(path.join(blanks, 'REF-ADULT.pdf')))('plan f
     // A screening tool is not the assessment and still starts.
     expect((await clinicalForms.startResponse(manager, { formKey: 'phq9', memberId: member.id, episodeId: episode.id })).response.id).toBeTruthy();
     // The care plan waits for the plan's form, final.
-    await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/the assessment is CenCal Health’s own form/);
+    const early = await careplans.createCarePlan(manager, { episodeId: episode.id }); expect(early.problems[0]).toMatch(/CenCal Health’s own assessment form/); await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const id = (await forms.start(intake, { formId: 'FORM-C-EN', episodeId: episode.id })).id;
     const [question, choices] = [...maps.groups(maps.formDef('cencal_ecm', 'FORM-C-EN')!)].find(([, set]) => set.length > 1)!;
     await forms.save(intake, id, { checks: { [question]: choices[0]!.on! } });
     await forms.requestReview(intake, id, supervisor.user.id, 'Completed by hand on the signed copy');
     await forms.decideReview(supervisor, id, 'approved');
-    await expect(careplans.createCarePlan(manager, { episodeId: episode.id })).rejects.toThrow(/own form/);
+    // Reviewed is not final: the plan still cannot be submitted.
+    await expect(careplans.submitCarePlan(manager, String(early.plan.id))).rejects.toThrow(/own assessment form/);
     const draft = await forms.pdf(intake, id);
     const signed = await files.createDocumentFromBuffer(intake, Buffer.concat([Buffer.from(draft.bytes), Buffer.from('\n% signed by hand (fictional)\n')]), { name: 'form-c-signed.pdf', mime: 'application/pdf', memberId: member.id });
     await forms.finalize(intake, id, { statement: true, acceptMissing: true, signedDocumentId: String(signed.id), signedHow: 'Signed on paper with the member' });
     expect(await assessment.finalPlanAssessment(intake.agency.id, episode.id)).toMatchObject({ id });
-    expect((await careplans.createCarePlan(manager, { episodeId: episode.id })).plan.id).toBeTruthy();
+    // Final: the assessment is no longer among what the plan still needs.
+    const after = await careplans.getCarePlan(manager, String(early.plan.id)); expect(after.problems.length).toBeGreaterThan(0); expect(after.problems.join(' ')).not.toMatch(/own assessment form/);
     // Another payer with no form of its own, or one set to the agency's form, uses the agency's assessment.
     const other = await engine.createRecord(intake, 'episode', { member_id: member.id, program_id: program.id, payer_id: otherPlan.id, stage: 'enrolled', care_manager_id: intake.user.id }, { system: true, skipHooks: true });
     expect((await assessment.assessmentSource(intake.agency.id, { episodeId: other.id })).source).toBe('agency');

@@ -1,7 +1,7 @@
 import { setDisplayTimeZone } from './format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
-import { api } from './api';
+import { api, ApiError } from './api';
 import type { FieldDef, Meta, ObjectDef, Picklist, PicklistOption } from './types';
 
 interface MetaContextValue {
@@ -28,7 +28,9 @@ export const SYSTEM_FIELDS: Record<string, FieldDef> = {
 };
 
 export function useMetaQuery() {
-  return useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/api/meta'), staleTime: 5 * 60_000, retry: false });
+  return useQuery({ queryKey: ['meta'], queryFn: () => api<Meta>('/api/meta'), staleTime: 5 * 60_000,
+    // While the server restarts (a new version going out) the page waits and tries again by itself; a refusal is shown at once.
+    retry: (n, e) => n < 30 && (!(e instanceof ApiError) || e.status >= 500), retryDelay: 2000 });
 }
 
 export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNode }) {
@@ -51,7 +53,7 @@ export function MetaProvider({ meta, children }: { meta: Meta; children: ReactNo
       picklist: (key) => (key ? picklists.get(key) : undefined),
       option: (key, value) => (key ? picklists.get(key)?.options.find((o) => o.value === value) : undefined),
       // Foster care and medication administration show only at an agency that turned them on, and to roles that work with them.
-      can: (permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permission === 'feature.time_clock' ? time?.on === true && permissions.has('time_card.view') : permission === 'feature.expenses' ? time?.expenses !== false && permissions.has('staff_expense.view') : permissions.has(permission)),
+      can: (permission) => (permission === 'feature.foster_care' ? fosterOn && (permissions.has('foster_home.view') || permissions.has('foster_placement.view')) : permission === 'feature.medications' ? medsOn && permissions.has('med_order.view') : permission === 'feature.time_clock' ? time?.on === true && permissions.has('time_card.view') : permission === 'feature.expenses' ? time?.expenses !== false && permissions.has('staff_expense.view') : permission === 'feature.prior_system' ? (meta.agency.settings.prior_system as { on?: boolean } | undefined)?.on === true && permissions.has('legacy_record.view') : permissions.has(permission)),
       personName: (id) => (typeof id === 'string' ? people.get(id) ?? 'Unknown person' : ''),
       refresh,
     };

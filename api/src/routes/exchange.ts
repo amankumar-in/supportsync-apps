@@ -22,7 +22,7 @@ import { allFiles, codeLists, FILE_KINDS, FILE_NAMES, formats, isFileKind, nullS
 import { defaultSettings, getSettings, logEvent, saveSettings, todayIn } from '../modules/exchange/settings.js';
 import { reconcile } from '../modules/exchange/reconcile.js';
 import { createTask } from '../modules/clinical/common.js';
-import { connectionFor, pullFiles, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
+import { connectionFor, pullFiles, pullKey, release, secretIsSet, testConnection } from '../modules/exchange/sftp.js';
 import { keepFile, readKept } from '../modules/exchange/store.js';
 import { conditionText } from '../modules/exchange/validate.js';
 
@@ -304,7 +304,8 @@ export async function exchangeRoutes(app: FastifyInstance) {
     const pulled = await pullFiles(ctx, connection, { nameContains: body.nameContains });
     const results = [];
     for (const f of pulled) {
-      const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind as 'MIF' | 'CS_AUTH', payerId: String(connection.payer_id), fileName: f.name, data: f.data, source: 'sftp', remotePath: f.remotePath });
+      // A file that could not be taken in is free for the next run.
+      const { file, duplicate } = await receiveInbound(ctx, { kind: body.kind as 'MIF' | 'CS_AUTH', payerId: String(connection.payer_id), fileName: f.name, data: f.data, source: 'sftp', remotePath: f.remotePath }).catch(async (error) => { await release(ctx.agency.id, pullKey(connection.id, f.remotePath)); throw error; });
       results.push({ id: file.id, number: file.number, fileName: f.name, status: file.status, duplicate });
     }
     return { found: pulled.length, files: results };

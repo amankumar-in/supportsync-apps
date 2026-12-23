@@ -16,7 +16,7 @@ const ALSO: Record<string, string[]> = {
   phone_alt: ['other phone', 'secondary phone', 'alternate phone', 'phone 2'], mobile: ['cell', 'cell phone', 'mobile phone', 'mobile number'], email: ['email address', 'e-mail', 'mail'], cin: ['medi-cal id', 'medi cal id', 'medicaid id', 'client index number', 'medi-cal number', 'cin number'],
   mbi: ['medicare id', 'medicare number', 'medicare beneficiary identifier'], ssn: ['social security number', 'social security', 'ss#'], street: ['address', 'street address', 'address 1', 'address line 1', 'home address'], unit: ['address 2', 'address line 2', 'apt', 'apartment', 'suite'],
   zip: ['zip', 'zip code', 'postal code', 'zipcode'], state: ['st', 'state code'], spoken_language: ['language', 'preferred language', 'primary language', 'spoken language'], sex_at_birth: ['sex', 'gender', 'birth sex'], owner_id: ['owner', 'assigned to', 'record owner'],
-  care_manager_id: ['care manager', 'lead care manager', 'case manager', 'assigned staff'], payer_id: ['payer', 'health plan', 'plan', 'insurance', 'insurance company'], member_id: ['member', 'client', 'patient', 'member name', 'client name', 'patient name', 'member number'],
+  care_manager_id: ['care manager', 'lead care manager', 'case manager', 'assigned staff'], payer_id: ['payer', 'health plan', 'plan', 'insurance', 'insurance company'], member_id: ['member', 'client', 'patient', 'member id', 'client id', 'patient id', 'member name', 'client name', 'patient name', 'member number'],
   organization_id: ['organization', 'company', 'account', 'agency', 'employer'], effective_date: ['start', 'effective', 'from'], end_date: ['end', 'termination date', 'to', 'expires'], start_date: ['start', 'from'], subject: ['task', 'task name', 'title'], due_date: ['due', 'due on'],
   staff_id: ['staff', 'provider', 'clinician', 'practitioner', 'therapist'], start_at: ['start', 'appointment date', 'appointment time', 'date', 'date and time'], service_date: ['date of service', 'dos'], service_code: ['cpt', 'hcpcs', 'procedure code', 'code'],
 };
@@ -107,6 +107,8 @@ export function guessValue(source: string, options: PicklistOption[]): { target:
 // ---------- A column at a glance ----------
 
 export interface Profile { filled: number; distinct: number; type: 'empty' | 'date' | 'number' | 'email' | 'phone' | 'yes_no' | 'text'; samples: string[]; dates: DateFinding | null }
+/** A column of sign-in details. It is never imported or shown, whatever it is matched to. */
+export const isCredential = (heading: string) => /passw|\bpin\b|security (question|answer)|login|user ?name|portal (id|account)/i.test(heading);
 export function profile(values: string[]): Profile {
   const filled = values.map((v) => v.trim()).filter(Boolean); const seen = new Set(filled); const all = (test: (v: string) => boolean) => filled.length > 0 && filled.filter(test).length >= filled.length * 0.9;
   const isDate = (v: string) => NUMERIC.test(v) || /^[a-z]{3,9}\.? \d{1,2},? \d{4}/i.test(v);

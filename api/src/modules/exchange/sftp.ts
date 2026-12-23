@@ -2,6 +2,7 @@
 // record. The password or private key is never saved in the database: the record holds only the
 // NAME of a server setting (an environment variable starting EXCHANGE_SFTP_), and the value is read
 // from the server's environment at the moment of connecting.
+import { registerDdl } from '../../platform/ddl.js';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
 import SftpClient from 'ssh2-sftp-client';
@@ -108,21 +109,29 @@ export async function testConnection(ctx: Ctx, id: string): Promise<{ ok: boolea
   return outcome;
 }
 
+registerDdl(`create table if not exists exchange_claim (agency_id uuid not null, key text not null, at timestamptz not null, primary key (agency_id, key))`);
+/** One run takes a file at a time: a second run, or a slow one still working, gets nothing. An abandoned claim can be taken again after half an hour. */
+export async function claim(agencyId: string, key: string, minutes = 30): Promise<boolean> {
+  const at = now(); return (await query(`insert into exchange_claim (agency_id, key, at) values ($1, $2, $3) on conflict (agency_id, key) do update set at = excluded.at where exchange_claim.at < $3::timestamptz - make_interval(mins => $4) returning 1`, [agencyId, key, at, minutes])).length > 0;
+}
+export const release = (agencyId: string, key: string) => query(`delete from exchange_claim where agency_id = $1 and key = $2`, [agencyId, key]);
+export const pullKey = (connectionId: string, remotePath: string) => `pull:${connectionId}:${remotePath}`;
+
 /** Lists and downloads the files in the plan's folder that have not been fetched before (by name, size and date). */
 export async function pullFiles(ctx: Ctx, connection: RecordRow, options: { nameContains?: string | null } = {}): Promise<Array<{ name: string; remotePath: string; data: Buffer }>> {
   const folder = String(connection.inbound_folder ?? '').trim();
   if (!folder) throw badRequest('This connection has no folder to collect files from. Add the folder the plan puts files in.');
   const already = new Set((await query<{ remote_path: string }>(
     `select remote_path from o_exchange_file where agency_id = $1 and payer_id = $2 and direction = 'inbound' and remote_path is not null
-     union select reference from edi_transfer where agency_id = $1 and connection_id = $3 and direction = 'in' and reference is not null`, [ctx.agency.id, connection.payer_id, connection.id]).catch(() => [])).map((r) => r.remote_path));
+     union select reference from edi_transfer where agency_id = $1 and connection_id = $3 and direction = 'in' and reference is not null`, [ctx.agency.id, connection.payer_id, connection.id])).map((r) => r.remote_path));
   const files = await withTransfer(connection, async (t) => {
     const out: Array<{ name: string; remotePath: string; data: Buffer }> = [];
     for (const f of (await t.list(folder)).sort((a, b) => a.modifiedAt - b.modifiedAt)) {
       if (!/\.(csv|xlsx|txt|x12|edi|dat|835|999|277|834|278|271)$/i.test(f.name)) continue;
       if (options.nameContains && !f.name.toLowerCase().includes(options.nameContains.toLowerCase())) continue;
       const remotePath = `${remoteJoin(folder, f.name)}#${f.size}-${f.modifiedAt}`;
-      if (already.has(remotePath)) continue;
-      out.push({ name: f.name, remotePath, data: await t.get(remoteJoin(folder, f.name)) });
+      if (already.has(remotePath) || !(await claim(ctx.agency.id, pullKey(connection.id, remotePath)))) continue;
+      try { out.push({ name: f.name, remotePath, data: await t.get(remoteJoin(folder, f.name)) }); } catch (error) { await release(ctx.agency.id, pullKey(connection.id, remotePath)); throw error; }
       if (out.length >= 25) break;
     }
     return out;

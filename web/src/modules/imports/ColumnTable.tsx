@@ -1,0 +1,44 @@
+// The columns of a file beside the fields they fill: the field, how dates are written, and what each word stands for.
+// Precedents: Airtable CSV import and Flatfile (column beside its sample, words matched under the column they belong to).
+import { ArrowRightOutlined, DownOutlined, RightOutlined } from '@ant-design/icons';
+import { Button, Grid, Input, Select, Tag, Tooltip, Typography } from 'antd';
+import { useState } from 'react';
+import { DataTable } from '../../platform/DataTable';
+import type { ColumnMap, Word } from './data';
+
+export interface MatchColumn { column: string; samples: string[]; filled: number; distinct: number; map: ColumnMap | null; words: Word[]; ask_date_order: boolean; /** What else uses this column, such as the ID. */ used?: string }
+export interface MatchField { value: string; label: string; type: string; required: boolean }
+const ORDERS = [{ value: 'mdy', label: 'MM/DD/YYYY' }, { value: 'dmy', label: 'DD/MM/YYYY' }, { value: 'ymd', label: 'YYYY-MM-DD' }]; const EMPTY = '\u0000';
+const openWords = (c: MatchColumn) => c.words.filter((w) => w.target === undefined).length;
+
+export function ColumnTable({ columns, fields, options, rows, busy, readOnly, reasons, onChange }: { columns: MatchColumn[]; fields: MatchField[]; options: Record<string, Array<{ value: string; label: string }>>; rows: number; busy?: boolean; readOnly?: boolean; /** Ask why a column is left out. */ reasons?: boolean; onChange: (column: string, patch: Partial<ColumnMap>) => void }) {
+  const [open, setOpen] = useState<string[]>([]); const wide = Boolean(Grid.useBreakpoint().md); const taken = new Set(columns.map((c) => c.map?.field).filter(Boolean)); const isShown = (c: MatchColumn) => c.words.length > 0 && (open.includes(c.column) || (openWords(c) > 0 && !open.includes(`-${c.column}`)));
+  const words = (c: MatchColumn) => {
+    const map = c.map!; const field = map.field!; const suggested = c.words.filter((w) => w.target === undefined && w.suggested);
+    return (
+      <div className="im-words">
+        {suggested.length > 1 && !readOnly && <Button size="small" className="ss-gap-bottom" onClick={() => onChange(c.column, { values: { ...map.values, ...Object.fromEntries(suggested.map((w) => [w.word, w.suggested!])) } })}>Accept {suggested.length} suggestions</Button>}
+        {c.words.map((w) => (
+          <div key={w.word} className="im-word"><span className="im-word-from">{w.word} <Typography.Text type="secondary">{w.count}</Typography.Text></span><ArrowRightOutlined aria-hidden />
+            <Select size="small" disabled={readOnly} showSearch={{ optionFilterProp: 'label' }} status={w.target === undefined ? 'warning' : undefined} aria-label={`Value for ${w.word}`} placeholder="Select" value={w.target === undefined ? undefined : w.target ?? EMPTY} onChange={(v) => onChange(c.column, { values: { ...map.values, [w.word]: v === EMPTY ? null : v } })} options={[{ value: EMPTY, label: 'Leave empty' }, ...(options[field] ?? [])]} />
+            {w.target === undefined && w.suggested && !readOnly && <Button size="small" type="link" onClick={() => onChange(c.column, { values: { ...map.values, [w.word]: w.suggested! } })}>{options[field]?.find((o) => o.value === w.suggested)?.label}</Button>}
+          </div>))}
+      </div>
+    );
+  };
+  const fieldOf = (c: MatchColumn) => <Select className="ss-full" disabled={readOnly} allowClear showSearch={{ optionFilterProp: 'label' }} aria-label={`Field for ${c.column}`} placeholder={c.used ?? 'Not imported'} value={c.map?.field ?? undefined} onChange={(v) => onChange(c.column, { field: v ?? null })} options={fields.map((f) => ({ value: f.value, label: f.required ? `${f.label} *` : f.label, disabled: taken.has(f.value) && c.map?.field !== f.value }))} />;
+  const formatOf = (c: MatchColumn) => {
+    const type = fields.find((f) => f.value === c.map?.field)?.type; const left = openWords(c); const shown = isShown(c);
+    if (type === 'date' || type === 'datetime') return <Select aria-label={`Date format of ${c.column}`} disabled={readOnly} className="im-format" status={c.ask_date_order ? 'warning' : undefined} placeholder="Date format" value={c.map?.date_order ?? undefined} onChange={(v) => onChange(c.column, { date_order: v })} options={ORDERS} />;
+    if (reasons && !c.map?.field && !c.used) return <Input key={c.map?.skip_reason ?? ''} disabled={readOnly} aria-label={`Reason to leave out ${c.column}`} placeholder="Reason to leave out" status={c.map?.skip_reason ? undefined : 'warning'} maxLength={300} defaultValue={c.map?.skip_reason ?? ''} onBlur={(e) => { if (e.target.value.trim() !== (c.map?.skip_reason ?? '')) onChange(c.column, { skip_reason: e.target.value.trim() }); }} onPressEnter={(e) => e.currentTarget.blur()} />;
+    if (!c.words.length) return null;
+    return <Button type="link" className="im-values" icon={shown ? <DownOutlined /> : <RightOutlined />} onClick={() => setOpen((o) => [...o.filter((x) => x !== c.column && x !== `-${c.column}`), shown ? `-${c.column}` : c.column])}>{left ? <Tag color="gold">{left} to match</Tag> : `${c.words.length} matched`}</Button>;
+  };
+  return (
+    <DataTable<MatchColumn> rowKey="column" size="middle" pagination={false} loading={busy} opens={null} dataSource={columns} expandable={{ showExpandColumn: false, expandedRowKeys: columns.filter(isShown).map((c) => c.column), expandedRowRender: words }} columns={[
+      { title: 'Column', render: (_, c) => <><strong>{c.column}</strong><div className="im-sample">{c.samples.join(', ') || 'Empty'}</div>{!wide && <div className="im-stack">{fieldOf(c)}{formatOf(c)}</div>}</> },
+      { title: '', width: 32, responsive: ['md'], render: () => <ArrowRightOutlined aria-hidden className="im-arrow" /> }, { title: 'Field', width: 300, responsive: ['md'], render: (_, c) => fieldOf(c) }, { title: 'Format and values', width: 300, responsive: ['md'], render: (_, c) => formatOf(c) },
+      { title: 'Filled', align: 'right', width: 90, responsive: ['md'], render: (_, c) => <Tooltip title={`${c.distinct} different`}>{rows ? `${Math.round((100 * c.filled) / rows)}%` : ''}</Tooltip> },
+    ]} />
+  );
+}

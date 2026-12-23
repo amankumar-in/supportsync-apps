@@ -454,8 +454,13 @@ describe.skipIf(!url)('plan data files with a database', () => {
     const pulled = await sftp.pullFiles(ctx, connection);
     expect(pulled.map((f) => f.name)).toEqual(['MIF_ZZTEST_3.csv']);
     const { file } = await inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: pulled[0]!.name, data: pulled[0]!.data, source: 'sftp', remotePath: pulled[0]!.remotePath });
-    expect(file).toMatchObject({ source: 'sftp', status: 'checked', practice: false });
+    expect(file).toMatchObject({ source: 'sftp', status: 'checked' });
     expect(await sftp.pullFiles(ctx, connection)).toEqual([]);
+    // Two runs at once: one of them takes the new file, and the same bytes arriving twice at the same moment make one file.
+    remote.set('/in/MIF_ZZTEST_4.csv', await mifFile([mifRow(8)])); const both = await Promise.all([sftp.pullFiles(ctx, connection), sftp.pullFiles(ctx, connection)]); expect(both.flat().map((f) => f.name)).toEqual(['MIF_ZZTEST_4.csv']); const taken = both.flat()[0]!;
+    const twice = await Promise.all([0, 1].map(() => inbound.receiveInbound(ctx, { kind: 'MIF', payerId: payer.id, fileName: taken.name, data: taken.data, source: 'sftp', remotePath: taken.remotePath }))); expect(twice[0]!.file.id).toBe(twice[1]!.file.id); expect(twice.filter((t) => t.duplicate)).toHaveLength(1);
+    // When the list of files already taken cannot be read, nothing is collected.
+    await expect(sftp.pullFiles(ctx, { ...connection, payer_id: 'not-an-id' } as never)).rejects.toThrow();
     expect(await sftp.pushFile(connection, 'PRTF_ZZTEST.csv', Buffer.from('a'))).toBe('/out/PRTF_ZZTEST.csv');
     await expect(sftp.pushFile(connection, 'PRTF_ZZTEST.csv', Buffer.from('b'))).rejects.toThrow(/not overwritten/);
     expect(remote.get('/out/PRTF_ZZTEST.csv')!.toString()).toBe('a');

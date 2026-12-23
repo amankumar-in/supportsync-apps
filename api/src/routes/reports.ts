@@ -130,6 +130,12 @@ const send = (reply: FastifyReply, file: ExportedFile) => reply.header('Content-
 
 async function fiscal(ctx: Ctx) { return (await getSettings(ctx.agency.id)).fiscalStart; }
 
+/** A dashboard as this person can read it: a widget about records their role may not see is left out, not shown as an error. */
+async function forReader(ctx: Ctx, d: DashboardDefinition): Promise<DashboardDefinition> {
+  const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, definition->>'object' as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
+  return { ...d, widgets: d.widgets.filter((w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || ctx.can(`${object}.view`); }) };
+}
+
 export async function reportRoutes(app: FastifyInstance) {
   if (!env.DISABLE_JOBS && env.NODE_ENV !== 'test') {
     app.addHook('onReady', async () => { startReportJobs(app.log); });
@@ -400,7 +406,7 @@ export async function reportRoutes(app: FastifyInstance) {
       query(`select 1 from report_favorite where agency_id = $1 and user_id = $2 and kind = 'dashboard' and item_id = $3`, [ctx.agency.id, ctx.user.id, board.id]),
       query(`select 1 from report_home where agency_id = $1 and user_id = $2 and dashboard_id = $3`, [ctx.agency.id, ctx.user.id, board.id]),
     ]);
-    return { ...board, favorite: favorite.length > 0, isHome: home.length > 0, canChange: canChange(ctx, board) };
+    return { ...board, definition: canChange(ctx, board) ? board.definition : await forReader(ctx, board.definition as DashboardDefinition), favorite: favorite.length > 0, isHome: home.length > 0, canChange: canChange(ctx, board) };
   });
   app.patch<{ Params: { id: string } }>('/api/dashboards/:id', async (request) => {
     const ctx = await requireMember(request);

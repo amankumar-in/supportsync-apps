@@ -607,12 +607,13 @@ export async function setupRoutes(app: FastifyInstance) {
     const q = (request.query.q ?? '').trim();
     if (q.length < 2) return { groups: [] };
     const { lookupSearch } = await import('../platform/engine.js');
-    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign'];
+    const keys = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer', 'campaign', 'calendar_event', 'document', 'legacy_record', 'legacy_claim'];
+    const { byPriorId } = await import('../modules/migration/kept.js');
     const groups = [];
     for (const key of keys) {
       if (!getObject(key) || !ctx.can(`${key}.view`)) continue;
       const object = await resolveObject(ctx.agency.id, key);
-      const results = await lookupSearch(ctx, key, q, 6, [], false);
+      const results = ['calendar_event', 'document'].includes(key) ? [] : await lookupSearch(ctx, key, q, 6, [], false); if (results.length < 6) results.push(...(await byPriorId(ctx, key, q, results.map((r) => r.id))));
       if (results.length) groups.push({ object: key, label: object.plural, results });
     }
     return { groups };
