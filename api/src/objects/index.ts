@@ -12,6 +12,7 @@ import './documents.js';
 import './compliance.js'; import './workforce.js';
 import './foster.js';
 import './orders.js';
+import './rx.js';
 import './health-exchange.js';
 import './time.js';
 import './exchange.js';

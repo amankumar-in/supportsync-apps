@@ -1,0 +1,77 @@
+// The arithmetic and the refusals of a prescription. Pure, so each rule is tested without a database.
+// Federal rules used here: 21 CFR 1306.12 (no refills for Schedule II; several prescriptions up to a 90-day supply in all) and
+// 21 CFR 1306.22 (Schedule III and IV: no more than five refills).
+import { daysBetween } from '../clinical/rules.js';
+import { amountText, chartWarnings } from '../meds/rules.js';
+
+export interface TaperStep { dose_amount: number; frequency: string; days: number }
+export interface Sig {
+  sig_text?: string | null; dose_amount?: number | null; frequency?: string | null; duration_days?: number | null; as_needed?: boolean | null; prn_reason?: string | null; steps_schedule?: TaperStep[] | null;
+}
+export interface Labels { unit: string; route: string; frequency: (value: string) => string }
+/** The directions as one sentence: typed words as they are, else built from the parts. Null when there is not enough to say. */
+export function directionsOf(s: Sig, l: Labels): string | null {
+  if (s.sig_text?.trim()) return s.sig_text.trim();
+  const way = l.route ? `, ${l.route.toLowerCase()}` : '';
+  const prn = s.as_needed ? ` as needed${s.prn_reason?.trim() ? ` for ${s.prn_reason.trim()}` : ''}` : '';
+  if (s.steps_schedule?.length) {
+    if (s.steps_schedule.some((x) => !(x.dose_amount > 0) || !x.frequency || !(x.days >= 1)) || !l.unit) return null;
+    return `${s.steps_schedule.map((x, i) => `${i ? 'then ' : ''}${amountText(x.dose_amount, l.unit)} ${l.frequency(x.frequency)} for ${x.days} ${x.days === 1 ? 'day' : 'days'}`).join(', ')}${way}${prn}`;
+  }
+  if (!(Number(s.dose_amount) > 0) || !l.unit || !s.frequency) return null;
+  return `${amountText(Number(s.dose_amount), l.unit)}${way}, ${l.frequency(s.frequency)}${prn}${s.duration_days ? ` for ${s.duration_days} ${Number(s.duration_days) === 1 ? 'day' : 'days'}` : ''}`;
+}
+
+/** Why this number of refills cannot be written, or null. */
+export function refillProblem(refills: number, schedule: string | null | undefined): string | null {
+  if (!Number.isInteger(refills) || refills < 0 || refills > 12) return 'Refills must be a whole number from 0 to 12.';
+  if (schedule === '2' && refills > 0) return 'A Schedule II prescription cannot have refills (21 CFR 1306.12). Write another prescription with a later earliest fill date.';
+  if ((schedule === '3' || schedule === '4') && refills > 5) return 'A Schedule III or IV prescription cannot have more than 5 refills (21 CFR 1306.22).';
+  return null;
+}
+/** Several Schedule II prescriptions written together: each later one says when it may first be filled, and together they cover at most 90 days. */
+export function seriesProblem(fills: Array<{ days_supply: number; earliest_fill_on: string | null }>, writtenOn: string): string | null {
+  if (fills.length < 2) return null;
+  if (fills.some((f, i) => i > 0 && !f.earliest_fill_on)) return 'Each later prescription needs an earliest fill date.';
+  if (fills.some((f) => f.earliest_fill_on && f.earliest_fill_on < writtenOn)) return 'An earliest fill date cannot be before today.';
+  if (fills.some((f, i) => i > 0 && f.earliest_fill_on! <= (fills[i - 1]!.earliest_fill_on ?? writtenOn))) return 'Each earliest fill date must be after the one before it.';
+  if (fills.reduce((n, f) => n + f.days_supply, 0) > 90) return 'Schedule II prescriptions written together cannot cover more than 90 days (21 CFR 1306.12).';
+  return null;
+}
+
+export const KG_PER_LB = 0.45359237;
+export const weightDose = (perKg: number, weightLb: number) => Math.round(perKg * weightLb * KG_PER_LB * 100) / 100;
+
+export interface Warning { kind: 'allergy' | 'duplicate' | 'weight'; severity: string | null; text: string }
+export interface Chart {
+  allergies: Array<{ allergen: string; reaction: string | null; severity: string | null; severityLabel?: string | null }>;
+  /** What the member already takes, or has a prescription waiting for. */ taking: Array<{ name: string; number: string }>;
+  weight?: { on: string; today: string; limit: number } | null;
+}
+/**
+ * What the member's own chart can tell: an allergy with the same name, the same medication twice, an old weight. Names are
+ * compared, nothing else. Interaction, condition and dose range checks need the vendor's drug database and are not made here.
+ */
+export function chartChecks(name: string, chart: Chart): Warning[] {
+  const out: Warning[] = [];
+  for (const a of chart.allergies) if (chartWarnings(name, [a], []).length) out.push({ kind: 'allergy', severity: a.severityLabel ?? a.severity, text: `Allergy on the chart: ${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}` });
+  for (const t of chart.taking) if (chartWarnings(name, [], [t]).length) out.push({ kind: 'duplicate', severity: null, text: `Already on the chart: ${t.name}${t.number ? `, ${t.number}` : ''}` });
+  if (chart.weight && daysBetween(chart.weight.on, chart.weight.today) > chart.weight.limit) out.push({ kind: 'weight', severity: null, text: `The weight used was taken more than ${chart.weight.limit} days ago` });
+  return out;
+}
+
+export interface Credential { id: string; type: string; identifier: string | null; state: string | null; site_id: string | null; expiry_date: string | null }
+/** The DEA registration and state license that match the prescribing location, or why a controlled prescription is refused (21 CFR 1306.05). */
+export function credentialsFor(rows: Credential[], site: { id: string; name: string; state: string | null }, today: string): { dea: Credential; license: Credential } | { problem: string } {
+  const good = (r: Credential) => Boolean(r.identifier?.trim() && r.expiry_date && r.expiry_date >= today);
+  const state = site.state || 'CA';
+  const deas = rows.filter((r) => r.type === 'dea' && r.site_id === site.id);
+  const licenses = rows.filter((r) => r.type === 'professional_license' && (!r.site_id || r.site_id === site.id) && (r.state ?? state) === state);
+  const why = (list: Credential[], what: string) => (!list.length ? `No ${what} is on file for ${site.name}.` : list.some((r) => !r.identifier?.trim()) ? `The ${what} for ${site.name} has no number.` : list.some((r) => !r.expiry_date) ? `The ${what} for ${site.name} has no expiration date.` : `The ${what} for ${site.name} has expired.`);
+  const dea = deas.find(good); if (!dea) return { problem: why(deas, 'DEA registration') };
+  const license = licenses.find(good); if (!license) return { problem: why(licenses, 'state license') };
+  return { dea, license };
+}
+
+/** When the next long-acting injection is due, from the last one and the interval. */
+export const injectionDue = (lastOn: string | null, everyDays: number | null, addDays: (day: string, n: number) => string): string | null => (lastOn && everyDays && everyDays >= 1 ? addDays(lastOn, everyDays) : null);

@@ -815,10 +815,6 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(await openTasks(`transition:${event.id}:follow_up`)).toHaveLength(0);
     });
 
-    it('e-prescribing says plainly that it is not connected and sends nothing', async () => {
-      expect(await health.erxStatus(manager)).toMatchObject({ provider: 'DoseSpot', connected: false, capabilities: { sendPrescriptions: false } });
-      expect((await error(() => health.doseSpotAdapter.launchUrl(manager, member.id))).statusCode).toBe(501);
-    });
   });
 
   describe('supervision', () => {

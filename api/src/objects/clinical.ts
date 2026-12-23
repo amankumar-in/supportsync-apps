@@ -103,7 +103,7 @@ list('lab_flag', 'Result flag', [c('normal', 'Normal', 'green'), c('low', 'Low',
 list('consent_type', 'Consent type', [
   c('ascmi_ab133', 'ASCMI, AB 133 form (DHCS 0303)'), c('ascmi_non_ab133', 'ASCMI, Non-AB 133 form (DHCS 0309)'), c('release_of_information', 'Release of information'),
   c('privacy_notice', 'Notice of privacy practices'), c('services', 'Consent for services'), c('telehealth_video', 'Telehealth by video'), c('telehealth_audio', 'Telehealth by phone'),
-  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
+  c('recording', 'Recording'), c('ai_assistance', 'AI assistance'), c('text_messaging', 'Text messages'), c('photo', 'Photo'), c('medication_history', 'Medication history from pharmacies'), c('electronic_records', 'Electronic records and signatures'), c('other', 'Other'),
 ]);
 list('consent_method', 'Signature method', [c('written', 'Paper form (scanned)'), c('electronic', 'Electronic signature'), c('verbal', 'Recorded verbal consent')], true);
 list('consent_status', 'Consent status', [c('not_signed', 'Not on file', 'default'), c('declined', 'Declined', 'orange'), c('active', 'Active', 'green'), c('expiring', 'Ending soon', 'gold'), c('expired', 'Expired', 'red', true), c('revoked', 'Revoked', 'red', true), c('superseded', 'Replaced', 'default', true), c('ended', 'Ended', 'default', true)], true);
@@ -496,8 +496,9 @@ defineObject({
     date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason'), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
+    bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
   ],
-  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'notes'] }],
+  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes'] }],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
@@ -505,6 +506,11 @@ defineObject({
       const start = toDay(next.start_date ?? existing?.start_date); const stop = toDay(next.stop_date ?? existing?.stop_date);
       if (start && stop && stop < start) throw badRequest('The stop date is before the start date.');
       if (next.stop_date && next.status === undefined && (existing?.status ?? 'active') === 'active') next.status = 'stopped';
+      // The next injection follows from the last one and the interval, unless a date is given.
+      if ((next.injection_last_on !== undefined || next.injection_every_days !== undefined) && next.injection_next_on === undefined) {
+        const last = toDay(next.injection_last_on !== undefined ? next.injection_last_on : existing?.injection_last_on); const every = Number(next.injection_every_days ?? existing?.injection_every_days ?? 0);
+        if (last && every >= 1) { next.injection_next_on = addDays(last, every); next.long_acting = true; }
+      }
     },
   },
 });

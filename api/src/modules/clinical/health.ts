@@ -1,11 +1,11 @@
-// Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation,
-// hospital stays and the follow-up after them, and the e-prescribing connection (not connected).
+// Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation, and
+// hospital stays and the follow-up after them. Prescribing is in modules/rx.
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, HttpError } from '../../lib/errors.js';
+import { badRequest } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
@@ -146,25 +146,4 @@ export async function transitionWorklist(ctx: Ctx, options: { mine?: boolean; da
     followUpDays: settings.transitionFollowUpDays, events,
     counts: { open: open.length, stillAdmitted: open.filter((e) => !eventDay(e)).length, toScreen: open.filter((e) => e.qualifies && !e.screened_on).length, overdue: open.filter(late).length, notAcknowledged: open.filter((e) => !e.acknowledged_at).length },
   };
-}
-
-// ----- E-prescribing: an interface only. Nothing here sends, changes or cancels a prescription. -----
-export interface ErxAdapter {
-  key: string; name: string;
-  status(ctx: Ctx): Promise<{ connected: boolean; message: string }>;
-  /** Opens the prescriber's e-prescribing screen for a member (single sign-on). */
-  launchUrl(ctx: Ctx, memberId: string): Promise<string>;
-  /** Reads the member's medication history from the e-prescribing network. */
-  medicationHistory(ctx: Ctx, memberId: string): Promise<never>;
-}
-const notConnected = () => new HttpError(501, 'not_connected', 'E-prescribing is not connected. SupportSync does not send prescriptions. The medication list here is a record of what the member takes.');
-export const doseSpotAdapter: ErxAdapter = {
-  key: 'dosespot', name: 'DoseSpot',
-  status: async () => ({ connected: false, message: 'Not connected. A DoseSpot account, clinic keys and prescriber identity proofing are needed before prescriptions can be sent. Nothing is sent from SupportSync today.' }),
-  launchUrl: async () => { throw notConnected(); },
-  medicationHistory: async () => { throw notConnected(); },
-};
-export async function erxStatus(ctx: Ctx) {
-  const status = await doseSpotAdapter.status(ctx);
-  return { provider: doseSpotAdapter.name, ...status, capabilities: { sendPrescriptions: false, medicationHistory: false, controlledSubstances: false } };
 }

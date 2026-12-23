@@ -220,9 +220,7 @@ export async function clinicalRoutes(app: FastifyInstance) {
     app.post<{ Params: { id: string; step: string } }>(`/api/clinical/${path}/:id/case/steps/:step`, async (request) => tcs.runCareStep(await requireMember(request), kind, id.parse({ id: request.params.id }).id, request.params.step, z.record(z.string(), z.unknown()).parse(request.body ?? {})));
   }
   app.get('/api/clinical/pregnancies/worklist', async (request) => tcs.pregnancyWorklist(await requireMember(request)));
-  app.get('/api/clinical/erx/status', async (request) => health.erxStatus(await requireMember(request)));
   // Always answers "not connected" (501). No prescription is ever created, sent or simulated here.
-  app.post('/api/clinical/erx/prescriptions', async (request) => health.doseSpotAdapter.launchUrl(await requireMember(request), ''));
 
   // ----- Consents and disclosures -----
   app.post('/api/clinical/consents/ascmi-form', async (request) => { await requireMember(request); return consents.ascmiChoice(z.object({ managed_care: z.boolean().optional(), bh_services: z.boolean().optional(), ji_prerelease: z.boolean().optional() }).parse(request.body)); });
