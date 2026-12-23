@@ -22,6 +22,8 @@ import '../../../styles/clinical.css';
 
 interface Template { id: string; name: string; standard: boolean; form?: FormRow; content?: FormDefinition }
 
+const LICENSE_WORDS: Record<string, string> = { public_domain: 'Public domain', free_with_attribution: 'Free to use with credit', permission_needed: 'Permission needed', government_form: 'Government form', agency_owned: 'Our own form', not_recorded: 'License not recorded' };
+
 export function FormLibraryPage() {
   const navigate = useNavigate();
   const { message, modal } = App.useApp();
@@ -92,10 +94,10 @@ export function FormLibraryPage() {
               { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{phone && <div><small>{[categoryLabel(f.category), languagesOf(f), f.published_at && formatDate(f.published_at)].filter(Boolean).join(' · ')}</small></div>}</>, sorter: (a, b) => a.name.localeCompare(b.name) },
               ...(phone ? [] : [{ title: 'Category', key: 'cat', className: 'ss-keep', render: (_: unknown, f: FormRow) => categoryLabel(f.category) }]),
               { title: 'Status', key: 'status', render: (_, f) => (f.wording_pending ? <Status tone="warn">Wording not loaded</Status> : f.license_confirm_needed && !f.license_confirmed_at ? <Status tone="warn">License not confirmed</Status> : <Status tone={f.status === 'published' ? 'good' : 'none'}>{f.status === 'published' ? `Version ${f.published_version}` : f.status === 'retired' ? 'Retired' : 'Draft'}</Status>) },
-              ...(phone ? [] : [{ title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', className: 'ss-keep', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
+              ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', className: 'ss-keep', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
               { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
                 ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
-                ...(build ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
+                ...(build && f.license_status !== 'not_recorded' ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
                 ...(can('forms.publish') && f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicense(f) }] : []),
                 ...(build && f.wording_pending ? [{ key: 'wording', label: 'Load wording', onClick: () => setWording(f) }] : []),
                 ...(can('forms.publish') && f.published_version ? [{ key: 'retire', label: f.status === 'retired' ? 'Reactivate' : 'Retire', danger: f.status !== 'retired', onClick: () => retire(f, f.status !== 'retired') }] : []),

@@ -138,14 +138,14 @@ function EditDialog({ connection: c, onClose }: { connection: Connection; onClos
   return (
     <Modal open title={c.account_email ?? c.provider_name} okText="Save" onOk={() => void save()} confirmLoading={busy} okButtonProps={{ disabled: isPending || Boolean(error) }} onCancel={onClose} width={520} destroyOnHidden>
       {isPending ? <Skeleton active /> : error ? <Alert type="error" showIcon title={errorText(error)} /> : (
-        <Form form={form} layout="vertical" requiredMark={false} initialValues={{ external_calendar_id: c.external_calendar_id ?? undefined, direction: c.direction, read_calendar_ids: c.read_calendars.map((r) => r.id), push_details: c.push_details }}>
-          <Form.Item name="direction" label="Sync"><Radio.Group options={DIRECTIONS} className="cals-stack-radio" /></Form.Item>
+        <Form form={form} layout="vertical" initialValues={{ external_calendar_id: c.external_calendar_id ?? undefined, direction: c.direction, read_calendar_ids: c.read_calendars.map((r) => r.id), push_details: c.push_details }}>
+          <Form.Item name="direction" required label="Sync"><Radio.Group options={DIRECTIONS} className="cals-stack-radio" /></Form.Item>
           <Form.Item name="external_calendar_id" label="Main calendar" rules={[{ required: true, message: 'Main calendar is required.' }]}>
             <Select options={calendars.map((o) => ({ value: o.id, label: o.canEdit ? o.name : `${o.name} (read-only)`, disabled: !o.canEdit && direction !== 'import_only' }))} />
           </Form.Item>
           {calendars.length > 1 && <Form.Item name="read_calendar_ids" label="Also read busy time from"><Checkbox.Group className="cals-stack-radio" options={calendars.filter((o) => o.id !== main).map((o) => ({ value: o.id, label: o.name }))} /></Form.Item>}
           {direction !== 'import_only' && (
-            <Form.Item name="push_details" label="Send titles and details" valuePropName="checked" extra={details ? 'When off, entries show only “Appointment” or “Busy”.' : 'Off for this agency. An administrator can change this in Scheduling rules.'}><Switch disabled={!details} /></Form.Item>
+            <Form.Item name="push_details" required label="Send titles and details" valuePropName="checked" extra={details ? 'When off, entries show only “Appointment” or “Busy”.' : 'Off for this agency. An administrator can change this in Scheduling rules.'}><Switch disabled={!details} /></Form.Item>
           )}
           {c.state !== 'paused' && <Button type="link" size="small" className="cals-link-flush" onClick={() => { void act('change_outside_calendar', { connection_id: c.id, paused: true }).then(() => { void message.success('Paused'); onClose(); }).catch((e) => { void message.error(errorText(e)); }); }}>Pause syncing</Button>}
         </Form>
@@ -189,7 +189,7 @@ function AppleDialog({ onClose, onDone }: { onClose: () => void; onDone: (c: Con
   return (
     <Modal open title="Connect Apple or CalDAV calendar" okText="Connect" onOk={() => void save()} confirmLoading={busy} onCancel={onClose} width={480} destroyOnHidden>
       <Form form={form} layout="vertical" requiredMark={false} initialValues={{ kind: 'icloud' }} autoComplete="off">
-        <Form.Item name="kind" label="Provider"><Radio.Group options={[{ value: 'icloud', label: 'Apple iCloud' }, { value: 'other', label: 'Other CalDAV server' }]} /></Form.Item>
+        <Form.Item name="kind" required label="Provider"><Radio.Group options={[{ value: 'icloud', label: 'Apple iCloud' }, { value: 'other', label: 'Other CalDAV server' }]} /></Form.Item>
         {kind === 'other' && <Form.Item name="server" label="Server address" rules={[{ required: true, message: 'Server address is required.' }]}><Input placeholder="https://" /></Form.Item>}
         <Form.Item name="username" label={kind === 'other' ? 'User name' : 'Apple Account email'} rules={[{ required: true, message: `${kind === 'other' ? 'User name' : 'Apple Account email'} is required.` }]}><Input autoComplete="off" /></Form.Item>
         <Form.Item name="app_password" label="App password" extra={kind === 'other' ? undefined : 'Create one at account.apple.com, under Sign-In and Security.'} rules={[{ required: true, message: 'App password is required.' }]}><Input.Password autoComplete="new-password" /></Form.Item>

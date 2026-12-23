@@ -25,8 +25,9 @@ export interface PlanFormView {
   correction: { of: string; reason: string | null } | null;
   versions: VersionRow[]; history: Array<{ id: number; at: string; user_name: string | null; action: string; summary: string | null; reason: string | null }>;
   holds: Array<{ id: string; code: string; reason: string; clearsWhen: string; openedAt: string }>;
+  /** For an assessment: whether billing may bill it, recorded by billing. */ billing: { status: 'ready' | 'not_ready' | null; at: string | null; by: string | null; note: string | null } | null;
   review: { status: 'pending' | 'approved' | 'returned' | null; by: string | null; requestedBy: string | null; at: string | null; comment: string | null; unansweredReason: string | null } | null;
-  can: { edit: boolean; act: boolean; finalize: boolean; resolve: boolean; review: boolean; withdraw: boolean };
+  can: { edit: boolean; act: boolean; finalize: boolean; billing: boolean; resolve: boolean; review: boolean; withdraw: boolean };
   signing: { requestId: string; status: string; documentId: string | null; documentName: string | null; signers: string | null; signedOn: string | null; current: boolean } | null;
   memberLanguage: string | null;
 }

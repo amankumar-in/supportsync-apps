@@ -48,7 +48,7 @@ describe('self-hosted speech to text', () => {
 
   it('turns a recording into timed lines with no speaker name', async () => {
     const lines = await speech.selfHosted.transcribe(Buffer.from('webm bytes'), 'audio/webm', 70);
-    expect(lines).toEqual([{ at: 0, speaker: '', text: 'Hello there.' }, { at: 62, speaker: '', text: 'Second line.' }]);
+    expect(lines).toEqual([{ at: 0, end: 1, speaker: '', language: 'en', text: 'Hello there.' }, { at: 62, end: 63, speaker: '', language: 'en', text: 'Second line.' }]);
     expect(seen.at(-1)!.url).toContain('kind=final');
     expect(seen.at(-1)!.type).toBe('audio/webm');
   });

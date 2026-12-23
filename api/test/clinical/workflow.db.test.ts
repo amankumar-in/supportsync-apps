@@ -87,7 +87,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(byKey.dast10).toMatchObject({ status: 'draft', wording_pending: true, license_status: 'permission_needed' });
       expect(byKey.epds).toMatchObject({ status: 'draft', wording_pending: true });
       expect((await error(() => forms.startResponse(manager, { formKey: 'dast10', memberId: member.id }))).message).toMatch(/wording is not loaded/);
-      expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/wording of this form is not loaded/);
+      expect((await error(() => forms.publishForm(admin, String(byKey.dast10!.id)))).message).toMatch(/No license is recorded|wording of this form is not loaded/);
+      expect(byKey.pcl5).toMatchObject({ status: 'draft', license_status: 'not_recorded' });
+      expect((await error(() => forms.publishForm(admin, String(byKey.pcl5!.id)))).message).toMatch(/Record the license/);
     });
 
     it('brings a new edition to an agency that never changed the form, and leaves a changed one alone', async () => {
@@ -178,22 +180,37 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => forms.startResponse(manager, { formKey: 'dhcs_8765_c_youth', memberId: member.id }))).message).toBe('This form is for members age 20 and younger.');
       const started = await forms.startResponse(manager, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(started.response.practice_mode).toBe(true); expect(started.watermark).toBe('NOT FOR REFERRAL');
+      expect((await error(() => forms.completeResponse(manager, started.response.id, { q1: 'no' }))).message).toMatch(/how the answers were given/);
+      await forms.saveResponse(manager, started.response.id, {}, { merge: true, answerSource: 'phone' });
       const done = await forms.completeResponse(manager, started.response.id, { q1: 'no', q3: 'no', q4: 'yes', q5: 'yes', q13: 'yes' });
+      expect(done.response).toMatchObject({ answer_source: 'phone', completed_by: manager.user.id });
+      expect((await forms.recordSudOffer(manager, started.response.id, 'declined')).sud_offer).toMatchObject({ state: 'declined', by: manager.user.id });
       expect(done.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' });
       expect(done.tasks).toHaveLength(0); // practice mode: no referral task
       expect((await forms.printResponse(manager, started.response.id)).watermark).toBe('NOT FOR REFERRAL');
-      const input = { practitionerType: 'Licensed Clinical Social Worker', reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
-      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/credentials are not on your staff record/);
-      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, { ...input, practitionerType: 'Care Manager' }))).message).toMatch(/practitioner types the state lists/);
+      const input = { reason: 'HIGHER' as const, rationale: 'History shared during the call points to a higher level of need.' };
+      expect((await error(() => forms.overrideScreening(manager, started.response.id, input))).message).toMatch(/license types the state lists/);
+      // Typed credentials are not enough: the license is a verified item on the staff record.
+      expect((await error(() => forms.overrideScreening(supervisor, started.response.id, input))).message).toMatch(/license types the state lists/);
+      const license = await engine.createRecord(admin, 'staff_credential', { subject: 'staff', user_id: supervisor.user.id, type: 'professional_license', name: 'ZZTEST license', license_type: 'lcsw', license_standing: 'registered' }, { system: true });
+      await db.query(`update o_staff_credential set verification_status = 'verified' where id = $1`, [license.id]);
       const over = await forms.overrideScreening(supervisor, started.response.id, input);
       expect(over.effectiveOutcome).toBe('refer_mhp');
       expect(over.response).toMatchObject({ total_score: 2, outcome: 'refer_mcp' }); // the recorded score never changes
-      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW' });
+      expect(over.response.override).toMatchObject({ original_score: 2, outcome: 'refer_mhp', credentials: 'LCSW', practitioner_type: 'Licensed Clinical Social Worker', standing: 'Registered' });
+      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(1);
+      const referral = await engine.createRecord(admin, 'referral_out', { member_id: member.id, service: 'mental_health_services', organization_name: 'ZZTEST County MHP' }, { system: true });
+      const attached = await forms.attachToReferral(supervisor, started.response.id, referral.id);
+      expect(String(attached.screening_summary)).toMatch(/score 2.*Overridden to refer to the county mental health plan/);
+      expect(await openTasks(`form_response:${started.response.id}:override_referral`)).toHaveLength(0);
 
       const designated = { ...manager, agency: { ...manager.agency, settings: { ...manager.agency.settings, clinical: { screeningDesignated: true } } } };
       const real = await forms.startResponse(designated, { formKey: 'dhcs_8765_a', memberId: member.id, episodeId: episode.id });
       expect(real.response.practice_mode).toBe(false);
-      const stopped = await forms.completeResponse(designated, real.response.id, { q1: 'yes' });
+      const protocol = { ...designated, agency: { ...designated.agency, settings: { clinical: { screeningDesignated: true, crisisProtocol: 'ZZTEST call the on-call clinician' } } } };
+      await forms.saveResponse(manager, real.response.id, {}, { merge: true, answerSource: 'video' });
+      const stopped = await forms.completeResponse(protocol, real.response.id, { q1: 'yes' });
+      expect(stopped.crisisProtocol).toBe('ZZTEST call the on-call clinician');
       expect(stopped.response).toMatchObject({ outcome: 'crisis', total_score: null });
       expect(stopped.response.stop_reason).toMatch(/Emergency or crisis/);
     });
@@ -724,7 +741,8 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const transitions = await import('../../src/modules/clinical/transitions.js');
       const release = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'custody_release', admit_date: daysAgo(1), source: 'facility', source_detail: 'ZZTEST county jail discharge planner', backup_user_id: supervisor.user.id });
       const tasks = await openTasks(`transition:${release.id}:%`);
-      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Contact the member after release from custody', 'Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
+      expect(tasks.map((t) => t.subject)).not.toContain('Contact the member after release from custody'); expect((await db.query<{ subject: string }>(`select t.subject from o_task t join o_transition_event e on t.source_key = 'custody:' || e.custody_stay_id || ':first' where e.id = $1`, [release.id])).map((t) => t.subject)).toEqual(['Contact the member after release from custody']);
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
       const saved = await engine.getRecord(manager, 'transition_event', release.id, { system: true });
       expect(saved).toMatchObject({ ends_service: false, owner_user_id: manager.user.id });
       expect(String(saved.follow_up_due)).toBe(rules.addDays(daysAgo(1), 7));
@@ -815,10 +833,6 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(await openTasks(`transition:${event.id}:follow_up`)).toHaveLength(0);
     });
 
-    it('e-prescribing says plainly that it is not connected and sends nothing', async () => {
-      expect(await health.erxStatus(manager)).toMatchObject({ provider: 'DoseSpot', connected: false, capabilities: { sendPrescriptions: false } });
-      expect((await error(() => health.doseSpotAdapter.launchUrl(manager, member.id))).statusCode).toBe(501);
-    });
   });
 
   describe('supervision', () => {

@@ -73,17 +73,17 @@ export function ShareCheckTool({ memberId, onLog }: { memberId: string; onLog?: 
           <Form.Item label="Organization" htmlFor="clc-check-org">
             <LookupInput id="clc-check-org" object="organization" value={organizationId ?? undefined} onChange={(v) => { setOrganizationId(v); clear(); }} />
           </Form.Item>
-          <Form.Item label="Purpose" htmlFor="clc-check-purpose">
+          <Form.Item required label="Purpose" htmlFor="clc-check-purpose">
             <PicklistInput id="clc-check-purpose" picklist="disclosure_purpose" value={purpose} onChange={(v) => { setPurpose((v as string) ?? 'care_coordination'); clear(); }} />
           </Form.Item>
-          <Form.Item label="Disclosure date" htmlFor="clc-check-on">
+          <Form.Item required label="Disclosure date" htmlFor="clc-check-on">
             <DateInput id="clc-check-on" value={on} onChange={(v) => { setOn(v ?? today); clear(); }} />
           </Form.Item>
         </div>
         <Form.Item label="Information categories" required>
           <Checkbox.Group className="clc-category-grid" value={categories} onChange={(v) => { setCategories(v as string[]); clear(); }} options={options.map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>
-        <Form.Item label="Recipient location">
+        <Form.Item required label="Recipient location">
           <Radio.Group value={outOfState} onChange={(e) => { setOutOfState(e.target.value); clear(); }} options={[{ value: false, label: 'In California' }, { value: true, label: 'Outside California' }]} />
         </Form.Item>
         <Button type="primary" htmlType="submit" loading={busy} icon={<SafetyCertificateOutlined />}>Check</Button>

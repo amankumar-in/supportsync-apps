@@ -28,11 +28,11 @@ describe.skipIf(!url)('imports', () => {
   afterAll(async () => { await app?.close(); await db?.pool.end().catch(() => undefined); });
 
   it('takes a health fair sheet: maps, asks, fixes, decides on duplicates, imports and undoes', async () => {
-    const old = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Old', last_name: 'Friend', email: 'old@example.test', phone: '(805) 555-0170' });
+    const old = await engine.createRecord(admin, 'lead', { source: 'phone_call', first_name: 'ZZTEST Old', last_name: 'Friend', email: 'old@example.test', phone: '(805) 555-0170' });
     const text = ['First name,Surname,E-mail,Cell,Preferred language,Shoe size', 'ZZTEST Ana,Lima,ana@example.test,805-555-0171,Span.,7', 'ZZTEST Bo,Reyes,bo@example.test,12,English,8', 'ZZTEST Old,Friend,old@example.test,805-555-0170,English,9', '"ZZTEST ""Cy""","O\'Dell, Jr",cy@example.test,805-555-0173,English,'].join('\n');
     const { import_id: id } = await act(intake, 'start_import', { object: 'lead', text }); let v = await act(intake, 'get_import', { import_id: id }); const by = (c: string) => v.columns.find((x: any) => x.column === c);
     expect([by('Surname').map[0].field, by('E-mail').map[0].field, by('Shoe size').map[0].field]).toEqual(['last_name', 'email', null]); const lang = by('Preferred language'); expect(lang.words.find((w: any) => w.word === 'Span.')).toMatchObject({ suggested: 'spanish', count: 1 });
-    const mapping = v.batch.mapping.map((m: any) => (m.column === 'Cell' ? { ...m, field: 'phone' } : m)); v = await act(intake, 'set_import_columns', { import_id: id, mapping }); await act(intake, 'check_import', { import_id: id }); await svc.drainImports(); let r = await rows(intake, id);
+    const mapping = v.batch.mapping.map((m: any) => (m.column === 'Cell' ? { ...m, field: 'phone' } : m)); v = await act(intake, 'set_import_columns', { import_id: id, mapping }); expect(v.problems).toContain('Required: Source.'); v = await act(intake, 'set_import_columns', { import_id: id, same: { source: 'outreach_event' } }); expect(v.problems).toEqual([]); await act(intake, 'check_import', { import_id: id }); await svc.drainImports(); let r = await rows(intake, id);
     // A word nobody matched stops the row. It is not guessed, though it was suggested.
     expect(r.map((x) => x.state)).toEqual(['error', 'error', 'duplicate', 'create']); expect(r[0].issues[0].message).toContain('“Span.” is not matched'); expect(r[1].issues[0]).toMatchObject({ field: 'phone', column: 'Cell' }); expect(r[2].candidates[0]).toMatchObject({ id: old.id }); expect(await n('lead')).toBe(1);
     await act(intake, 'set_import_columns', { import_id: id, mapping: mapping.map((m: any) => (m.column === 'Preferred language' ? { ...m, values: { ...m.values, 'Span.': 'spanish' } } : m)) }); await act(intake, 'check_import', { import_id: id }); await svc.drainImports();
@@ -56,12 +56,12 @@ describe.skipIf(!url)('imports', () => {
   });
 
   it('asks about the same person twice in one file, and never drops a row because of its own neighbors', async () => {
-    const id = await ready(admin, 'lead', 'First name,Last name,Phone\nZZTEST Twin,Kim,805-555-0190\nZZTEST Twin,Kim,805-555-0190\nZZTEST Twin,Kimm,805-555-0191'); const r = await rows(admin, id); expect(r.map((x) => x.state)).toEqual(['create', 'duplicate', 'create']); expect(r[1].issues[0].message).toBe('Same name and phone as row 2.');
+    const id = await ready(admin, 'lead', 'First name,Last name,Phone,Source\nZZTEST Twin,Kim,805-555-0190,Walk-in\nZZTEST Twin,Kim,805-555-0190,Walk-in\nZZTEST Twin,Kimm,805-555-0191,Walk-in'); const r = await rows(admin, id); expect(r.map((x) => x.state)).toEqual(['create', 'duplicate', 'create']); expect(r[1].issues[0].message).toBe('Same name and phone as row 2.');
     await act(admin, 'decide_import_rows', { import_id: id, rows: [2], decision: 'create' }); expect((await run(admin, id)).counts).toEqual({ created: 3 });
   });
 
   it('shows what an update would change', async () => {
-    const old = await engine.createRecord(admin, 'lead', { first_name: 'ZZTEST Dot', last_name: 'Marsh' }); const id = await ready(admin, 'lead', 'First name,Last name,Phone,DOB\nZZTEST Dot,Marsh,805-555-0195,03/24/1988'); expect((await rows(admin, id))[0].state).toBe('duplicate');
+    const old = await engine.createRecord(admin, 'lead', { source: 'phone_call', first_name: 'ZZTEST Dot', last_name: 'Marsh' }); const id = await ready(admin, 'lead', 'First name,Last name,Phone,DOB,Source\nZZTEST Dot,Marsh,805-555-0195,03/24/1988,Phone call'); expect((await rows(admin, id))[0].state).toBe('duplicate');
     expect((await act(admin, 'compare_import_row', { import_id: id, row: 1, record_id: old.id })).changed.sort()).toEqual(['date_of_birth', 'phone']);
   });
 

@@ -152,8 +152,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   `findings` opens one alert per cause and closes it by itself. The public `/status` names a part only while it is offered, and calls it working only when it was measured (`measured`). Incidents and release notes are in `operations.ts`; an incident holds no personal information and is not resolved before the privacy question is answered.
 - **A text or email to a member or helper** goes through `sendToPerson` (`modules/messaging/send.ts`) and nothing else: say who, what for (`SEND_USES` in `uses.ts`; a new purpose is one line there) and the words or an
   approved template. It checks every sending rule now and again when the message leaves, and answers with the reasons when it may not go. `queueOutbox` is for staff and for people outside only.
-- **Safe contact**: while the check of a domestic violence referral is out of date, nothing reaches the person. Any other way to reach a member (a call, a visit) asks `safeContactProblem` (`programs/groups.ts`). A message is checked again
-  as it leaves against every phone and email field of the member's records (`programs/reach.ts`); a new field there that holds a professional's number is named in `PROFESSIONAL`.
+- **Safe contact**: a member of a domestic violence group is asked about each phone number, email and address (`programs/safe-contact.ts`). Without a check in the last 30 days, or after any of them changed, nothing reaches the person and a task asks for a new check.
+  Any other way to reach a member (a call, a visit) asks `safeContactProblem(agency, member, today, address?)`; with the number or address it also says whether that one is safe. A message is checked again as it leaves. The places a contact detail can stand are in
+  `programs/reach.ts`; a new field that holds a professional's number is named in `PROFESSIONAL`. The dialog is `modules/county/SafetyCheck.tsx`.
 - Emergency off switches and release flags are in `switches.ts` (`switchedOff`, `flagOn`). A change of access, sending or package in the console asks for the operator's password again (`confirm.ts`).
 
 ## One record leads to the next
@@ -171,6 +172,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
   A page that prints calls `usePrintRecord`, so the print is in the audit log.
+- **Attendance in a group**: who was not there is `ABSENT` in `scheduling/visit-rules.ts` (absent, no-show, excused). Dates of a repeating class that nobody marked are not stored on their own: expand them.
 - **Appointment to charge**: self-pay, copay and the referring provider are set on the appointment and reach the charge through
   `modules/billing/visit-link.ts`. What an appointment needs and what a missed one leads to is in `scheduling/visit-rules.ts`.
 - **A field that keeps a list of people or records** is `json(key, label, { listOf: 'user' | '<record type>' })`; forms and pages then show a picker and names.
@@ -189,11 +191,13 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   section it belongs to. An answer that allows only some values of a list sets `choices`.
 - **Care after a stay**: transitions and pregnancies are worked in `modules/clinical/tcs.ts`, their state deadlines are in `tcs-rules.ts`. A deadline is
   met only by what the contact log proves (a live conversation, a completed visit); nothing else writes those dates.
+- **Eligibility checks are evidence** (`eligibility_check`, `addOnly`): added, never edited or deleted. A wrong check by hand gets a correction beside it (`corrects_id`), and only the correction counts. Coverage, eligibility and
+  authorizations are never written from a chat. What a payer accepts and its second connection are on the payer; when runs may ask is in `eligibilitySettings`.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
   Open changes that put a date in doubt hold its charges.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
-  because services inside its dates stay covered. A signed service without one gets an `auth_flag`; only a person links or clears it.
+  because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
 - **Referral status for the plan**: what a health plan hears about a referral is one dated entry per status (`modules/intake/loop.ts`), by a named person,
   after the plan's decision. Work on file only suggests the next one. `loop_status` on the referral is a copy of the last entry; nothing else writes it.
 - **Return files**: a value in a file comes from a record (`modules/exchange/outbound.ts`). Nobody types into a file; a fact without a home gets a field on the record.
@@ -209,7 +213,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.
-- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`.
+- **Rules by program** (`casework/program-rules.ts`): what a case needs before it is enrolled, its due dates, care plan areas and closing codes (`closing-reasons.ts`) follow the program's type. Nothing assumes ECM: ask `rulesFor`. A number that differs by health plan is a line in
+  `programs/rule-catalog.ts`, read with `ruleFor` and set on the program's Rules tab; whether the agency gives a service is `serviceOfCase`; places left are `capacityWarnings` (`programs/capacity.ts`), which warn and never stop.
 - **Last days with a payer** count from the remittance date (`billing/remittance-dates.ts`), the earliest date known, never from a payment date that may lie ahead.
 - **Benefit limits** (community health worker, doula, asthma): the numbers are in `modules/benefits/rules.ts` with their source. The charge check and the card on the Case tab read the same facts.
   Use is never reset by a denial, a move or a new worker.

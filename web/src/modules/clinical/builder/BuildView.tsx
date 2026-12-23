@@ -7,7 +7,7 @@ import { App, Button, Drawer, Grid, Input, Tag, Typography } from 'antd';
 import { MoreActions } from '../../../ui/Page';
 import { useState, type ReactNode } from 'react';
 import { allFields, type FormDefinition, type FormField, type FormFieldType, type FormPage, type FormSection } from '../forms-eval';
-import { FIELD_TYPES, TYPE_GROUPS, esText, findField, findSection, flatSections, forgetField, hasSpanish, moveItem, newField, sectionId, text, typeLabel, uniqueKey } from './defs';
+import { FIELD_TYPES, NOT_OFFERED, TYPE_GROUPS, esText, findField, findSection, flatSections, forgetField, hasSpanish, moveItem, newField, sectionId, text, typeLabel, uniqueKey } from './defs';
 import { FieldProperties, PageProperties, SectionProperties, type Mutate } from './FieldProperties';
 
 export type Selection = { kind: 'field'; key: string } | { kind: 'section'; page: string; key: string } | { kind: 'page'; key: string } | null;
@@ -30,7 +30,7 @@ function PaletteItem({ type, label, hint, onAdd, disabled, draggable }: { type: 
 }
 function Palette({ onAdd, disabled, draggable }: { onAdd: (type: FormFieldType) => void; disabled?: boolean; draggable: boolean }) {
   const [q, setQ] = useState('');
-  const match = FIELD_TYPES.filter((t) => !q || `${t.label} ${t.hint}`.toLowerCase().includes(q.toLowerCase()));
+  const match = FIELD_TYPES.filter((t) => !NOT_OFFERED.has(t.type)).filter((t) => !q || `${t.label} ${t.hint}`.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="clb-palette">
       <Input allowClear size="small" placeholder="Search field types" aria-label="Search field types" value={q} onChange={(e) => setQ(e.target.value)} />

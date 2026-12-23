@@ -12,6 +12,7 @@ export const SIGNATURES: Record<string, Signature[]> = {
   care_plan_set: [['reviewed_on', 'reviewed_by_name', null, 'reviewer']],
   supervision_session: [['signed_at', 'signer_name', 'supervisor_id', 'supervisor who signed'], ['acknowledged_at', 'acknowledged_name', 'supervisee_id', 'staff member who acknowledged']],
   access_review: [['signed_at', 'signer_name', 'reviewer_id', 'reviewer']],
+  prescription: [['approved_at', 'prescriber_name', 'approved_by', 'prescriber']],
   medication_reconciliation: [['completed_at', 'completed_by_name', 'performed_by', 'reviewer']],
 };
 type Q = <T = Record<string, unknown>>(sql: string, params?: unknown[]) => Promise<T[]>;

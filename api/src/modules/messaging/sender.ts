@@ -17,7 +17,7 @@ import { loadPerson } from './people.js';
 import { MAX_ATTEMPTS, type Purpose, retryDelayMs, slaState } from './rules.js';
 import { addEvent, decide, logBlocked, publicApiUrl, unsubscribeToken } from './service.js';
 import { loadAgency, messagingSettings } from './settings.js';
-import { unsafeAddress } from '../programs/reach.js';
+import { askSafeContactFor, unsafeAddress } from '../programs/safe-contact.js';
 
 interface OutboxRow {
   id: string; agency_id: string; channel: string; to: string | null; to_address: string | null; subject: string | null; body: string; status: string; kind: string | null; attempts: number;
@@ -54,7 +54,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   }
 }
 
-export interface Delivered { agencyId: string; channel: 'sms' | 'email'; address: string; memberId: string | null; userId: string | null; kind: string | null; messageId: string | null; broadcast: boolean; simulated: boolean }
+export interface Delivered { agencyId: string; channel: 'sms' | 'email'; address: string; memberId: string | null; userId: string | null; kind: string | null; messageId: string | null; broadcast: boolean; simulated: boolean; outboxId: string }
 const deliveredListeners: Array<(event: Delivered) => Promise<void>> = [];
 /** Other parts of the product hear about each message that really went out (for example to count it as a contact attempt). */
 export const onDelivered = (listener: (event: Delivered) => Promise<void>) => { deliveredListeners.push(listener); };
@@ -69,7 +69,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   if (row.member_id && (await query(`select 1 from o_member where agency_id = $1 and id = $2 and date_of_death is not null`, [row.agency_id, row.member_id])).length) return finish(row, 'blocked', { error: 'The member is recorded as deceased. No message is sent.' });
   // The same for contact details whose safety check ran out while the message waited, for example for the end of quiet hours. The answer to STOP or HELP still goes.
   // A code or password email that the person asked for this minute also goes. Mail to staff names no member.
-  if ((row.member_id || row.meta.staff !== true) && !['optout_confirmation', 'help_reply', 'password_reset', 'booking_code'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) return finish(row, 'blocked', { error: unsafe }); }
+  if ((row.member_id || row.meta.staff !== true) && !['optout_confirmation', 'help_reply', 'password_reset', 'booking_code'].includes(row.kind ?? '')) { const unsafe = await unsafeAddress(row.agency_id, row.member_id, address); if (unsafe) { await askSafeContactFor(row.agency_id, unsafe.member_id).catch(logFailure('Safety check task')); return finish(row, 'blocked', { error: unsafe.problem }); } }
   // An off switch holds what is waiting; it goes out when the switch is turned back. Emails that let people sign in, and the answer to STOP or HELP, always go.
   const urgent = row.meta.staff === true || ['optout_confirmation', 'help_reply', 'password_reset', 'invitation', 'staff_invitation', 'portal_invite', 'safety'].includes(row.kind ?? '');
   const off = urgent ? null : await switchedOff(channel === 'sms' ? 'texting' : 'email', row.agency_id) ?? await switchedOff('read_only', row.agency_id);
@@ -119,7 +119,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
   const result = await adapter.send({ id: row.id, channel, to: address, subject, body, attachments: row.attachments ?? [], statusCallbackUrl: channel === 'sms' && adapter.live ? `${publicApiUrl()}/api/messaging/webhooks/twilio/status` : null, headers }, fetchImpl);
   if (result.ok) {
     await finish(row, result.status === 'delivered' ? 'delivered' : 'sent', { providerId: result.providerId, simulated: result.simulated, body, subject });
-    for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated }).catch(() => undefined);
+    for (const listener of deliveredListeners) await listener({ agencyId: row.agency_id, channel, address, memberId: row.member_id, userId: row.user_id ?? row.created_by, kind: row.kind, messageId: typeof row.meta.message_id === 'string' ? row.meta.message_id : null, broadcast: typeof row.meta.broadcast_id === 'string', simulated: result.simulated, outboxId: row.id }).catch(() => undefined);
     return;
   }
   if (result.retry && row.attempts < MAX_ATTEMPTS) {

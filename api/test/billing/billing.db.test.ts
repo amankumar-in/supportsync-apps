@@ -35,7 +35,7 @@ describe.skipIf(!url)('billing with a database', () => {
     if (route?.status === 'approved') return route;
     if (route?.status === 'suspended') await register.setRouteStatus(ctx, route.id, 'draft', '');
     if (!route) route = await register.addRoute(ctx, { payer_id: payerId, transaction: 'claims_out', route_type: type });
-    await register.saveRoute(ctx, route.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, ...(type === 'portal' ? { portal_users: ['ZZTEST Blake Biller'] } : {}),
+    await register.saveRoute(ctx, route.id, { owner_user_id: ctx.user.id, backup_user_id: approver.user.id, ...(type === 'portal' ? { portal_users: ['ZZTEST Blake Biller'] } : {}), ...(type === 'invoice' ? { acceptance_evidence: 'ZZTEST letter of the plan, 2026-01-04' } : {}),
       ...(type === 'direct_edi' ? { enrollment_evidence: 'ZZTEST enrollment letter, 2026-01-05', agreement_reference: 'ZZTEST TPA-1', test_evidence: 'ZZTEST test file accepted 2026-01-20', payer_identifiers: 'Submitter ZZTESTSENDER' } : {}) });
     if (type === 'direct_edi') for (const step of register.ONBOARDING) await register.setOnboardingStep(ctx, route.id, { key: step.key, done: true, on: '2026-01-20', reference: 'ZZTEST onboarding file' });
     return register.approveRoute(approver, route.id);
@@ -1482,6 +1482,8 @@ describe.skipIf(!url)('billing with a database', () => {
     // Text-to-pay: the text carries the agency, the amount and the link, nothing else.
     const pending = async () => (await sql(`select count(*)::int as n from o_processor_transaction where member_id = $1`, [m.id]))[0]!.n; const pages = await pending(); await sql(`update o_member set ok_text = false where id = $1`, [m.id]); await expect(pay.textPayLink(ctx, m.id, 5)).rejects.toThrow(/^Not sent\./); expect(await pending()).toBe(pages); await sql(`update o_member set ok_text = true where id = $1`, [m.id]);
     // A receipt already went to this member today. The link is an answer too, so the limit of one a day does not hold it.
+    // The failed payments below all happen on one day here, so the limit is raised for them.
+    await sql(`update agency set settings = jsonb_set(settings, '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"capPerDay": 20, "capPerWeek": 50}'::jsonb) where id = $1`, [ctx.agency.id]);
     await confirmed(m.id); await pay.textPayLink(ctx, m.id, 5);
     const [sms] = await sql(`select body from outbox_message where kind = 'pay_link' and member_id = $1`, [m.id]);
     expect(sms!.body).toMatch(/\$5\.00 securely here: http/);

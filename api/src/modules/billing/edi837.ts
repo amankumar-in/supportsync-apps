@@ -17,7 +17,7 @@
 //     SE
 //   GE, IEA
 import type { FacilityDoc } from './facility.js';
-import { amount, clean, composite, controlNumber, digits, pad, parseX12, seg, ymd, num, comp, type ParsedInterchange, type Segment } from './x12.js';
+import { amount, clean, composite, controlNumber, digits, pad, parseX12, seg, ymd, num, comp, defaultDelimiters, type Delimiters, type ParsedInterchange, type Segment } from './x12.js';
 
 export const VERSION_837P = '005010X222A1';
 
@@ -103,6 +103,8 @@ export interface ClaimDoc {
   serviceTo: string;
   delayReason?: string | null;
   note?: string | null;
+  /** Files that go to the payer beside the claim (PWK). */
+  attachments?: Array<{ kind: string; way: string; control: string }>;
   /** Accident, illness, hospital and program details the payer asks for (2300 CLM11, CLM12, DTP, REF 9F, CRC). */
   extra?: ClaimExtra | null;
   rendering?: RenderingProvider | null;
@@ -140,6 +142,22 @@ export interface InterchangeOptions {
   date: string;
   time: string;
   batchReference: string;
+  /** The payer's own separators, from its companion guide. */
+  delimiters?: Delimiters;
+  /** Which providers carry a taxonomy code; both when the guide does not say. */
+  taxonomy?: 'both' | 'billing' | 'rendering' | 'none';
+}
+/** 2300 PWK: what the payer gets beside the claim, how, and the number that ties it to the claim. */
+export const attachmentSegments = (doc: ClaimDoc): string[] => (doc.attachments ?? []).slice(0, 10).map((a) => (a.way === 'AA' ? seg('PWK', a.kind, 'AA') : seg('PWK', a.kind, a.way, '', '', 'AC', clean(a.control, 50))));
+/** Leaves out the taxonomy codes the payer's guide does not want. */
+const placed = (doc: ClaimDoc, where: InterchangeOptions['taxonomy']): ClaimDoc => {
+  if (!where || where === 'both') return doc; const bare = (p: RenderingProvider | null | undefined) => (p && where !== 'rendering' ? { ...p, taxonomy: null } : p);
+  return { ...doc, billingProvider: { ...doc.billingProvider, taxonomy: where === 'billing' ? doc.billingProvider.taxonomy : null }, rendering: bare(doc.rendering), lines: doc.lines.map((l) => ({ ...l, rendering: bare(l.rendering) })) };
+};
+/** Writes the file with the payer's separators. A separator inside a value would break the file, so it becomes a space there. */
+function separated(text: string, d: Delimiters | undefined): string {
+  if (!d) return text; const from = defaultDelimiters; const map = new Map([[from.element, d.element], [from.component, d.component], [from.segment, d.segment], [from.repetition, d.repetition]]); const taken = new Set([...map.values()].filter((c) => !map.has(c)));
+  return [...text].map((c) => map.get(c) ?? (taken.has(c) ? ' ' : c)).join('');
 }
 
 export interface Built837 { text: string; interchangeControl: string; groupControl: string; sets: Array<{ claimNumber: string; setControl: string; segmentCount: number }> }
@@ -222,7 +240,7 @@ export function claimSegments(doc: ClaimDoc, options: InterchangeOptions, setCon
   const day = (code: string, value: string | null | undefined) => { if (value) s.push(seg('DTP', code, 'D8', ymd(value))); };
   day('431', x?.onsetDate); day('454', x?.initialTreatmentDate); day('439', x?.accident?.date);
   if (x?.unableFrom && x.unableTo) s.push(seg('DTP', '314', 'RD8', `${ymd(x.unableFrom)}-${ymd(x.unableTo)}`)); else { day('360', x?.unableFrom); day('361', x?.unableTo); }
-  day('435', x?.admittedOn); day('096', x?.dischargedOn);
+  day('435', x?.admittedOn); day('096', x?.dischargedOn); s.push(...attachmentSegments(doc));
   if (x?.referralNumber) s.push(seg('REF', '9F', clean(x.referralNumber, 50)));
   if (doc.authorizationNumber) s.push(seg('REF', 'G1', clean(doc.authorizationNumber, 50)));
   if (doc.frequency !== '1' && doc.originalPayerClaimNumber) s.push(seg('REF', 'F8', clean(doc.originalPayerClaimNumber, 50)));
@@ -281,13 +299,13 @@ export function buildInterchange(docs: ClaimDoc[], options: InterchangeOptions, 
   const sets: Built837['sets'] = [];
   docs.forEach((doc, i) => {
     const setControl = controlNumber(options.firstSetControl + i, 9).replace(/^0+(?=\d{4})/, '');
-    const segments = segmentsOf(doc, options, setControl);
+    const segments = segmentsOf(placed(doc, options.taxonomy), options, setControl);
     out.push(...segments);
     sets.push({ claimNumber: doc.claimNumber, setControl, segmentCount: segments.length });
   });
   out.push(seg('GE', docs.length, gsControl));
   out.push(seg('IEA', 1, isaControl));
-  return { text: out.map((line) => `${line}~`).join('\n'), interchangeControl: isaControl, groupControl: gsControl, sets };
+  return { text: separated(out.map((line) => `${line}~`).join('\n'), options.delimiters), interchangeControl: isaControl, groupControl: gsControl, sets };
 }
 
 // ---------- Checking a file before it is stored or sent ----------

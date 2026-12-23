@@ -164,7 +164,7 @@ export interface WritebackMap {
 }
 
 export interface FormLicense {
-  status: 'public_domain' | 'free_with_attribution' | 'permission_needed' | 'government_form' | 'agency_owned';
+  status: 'public_domain' | 'free_with_attribution' | 'permission_needed' | 'government_form' | 'agency_owned' | 'not_recorded';
   holder?: string; attribution?: string; terms?: string;
   /** A person must confirm the terms before the form is used with members. */
   confirmBeforeUse?: boolean;
@@ -196,6 +196,8 @@ export interface FormDefinition {
     practiceModeSetting?: string;
     /** Completing this form is not an assessment (printed on the result). */
     resultNote?: LText;
+    /** A level-of-care tool: the named range of its first score is the recommended level, which a clinician may replace with a reason. */
+    levelOfCare?: boolean;
     layout?: 'pages' | 'one_at_a_time';
     /** Keep the answer of a question that became hidden. Without it the answer is cleared when the form is completed. */
     keepHidden?: boolean;

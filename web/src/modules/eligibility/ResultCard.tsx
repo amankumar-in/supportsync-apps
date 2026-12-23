@@ -1,13 +1,16 @@
-// The answer to one eligibility check, written so that anyone can read it: a big plain headline,
-// then the details, what changed, who asked, and the raw messages behind an expander.
-import { CheckSquareOutlined, CopyOutlined, ExperimentOutlined, PrinterOutlined, ReloadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Collapse, Descriptions, Empty, Tag, Typography } from 'antd';
+// The answer to one eligibility check: one sentence, what to do about it, then the coverage. Who asked, trace numbers and the raw messages are folded.
+// Precedent: Availity's eligibility result (status first, then plan, then benefits by service type).
+import { App, Button } from 'antd';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
+import type { IconName } from '../../ui/Icon';
+import { Facts, Fold, Folds, Lead, MoreActions, Notice, Section, Status } from '../../ui/Page';
+import { saveBytes } from '../documents/api';
+import { ProofLink } from '../planforms/ProofFields';
 import { copyText, isManual, methodLabel, prettyX12, reasonLabel, statusMeta } from './shared';
 import type { Change, Check, CostShare, Summary } from './types';
 import { DataTable } from '../../platform/DataTable';
@@ -19,7 +22,7 @@ interface BenefitRow { key: string; service: string; status: string; copay: stri
 
 const has = (value: unknown) => value !== null && value !== undefined && value !== '';
 const dateRange = (from: string | null | undefined, to: string | null | undefined) =>
-  from || to ? `${from ? formatDate(from) : '—'} – ${to ? formatDate(to) : 'No end date'}` : '';
+  from || to ? `${from ? formatDate(from) : 'No start date'} to ${to ? formatDate(to) : 'no end date'}` : '';
 
 /** Every detail the payer gave, as label and value. Empty ones are left out. */
 function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
@@ -37,14 +40,16 @@ function buildFacts(check: Check | null, summary: Summary | null): Fact[] {
     const left = summary?.shareOfCostRemaining;
     add('soc', 'Share of cost', soc === 0 ? 'None' : `${formatMoney(soc)} per month${has(left) ? ` · ${formatMoney(left)} remaining` : ''}`);
   }
-  add('mcp', 'Managed care plan', summary?.managedCarePlan || check?.managed_care_plan);
-  const pcp = summary?.primaryCareProvider || check?.pcp;
-  add('pcp', 'Primary care provider', pcp ? `${pcp}${summary?.primaryCareProviderPhone ? `, ${formatPhone(summary.primaryCareProviderPhone)}` : ''}` : '');
+  const named = (role: string, name: string | null | undefined) => { const c = summary?.contacts?.find((x) => x.name === name) ?? summary?.contacts?.find((x) => x.role === role); return [name, c?.id && `ID ${c.id}`, c?.phone && formatPhone(c.phone)].filter(Boolean).join(', '); };
+  const mcp = summary?.managedCarePlan || check?.managed_care_plan; const pcp = summary?.primaryCareProvider || check?.pcp; if (mcp) add('mcp', 'Managed care plan', named('Managed care organization', mcp)); if (pcp) add('pcp', 'Primary care provider', named('Primary care provider', pcp));
+  for (const c of summary?.contacts ?? []) if (c.name !== mcp && c.name !== pcp) add(`c-${c.role}-${c.name}`, c.role, [c.name, c.id && `ID ${c.id}`, c.phone && formatPhone(c.phone)].filter(Boolean).join(', '));
+  for (const x of summary?.identifiers ?? []) if (x.value !== summary?.memberId) add(`i-${x.label}-${x.value}`, x.label, x.value);
   if (summary?.medicare && (summary.medicare.partA || summary.medicare.partB || summary.medicare.advantagePlan)) {
     const parts = [
       summary.medicare.partA ? `Part A${summary.medicare.partAStart ? ` since ${formatDate(summary.medicare.partAStart)}` : ''}` : '',
       summary.medicare.partB ? `Part B${summary.medicare.partBStart ? ` since ${formatDate(summary.medicare.partBStart)}` : ''}` : '',
-      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}` : '',
+      summary.medicare.advantagePlan ? `Medicare Advantage plan: ${summary.medicare.advantagePlan}${summary.medicare.advantageContract ? ` (${summary.medicare.advantageContract})` : ''}` : '', summary.medicare.partDPlan ? `Part D: ${summary.medicare.partDPlan}` : '',
+      summary.medicare.primaryToMedicare ? 'Another payer comes before Medicare' : '',
     ].filter(Boolean);
     add('medicare', 'Medicare', parts.join(' · '));
   } else if (!summary && check?.medicare) add('medicare', 'Medicare', 'Yes');
@@ -71,7 +76,7 @@ function buildBenefits(summary: Summary | null): BenefitRow[] {
     if (!found) { found = { key: service, service, status: '', copay: [], coinsurance: [], deductible: [], deductibleLeft: [], outOfPocket: [], outOfPocketLeft: [], other: [], authorization: false }; rows.set(service, found); }
     return found;
   };
-  const statusWords: Record<string, string> = { active: 'Covered', inactive: 'Inactive', not_covered: 'Not covered', unknown: 'Not stated' };
+  const statusWords: Record<string, string> = { active: 'Covered', inactive: 'Not active', not_covered: 'Not covered', unknown: 'Not stated' };
   for (const type of summary.serviceTypes) row(type.label || type.code).status = statusWords[type.status] ?? type.status;
   for (const share of summary.costShares) {
     const services = share.serviceTypes.length ? share.serviceTypes : ['All services'];
@@ -83,7 +88,8 @@ function buildBenefits(summary: Summary | null): BenefitRow[] {
       else if (share.kind === 'coinsurance') target.coinsurance.push(text);
       else if (share.kind === 'deductible') (remaining ? target.deductibleLeft : target.deductible).push(text);
       else if (share.kind === 'out_of_pocket') (remaining ? target.outOfPocketLeft : target.outOfPocket).push(text);
-      else target.other.push(`${share.kind === 'share_of_cost' ? 'Share of cost' : share.label}: ${text}`);
+      else if (share.kind !== 'limitation' || share.amount !== null || share.percent !== null) target.other.push(`${share.kind === 'share_of_cost' ? 'Share of cost' : share.label}: ${text}`);
+      for (const limit of share.limits ?? []) if (!target.other.includes(limit)) target.other.push(limit);
       for (const note of share.notes) if (!target.other.includes(note)) target.other.push(note);
       if (share.authorizationRequired === 'Y') target.authorization = true;
     }
@@ -95,13 +101,14 @@ const hasDetail = (b: BenefitRow) => b.status !== 'Covered' || b.authorization |
 
 const lines = (values: string[]): ReactNode => (values.length ? values.map((v, i) => <div key={i}>{v}</div>) : <span className="ss-empty">—</span>);
 
-function RawMessage({ title, text }: { title: string; text: string }) {
+function RawMessage({ title, text, name }: { title: string; text: string; name: string }) {
   const { message } = App.useApp();
   return (
     <div className="elig-raw">
       <div className="elig-raw-head">
-        <Typography.Text strong>{title}</Typography.Text>
-        <Button size="small" icon={<CopyOutlined />} onClick={() => void copyText(text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button>
+        <strong>{title}</strong><span>
+        <Button size="small" type="text" onClick={() => saveBytes(new TextEncoder().encode(text).buffer as ArrayBuffer, 'text/plain', name)}>Download</Button>
+        <Button size="small" type="text" onClick={() => void copyText(text).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button></span>
       </div>
       <pre className="elig-raw-text" tabIndex={0} aria-label={title}>{prettyX12(text)}</pre>
     </div>
@@ -156,7 +163,7 @@ function PrintSheet({ data, facts, benefits, alsoCovered, onDone }: { data: Resu
       {check && (
         <p className="elig-print-foot">
           Checked {formatDateTime(check.run_at)} by {check.run_by ? personName(check.run_by) : 'SupportSync (automatic)'} · {methodLabel(check.method)}
-          {check.trace_number ? ` · Trace number ${check.trace_number}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
+          {check.trace_number ? ` · Trace number ${check.trace_number}` : ''}{summary?.payerTraceNumber ? ` · Payer confirmation number ${summary.payerTraceNumber}` : ''} · Printed {formatDateTime(new Date().toISOString())} by {meta.user.name}
         </p>
       )}
     </div>,
@@ -171,189 +178,83 @@ interface Props {
   rechecking?: boolean;
   /** Opens another check (the one this was compared with). */
   onOpenCheck?: (id: string) => void;
-  /** Extra buttons beside Print. */
-  actions?: ReactNode;
+  /** Starts a correction of a check recorded by hand. */
+  onCorrect?: () => void;
+  /** Names the member and the payer, where the page around the answer does not. */
+  named?: boolean;
+  /** The same question was asked a moment ago: this is that answer, and the payer was not asked twice. */
+  justAsked?: boolean;
 }
 
-export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, actions }: Props) {
-  const { can, personName } = useMeta();
-  const [printing, setPrinting] = useState(false);
-  const { check, summary } = data;
-  const status = check?.status ?? summary?.status ?? 'unknown';
-  const meta = statusMeta(status);
-  const facts = buildFacts(check, summary);
-  const allBenefits = buildBenefits(summary);
-  const benefits = allBenefits.filter(hasDetail);
-  const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service);
-  const changes = data.changes ?? check?.changes ?? [];
-  const taskId = data.taskId ?? check?.task_id ?? null;
-  const unanswered = meta.tone === 'unknown' || status === 'not_found';
-  const rejections = summary?.rejections ?? [];
-  const memberName = check?._labels?.member_id ?? summary?.memberName ?? '';
-  const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? '';
-  const headline = summary?.headline || check?.headline || meta.explain;
-  const showBenefitNotes = benefits.some((b) => b.other.length || b.authorization);
+/** The answer in one sentence, what to do about it, and which button does it. A payer that could not find the member said nothing about coverage. */
+function verdict(check: Check | null, summary: Summary | null, from: string | null, to: string | null): { title: string; why: string; tone?: 'good' | 'bad' | 'warn'; icon: IconName; next: 'correct' | 'again' | 'task' | null } {
+  const status = check?.status ?? summary?.status ?? 'unknown'; const day = check?.service_date ? check.service_date.slice(0, 10) : null; const on = day ? ` on ${formatDate(day)}` : ''; const reason = check?.reject_reason || summary?.rejections[0]?.meaning || ''; const fix = check?.reject_fix || summary?.rejections[0]?.fix || '';
+  if (status === 'active') { const outside = day && ((from && from > day) || (to && to < day)); return outside ? { title: `Active, but the payer’s dates leave out ${formatDate(day)}`, why: `The payer shows ${dateRange(from, to)}. Ask the payer before billing this day.`, tone: 'warn', icon: 'warning', next: null } : { title: `Active${on}`, why: from || to ? `The payer’s dates include this day: ${dateRange(from, to)}.` : '', tone: 'good', icon: 'ok', next: null }; }
+  if (status === 'inactive') return { title: `Not active${on}`, why: from && to ? `The payer’s dates are ${dateRange(from, to)}.` : to ? `Coverage ended ${formatDate(to)}.` : 'Ask the member about other coverage.', tone: 'bad', icon: 'error', next: 'task' };
+  if (status === 'not_found') return { title: 'The payer could not find this member', why: fix || 'Compare the member ID, name and date of birth with the insurance card.', tone: 'warn', icon: 'warning', next: 'correct' };
+  if (status === 'pending') return { title: 'Waiting for the payer’s answer', why: 'It appears here by itself.', icon: 'clock', next: null };
+  if (status === 'rejected') return { title: reason || 'The payer did not accept the request', why: `${fix ? `${fix} ` : ''}Coverage is not known yet.`, tone: 'warn', icon: 'warning', next: 'correct' };
+  if (status === 'payer_unavailable') return { title: 'The payer did not answer', why: 'Coverage is not known yet. Try again later, or look it up on the payer’s website.', tone: 'warn', icon: 'warning', next: 'again' };
+  return { title: check?.headline || summary?.headline || 'The check did not finish', why: 'Coverage is not known yet.', tone: 'warn', icon: 'warning', next: 'again' };
+}
 
+export function ResultCard({ data, onRecheck, rechecking, onOpenCheck, onCorrect, named, justAsked }: Props) {
+  const { can, personName } = useMeta(); const [printing, setPrinting] = useState(false); const { check } = data; const given = data.summary; const summary = given && Array.isArray(given.serviceTypes) ? given : null; const status = check?.status ?? summary?.status ?? 'unknown';
+  const from = summary?.coverageStart ?? check?.coverage_start ?? null; const to = summary?.coverageEnd ?? check?.coverage_end ?? null; const v = verdict(check, summary, from?.slice(0, 10) ?? null, to?.slice(0, 10) ?? null);
+  // A fact stands once: what the answer says in words is not listed again under it.
+  const facts = buildFacts(check, summary).filter((f) => !(f.key === 'dates' && v.why.includes(f.value)) && !(f.key === 'memberId' && !named)); const allBenefits = buildBenefits(summary).filter((b) => !(status === 'inactive' && b.status === 'Not active' && !hasDetail({ ...b, status: 'Covered' }))); const benefits = allBenefits.filter(hasDetail); const alsoCovered = allBenefits.filter((b) => !hasDetail(b)).map((b) => b.service); const showNotes = benefits.some((b) => b.other.length || b.authorization); const periods = summary?.periods ?? [];
+  const changes = (data.changes ?? check?.changes ?? []).filter((c) => !['not_active', 'not_found'].includes(c.type) && !(c.type === 'coverage_end_date' && status === 'inactive')); const taskId = data.taskId ?? check?.task_id ?? null; const again = onRecheck && can('eligibility.run') && !isManual(check?.method) && status !== 'pending'; const simulated = check?.method === 'simulator';
+  const memberName = check?._labels?.member_id ?? summary?.memberName ?? ''; const payerName = check?._labels?.payer_id ?? check?.payer_name ?? summary?.payerName ?? ''; const who = check ? (check.run_by ? personName(check.run_by) : 'SupportSync (automatic)') : '';
+  const recheckButton = (solid: boolean) => <Button type={solid ? 'primary' : 'default'} loading={rechecking} onClick={onRecheck}>Check again</Button>;
+  const main = v.next === 'correct' && check?.member_id && can('coverage.edit') ? <>{again && recheckButton(false)}<Link to={`/o/member/${check.member_id}?tab=eligibility`}><Button type="primary">Correct coverage</Button></Link></> : v.next === 'task' && taskId && can('task.view') ? <Link to={recordPath('task', taskId)}><Button type="primary">Open follow-up task</Button></Link> : (v.next && again) ? recheckButton(true) : !named && again ? recheckButton(false) : null;
+  const more = [...(taskId && v.next !== 'task' && can('task.view') ? [{ key: 'task', label: <Link to={recordPath('task', taskId)}>Open follow-up task</Link> }] : []), { key: 'print', label: 'Print', onClick: () => setPrinting(true) }, ...(again && !main ? [{ key: 'again', label: 'Check again', onClick: () => onRecheck!() }] : []), ...(onCorrect && isManual(check?.method) && !check?.replaced_by_id && can('eligibility.run') ? [{ key: 'fix', label: 'Correct this check', onClick: onCorrect }] : []), ...(check?.previous_check_id && onOpenCheck ? [{ key: 'prev', label: 'Open the check before this one', onClick: () => onOpenCheck(check.previous_check_id!) }] : [])];
   return (
-    <section className={`elig-result elig-result-${meta.tone}`} aria-label="Eligibility answer">
-      {check?.method === 'simulator' && (
-        <Alert
-          type="warning" showIcon icon={<ExperimentOutlined />} className="elig-block" title="Simulated answer"
-          description="Nothing was sent to the payer."
-        />
-      )}
-      <div className="elig-hero" role="status">
-        <span className="elig-hero-icon" aria-hidden>{meta.icon}</span>
-        <div className="elig-hero-text">
-          <Typography.Title level={2} className="elig-hero-title">{meta.label}</Typography.Title>
-          <Typography.Paragraph className="elig-hero-sub">{headline}</Typography.Paragraph>
-          <div className="elig-hero-meta">
-            {memberName && <span>{check?.member_id && can('member.view') ? <Link to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName}</span>}
-            {payerName && <span>{payerName}</span>}
-            {check?.service_date && <span>For {formatDate(check.service_date)}</span>}
-            {check?.number && <span>{check.number}</span>}
-          </div>
-        </div>
-        <div className="elig-hero-actions">
-          {actions}
-          {onRecheck && can('eligibility.run') && !isManual(check?.method) && <Button icon={<ReloadOutlined />} loading={rechecking} disabled={status === 'pending'} onClick={onRecheck}>{unanswered ? 'Retry' : 'Recheck'}</Button>}
-          <Button icon={<PrinterOutlined />} onClick={() => setPrinting(true)}>Print</Button>
-        </div>
-      </div>
-
-      {status === 'pending' && <Alert type="info" showIcon className="elig-block" title="Awaiting payer response" description="The response appears here and in History." />}
-
-      {unanswered && (
-        <Alert
-          type={status === 'not_found' ? 'warning' : 'info'} showIcon className="elig-block"
-          title={check?.reject_reason || rejections[0]?.meaning || meta.explain}
-          description={
-            <div className="elig-stack">
-              {(check?.reject_fix || rejections[0]?.fix) && <span><strong>Action:</strong> {check?.reject_fix || rejections[0]?.fix}</span>}
-              {rejections.length > 1 && <ul className="elig-list">{rejections.slice(1).map((r, i) => <li key={i}>{r.meaning} {r.fix}</li>)}</ul>}
-              {status !== 'not_found' && <span>Coverage is unknown until the payer responds.</span>}
-            </div>
-          }
-        />
-      )}
-
+    <section aria-label="Eligibility answer">
+      <Lead icon={v.icon} tone={v.tone} title={v.title} actions={<><MoreActions items={more} />{main}</>}>
+        {v.why && <div>{v.why}</div>}
+        {(named || simulated || justAsked) && <div className="elig-of">{[named && (check?.member_id && can('member.view') ? <Link key="m" to={recordPath('member', check.member_id)}>{memberName}</Link> : memberName), named && payerName, justAsked && `Checked ${formatDateTime(check?.run_at)}, so the payer was not asked again`, simulated && 'Simulated, nothing was sent to the payer'].filter(Boolean).map((x, i) => <span key={i}>{x}</span>)}</div>}
+      </Lead>
+      <Notice of={[check?.replaced_by_id && { tone: 'warn', title: 'This check was corrected', why: 'It no longer counts as evidence of coverage.', action: onOpenCheck ? <Button size="small" onClick={() => onOpenCheck(check.replaced_by_id!)}>Open the correction</Button> : undefined }]} />
       {changes.length > 0 && (
-        <div className="elig-changes elig-block">
-          <Typography.Title level={5} className="elig-section-title">{check?.previous_check_id ? 'Changes since last check' : 'Review (first check)'}</Typography.Title>
-          <ul className="elig-change-list">
-            {changes.map((change, i) => (
-              <li key={i} className={change.importance === 'important' ? 'elig-change elig-change-important' : 'elig-change'}>
-                <Tag color={change.importance === 'important' ? 'red' : 'blue'} variant="filled">{change.importance === 'important' ? 'Important' : 'Info'}</Tag>
-                <span>{change.message}</span>
-                {has(change.from) && has(change.to) && <Typography.Text type="secondary" className="elig-change-diff"><s>{change.from}</s> → <strong>{change.to}</strong></Typography.Text>}
-              </li>
-            ))}
-          </ul>
-          <div className="elig-change-foot">
-            {taskId && (can('task.view') ? <Link to={recordPath('task', taskId)}><CheckSquareOutlined /> Open follow-up task</Link> : <Typography.Text type="secondary">Follow-up task created for the care manager</Typography.Text>)}
-            {check?.previous_check_id && onOpenCheck && <Button type="link" size="small" onClick={() => onOpenCheck(check.previous_check_id!)}>View previous check{data.previous?.run_at ? ` (${formatDate(data.previous.run_at)})` : ''}</Button>}
-          </div>
-        </div>
+        <Section title={check?.previous_check_id ? 'Changed since the last check' : 'To check'} >
+          <ul className="elig-list">{changes.map((c, i) => <li key={i}>{c.importance === 'important' && <Status tone="bad">Important</Status>} {c.message}{has(c.from) && has(c.to) && <span className="elig-was"> Before: {c.from}. Now: {c.to}.</span>}</li>)}</ul>
+        </Section>
       )}
-
-      {facts.length > 0 && (
-        <Descriptions
-          className="elig-block" size="small" layout="vertical" colon={false} column={{ xs: 1, sm: 2, lg: 3 }}
-          items={facts.map((fact) => ({ key: fact.key, label: fact.label, children: fact.value }))}
-        />
+      {facts.length > 0 && <Section title="Coverage"><Facts items={facts.map((f) => [f.label, f.value])} /></Section>}
+      {periods.length > 1 && (
+        <Section title="Plans and periods">
+          <DataTable opens={null} cards={['Dates', 'Status']} size="middle" pagination={false} rowKey="key" dataSource={periods.map((x, i) => ({ ...x, key: String(i) }))} columns={[
+            { title: 'Plan', render: (_, x) => <strong>{x.plan || x.insuranceType || 'Not named'}</strong> }, { title: 'Type', render: (_, x) => (x.plan ? x.insuranceType : '') }, { title: 'Dates', render: (_, x) => dateRange(x.from, x.to) || 'No dates' }, { title: 'Status', render: (_, x) => <Status tone={x.status === 'active' ? 'good' : 'bad'}>{x.status === 'active' ? 'Active' : 'Not active'}</Status> },
+          ]} />
+        </Section>
       )}
-
       {(summary?.otherPayers.length ?? 0) > 0 && (
-        <div className="elig-block">
-          <Typography.Title level={5} className="elig-section-title">Other health coverage</Typography.Title>
-          <DataTable opens={null}
-            size="small" pagination={false} rowKey="key" dataSource={summary!.otherPayers.map((p, i) => ({ ...p, key: String(i) }))} scroll={{ x: 'max-content' }}
-            columns={[
-              { title: 'Payer', render: (_, p) => p.name || p.insuranceType || '—' },
-              { title: 'Order', render: (_, p) => (p.rank ? `${p.rank[0]!.toUpperCase()}${p.rank.slice(1)}` : 'Not stated') },
-              { title: 'Type', dataIndex: 'insuranceType' },
-              { title: 'Policy number', dataIndex: 'policyNumber' },
-              { title: 'Coverage dates', render: (_, p) => dateRange(p.from, p.to) },
-              { title: 'Notes', render: (_, p) => p.notes.join(' ') },
-            ]}
-          />
-        </div>
+        <Section title="Other health coverage">
+          <DataTable opens={null} cards={['Order', 'Coverage dates']} size="middle" pagination={false} rowKey="key" dataSource={summary!.otherPayers.map((p, i) => ({ ...p, key: String(i) }))} columns={[
+            { title: 'Payer', render: (_, p) => <strong>{p.name || p.insuranceType || 'Not named'}</strong> }, { title: 'Order', render: (_, p) => (p.rank ? `${p.rank[0]!.toUpperCase()}${p.rank.slice(1)}` : 'Not stated') }, { title: 'Type', dataIndex: 'insuranceType' }, { title: 'Policy number', dataIndex: 'policyNumber' }, { title: 'Coverage dates', render: (_, p) => dateRange(p.from, p.to) }, { title: 'Notes', render: (_, p) => p.notes.join(' ') },
+          ]} />
+        </Section>
       )}
-
       {allBenefits.length > 0 && (
-        <div className="elig-block">
-          <Typography.Title level={5} className="elig-section-title">Benefits by service type</Typography.Title>
-          {benefits.length > 0 && <DataTable<BenefitRow> opens={null}
-            size="small" pagination={false} rowKey="key" dataSource={benefits} scroll={{ x: 'max-content' }}
-            columns={[
-              { title: 'Service', dataIndex: 'service', fixed: 'left', render: (v: string, b) => <span className="elig-service">{v}{b.authorization && <Tag color="orange" variant="filled">Authorization required</Tag>}</span> },
-              { title: 'Covered', dataIndex: 'status', render: (v: string) => (v ? <Tag color={v === 'Covered' ? 'green' : v === 'Not stated' ? undefined : 'red'} variant="filled">{v}</Tag> : <span className="ss-empty">—</span>) },
-              { title: 'Copay', render: (_, b) => lines(b.copay) },
-              { title: 'Coinsurance', render: (_, b) => lines(b.coinsurance) },
-              { title: 'Deductible', render: (_, b) => lines(b.deductible) },
-              { title: 'Deductible remaining', render: (_, b) => lines(b.deductibleLeft) },
-              { title: 'Out-of-pocket maximum', render: (_, b) => lines(b.outOfPocket) },
-              { title: 'Out-of-pocket remaining', render: (_, b) => lines(b.outOfPocketLeft) },
-              ...(showBenefitNotes ? [{ title: 'Notes', render: (_: unknown, b: BenefitRow) => lines(b.other) }] : []),
-            ]}
-          />}
-          {alsoCovered.length > 0 && (
-            <div className="elig-covered">
-              <Typography.Text type="secondary">{benefits.length ? 'Also covered (no amounts):' : 'Covered (no amounts):'}</Typography.Text>
-              {alsoCovered.map((service) => <Tag key={service} color="green" variant="filled">{service}</Tag>)}
-            </div>
-          )}
-        </div>
+        <Section title="Benefits">
+          {benefits.length > 0 && <DataTable<BenefitRow> opens={null} cards={['Covered', 'Copay']} size="middle" pagination={false} rowKey="key" dataSource={benefits} columns={[
+            { title: 'Service', dataIndex: 'service', render: (x: string, b) => <><strong>{x}</strong>{b.authorization && <div><Status tone="warn">Authorization required</Status></div>}</> },
+            { title: 'Covered', dataIndex: 'status', render: (x: string) => (x ? <Status tone={x === 'Covered' ? 'good' : x === 'Not stated' ? 'none' : 'bad'}>{x}</Status> : null) },
+            ...([['Copay', 'copay'], ['Coinsurance', 'coinsurance'], ['Deductible', 'deductible'], ['Deductible remaining', 'deductibleLeft'], ['Out-of-pocket maximum', 'outOfPocket'], ['Out-of-pocket remaining', 'outOfPocketLeft']] as const).filter(([, key]) => benefits.some((b) => b[key].length)).map(([title, key]) => ({ title, render: (_: unknown, b: BenefitRow) => lines(b[key]) })),
+            ...(showNotes ? [{ title: 'Limits and notes', render: (_: unknown, b: BenefitRow) => lines(b.other) }] : []),
+          ]} />}
+          {alsoCovered.length > 0 && <p className="elig-also">{benefits.length ? 'Also covered' : 'Covered'}, no amounts given: {alsoCovered.join(', ')}</p>}
+        </Section>
       )}
-      {summary && status === 'active' && !allBenefits.length && <Empty className="elig-block" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No benefit details returned" />}
-
-      {(summary?.messages.length ?? 0) > 0 && (
-        <div className="elig-block">
-          <Typography.Title level={5} className="elig-section-title">Payer messages</Typography.Title>
-          <ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul>
-        </div>
-      )}
-
-      {check?.evidence_note && (
-        <div className="elig-block">
-          <Typography.Title level={5} className="elig-section-title">Evidence</Typography.Title>
-          <Typography.Paragraph className="ss-longtext">{check.evidence_note}</Typography.Paragraph>
-          {check.evidence_reference && <Typography.Text type="secondary">Evidence reference: {/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference}</Typography.Text>}
-        </div>
-      )}
-
+      {(summary?.messages.length ?? 0) > 0 && <Section title="Messages from the payer"><ul className="elig-list">{summary!.messages.map((m, i) => <li key={i}>{m}</li>)}</ul></Section>}
+      {check?.evidence_note && <Section title="Evidence"><p className="ss-longtext">{check.evidence_note}</p>{check.evidence_reference && (/^https?:\/\//.test(check.evidence_reference) ? <a href={check.evidence_reference} target="_blank" rel="noreferrer noopener">{check.evidence_reference}</a> : check.evidence_reference)}{Boolean(check.evidence_document_id) && <ProofLink id={String(check.evidence_document_id)} label="Screenshot or file" />}</Section>}
       {check && (
-        <Descriptions
-          className="elig-block elig-audit" size="small" colon={false} column={{ xs: 1, sm: 2, lg: 3 }}
-          items={[
-            { key: 'by', label: 'Checked by', children: check.run_by ? personName(check.run_by) : 'SupportSync (automatic)' },
-            { key: 'at', label: 'Date and time', children: formatDateTime(check.run_at) || 'Not recorded' },
-            { key: 'how', label: 'Method', children: methodLabel(check.method) },
-            ...(check.run_reason ? [{ key: 'why', label: 'Reason', children: reasonLabel(check.run_reason) }] : []),
-            ...(check.trace_number ? [{ key: 'trace', label: 'Trace number', children: <Typography.Text copyable>{check.trace_number}</Typography.Text> }] : []),
-            ...(summary?.payerTraceNumber ? [{ key: 'ptrace', label: 'Payer trace number', children: <Typography.Text copyable>{summary.payerTraceNumber}</Typography.Text> }] : []),
-            ...(check.attempts && check.attempts > 1 ? [{ key: 'tries', label: 'Attempts', children: String(check.attempts) }] : []),
-            ...(check.duration_ms ? [{ key: 'time', label: 'Duration', children: `${(check.duration_ms / 1000).toFixed(1)} seconds` }] : []),
-          ]}
-        />
+        <Folds><Fold title="About this check" summary={[formatDateTime(check.run_at), who, methodLabel(check.method)].filter(Boolean).join(' · ')}>
+          <Facts items={[['Number', check.number], !!check.correction_reason && ['Corrects an earlier check', check.correction_reason], !!check.run_reason && ['Reason', reasonLabel(check.run_reason)], !!check.reject_code && ['Payer’s code', check.reject_code], ...(summary?.rejections.slice(1).map((r): [string, string] => ['Also', `${r.meaning} ${r.fix}`]) ?? []), !!check.trace_number && ['Trace number', check.trace_number], !!summary?.payerTraceNumber && ['Payer confirmation number', summary.payerTraceNumber], (check.attempts ?? 0) > 1 && ['Attempts', String(check.attempts)], !!check.duration_ms && ['Time taken', `${(check.duration_ms! / 1000).toFixed(1)} seconds`]]} />
+          {check.request_x12 && <RawMessage title="Request (270)" text={check.request_x12} name={`${check.number}-270.txt`} />}{check.response_x12 && <RawMessage title="Answer (271)" text={check.response_x12} name={`${check.number}-271.txt`} />}
+        </Fold></Folds>
       )}
-
-      {(check?.request_x12 || check?.response_x12) && (
-        <Collapse
-          className="elig-block" size="small"
-          items={[{
-            key: 'raw', label: '270/271 messages',
-            children: (
-              <div className="elig-stack">
-                <Typography.Text type="secondary">Messages contain the member ID and date of birth.</Typography.Text>
-                {check.request_x12 && <RawMessage title="270 request" text={check.request_x12} />}
-                {check.response_x12 && <RawMessage title="271 response" text={check.response_x12} />}
-              </div>
-            ),
-          }]}
-        />
-      )}
-      {printing && <PrintSheet data={{ ...data, changes }} facts={facts} benefits={benefits} alsoCovered={alsoCovered} onDone={() => setPrinting(false)} />}
+      {printing && <PrintSheet data={{ ...data, summary, changes }} facts={facts} benefits={benefits} alsoCovered={alsoCovered} onDone={() => setPrinting(false)} />}
     </section>
   );
 }
