@@ -156,6 +156,7 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const email = `zz.away.${Date.now()}@example.test`;
     const member = await engine.createRecord(admin, 'member', { first_name: 'ZZTEST', last_name: 'Away', date_of_birth: '1982-01-01', status: 'active', email, ok_email: true });
     await db.query(`insert into msg_address (agency_id, channel, address, person_object, person_id, verified_at, created_at) values ($1,'email',$2,'member',$3,now(),now())`, [agencyId, email, member.id]);
+    await db.query(`insert into msg_agreement (agency_id, person_object, person_id, member_id, channel, address, basis, how, agreed_on, created_at) values ($1,'member',$2,$2,'email',$3,'number_given','told',current_date,now()) on conflict do nothing`, [agencyId, member.id, email]); await db.query(`update msg_agreement set how = 'told' where person_id = $1 and channel = 'email'`, [member.id]);
     const thread = await svc.createThread(admin, { memberId: member.id, person: { object: 'member', id: member.id }, subject: 'ZZTEST away' });
     const para = (text: string) => ({ type: 'doc' as const, content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] });
     await settings.saveUserSetting(agencyId, people.agency_admin!, { signature_doc: para('Main sign'), signature: 'Main sign', reply_signature_doc: para('Short sign') });

@@ -229,7 +229,8 @@ export const itemWords = (link: string, lang: Lang, count = 1) => {
 /** Under every email: who it is from, the agency's own notice, and how to stop email. */
 export const emailFoot = (name: string, lang: Lang, unsubscribeUrl?: string | null, notice?: string | null): string => {
   const stop = lang === 'es' ? unsubscribeUrl ? `Para no recibir más correos, abra ${unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : unsubscribeUrl ? `To stop getting email from us, open ${unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
-  return `${name}\n${notice?.trim() ? `${notice.trim()}\n` : ''}${stop}`;
+  // Only an announcement to many people carries a way out; a message about somebody’s care does not.
+  return [name, notice?.trim(), unsubscribeUrl ? stop : null].filter(Boolean).join('\n');
 };
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
 export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; urgent?: boolean; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; notice?: string | null; lang?: Lang }): { subject: string | null; body: string } {
@@ -424,7 +425,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         else if (!agency.name.trim()) fail('agency_name', 'Add your agency’s name in Setup. Every text must say who it is from.');
         else if (!text.toLowerCase().includes(agency.name.trim().toLowerCase())) fail('agency_name', 'The text does not say which agency it is from.');
         else if (!/\bSTOP\b/.test(text)) fail('agency_name', 'The text does not tell the person how to opt out.');
-      } else if (!/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
+      } else if ((input.recipients ?? 1) > 1 && !/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
       // 11. Length.
       if (!text.trim() && !nothing) fail('length', 'The message is empty.');
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);

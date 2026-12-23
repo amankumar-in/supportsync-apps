@@ -34,7 +34,7 @@ export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input:
   if (way === 'none' || (way === 'code' ? !code : !link && !call)) return null;
   if (channel === 'sms') return { subject: null, body: `${name ? `${name}: ` : ''}${code ? `${es ? 'Código' : 'Code'}: ${code}.` : link ? `${title} ${link}` : `${title}. ${call}`} ${optOutIn(lang)}` };
   const foot = [name, emailFoot('', lang, input.unsubscribeUrl).trim()].filter(Boolean).join('\n');
-  return { subject: title, body: `${code ? `${es ? 'Código' : 'Code'}: ${code}` : link ? `${es ? 'Ábrala aquí' : 'Open it here'}: ${link}` : call}\n\n--\n${foot}` };
+  return { subject: title, body: `${code ? `${es ? 'Código' : 'Code'}: ${code}` : link ? `${es ? 'Ábrala aquí' : 'Open it here'}: ${link}` : call}${foot ? `\n\n--\n${foot}` : ''}` };
 }
 
 /** Who gets neutral words: a member who asked, one with a safety hold, and everybody while the agency is in Part 2 mode, where its name alone can say what somebody is treated for. */

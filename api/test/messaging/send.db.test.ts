@@ -43,7 +43,7 @@ describe.skipIf(!url)('sendToPerson', () => {
   it('has a neutral notice for the member website: a link, in their language, never what it is about', async () => {
     const notice = { use: 'member_notice' as const, words: undefined }; const en = await person(); const sms = await row(((await ask(en.id, notice)) as any).messageId); expect(sms.body).toMatch(/^ZZTEST Send Agency: You have 1 item to review \S+\/my\?agency=zztest-send-\d+\. Reply STOP to opt out\.$/);
     const es = await person({ written_language: 'spanish' }); expect((await row(((await ask(es.id, { ...notice, count: 2 })) as any).messageId)).body).toMatch(/: Tiene 2 cosas por revisar \S+\/my\?agency=\S+ Responda STOP para no recibir más mensajes\.$/);
-    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe('Notificación nueva'); expect(mail.body).toMatch(/^Tiene 1 cosa por revisar\.\n\nInicie sesión para ver: \S+[\s\S]*Para no recibir más correos, abra/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed words');
+    const mail = await row(((await ask(es.id, { ...notice, channel: 'email' })) as any).messageId); expect(mail.subject).toBe('Notificación nueva'); expect(mail.body).toMatch(/^Tiene 1 cosa por revisar\.\n\nInicie sesión para ver: \S+[\s\S]*ZZTEST Send Agency/); await expect(ask(en.id, { ...notice, words: 'Your consent form' })).rejects.toThrow('fixed words');
   });
   it('warns the number that is being replaced, and the warning still goes after the record has changed', async () => {
     const changes = await import('../../src/modules/portal/changes.js'); const m = await person();

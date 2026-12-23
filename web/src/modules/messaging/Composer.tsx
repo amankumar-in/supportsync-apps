@@ -238,7 +238,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         </Space.Compact>
       </div>
       <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : channel === 'note' ? 'Add note and snooze until' : 'Remind me if no reply by'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
-      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title="Preview" width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
+      <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title={channel !== 'email' ? 'Preview' : secure ? 'Preview: secure email' : 'Preview: ordinary email, not encrypted'} width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
         {preview && (
           <Space orientation="vertical" size="middle" className="ss-full">
             {preview.outside && (

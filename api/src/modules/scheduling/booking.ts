@@ -377,7 +377,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   const bookerLang = bookingLanguage(input.language) ?? 'en';
   const said = bookingWords(page.translations, bookerLang); const typeName = said.types?.[type.id] || type.name; const confirmation = said.confirmation_message || page.confirmation_message;
   const when = formatWhen(row.start_at, bookerTz, false, bookerLang, true);
-  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? `New online booking: ${type.name}` : `Booking request to approve: ${type.name}`, body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
+  await notifyUsers(agency.id, [result.staffId, ...(row.attendees ?? []).map((a) => a.user_id)], { kind: 'booking', title: page.mode === 'instant' ? 'New online booking' : 'Booking request to approve', body: formatWhen(row.start_at, agency.timezone).text, link: eventLink(row, agency.timezone) });
   const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
   if (email && !link?.member_id) {
     const ics = buildIcs([toIcsEvent(row, agency.timezone, { minimal: true, title: page.calendar_title || (bookerLang === 'es' ? 'Cita' : 'Appointment') })], { method: 'PUBLISH', now: now() });

@@ -1,6 +1,7 @@
 // Conversations: one thread of messages with a person across secure messages, texts, email and
 // internal notes; the shared inbox around them (assignment, status, snooze, tags, response targets);
 // and the path every outgoing message takes through the sending rules.
+import { publicBaseUrl } from '../scheduling/access.js';
 import { detailsAllowed } from './text-details.js';
 import { memberContentSql } from './member-content.js';
 import { keepSecureEmail, newSecureEmail, type SecureInput } from './secure-email.js';
@@ -598,7 +599,7 @@ export const publicApiUrl = () => env.BETTER_AUTH_URL.replace(/\/+$/, '').replac
 
 export interface DecideInput {
   person: Person | null; participant?: Pick<ParticipantRow, 'kind' | 'phone' | 'email' | 'name'> | null; channel: Channel; purpose: Purpose; body: string; subject?: string | null;
-  fromApprovedTemplate: boolean; /** A person wrote these words for this message. Only such words may go by text without an approved template, when the agency allows it: a template nobody approved never does. */ typed?: boolean; /** The words are not in the person's language. */ otherLanguage?: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
+  fromApprovedTemplate: boolean; /** A person wrote these words for this message. Only such words may go by text without an approved template, when the agency allows it: a template nobody approved never does. */ typed?: boolean; /** An announcement to many people: its email carries a way to unsubscribe. */ bulk?: boolean; /** The words are not in the person's language. */ otherLanguage?: boolean; /** Said instead of the general wording reason, e.g. when one language version is not approved. */ wordingNote?: string | null; urgentReason?: string | null; recipients?: number; excludeOutboxId?: string | null; signature?: string | null; at?: Date; memberSafetyHoldSensitive?: boolean;
   /** What a message of the product is for (send.ts): it says whether it may go out after the case closed, and whether the number must be confirmed first. */ use?: SendUse; episodeId?: string | null; /** Tells the person that something waits, or is an announcement: not a message that staff write to this person. */ notice?: NoticeEvent | true; /** What the text is about, when neither the use nor the purpose says it. */ topic?: Topic; /** An answer to what the person just did or asked for (see uses.ts). */ answer?: boolean;
   /** The words with their formatting, and the signature with its own (email). */ doc?: RichDoc | null; signatureDoc?: RichDoc | null; /** Others get this email too: the link that stops email belongs to one person, so it stays out. */ copies?: boolean;
 }
@@ -626,7 +627,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
   // Staff-assisted members get no notices, and each member may turn kinds of notices off. What the person asked for a moment ago, and what staff write to them, is neither.
   const asked = input.notice ?? (!use && purpose === 'secure_prompt' ? 'message' : undefined); const notifies = person?.kind === 'member' && (use ? !use.answers : Boolean(asked)); const event = !notifies ? null : typeof asked === 'string' ? asked : use?.event ?? null;
-  const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
+  const lang = langOf(person?.language); const unsubscribeUrl = channel === 'email' && input.bulk && address && !input.copies ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null; const notice = settings.emailNotice;
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
   const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
@@ -833,12 +834,18 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const answer = input.channel !== 'secure' && await isAnswer(ctx.agency.id, threadId, at);
   // An answer without a subject keeps the one of the email it answers, so that it stays in the other person's thread too.
   if (input.channel === 'email' && !subject && purpose === 'operational') subject = answerSubject((await query<{ subject: string }>(`select subject from msg_message where thread_id = $1 and channel = 'email' and subject is not null and status <> 'cancelled' and deleted_at is null order by created_at desc limit 1`, [threadId]))[0]?.subject);
+  if (secure && env.NODE_ENV === 'production' && !publicBaseUrl().startsWith('https://')) throw badRequest('A secure email needs the site’s real https address. Your administrator sets it for the server (PUBLIC_WEB_URL).');
   const made = secure ? newSecureEmail(secure, messagingSettings(ctx.agency).displayName, ctx.agency.timezone, at) : null;
   const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, typed, otherLanguage: usedFallbackLanguage, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
   // Words a person typed go by text to a member or helper only after they agreed to texts that are not encrypted, and never from a sensitive conversation (COMM-110).
   const typedText = input.channel === 'sms' && typed && !fromApprovedTemplate && purpose !== 'secure_prompt' && purpose !== 'sensitive' && (person?.kind === 'member' || person?.kind === 'helper');
   const typedReasons = !typedText || !messagingSettings(ctx.agency).freeTextSms ? [] : thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length ? ['A text with your own words is not sent from a sensitive conversation. Call, or send a secure message.']
     : await typedTextProblem(ctx.agency, person!);
+  // Ordinary email is not encrypted: words of our own, or files, go by it only after the person heard that and still wanted it. A secure email keeps both on our page.
+  const plainMail = input.channel === 'email' && !secure && (typed || files.length > 0) && (person?.kind === 'member' || person?.kind === 'helper') && built.address
+    ? await query(`select 1 from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = 'email' and address = $4 and ended_at is null and how in ('told', 'paper', 'consent_form') limit 1`, [ctx.agency.id, person.object, person.id, built.address])
+    : null;
+  if (plainMail && !plainMail.length) typedReasons.push(`Ordinary email is not encrypted. Before ${person!.firstName} gets your own words or files by it, tell them that and record that they still want it, under Details and permissions. Or send a secure email or a secure message.`);
   const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email only says that something waits. Take the copies out.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];

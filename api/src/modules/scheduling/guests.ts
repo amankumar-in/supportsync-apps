@@ -47,7 +47,8 @@ export async function runGuestMessagesFor(agency: AgencyRow, at: Date = now()): 
     const tz = isValidTimeZone(row.booking_answers?.time_zone) ? row.booking_answers!.time_zone! : row.time_zone || agency.timezone;
     const when = formatWhen(row.start_at, tz, false, es ? 'es' : 'en', true);
     const said = bookingWords(row.translations, es ? 'es' : 'en');
-    const what = said.types?.[row.appointment_type_id ?? ''] || row.type_name || (es ? 'su cita' : 'your appointment');
+    // A kind of appointment can tell what care it is, so it never stands in a message that leaves.
+    const what = es ? 'su cita' : 'your appointment';
     const hello = es ? `Hola ${who.first_name ?? ''}:` : `Hello ${who.first_name ?? ''},`;
     const manage = `${publicBaseUrl()}/appointment/${row.confirm_token}`;
     const send = async (channel: 'email' | 'sms', kind: string, subject: string, lines: string[], short: string) => {

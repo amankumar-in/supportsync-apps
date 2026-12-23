@@ -39,7 +39,7 @@ describe.skipIf(!url)('discreet notifications', () => {
       const a = await send.sendToPerson(input);
       if (rule.discreet === 'none') { expect(a, about).toMatchObject({ sent: false, reasons: [expect.stringMatching(/discreet notifications.*Send a secure message, or call/)] }); continue; }
       expect(a.sent, `${about} ${JSON.stringify(a)}`).toBe(true); const [out] = await deliver(); expect(out, about).toBeDefined(); saysNothing(out!, about);
-      if (rule.discreet === 'link') expect(opens(out!.body), about).toBe('/x/abc123'); else expect(out!.body, about).toContain(rule.discreet === 'code' ? '482913' : '(805) 555-0100'); expect(out!.body, about).toMatch(channel === 'sms' ? /Reply STOP to opt out\.$/ : /To stop getting email from us/); if (channel === 'email') { expect(out!.fromName).toBe('HRC'); expect(out!.subject).toMatch(/^New notification$/); }
+      if (rule.discreet === 'link') expect(opens(out!.body), about).toBe('/x/abc123'); else expect(out!.body, about).toContain(rule.discreet === 'code' ? '482913' : '(805) 555-0100'); expect(out!.body, about).toMatch(channel === 'sms' ? /Reply STOP to opt out\.$/ : /\n--\n/); if (channel === 'email') { expect(out!.fromName).toBe('HRC'); expect(out!.subject).toMatch(/^New notification$/); }
     }
   });
   it('is the same for appointment messages, class reminders, an online booking, a code and the answer to STOP', async () => {
@@ -69,7 +69,7 @@ describe.skipIf(!url)('discreet notifications', () => {
     await ask(es.id); expect((await deliver())[0]!.body).toBe('HRC: Notificación nueva. Por favor llame al (805) 555-0100. Responda STOP para no recibir más mensajes.');
     await settings({ discreetName: 'HRC', helpPhone: null }); const mail = (id: string) => send.sendToPerson({ agencyId, userId: null, to: { memberId: id }, channel: 'email', use: 'outreach', words: 'We tried to reach you.', subject: 'Hello' }); await settings({ discreetName: null }); expect(await mail((await person()).id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/no phone number to put in the message/)] }); await settings({ helpPhone: '(805) 555-0100' });
     // No neutral name yet: no text, but email and a code still go, and Setup asks for the name.
-    const m = await person(); expect(await ask(m.id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/add “Name in discreet notifications” in Setup/)] }); expect(await mail(m.id)).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toMatch(/^Please call \(805\) 555-0100\.\n\n--\nTo stop/);
+    const m = await person(); expect(await ask(m.id)).toMatchObject({ sent: false, reasons: [expect.stringMatching(/add “Name in discreet notifications” in Setup/)] }); expect(await mail(m.id)).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toMatch(/^Please call \(805\) 555-0100\.$/);
     expect(await send.sendToPerson({ agencyId, userId: null, to: { memberId: m.id }, channel: 'sms', use: 'sign_in_code', words: 'Your code is 771203' })).toMatchObject({ sent: true }); expect((await deliver())[0]!.body).toBe('Code: 771203. Reply STOP to opt out.'); expect(await discreet.discreetMembers(agencyId)).toBeGreaterThan(1);
   });
   it('answers STOP, HELP and START to these texts, without the agency’s own name', async () => {

@@ -156,8 +156,8 @@ describe('wording that leaves the secure inbox', () => {
     expect(email.body).not.toContain('glucose');
     expect(email.body).toContain('https://example.test/u/1');
   });
-  it('adds an opt-out footer to every email', () => {
-    expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).body).toMatch(/stop getting email/);
+  it('adds an opt-out footer to an announcement, and none to a message about somebody’s care', () => {
+    expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).body).not.toMatch(/stop getting email/); expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null, unsubscribeUrl: 'https://example.test/u' }).body).toMatch(/stop getting email/);
     expect(composeOutside('email', 'operational', 'Hello', { ...o, subject: null }).subject).toBe('A message from Harbor Care');
   });
   it('spots details that belong in the secure inbox', () => {
@@ -263,8 +263,8 @@ describe('the sending decision', () => {
     expect(failed(evaluateSend(base({ outsideBody: 'Harbor Care: Your ride is confirmed.' })))).toEqual(['agency_name']);
     expect(failed(evaluateSend(base({}, {}, { name: ' ' })))).toEqual(['agency_name']);
   });
-  it('every email says how to stop email', () => {
-    expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello' }, { address: 'zztest@example.test' })))).toEqual(['agency_name']);
+  it('an announcement by email says how to stop email; a message about care needs not', () => {
+    expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello', recipients: 2 }, { address: 'zztest@example.test' })))).toEqual(['agency_name']); expect(failed(evaluateSend(base({ channel: 'email', outsideBody: 'Hello' }, { address: 'zztest@example.test' })))).toEqual([]);
     expect(evaluateSend(base({ channel: 'email', outsideBody: 'Hello\n\nTo stop getting email from us, open https://example.test/u' }, { address: 'zztest@example.test' })).outcome).toBe('send');
   });
   it('details cannot leave by text or email', () => {
