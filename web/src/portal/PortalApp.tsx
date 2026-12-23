@@ -17,6 +17,7 @@ import { formatPhone } from '../lib/format';
 import '../styles/portal.css';
 import { acting, agencyHint, leaveQuickly, papi, PortalError, setScreenLanguage, type Me } from './api';
 import { ConsentsPage } from './consents';
+import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
 import { InsurancePage } from './insurance';
 import { HealthPage } from './health';
@@ -26,7 +27,7 @@ import { MessagesPage } from './messages';
 import { AppointmentsPage, BillsPage, CarePlanPage, SettingsPage } from './pages';
 import { FormItemPage, HomePage, SignItemPage, TodoPage } from './todos';
 import { ProfilePage } from './profile';
-import { ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
+import { CantSignInPage, ForgotPage, NewPasswordPage, SignInPage, StartPage } from './setup';
 import { ConnectAppPage } from './sharing';
 import { STRINGS, type Lang } from './strings';
 
@@ -55,7 +56,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   ];
   const tabs = all.filter((x) => x.show);
   const signOut = async () => { await papi('/api/auth/sign-out', { json: {} }).catch(() => undefined); clearWaitingForms(); acting.set(null); queries.clear(); navigate('/my/sign-in'); };
-  const leave = () => leaveQuickly(me.quick_exit_url); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
+  const leave = () => leaveQuickly(me.quick_exit_url);
+  // A page the browser kept in memory and shows again with Back is loaded afresh, so nothing stays readable after signing out.
+  useEffect(() => { const back = (e: PageTransitionEvent) => { if (e.persisted) window.location.reload(); }; window.addEventListener('pageshow', back); return () => window.removeEventListener('pageshow', back); }, []); useEffect(() => { agencyHint.set(me.agency?.slug); }, [me.agency?.slug]);
   // A phone has four pages at the bottom and the rest under More, with the language and signing out. Leaving quickly stands on
   // every page at every width: it is a safety control.
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
@@ -67,6 +70,9 @@ function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const page = (tab: Tab, size: 20 | 24) => <NavLink key={tab.to} to={tab.to} end={tab.end} className={({ isActive }) => `pt-tab${isActive ? ' is-on' : ''}`}>{({ isActive }) => <>{phone && <Icon name={tab.icon} size={size} on={isActive} />}<span>{tab.label}</span></>}</NavLink>;
   return (
     <div className="pt-app">
+      {/* A warning before the automatic sign-out, so nothing typed is lost by surprise (PORT-033). */}
+      <IdleGuard words={{ title: t.stillThere, stay: t.stayIn, text: (time) => `${t.stillThereText} ${time}`, soon: t.stillThereText, last: t.stillThereText }}
+        keep={() => papi('/api/portal/me')} ended={() => window.location.assign('/my/sign-in?reason=session_idle')} />
       <header className="pt-head">
         <div className="pt-head-in">
           {me.agency?.logo && <img src={me.agency.logo} alt="" className="pt-logo" />}<div className="pt-brand"><strong>{me.agency?.name ?? t.appName}</strong>{person && !person.self && <span className="pt-helping">{t.helping(person.name)}</span>}</div>
@@ -156,6 +162,7 @@ export function PortalApp() {
           <Route path="start/:token" element={<StartPage />} />
           <Route path="sign-in" element={<SignInPage />} />
           <Route path="forgot-password" element={<ForgotPage />} />
+          <Route path="cant-sign-in" element={<CantSignInPage />} />
           <Route path="new-password" element={<NewPasswordPage />} />
           <Route path="connect/:id" element={<ConnectAppPage />} />
           <Route path="sign/:token" element={<PublicSignPage />} />

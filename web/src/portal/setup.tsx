@@ -90,19 +90,32 @@ export function StartPage() {
   );
 }
 
+/** For someone who cannot get in: the way through the agency, in plain words (PORT-035, 039). */
+export function CantSignInPage() {
+  const { t } = usePortal();
+  return (
+    <Frame title={t.cantSignIn}>
+      <Typography.Paragraph>{t.cantSignInPhone}</Typography.Paragraph>
+      <Typography.Paragraph>{t.cantSignInProof}</Typography.Paragraph>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.signIn}</Link></Typography.Paragraph>
+    </Frame>
+  );
+}
+
 export function SignInPage() {
   const { t } = usePortal();
-  const navigate = useNavigate(); const next = useSearchParams()[0].get('next') ?? ''; const after = next.startsWith('/my/') ? next : '/my';
+  const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const after = next.startsWith('/my/') ? next : '/my';
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const submit = async (values: { email: string; password: string }) => {
     setBusy(true); setProblem(null);
-    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password } }); navigate(after); }
+    try { await papi('/api/auth/sign-in/email', { json: { email: values.email.trim().toLowerCase(), password: values.password, rememberMe: false } }); navigate(after); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : t.wrongSignIn); }
     finally { setBusy(false); }
   };
   return (
     <Frame title={t.signIn}>
+      {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.email }]}><Input type="email" autoComplete="username" /></Form.Item>
@@ -110,6 +123,7 @@ export function SignInPage() {
         <Button type="primary" htmlType="submit" block loading={busy}>{t.signIn}</Button>
       </Form>
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/forgot-password">{t.forgot}</Link></Typography.Paragraph>
+      <Typography.Paragraph className="pt-gate-alt"><Link to="/my/cant-sign-in">{t.cantSignIn}</Link></Typography.Paragraph>
     </Frame>
   );
 }

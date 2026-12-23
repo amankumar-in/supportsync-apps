@@ -818,6 +818,14 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/members/${memberId}/portal/preview`, staff)).json().health.results).toHaveLength(1);
   });
 
+  it('lets a member see where they are signed in, sign out everywhere, and ask to stop a service', async () => {
+    const list = (await call('GET', '/api/portal/security', member)).json();
+    expect(list.sessions.some((s: { current: boolean }) => s.current)).toBe(true);
+    expect((await call('POST', '/api/portal/service/stop', member, {})).statusCode).toBe(200);
+    const [task] = await db.query<{ n: number }>(`select count(*)::int as n from o_task where source_key = $1 and deleted_at is null`, [`stop_service:${memberId}`]);
+    expect(task!.n).toBe(1);
+  });
+
   it('shows Bills to a Medi-Cal member only when there is something to show', async () => {
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]);
     const bills = async () => (await call('GET', '/api/portal/me', member)).json().billing;

@@ -1,6 +1,7 @@
 // The member website talks only to /api/portal. It never sends an agency header: the server works out whose app this is
 // from the sign-in. When a helper helps several people, the chosen person travels in a header.
 import { API_URL } from '../config';
+import { activityHeader } from '../lib/activity';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -10,7 +11,7 @@ export class PortalError extends Error {
 /** The language the screen is set to. Every request says so, and the server answers in it. */
 let screenLanguage: 'en' | 'es' = 'en';
 export const setScreenLanguage = (lang: 'en' | 'es') => { screenLanguage = lang; };
-const standing = () => ({ 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
+const standing = () => ({ ...activityHeader(), 'x-language': screenLanguage, ...(actingMember ? { 'x-portal-member': actingMember } : {}) });
 
 let actingMember: string | null = sessionStorage.getItem('ss-portal-member');
 export const acting = { get: () => actingMember, set: (id: string | null) => { actingMember = id; if (id) sessionStorage.setItem('ss-portal-member', id); else sessionStorage.removeItem('ss-portal-member'); } };

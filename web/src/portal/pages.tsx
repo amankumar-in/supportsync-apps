@@ -8,6 +8,7 @@ import { Link, useNavigate } from 'react-router';
 import { useChoices } from './booking';
 import { BackLink, Card } from './parts';
 import { GrievanceCard, RecordsCard } from './rights';
+import { SecurityCard, StopServiceCard } from './security';
 import { say } from './say';
 import { papi, type Appointment, type CarePlan, type CareTeam, type Helper, type Me, type Prefs } from './api';
 import { clockTime, longDate, usePortal } from './context';
@@ -339,8 +340,10 @@ export function SettingsPage({ me }: { me: Me }) {
       <Card><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></Card>
       {me.acting?.scopes.includes('documents') && <RecordsCard />}
       {self && <GrievanceCard />}
+      <SecurityCard />
+      {self && <StopServiceCard />}
       <Card>
-        <Button danger onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
+        <Button danger size="large" onClick={() => modal.confirm({ title: t.closeSure, okText: t.closeAccount, cancelText: t.cancel, okButtonProps: { danger: true }, onOk: () => papi('/api/portal/account/close', { json: {} }).then(() => papi('/api/auth/sign-out', { json: {} })).then(() => { void message.success(t.closed); window.location.assign('/my/sign-in'); }).catch((e: unknown) => void message.error(say(e, t))) })}>{t.closeAccount}</Button>
       </Card>
     </>
   );

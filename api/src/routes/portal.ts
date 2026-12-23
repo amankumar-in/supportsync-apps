@@ -1,6 +1,9 @@
 // The member app's own API (/api/portal/...). Members and their helpers sign in as themselves; staff never use these
 // routes. Staff manage a member's app access under /api/members/:id/portal/..., with their own permissions, and can
 // look at what the member or a helper would see (a preview that changes nothing).
+import * as security from '../modules/portal/security.js';
+import { auth } from '../auth/auth.js';
+import { fromNodeHeaders } from 'better-auth/node';
 import { sharedRecords } from '../modules/portal/shared.js';
 import { limitTries } from '../lib/tries.js';
 import '../modules/portal/settings.js';
@@ -232,6 +235,9 @@ export async function portalRoutes(app: FastifyInstance) {
   app.get('/api/portal/helpers', async (request) => portal.listHelpers(await portal.requireView(request)));
   app.post<{ Params: { id: string } }>('/api/portal/helpers/:id/stop', async (request) => portal.stopHelper(await portal.requireView(request), id.parse(request.params).id));
   app.post('/api/portal/helpers/ask', async (request) => portal.askAboutHelpers(await portal.requireView(request), note.parse(request.body ?? {}).note ?? null));
+  app.get('/api/portal/security', async (request) => security.signIns(await portal.requireView(request), (await auth.api.getSession({ headers: fromNodeHeaders(request.headers) }))?.session.id ?? null));
+  app.post('/api/portal/security/sign-out-all', async (request) => security.signOutEverywhere(await portal.requireView(request)));
+  app.post('/api/portal/service/stop', async (request) => security.askToStop(await portal.requireView(request)));
   app.post('/api/portal/account/close', async (request) => portal.closeOwnAccount(await portal.requireView(request)));
 
   // ----- Staff: a member's app access -----
