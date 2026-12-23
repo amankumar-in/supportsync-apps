@@ -408,7 +408,7 @@ describe.skipIf(!url)('reports with a database', () => {
     await store.saveSettings(admin.agency.id, { libraryVersion: 1 });
     await library.installLibrary(admin.agency.id, admin.user);
     const after = new Map((await db.query<{ library_key: string; definition: { chart: { measure?: string } } }>(`select library_key, definition from report where id = any($1)`, [[...byKey.values()]])).map((r) => [r.library_key, r.definition]));
-    expect(after.get('referrals_by_source')!.chart.measure).toBeUndefined();
+    expect(after.get('referrals_by_source')!.chart.measure).toBe('total');
     expect(after.get('closure_reasons')!.chart.measure).toBe('old');
     const widgets = (await db.query<{ definition: { widgets: Array<{ libraryKey?: string }> } }>(`select definition from dashboard where id = $1`, [board.id]))[0]!.definition.widgets;
     expect(widgets.map((w) => w.libraryKey)).toContain('unbilled_charges');
@@ -479,7 +479,7 @@ describe.skipIf(!url)('reports with a database', () => {
     const flat = await store.updateReport(admin, outside.id, { definition: def({ object: 'member', columns: [{ field: 'last_name' }] }) });
     const second = await service.requestRelease(admin, flat, { recipient: 'ZZTEST Health Plan', purpose: 'List' });
     await service.decideRelease(approver, second.id, { approve: true });
-    await expect(service.exportReport(admin, flat, 'csv')).rejects.toThrow(/has to be grouped/);
+    await expect(service.exportReport(admin, flat, 'csv')).rejects.toThrow(/Group the report first/);
   });
 
   it('delivers a scheduled report in the app and through the email outbox, with the file kept on disk and a run history', async () => {

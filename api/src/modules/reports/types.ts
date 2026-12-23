@@ -99,6 +99,8 @@ export interface ReportResult {
   /** How many numbers are not shown, out of how many. */
   hidden?: { cells: number; of: number };
   threshold: number | null;
+  /** Set when the reader may not open the records and gets the agency's totals instead. */
+  totalsOnly?: true;
   fiscalStart: number;
   /** Dashboard filters that could not be applied to this report's record type. */
   notApplied: string[];

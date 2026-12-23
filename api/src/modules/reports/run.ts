@@ -609,6 +609,25 @@ function buildGroup(builder: Builder, spec: GroupSpec): BuiltGroup {
   return { meta: { field: spec.field, label, kind }, expr: `(${val.sql})::text`, val, unnest: false };
 }
 
+/** A group whose heading alone would point to a person: a name, a number, a single day. Refused when the readers may not see the people. */
+function assertNamesNobody(group: BuiltGroup, objects: Map<string, ResolvedObject>, def: ReportDefinition, spec: GroupSpec): void {
+  const { val, meta } = group; const say = (why: string): never => { throw badRequest(`“${meta.label}” can’t group a report for readers who may not see the records: ${why}`); };
+  const coded = (key: string) => /(^|_)code$|^diagnosis_\d+$|^modifier_\d$/.test(key);
+  if (val.kind === 'record' && (!val.ref || objects.get(val.ref)?.base.phi)) say('it names single records.');
+  if (val.kind === 'number') say('single values can point to one person. Put them into ranges.');
+  if (meta.kind === 'date') {
+    if (/birth|deceased|death/.test(val.field?.key ?? '') && meta.grain !== 'year') say('use years.');
+    if (meta.grain === 'day' || meta.grain === 'week') say('use months, quarters or years.');
+  }
+  if (val.kind === 'text' || val.kind === 'array') {
+    const calc = spec.field.startsWith('calc:') ? def.calcs.find((c) => c.id === spec.field.slice(5)) : null;
+    if (calc) {
+      // A worked-out text may repeat what it was made from.
+      for (const ref of formulaRefs(parseFormula(calc.formula))) { const key = ref.split('.').at(-1)!; const field = ref.split('.').length === 1 ? objects.get(def.object)?.fieldMap.get(key) : null; if (!field || (['text', 'textarea', 'richtext', 'email', 'phone', 'autonumber', 'lookup'].includes(field.type) && !coded(key))) say('it is made from free text or a linked record.'); }
+    } else if (!val.picklist && !coded(val.field?.key ?? '')) say('it is free text.');
+  }
+}
+
 function drillCondition(builder: Builder, group: BuiltGroup, key: string | null): string {
   const { val } = group;
   if (group.meta.kind === 'date') {
@@ -668,6 +687,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, options: RunOpt
     const dashFilters = dashboardFilterList(builder, options.dashboard, result.notApplied);
     const extra = builder.filters(dashFilters);
     const groups = [...rowSpecs, ...colSpecs].map((spec) => buildGroup(builder, spec));
+    if (threshold) groups.forEach((group, i) => assertNamesNobody(group, objects, def, [...rowSpecs, ...colSpecs][i]!));
     const R = rowSpecs.length;
     const C = colSpecs.length;
     const drillParts: string[] = [];

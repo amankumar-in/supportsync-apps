@@ -13,7 +13,8 @@ import { audit } from '../../platform/audit.js';
 import { agencyPicklists, createRecord, updateRecord } from '../../platform/engine.js';
 import { CONTENT_TYPES, describeFilters, formatValue, toCsv, toPdf, toXlsx, type ExportFormat, type ExportMeta } from './export.js';
 import { NOT_SHOWN_NOTE } from './suppress.js';
-import { normalizeDefinition } from './library.js';
+import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
+import { ATTEMPT_COUNTS, CORRECTED, normalizeDefinition, REACHED_OUTCOMES } from './library.js';
 import { namedRange, previousRange, todayIn } from './period.js';
 import { loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
 import { describeSchedule, nextRun, type ScheduleSpec } from './schedule.js';
@@ -35,10 +36,35 @@ export function periodText(ctx: Ctx, date: DashboardFilters['date'], fiscalStart
   return typeof date === 'string' && PERIOD_NAMES[date] ? `${PERIOD_NAMES[date]} (${span})` : span;
 }
 
-/** Runs a saved report for the caller. Reports marked for outside sharing always have small numbers hidden. */
+/**
+ * Whose view a saved report is run with (audience.ts). Someone without access to the records gets the report exactly as it was saved: with a filter or a period
+ * of their own they could take one total from another and find one person.
+ */
+export async function readAs(ctx: Ctx, report: ReportRow, options: RunOptions = {}): Promise<{ ctx: Ctx; options: RunOptions; totalsOnly: boolean }> {
+  const settings = await getSettings(ctx.agency.id); const own = { ...options, fiscalStart: settings.fiscalStart, suppress: null };
+  if (report.kind === 'pack' || report.audience === 'internal') return { ctx, options: own, totalsOnly: false };
+  const objects = await loadObjects(ctx.agency.id); if (!objects.has(report.definition.object)) return { ctx, options: own, totalsOnly: false };
+  if (report.audience === 'totals' && seesAll(ctx, report.definition, objects)) return { ctx, options: own, totalsOnly: false };
+  assertTotals(report.definition, objects); const hidden = { ...own, details: false as const, drill: null, suppress: settings.suppressThreshold };
+  return { ctx: totalsCtx(ctx), options: report.audience === 'totals' ? { ...hidden, dashboard: null, extraFilters: undefined } : hidden, totalsOnly: report.audience === 'totals' };
+}
+
+/** Only somebody who sees all the records decides that others may see their totals, and the report has to be fit for it: it is tried once before it is saved. */
+export async function checkAudience(ctx: Ctx, definition: ReportDefinition, audience: Audience): Promise<void> {
+  if (audience === 'internal') return;
+  const objects = await loadObjects(ctx.agency.id);
+  if (!seesAll(ctx, definition, objects)) throw forbidden('Only people who can open all of the records in this report can share its totals with others.');
+  assertTotals(definition, objects); await runReport(totalsCtx(ctx), definition, { suppress: (await getSettings(ctx.agency.id)).suppressThreshold, details: false });
+}
+
+/** Runs a saved report for the caller. */
 export async function runSaved(ctx: Ctx, report: ReportRow, options: RunOptions = {}): Promise<ReportResult> {
-  const settings = await getSettings(ctx.agency.id);
-  return runReport(ctx, report.definition, { ...options, fiscalStart: settings.fiscalStart, suppress: report.outside_sharing ? settings.suppressThreshold : null });
+  const as = await readAs(ctx, report, options);
+  if (as.totalsOnly && options.drill) throw forbidden('Your role sees the totals of this report, not the records behind them.');
+  const result = await runReport(as.ctx, report.definition, as.options);
+  if (!as.totalsOnly) return result;
+  const asked = options.dashboard ?? {}; const left = [asked.date ? 'date range' : null, asked.program?.length ? 'program' : null, asked.payer?.length ? 'payer' : null, asked.careManager?.length || asked.team ? 'care manager' : null].filter((x): x is string => Boolean(x));
+  return { ...result, totalsOnly: true, notApplied: [...result.notApplied, ...left] };
 }
 
 /** A metric with the same period before it, for "up 12% on last month". */
@@ -205,18 +231,17 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
       let definition = widget.definition;
       let title = widget.title;
       let description: string | null = null;
-      let suppress: number | null = null;
+      let saved: ReportRow | null = null;
       if (widget.reportId) {
-        const report = await getReport(ctx, widget.reportId);
+        const report = saved = await getReport(ctx, widget.reportId);
         if (report.outside_sharing) continue;
         definition = report.definition;
         title = title ?? report.name;
         description = report.description;
-        suppress = null;
       }
       if (!definition) continue;
-      const result = await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, suppress, details: false });
-      sections.push({ title: title ?? 'Widget', description, filters: [], notes: result.notApplied.length ? [`Not limited by: ${result.notApplied.join(', ')}`] : [], result, def: definition });
+      const result = saved ? await runSaved(ctx, saved, { dashboard: applied, details: false }) : await runReport(ctx, definition, { dashboard: applied, fiscalStart: settings.fiscalStart, details: false });
+      sections.push({ title: title ?? 'Widget', description, filters: [], notes: [...(result.suppressed ? [NOT_SHOWN_NOTE] : []), ...(result.notApplied.length ? [`Not limited by: ${result.notApplied.join(', ')}`] : [])], result, def: definition });
     } catch (error) { ifRefused(null)(error); /* a widget the person may not open is left out */ }
   }
   if (!sections.length) throw badRequest('This dashboard has nothing to export yet.');
@@ -252,12 +277,12 @@ export async function ecmSummary(ctx: Ctx, input: EcmSummaryInput) {
       object: 'episode', filters: [f('enrolled_on', 'lte', input.to), f('enrolled_on', 'is_not_empty'), f('closed_on', 'gte', input.from), f('closed_on', 'is_empty'), ...scope], logic: scope.length ? `1 AND 2 AND (3 OR 4) AND ${scope.map((_, i) => i + 5).join(' AND ')}` : '1 AND 2 AND (3 OR 4)',
       rows: [{ field: 'program_id' }], measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members served' }, { id: 'episodes', fn: 'count', label: 'Episodes' }],
     }),
-    run('Outreach attempts by method and outcome', 'Every outreach attempt made in the period.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...viaEpisode], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
+    run('Outreach attempts by method and outcome', 'Outreach attempts made in the period. A corrected attempt counts once; mass mailings and contacts without consent do not count.', {
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED], rows: [{ field: 'method' }], cols: [{ field: 'outcome' }], measures: [{ id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Members with at least one outreach attempt', 'Different members who had an outreach attempt in the period, and how many of those were reached.', {
-      object: 'outreach_attempt', filters: [within('attempted_at'), ...viaEpisode],
-      measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', ['reached', 'reached_helper', 'booked'])] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
+      object: 'outreach_attempt', filters: [within('attempted_at'), ...ATTEMPT_COUNTS, ...viaEpisode], related: [CORRECTED],
+      measures: [{ id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members with an attempt' }, { id: 'reached', fn: 'count_distinct', field: 'member_id', label: 'Members reached', filters: [f('outcome', 'in', REACHED_OUTCOMES)] }, { id: 'attempts', fn: 'count', label: 'Attempts' }],
     }),
     run('Enrollments', 'Episodes whose enrollment date falls in the period.', {
       object: 'episode', filters: [within('enrolled_on'), ...scope], rows: [{ field: 'enrolled_on', grain: 'month' }], measures: [{ id: 'enrollments', fn: 'count', label: 'Enrollments' }, { id: 'members', fn: 'count_distinct', field: 'member_id', label: 'Members' }],

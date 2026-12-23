@@ -19,20 +19,21 @@ import { todayIn } from '../modules/reports/period.js';
 import { dashboardField, loadObjects, runReport } from '../modules/reports/run.js';
 import { describeSchedule, isValidTimezone, nextRun, type ScheduleSpec } from '../modules/reports/schedule.js';
 import {
-  approvedRelease, decideRelease, ecmSummary, executeSchedule, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, requestRelease, runSaved, runWithComparison,
+  approvedRelease, decideRelease, ecmSummary, executeSchedule, exportDashboard, exportDefinition, exportEcmSummary, exportReport, periodText, checkAudience, readAs, requestRelease, runSaved, runWithComparison,
   startReportJobs, stopReportJobs, type ExportedFile, type ScheduleRow,
 } from '../modules/reports/service.js';
 import {
-  canChange, createDashboard, createReport, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
+  audienceOf, canChange, createDashboard, createReport, deleteDashboard, deleteFolder, deleteReport, getDashboard, getReport, getSettings, homeDashboard, listDashboards, listFolders, listReports, pinHome,
   reportVersion, reportVersions, saveFolder, saveSettings, setFavorite, touchRecent, updateDashboard, updateReport,
 } from '../modules/reports/store.js';
-import { MIN_SUPPRESSION_THRESHOLD } from '../modules/reports/suppress.js';
+import { MIN_SUPPRESSION_THRESHOLD, SUPPRESSION_SOURCE } from '../modules/reports/suppress.js';
+import { AUDIENCES, seesAll } from '../modules/reports/audience.js';
 import type { DashboardDefinition, ReportDefinition } from '../modules/reports/types.js';
 
-const ref = z.string().min(1).max(160).regex(/^(calc:|bucket:)?[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,2}$/, 'Choose a field.');
+const ref = z.string().min(1).max(160).regex(/^(calc:|bucket:|rel:)?[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*){0,2}$/, 'Choose a field.');
 const id = z.string().min(1).max(40).regex(/^[A-Za-z][A-Za-z0-9_]*$/, 'Names inside a report use letters, numbers and _.');
 const filter = z.object({ field: ref, op: z.string().max(20), value: z.unknown().optional() });
-const format = z.enum(['number', 'currency', 'percent', 'days', 'text']);
+const format = z.enum(['number', 'currency', 'percent', 'days', 'date', 'text']);
 const group = z.object({ field: ref, grain: z.enum(['day', 'week', 'month', 'quarter', 'year']).optional(), label: z.string().max(80).optional() });
 const chartType = z.enum(['table', 'pivot', 'bar', 'column', 'stacked_bar', 'stacked_column', 'line', 'area', 'pie', 'donut', 'funnel', 'scatter', 'gauge', 'metric', 'heatmap']);
 const definitionSchema = z.object({
@@ -51,6 +52,10 @@ const definitionSchema = z.object({
   buckets: z.array(z.object({
     id, label: z.string().min(1).max(80), source: ref, other: z.string().max(80).optional(),
     ranges: z.array(z.object({ label: z.string().min(1).max(80), from: z.number().nullable().optional(), to: z.number().nullable().optional(), values: z.array(z.string().max(200)).max(200).optional() })).min(1).max(30),
+  })).max(10).default([]),
+  related: z.array(z.object({
+    id, label: z.string().min(1).max(80), object: z.string().regex(/^[a-z][a-z0-9_]*$/, 'Choose a record type.'), via: ref, from: ref.optional(), fn: z.enum(['count', 'count_distinct', 'sum', 'avg', 'min', 'max']), field: ref.optional(),
+    filters: z.array(filter).max(10).optional(), match: z.enum(['and', 'or']).optional(),
   })).max(10).default([]),
   highlights: z.array(z.object({ target: z.string().max(160), op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq', 'between']), value: z.number(), value2: z.number().optional(), color: z.enum(['green', 'gold', 'red', 'blue']) })).max(20).default([]),
   sort: z.object({ by: z.string().max(60), dir: z.enum(['asc', 'desc']) }).optional().nullable().transform((v) => v ?? undefined),
@@ -88,7 +93,7 @@ const runOptions = z.object({
 const sharing = { visibility: z.enum(['private', 'shared']).optional(), sharedRoles: z.array(z.string().max(60)).max(50).optional() };
 const reportInput = z.object({
   name: z.string().trim().min(1, 'Give the report a name.').max(120), description: z.string().max(1000).nullable().optional(), folderId: z.string().uuid().nullable().optional(),
-  definition: z.unknown(), outsideSharing: z.boolean().optional(), kind: z.enum(['report', 'pack']).optional(), note: z.string().max(300).nullable().optional(), ...sharing,
+  definition: z.unknown(), outsideSharing: z.boolean().optional(), audience: z.enum(AUDIENCES).optional(), kind: z.enum(['report', 'pack']).optional(), note: z.string().max(300).nullable().optional(), ...sharing,
 });
 const widget = z.object({
   id: z.string().min(1).max(40), title: z.string().max(120).optional(), kind: z.enum(['report', 'metric', 'text', 'tasks']), reportId: z.string().uuid().optional(), libraryKey: z.string().max(80).optional(),
@@ -121,8 +126,8 @@ function parseDefinition(input: unknown): ReportDefinition {
   const definition = definitionSchema.parse(input) as ReportDefinition;
   for (const calc of definition.calcs) parseFormula(calc.formula);
   for (const measure of definition.measures) if (measure.fn === 'formula') parseFormula(measure.formula ?? '');
-  const ids = [...definition.calcs.map((c) => `calc:${c.id}`), ...definition.buckets.map((b) => `bucket:${b.id}`), ...definition.measures.map((m) => `measure:${m.id}`)];
-  if (new Set(ids).size !== ids.length) throw badRequest('Two calculated columns, range sets or measures in this report have the same name.');
+  const ids = [...definition.calcs.map((c) => `calc:${c.id}`), ...definition.buckets.map((b) => `bucket:${b.id}`), ...definition.measures.map((m) => `measure:${m.id}`), ...(definition.related ?? []).map((r) => `rel:${r.id}`)];
+  if (new Set(ids).size !== ids.length) throw badRequest('Two calculated columns, range sets, related records or measures in this report have the same name.');
   return definition;
 }
 
@@ -132,7 +137,7 @@ async function fiscal(ctx: Ctx) { return (await getSettings(ctx.agency.id)).fisc
 
 /** A dashboard as this person can read it: a widget about records their role may not see is left out, not shown as an error. */
 async function forReader(ctx: Ctx, d: DashboardDefinition): Promise<DashboardDefinition> {
-  const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, definition->>'object' as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
+  const ids = d.widgets.map((w) => w.reportId).filter((x): x is string => Boolean(x)); const about = new Map((await query<{ id: string; object: string }>(`select id::text, case when audience = 'totals' then null else definition->>'object' end as object from report where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((r) => [r.id, r.object]));
   return { ...d, widgets: d.widgets.filter((w) => { const object = w.definition?.object ?? about.get(w.reportId ?? ''); return !object || ctx.can(`${object}.view`); }) };
 }
 
@@ -155,7 +160,7 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     return {
       reports, dashboards, folders, roles,
-      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdConfirmed: false },
+      settings: { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE },
       can: { build: ctx.can('reports.build'), export: ctx.can('data.export'), approve: ctx.can('report_release.edit'), customize: ctx.can('setup.customize') },
       pendingApprovals: pending[0]?.count ?? 0,
       today: todayIn(ctx.agency.timezone, now()),
@@ -165,7 +170,7 @@ export async function reportRoutes(app: FastifyInstance) {
   app.get('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
     const settings = await getSettings(ctx.agency.id);
-    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdConfirmed: false };
+    return { fiscalStart: settings.fiscalStart, suppressThreshold: settings.suppressThreshold, minSuppressThreshold: MIN_SUPPRESSION_THRESHOLD, thresholdSource: SUPPRESSION_SOURCE };
   });
   app.put('/api/reports/settings', async (request) => {
     const ctx = await requireMember(request);
@@ -229,6 +234,7 @@ export async function reportRoutes(app: FastifyInstance) {
     assertCan(ctx, 'reports.build');
     const body = reportInput.parse(request.body ?? {});
     const definition = body.kind === 'pack' ? packSchema.parse(body.definition) : parseDefinition(body.definition);
+    if (body.kind !== 'pack') await checkAudience(ctx, definition as ReportDefinition, audienceOf(body) ?? 'internal');
     reply.code(201);
     return createReport(ctx, { ...body, definition });
   });
@@ -247,7 +253,7 @@ export async function reportRoutes(app: FastifyInstance) {
     ]);
     const root = objects.get(report.definition.object);
     return {
-      ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), approved: Boolean(release), releases, threshold: report.outside_sharing ? settings.suppressThreshold : null,
+      ...report, favorite: favorite.length > 0, canChange: canChange(ctx, report), approved: Boolean(release), releases, totalsOnly: report.audience === 'totals' && !seesAll(ctx, report.definition, objects), threshold: report.outside_sharing ? settings.suppressThreshold : null,
       dashboardFields: root && report.kind === 'report' ? Object.fromEntries((['date', 'program', 'payer', 'careManager'] as const).map((d) => [d, dashboardField(objects, root, report.definition, d)])) : {},
     };
   });
@@ -258,6 +264,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const body = reportInput.partial().parse(request.body ?? {});
     const existing = await getReport(ctx, request.params.id);
     const definition = body.definition === undefined ? undefined : existing.kind === 'pack' ? packSchema.parse(body.definition) : parseDefinition(body.definition);
+    if (existing.kind === 'report' && (definition || audienceOf(body))) await checkAudience(ctx, (definition ?? existing.definition) as ReportDefinition, audienceOf(body) ?? existing.audience);
     return updateReport(ctx, request.params.id, { ...body, name: body.name, definition });
   });
 
@@ -274,7 +281,7 @@ export async function reportRoutes(app: FastifyInstance) {
     const source = await getReport(ctx, request.params.id);
     const body = z.object({ name: z.string().trim().min(1).max(120).optional() }).parse(request.body ?? {});
     reply.code(201);
-    return createReport(ctx, { name: body.name ?? `${source.name} (copy)`, description: source.description, folderId: source.folder_id, definition: source.definition, kind: source.kind, outsideSharing: source.outside_sharing, visibility: 'private', note: `Copied from "${source.name}"` });
+    return createReport(ctx, { name: body.name ?? `${source.name} (copy)`, description: source.description, folderId: source.folder_id, definition: source.definition, kind: source.kind, audience: 'internal', visibility: 'private', note: `Copied from "${source.name}"` });
   });
 
   app.post<{ Params: { id: string } }>('/api/reports/:id/favorite', async (request) => {
@@ -298,7 +305,8 @@ export async function reportRoutes(app: FastifyInstance) {
   app.post<{ Params: { id: string; version: string } }>('/api/reports/:id/versions/:version/restore', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'reports.build');
-    const old = await reportVersion(ctx, request.params.id, Number(request.params.version));
+    const old = await reportVersion(ctx, request.params.id, Number(request.params.version)); const current = await getReport(ctx, request.params.id);
+    if (current.kind === 'report') await checkAudience(ctx, old.definition, current.audience);
     return updateReport(ctx, request.params.id, { name: old.name, description: old.description, definition: old.definition, note: `Went back to version ${old.version}` });
   });
 
@@ -310,7 +318,8 @@ export async function reportRoutes(app: FastifyInstance) {
     if (report.kind === 'pack') throw badRequest('A report pack is exported as one PDF. Use Export.');
     if (body.drill && report.outside_sharing) throw forbidden('Reports for outside sharing show totals only. Open a copy that is not marked for outside sharing to see the records.');
     const options = { dashboard: body.dashboard, extraFilters: body.extraFilters, drill: body.drill, details: body.details === false ? (false as const) : { page: body.page, pageSize: body.pageSize ?? 50 } };
-    if (body.compare && !report.outside_sharing) return runWithComparison(ctx, report.definition, { ...options, fiscalStart: await fiscal(ctx) });
+    const as = await readAs(ctx, report, options);
+    if (body.compare && !as.options.suppress) return runWithComparison(ctx, report.definition, as.options);
     return runSaved(ctx, report, options);
   });
 

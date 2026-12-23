@@ -9,6 +9,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
+import type { Audience } from './audience.js';
 import { fiscalStartMonth } from './period.js';
 import { suppressionThreshold } from './suppress.js';
 import type { DashboardDefinition, ReportDefinition } from './types.js';
@@ -20,6 +21,8 @@ export const REPORT_DDL = [
   `create table if not exists report (${base}, kind text not null default 'report', name text not null, description text, folder_id uuid, definition jsonb not null default '{}',
      visibility text not null default 'private', shared_roles text[] not null default '{}', outside_sharing boolean not null default false, library_key text, version int not null default 1,
      owner_id text, created_by text, created_at timestamptz not null default now(), updated_by text, updated_at timestamptz not null default now(), deleted_at timestamptz)`,
+  `alter table report add column if not exists audience text not null default 'internal'`,
+  `update report set audience = 'outside' where outside_sharing and audience <> 'outside'`,
   `create unique index if not exists report_library_idx on report (agency_id, library_key) where library_key is not null and deleted_at is null`,
   `create index if not exists report_agency_idx on report (agency_id, updated_at desc)`,
   `create table if not exists report_version (${base}, report_id uuid not null, version int not null, name text not null, description text, definition jsonb not null, note text, saved_by text, saved_by_name text, saved_at timestamptz not null default now())`,
@@ -70,7 +73,7 @@ export interface SavedRow {
   id: string; agency_id: string; name: string; description: string | null; visibility: 'private' | 'shared'; shared_roles: string[]; library_key: string | null;
   owner_id: string | null; created_at: string; updated_at: string; updated_by: string | null;
 }
-export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; version: number }
+export interface ReportRow extends SavedRow { kind: 'report' | 'pack'; folder_id: string | null; definition: ReportDefinition & { items?: string[]; period?: string }; outside_sharing: boolean; audience: Audience; version: number }
 export interface DashboardRow extends SavedRow { definition: DashboardDefinition; default_roles: string[] }
 
 export const canSee = (ctx: Ctx, row: SavedRow) => row.owner_id === ctx.user.id || (row.visibility === 'shared' && (!row.shared_roles.length || row.shared_roles.includes(ctx.role.key) || ctx.can('setup.roles')));
@@ -92,7 +95,7 @@ export async function listReports(ctx: Ctx) {
   const params: unknown[] = [ctx.agency.id];
   const visible = visibleSql(ctx, params);
   return query<Record<string, unknown>>(
-    `select r.id, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
+    `select r.id, r.kind, r.name, r.description, r.folder_id, r.visibility, r.shared_roles, r.outside_sharing, r.audience, r.library_key, r.version, r.owner_id, u.name as owner_name, r.updated_at,
             r.definition->>'object' as object, r.definition->'chart'->>'type' as chart_type,
             exists (select 1 from report_favorite f where f.agency_id = r.agency_id and f.user_id = $2 and f.kind = 'report' and f.item_id = r.id) as favorite,
             (select at from report_recent x where x.agency_id = r.agency_id and x.user_id = $2 and x.kind = 'report' and x.item_id = r.id) as opened_at
@@ -110,7 +113,10 @@ export async function getReport(ctx: Ctx, id: string, options: { system?: boolea
   return row;
 }
 
-export interface ReportInput { name: string; description?: string | null; folderId?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; outsideSharing?: boolean; kind?: 'report' | 'pack'; note?: string | null }
+export interface ReportInput { name: string; description?: string | null; folderId?: string | null; definition: unknown; visibility?: string; sharedRoles?: string[]; outsideSharing?: boolean; audience?: Audience; kind?: 'report' | 'pack'; note?: string | null }
+
+/** Older callers say only whether a report is for sharing outside. */
+export const audienceOf = (input: { audience?: Audience; outsideSharing?: boolean }): Audience | undefined => input.audience ?? (input.outsideSharing === undefined ? undefined : input.outsideSharing ? 'outside' : 'internal');
 
 async function checkFolder(agencyId: string, folderId: string | null | undefined): Promise<string | null> {
   if (!folderId) return null;
@@ -124,12 +130,12 @@ export async function createReport(ctx: Ctx, input: ReportInput & { libraryKey?:
   const sharing = checkSharing(input.visibility, input.sharedRoles);
   const folderId = await checkFolder(ctx.agency.id, input.folderId);
   const at = now();
-  const ownerId = input.ownerId === undefined ? ctx.user.id : input.ownerId;
+  const ownerId = input.ownerId === undefined ? ctx.user.id : input.ownerId; const audience = audienceOf(input) ?? 'internal';
   return transaction(async (q) => {
     const rows = await q<ReportRow>(
-      `insert into report (agency_id, kind, name, description, folder_id, definition, visibility, shared_roles, outside_sharing, library_key, owner_id, created_by, created_at, updated_by, updated_at)
-       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$12,$13) returning *`,
-      [ctx.agency.id, input.kind ?? 'report', input.name.trim(), input.description?.trim() || null, folderId, JSON.stringify(input.definition), sharing.visibility, sharing.roles, Boolean(input.outsideSharing), input.libraryKey ?? null, ownerId, ctx.user.id, at],
+      `insert into report (agency_id, kind, name, description, folder_id, definition, visibility, shared_roles, outside_sharing, library_key, owner_id, created_by, created_at, updated_by, updated_at, audience)
+       values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$12,$13,$14) returning *`,
+      [ctx.agency.id, input.kind ?? 'report', input.name.trim(), input.description?.trim() || null, folderId, JSON.stringify(input.definition), sharing.visibility, sharing.roles, audience === 'outside', input.libraryKey ?? null, ownerId, ctx.user.id, at, audience],
     );
     const row = rows[0]!;
     await q(`insert into report_version (agency_id, report_id, version, name, description, definition, note, saved_by, saved_by_name, saved_at) values ($1,$2,1,$3,$4,$5,$6,$7,$8,$9)`,
@@ -146,14 +152,15 @@ export async function updateReport(ctx: Ctx, id: string, patch: Partial<ReportIn
   if ((patch.visibility !== undefined || patch.sharedRoles !== undefined) && existing.owner_id && existing.owner_id !== ctx.user.id && !ctx.can('setup.roles')) throw forbidden('Only the owner can change who this report is shared with.');
   const folderId = patch.folderId === undefined ? existing.folder_id : await checkFolder(ctx.agency.id, patch.folderId);
   const definitionChanged = patch.definition !== undefined && JSON.stringify(patch.definition) !== JSON.stringify(existing.definition);
+  const audience = audienceOf(patch) ?? existing.audience;
   const nameChanged = patch.name !== undefined && patch.name.trim() !== existing.name;
   const version = definitionChanged || nameChanged ? existing.version + 1 : existing.version;
   const at = now();
   return transaction(async (q) => {
     const rows = await q<ReportRow>(
-      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12 where id = $1 and agency_id = $2 returning *`,
+      `update report set name = $3, description = $4, folder_id = $5, definition = $6, visibility = $7, shared_roles = $8, outside_sharing = $9, version = $10, updated_by = $11, updated_at = $12, audience = $13 where id = $1 and agency_id = $2 returning *`,
       [id, ctx.agency.id, patch.name?.trim() || existing.name, patch.description === undefined ? existing.description : patch.description?.trim() || null, folderId,
-        JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, patch.outsideSharing ?? existing.outside_sharing, version, ctx.user.id, at],
+        JSON.stringify(patch.definition ?? existing.definition), sharing.visibility, sharing.roles, audience === 'outside', version, ctx.user.id, at, audience],
     );
     const row = rows[0]!;
     if (version !== existing.version) {
