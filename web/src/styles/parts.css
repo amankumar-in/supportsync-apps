@@ -13,7 +13,7 @@
 /* A button beside the name keeps its picture and count where there is no room for its word. */
 @media (max-width: 900px) { .pg-word { display: none; } }
 /* A tab starts with its first heading: the tabs already leave the room above it. */
-.ant-tabs-tabpane > .pg-section:first-child { margin-top: 0; }
+.ant-tabs-content > .pg-section:first-child { margin-top: 0; }
 /* What a record must be told on arrival: compact, one under the other, under its head. */
 .rc-notices { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .rc-notices:empty { display: none; }
@@ -107,6 +107,7 @@
   .pg-lead-words { flex: 1 1 0; }
   .pg-lead-do { width: 100%; }
   .pg-lead-do > * { flex: 1; }
+  .pg-lead-do > .ant-btn-icon-only { flex: none; }
   .pg-lead-do > a > .ant-btn { width: 100%; }
   .pg-fold > button b { width: auto; }
   .pg-stages { gap: var(--ss-4); padding-bottom: 28px; position: relative; }
