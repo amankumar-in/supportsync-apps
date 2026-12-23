@@ -190,3 +190,8 @@
 @media print { .pt-app header, .pt-bottom, .pt-foot, .pt-back-link, .pt-main .ant-btn, .pt-main .pt-no-print { display: none !important; } }
 /* "Forgot your password?" inside the dialog that asks who you are. */
 a.pt-gate-alt { display: block; text-align: center; padding-block: var(--ss-12); }
+/* One row per kind of notice, a switch for each way it can come. */
+.pt-notices { width: 100%; border-collapse: collapse; margin-bottom: var(--ss-12); }
+.pt-notices th, .pt-notices td { padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); font-weight: 400; text-align: left; }
+.pt-notices thead th { font-weight: 600; }
+.pt-notices th:not(:first-child), .pt-notices td { width: 72px; text-align: center; }

@@ -289,6 +289,31 @@ function TextChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: Partial<P
   );
 }
 
+/** Which kinds of notices may come by text and by email, and whether they say anything about who sends them. It only takes notices
+ *  away: a way turned off above stays off. Precedent: the communication preferences of a patient portal, one row per kind. */
+function NoticeChoices({ prefs: p, save }: { prefs: Prefs; save: (patch: object) => Promise<unknown> }) {
+  const { t } = usePortal();
+  const ways = [['text', t.noticeText, p.texts], ['email', t.noticeEmail, p.email]] as const;
+  return (
+    <Card title={t.noticesTitle}>
+      <p className="pt-quiet">{t.noticesWhat}</p>
+      <table className="pt-notices">
+        <thead><tr><th scope="col"><span className="ss-sr-only">{t.noticeKind}</span></th>{ways.map(([way, label]) => <th key={way} scope="col">{label}</th>)}</tr></thead>
+        <tbody>
+          {p.notices.map((n) => (
+            <tr key={n.key}>
+              <th scope="row">{n.label}</th>
+              {ways.map(([way, label, on]) => <td key={way}><Switch aria-label={`${n.label}: ${label}`} disabled={!on} checked={on && n[way]} onChange={(checked) => void save({ notices: { [n.key]: { [way]: checked } } })} /></td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {ways.some(([, , on]) => !on) && <p className="pt-quiet">{t.noticesWayOff}</p>}
+      <ul className="pt-switches"><li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li></ul>
+    </Card>
+  );
+}
+
 export function SettingsPage({ me }: { me: Me }) {
   const { t, lang, setLang } = usePortal();
   const { message, modal } = App.useApp();
@@ -311,7 +336,6 @@ export function SettingsPage({ me }: { me: Me }) {
               <li key={key}><span id={`pt-${key}`}>{label}</span><Switch aria-labelledby={`pt-${key}`} checked={p[key]} onChange={(checked) => void save({ [key]: checked })} /></li>
             ))}
           </ul>
-          <ul className="pt-switches"><li><span id="pt-discreet">{t.discreetSwitch}<span className="pt-meta">{t.discreetWhat}</span></span><Switch aria-labelledby="pt-discreet" checked={p.discreet === true} onChange={(discreet) => void save({ discreet })} /></li></ul>
           <TextChoices prefs={p} save={save} />
           <label className="pt-label" htmlFor="pt-spoken">{t.callLanguage}</label>
           <Select id="pt-spoken" size="large" className="pt-select" value={p.spoken_language} showSearch={{ optionFilterProp: 'label' }} onChange={(spoken_language: string) => void save({ spoken_language })} options={p.languages.map((l) => ({ value: l.value, label: LANGUAGE_NAMES[l.value] ?? l.label }))} />
@@ -322,6 +346,7 @@ export function SettingsPage({ me }: { me: Me }) {
           <p className="pt-quiet">{[p.phone_on_file ? `${t.phoneOnFile}: ${p.phone_on_file}` : null, p.email_on_file ? `${t.emailOnFile}: ${p.email_on_file}` : null].filter(Boolean).join(' · ')}</p>
         </Card>
       ))}
+      {self && p && <NoticeChoices prefs={p} save={save} />}
       {self && helpers.data && (
         <Card title={t.helpers}>
           {helpers.data.helpers.length === 0 ? <p className="pt-quiet">{t.helpersNone}</p> : (
