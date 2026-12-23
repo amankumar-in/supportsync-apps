@@ -6,7 +6,7 @@ import { HolderOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton } from 'antd';
 import { useEffect, useState } from 'react';
-import { useBlocker, useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -103,9 +103,13 @@ export function LeadFormPage() {
   return <Builder key={saved ? `${saved.id}` : 'new'} saved={saved} start={saved ?? start} answer={data} />;
 }
 
+const readDraft = (key: string): { name: string; config: FormConfig } | null => { try { return JSON.parse(sessionStorage.getItem(key) ?? 'null'); } catch { return null; } };
+
 function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: string; config: FormConfig }; answer: FormsAnswer }) {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const go = useNavigate(); const editable = can('setup.customize');
-  const [name, setName] = useState(start.name); const [config, setConfig] = useState(start.config); const [changed, setChanged] = useState(!saved); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { can } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const go = useNavigate(); const editable = can('setup.customize');
+  // Edits that were not saved wait in this tab, so leaving the page never loses them.
+  const draftKey = `supportsync.lead-form.${saved?.id ?? start.config.kind}`; const [draft] = useState(() => readDraft(draftKey)); const [kept, setKept] = useState(Boolean(draft));
+  const [name, setName] = useState(draft?.name ?? start.name); const [config, setConfig] = useState(draft?.config ?? start.config); const [changed, setChanged] = useState(!saved || Boolean(draft)); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const [editing, setEditing] = useState<Question | null>(null); const [trying, setTrying] = useState(false); const [sharing, setSharing] = useState(false);
   const queues = useQuery({ queryKey: ['records', 'task_queue', 'choices'], queryFn: () => api<{ records: Array<{ id: string; name: string }> }>('/api/o/task_queue/query', { json: { sort: [{ field: 'name', dir: 'asc' }], pageSize: 200 } }), enabled: editable });
   const fields = [...answer.fields[config.kind], SOURCE]; const asked = config.questions; const left = fields.filter((f) => !asked.some((q) => q.key === f.key));
@@ -115,13 +119,13 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
   const label = (key: string) => asked.find((q) => q.key === key)?.label || fields.find((f) => f.key === key)?.label || key;
   const factsOf = (q: Question) => { const f = fields.find((x) => x.key === q.key); return [q.required && 'Required', q.hidden && (q.param ? `Hidden, from ${q.param}` : `Hidden, ${f?.options?.find((o) => o.value === q.value)?.label ?? q.value ?? 'empty'}`), q.showIf && `After ${label(q.showIf.key)}: ${fields.find((x) => x.key === q.showIf!.key)?.options?.find((o) => o.value === q.showIf!.value)?.label ?? q.showIf.value}`, q.once && 'Once per device'].filter((x): x is string => Boolean(x)); };
   const health = config.kind === 'member' && asked.some((q) => fields.find((f) => f.key === q.key)?.health);
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => changed && !busy && Boolean(saved || name !== start.name || config !== start.config) && currentLocation.pathname !== nextLocation.pathname);
-  useEffect(() => { if (blocker.state === 'blocked') modal.confirm({ title: 'Leave without saving?', content: 'Your changes to this form are lost.', okText: 'Leave', cancelText: 'Stay', onOk: () => blocker.proceed(), onCancel: () => blocker.reset() }); }, [blocker, modal]);
+  useEffect(() => { if (changed && (name !== start.name || config !== start.config)) sessionStorage.setItem(draftKey, JSON.stringify({ name, config })); }, [changed, name, config, start, draftKey]);
+  const discard = () => { sessionStorage.removeItem(draftKey); setName(start.name); setConfig(start.config); setChanged(!saved); setKept(false); };
   const save = async () => {
     setBusy(true); setProblem(null);
     try {
       const done = await api<{ id: string; active: boolean; approval: string }>(saved ? `/api/crm/lead-forms/${saved.id}` : '/api/crm/lead-forms', { method: saved ? 'PATCH' : 'POST', json: { name, config } });
-      setChanged(false); await client.invalidateQueries({ queryKey: ['lead-forms'] }); message.success('Form saved'); if (!saved) setTimeout(() => void go(`/crm/lead-forms/${done.id}`, { replace: true }));
+      sessionStorage.removeItem(draftKey); setChanged(false); setKept(false); await client.invalidateQueries({ queryKey: ['lead-forms'] }); message.success('Form saved'); if (!saved) setTimeout(() => void go(`/crm/lead-forms/${done.id}`, { replace: true }));
     } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save the form.'); } finally { setBusy(false); }
   };
   const act = async (work: () => Promise<unknown>, said: string) => { try { await work(); message.success(said); await client.invalidateQueries({ queryKey: ['lead-forms'] }); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } };
@@ -138,6 +142,7 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
         actions={<><MoreActions items={saved && editable && saved.active ? [{ key: 'off', label: 'Turn off', onClick: () => void turn(false) }] : []}><Button onClick={() => setTrying(true)}>Try form</Button></MoreActions>{main}</>} />
       <Notice of={[
         problem && { tone: 'bad', title: problem },
+        kept && { tone: 'info', title: 'These changes are not saved yet', action: <Button onClick={discard}>Discard changes</Button> },
         health && !config.privacyNoticeUrl && { tone: 'warn', title: 'Add the link to your privacy notice', why: 'This form asks about health. It stays off until the privacy officer approves it.' },
         needs && saved?.config.privacyNoticeUrl && !answer.canApprove && { tone: 'info', title: 'Waiting for the privacy officer', why: 'This form asks about health. The privacy officer has a task to approve it.' },
       ]} />

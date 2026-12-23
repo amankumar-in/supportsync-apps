@@ -1,10 +1,15 @@
 import { lazy } from 'react';
-import { registerModule, registerRecordExtras } from '../registry';
+import { registerListAction, registerModule, registerRecordExtras } from '../registry';
+import { ScanBusinessCard } from './ScanBusinessCard';
+import '../../styles/crm.css';
 import { RecordNotice, UndoMerges } from './Duplicates';
 import { leadHead } from './LeadHead';
 
 registerRecordExtras('lead', (record, _def, can) => ({ head: leadHead(record, can) }));
 for (const object of ['member', 'lead', 'contact', 'organization', 'payer']) registerRecordExtras(object, (record, def) => ({ banner: <RecordNotice def={def} record={record} />, actions: <UndoMerges def={def} record={record} /> }));
+
+registerListAction('contact', () => <ScanBusinessCard object="contact" />);
+registerListAction('lead', () => <ScanBusinessCard object="lead" />);
 
 registerModule({
   routes: [

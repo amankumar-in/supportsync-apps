@@ -107,14 +107,16 @@ function StagePath({ def, record, canEdit }: { def: ObjectDef; record: RecordRow
 }
 
 function Details({ def, record }: { def: ObjectDef; record: RecordRow }) {
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field]) || (record[field.key] !== null && record[field.key] !== undefined);
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(record[field.visibleWhen.field] ?? null) || (record[field.key] !== null && record[field.key] !== undefined);
   const sections = def.sections
     .map((s) => ({ ...s, fields: s.fields.map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f) && visible(f!)) }))
     .filter((s) => s.fields.length);
+  // A section with nothing in it stands folded, so the page is not a list of dashes.
+  const filled = (f: FieldDef) => { const v = record[f.key]; return record._masked?.includes(f.key) || !(v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)); };
   return (
     <Collapse
       ghost className="ss-details"
-      defaultActiveKey={sections.filter((s) => !s.collapsed).map((s) => s.key)}
+      defaultActiveKey={sections.filter((s, i) => !s.collapsed && (i === 0 || s.fields.some(filled))).map((s) => s.key)}
       items={sections.map((section) => ({
         key: section.key,
         label: <Typography.Text strong>{section.label}</Typography.Text>,

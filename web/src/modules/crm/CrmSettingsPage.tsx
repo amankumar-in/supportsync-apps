@@ -1,6 +1,6 @@
 // Admin › CRM settings: how fast leads are answered, when partner agreements are renewed, how long closed leads are kept, and who gets the leads.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, InputNumber, Select, Skeleton } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
@@ -12,7 +12,7 @@ import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
 import '../../styles/crm.css';
 
 interface Rule { source?: string | null; priority?: string | null; hours: number | null }
-interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null }
+interface Settings { lead_response_hours: number; response_rules: Rule[]; agreement_reminder_days: number; closed_lead_months: number | null; intake_email: string | null }
 interface Share { user_id: string; name: string; given: number; open: number }
 
 export function CrmSettingsPage() {
@@ -54,6 +54,9 @@ function SettingsForm({ start }: { start: Settings }) {
               <div><Button onClick={() => set({ response_rules: [...s.response_rules, { source: null, priority: null, hours: 4 }] })}>Add time</Button></div>
             </div>
           </Form.Item>
+        </Section>
+        <Section title="Leads by email">
+          <Form.Item label="Intake email address" htmlFor="intake"><Input id="intake" className="crm-short" type="email" maxLength={120} placeholder="None" value={s.intake_email ?? ''} onChange={(e) => set({ intake_email: e.target.value.trim() || null })} /></Form.Item>
         </Section>
         <Section title="Partner agreements">
           <Form.Item label="Renewal task before a BAA or MOU ends" htmlFor="days"><InputNumber id="days" min={1} max={365} value={s.agreement_reminder_days} suffix="days" onChange={(v) => set({ agreement_reminder_days: v ?? 60 })} /></Form.Item>

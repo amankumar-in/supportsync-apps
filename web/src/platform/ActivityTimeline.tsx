@@ -91,7 +91,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
               </div></li>
             );
             const m = entry.meta ?? {}; const related = entry.type === 'related'; const attempt = Boolean(m.attempt); const outcome = attempt ? option('outreach_outcome', m.outcome) : null;
-            const verb = related ? String(m.verb ?? '') : entry.type === 'stage_change' ? 'changed the status' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type;
+            const verb = related ? String(m.verb ?? '') : entry.type === 'stage_change' ? 'changed the status' : m.automatic ? `sent ${entry.type === 'sms' ? 'a text' : 'an email'}` : m.direction === 'in' ? 'received an email' : entry.type === 'form' ? 'received a form' : TYPES.find((t) => t.value === entry.type)?.verb ?? entry.type;
             return (
               <li key={entry.id} className={entry.pinned ? 'is-pinned' : undefined}>
                 <Icon name={icon(entry.type, m.kind)} size={20} />

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { agencyToday } from '../lib/format';
@@ -20,6 +20,8 @@ interface Props {
   defaultLabels?: Record<string, string>;
   onSaved?: (record: RecordRow) => void;
   title?: string;
+  /** Said above the fields, such as what still has to be checked. */
+  notice?: ReactNode;
 }
 
 const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 : 12, xl: columns === 1 ? 24 : columns === 4 ? 6 : columns === 3 ? 8 : 12 });
@@ -34,7 +36,7 @@ function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef
   return map;
 }
 
-export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title }: Props) {
+export function RecordForm({ object, open, onClose, record, defaults, defaultLabels, onSaved, title, notice }: Props) {
   const { object: getObject, meta } = useMeta();
   const def = getObject(object)!;
   const { message, modal } = App.useApp();
@@ -121,7 +123,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
   const dupEnabled = open && creating && ['member', 'lead', 'contact', 'organization', 'payer'].includes(object) && dupKey.length > 2;
   const duplicates = useQuery({ queryKey: ['dup-check', object, dupKey], enabled: dupEnabled, queryFn: () => api<{ candidates: Array<{ id: string; name: string; reasons: string[] }>; hidden: number }>('/api/duplicates/check', { json: { object, values: JSON.parse(dupKey) } }) });
 
-  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field]);
+  const visible = (field: FieldDef) => !field.visibleWhen || field.visibleWhen.in.includes(values?.[field.visibleWhen.field] ?? null);
   const quick = creating && object === 'member' && !allFields;
   const sections = def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.required))) }))
@@ -157,6 +159,7 @@ export function RecordForm({ object, open, onClose, record, defaults, defaultLab
       mask={{ closable: !dirty }}
       footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button></div>}
     >
+      {notice}
       {dupEnabled && duplicates.data?.candidates.length ? (
         <Alert
           type="warning" showIcon className="ss-gap-bottom" title={`Possible duplicate: ${duplicates.data.candidates.length === 1 ? '1 matching record' : `${duplicates.data.candidates.length} matching records`}`}

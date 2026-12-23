@@ -46,6 +46,7 @@ describe.skipIf(!url)('web-to-lead forms', () => {
     const task = async () => (await db.query<{ assignee_id: string; status: string }>(`select assignee_id, status from o_task where source_key = $1`, [`lead_form_approval:${f.id}`]))[0]; expect(await task()).toMatchObject({ assignee_id: officer.user.id, status: 'open' });
     await expect(actions.runAction(admin, 'approve_lead_form', { form_id: f.id })).rejects.toThrow(); await expect(forms.saveForm(admin, f.id, { active: true })).rejects.toThrow('privacy officer');
     expect((await app.inject({ url: `/api/public/lead-forms/${f.token}` })).statusCode).toBe(404);
+    expect([(await forms.listForms(admin)).canApprove, (await forms.listForms(officer)).canApprove]).toEqual([false, true]); // the page offers the button only to who may press it
     await actions.runAction(officer, 'approve_lead_form', { form_id: f.id }); expect((await task())!.status).toBe('done');
     expect((await forms.saveForm(admin, f.id, { active: true })).active).toBe(true); expect((await app.inject({ url: `/api/public/lead-forms/${f.token}` })).json().privacyNoticeUrl).toBe('https://agency.example/privacy');
     const more = await forms.saveForm(admin, f.id, { config: { ...config, questions: [...config.questions, { key: 'date_of_birth' }], privacyNoticeUrl: 'https://agency.example/privacy' } }); expect([more.active, more.approval]).toEqual([false, 'needed']);

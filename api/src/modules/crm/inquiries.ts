@@ -38,7 +38,7 @@ export interface Inquiry {
   /** Lead fields as the visitor gave them. */
   facts: Record<string, unknown>;
   /** Said on the timeline, such as "Web-to-lead form: Ask for help". */
-  title: string; text?: string | null; meta?: Record<string, unknown>; ownerId: string | null; tell?: boolean;
+  title: string; text?: string | null; meta?: Record<string, unknown>; ownerId: string | null; tell?: boolean; /** What it stands as on the timeline. */ kind?: 'form' | 'email';
   /** The lead a personal booking link was made for. */
   leadId?: string | null;
   /** The visitor writes for a business, where the email decides who is who. */
@@ -59,8 +59,8 @@ export async function takeInquiry(ctx: Ctx, input: Inquiry): Promise<{ leadId: s
     if (Object.keys(patch).length) await updateRecord(ctx, 'lead', known, patch, { system: true });
   } else leadId = (await createRecord(ctx, 'lead', { status: 'new', ...facts, owner_id: input.ownerId }, { system: true })).id;
   const at = now();
-  await query(`insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,'form',$3,$4,$5,false,$6,null,$6,$6)`,
-    [ctx.agency.id, leadId, input.title.slice(0, 300), input.text?.trim() || null, JSON.stringify(input.meta ?? {}), at]);
+  await query(`insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at) values ($1,'lead',$2,$7,$3,$4,$5,false,$6,null,$6,$6)`,
+    [ctx.agency.id, leadId, input.title.slice(0, 300), input.text?.trim() || null, JSON.stringify(input.meta ?? {}), at, input.kind ?? 'form']);
   if (input.tell !== false) {
     const [row] = await query<{ owner_id: string | null; number: string }>(`select owner_id, number from o_lead where id = $1`, [leadId]);
     await notifyUsers(ctx.agency.id, [row?.owner_id], { kind: 'lead', title: known ? `New message on lead ${row?.number}` : `New lead ${row?.number}`, body: input.title, link: `/o/lead/${leadId}` });

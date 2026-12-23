@@ -92,13 +92,16 @@ const find = async (ctx: Ctx, id: string): Promise<FormRow> => {
   if (!form) throw notFound('Form');
   return form;
 };
+/** The page and the action ask the same question. */
+const mayApprove = async (ctx: Ctx) => ctx.can('compliance.manage') && (ctx.role.key === 'privacy_officer' || (await officerFor(ctx.agency.id)) === ctx.user.id);
+
 export async function listForms(ctx: Ctx) {
   const forms = await query<FormRow & { approver: string | null }>(`select f.*, u.name as approver from lead_form f left join "user" u on u.id = f.approved_by where f.agency_id = $1 order by f.created_at desc`, [ctx.agency.id]);
   const [member, partner] = await Promise.all([fieldsFor(ctx.agency.id, 'member'), fieldsFor(ctx.agency.id, 'partner')]);
   const plain = async (list: FieldDef[]) => Promise.all(list.map(async (f) => ({ key: f.key, label: f.label, type: f.type, health: HEALTH.includes(f.key) || f.custom === true, options: f.picklist ? (await picklistOptions(ctx.agency.id, f.picklist)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })) : undefined })));
   return {
     forms: await Promise.all(forms.map(async ({ approved_config: _c, agency_id, ...f }) => ({ ...f, config: { ...f.config, kind: kindOf(f.config), questions: questionsOf(f.config) }, approval: await approvalOf({ ...f, agency_id, approved_config: _c }) }))),
-    fields: { member: await plain(member), partner: await plain(partner) }, canApprove: ctx.can('compliance.manage'),
+    fields: { member: await plain(member), partner: await plain(partner) }, canApprove: await mayApprove(ctx),
   };
 }
 
@@ -123,7 +126,7 @@ defineAction({
   input: z.object({ form_id: z.string().uuid().describe('The form.') }),
   run: async (ctx, i) => {
     const form = await find(ctx, i.form_id);
-    if (ctx.role.key !== 'privacy_officer' && (await officerFor(ctx.agency.id)) !== ctx.user.id) throw forbidden('The privacy officer approves this form.');
+    if (!(await mayApprove(ctx))) throw forbidden('The privacy officer approves this form.');
     if (!form.config.privacyNoticeUrl) throw badRequest('Add the link to the privacy notice first.');
     await query(`update lead_form set approved_by = $2, approved_at = $3, approved_config = $4 where id = $1`, [form.id, ctx.user.id, now(), JSON.stringify(questionsOf(form.config))]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'approve', object: 'lead_form', recordId: form.id, recordLabel: form.name, summary: 'Approved a form that asks about health', ip: ctx.ip });

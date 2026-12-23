@@ -3,6 +3,8 @@
 // current from the timeline, and public lead capture forms.
 import { dayIn, zoneOf } from '../lib/agency-date.js';
 import { randomBytes } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import '@fastify/multipart';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, transaction } from '../db/client.js';
@@ -13,7 +15,10 @@ import { audit } from '../platform/audit.js';
 import { registerDdl, tableOf } from '../platform/ddl.js';
 import { agencyPicklists, getRecord, nameExpr, normalizePhone, updateRecord, visibleIds } from '../platform/engine.js';
 import { allObjects, getObject } from '../platform/registry.js';
+import { readImage } from '../modules/cards/ocr.js';
+import { readPerson } from '../modules/crm/business-card.js';
 import { convertInput, convertLead } from '../modules/crm/convert.js';
+import { checkFileType, discard, receive } from '../modules/documents/storage.js';
 import { formConfig, listForms, saveForm, showForm, submitForm, tryForm } from '../modules/crm/forms.js';
 
 registerDdl(
@@ -240,6 +245,18 @@ export async function crmRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'setup.customize');
     return saveForm(ctx, request.params.id, z.object({ name: z.string().trim().min(1).max(80).optional(), config: formConfig.optional(), active: z.boolean().optional() }).parse(request.body));
+  });
+
+  // Reads a photo of a business card or a referral cover sheet into the fields of a new contact or lead. The photo is not kept.
+  app.post('/api/crm/business-card', async (request) => {
+    const ctx = await requireMember(request); if (!ctx.can('contact.create') && !ctx.can('lead.create')) throw forbidden(); if (!request.isMultipart()) throw badRequest('Add a photo.');
+    const part = await request.file({ limits: { files: 1, fileSize: 15 * 1024 * 1024 } }); if (!part) throw badRequest('Add a photo.'); const got = await receive(part.file);
+    try {
+      if (got.truncated) throw badRequest('The photo is larger than 15 MB. Take it again at a lower resolution.'); const { mime } = checkFileType(part.filename || 'card.jpg', got.head); if (mime !== 'image/jpeg' && mime !== 'image/png') throw badRequest('Use a JPG or PNG photo.');
+      const card = readPerson((await readImage(await readFile(got.tmpPath))).lines); if (!Object.keys(card.values).length) throw badRequest('Nothing could be read from this photo. Take it again in good light, or enter the values by hand.');
+      const [org] = card.values.company && ctx.can('organization.view') ? await query<{ id: string; name: string }>(`select id, name from o_organization where agency_id = $1 and deleted_at is null and lower(name) = lower($2) limit 1`, [ctx.agency.id, card.values.company]) : [];
+      return { ...card, organization: org ?? null };
+    } finally { await discard(got); }
   });
 
   app.post('/api/crm/lead-forms/test', async (request) => {

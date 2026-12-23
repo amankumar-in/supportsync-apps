@@ -19,3 +19,10 @@ button.crm-q-open:not(:disabled):hover b { color: var(--ant-color-link); }
 .crm-rules { display: grid; gap: var(--ss-8); }
 .crm-rule { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 140px 32px; gap: var(--ss-8); align-items: center; }
 @media (max-width: 600px) { .crm-rule { grid-template-columns: minmax(0, 1fr) 44px; } .crm-rule > :nth-child(-n + 2) { grid-column: 1 / -1; } }
+
+.crm-short { max-width: var(--ss-card); }
+.crm-scan { display: grid; gap: var(--ss-12); }
+.crm-scan label { display: flex; align-items: center; justify-content: center; min-height: 44px; border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); font-weight: 600; cursor: pointer; }
+.crm-scan label:focus-within { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+.crm-scan label.is-off { opacity: 0.5; cursor: default; }
+.crm-scan input { position: absolute; width: 1px; height: 1px; opacity: 0; }

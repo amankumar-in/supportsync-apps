@@ -123,6 +123,12 @@ describe.skipIf(!url)('working on leads', () => {
     expect((await engine.updateRecord(supervisor, 'lead', l.id, { other_ecm: 'reviewed' })).other_ecm).toBe('reviewed');
   });
 
+  it('gives leads from before lead types a type at the start, and a closing day', async () => {
+    const { prepareCrm } = await import('../../src/modules/crm/start.js'); const a = await lead(); const b = await lead({ company: 'ZZTEST Partner Org' }); const c = await lead();
+    await db.query(`update o_lead set type = null, interests = case when id = $2 then array['partnership'] else interests end where id = any($1)`, [[a.id, b.id, c.id], c.id]);
+    await prepareCrm(); await prepareCrm(); expect([(await get(a.id)).type, (await get(b.id)).type, (await get(c.id)).type]).toEqual(['member', 'partner', 'partner']);
+  });
+
   it('removes who it was from a closed lead after the time the agency set, and keeps the numbers', async () => {
     const { removeOldLeadDetails } = await import('../../src/modules/crm/retention.js');
     const l = await lead({ need: 'ZZTEST housing', date_of_birth: '1980-01-01' }); await engine.updateRecord(admin, 'lead', l.id, { status: 'lost', lost_reason: 'no_response' });
