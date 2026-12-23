@@ -1,8 +1,7 @@
 // Staff › one person. Follows the BambooHR employee profile: who they are on the left, tabs for each part of their
 // record on the right. The first tab is their work in the product (cases, tasks, appointments, visits, notes), as the
 // Salesforce user record shows a person's open work, so a profile is the way in to everything assigned to them.
-import { EditOutlined } from '@ant-design/icons';
-import { Alert, Avatar, Button, Skeleton, Tabs, Tag, Typography } from 'antd';
+import { Avatar, Button, Skeleton, Tabs, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime, formatPhone, initials } from '../../../lib/format';
@@ -14,6 +13,8 @@ import { usePick } from './helpers';
 import { AccessTab } from './access';
 import { CredentialTag, StaffPageFrame, StatusTag, statusOf, caseloadText, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Gate { allowed: boolean; message: string | null; enforced?: boolean }
 interface Credential { id: string; name: string; type: string | null; identifier: string | null; issuing_body: string | null; state_code: string | null; expiry_date: string | null; essential: boolean; verification_status: string | null; verified_on: string | null; state: string; expiry_label: string; rule: string }
@@ -53,7 +54,7 @@ export function StaffPage() {
   const profile = useWorkforce<Profile>(`staff/${userId}`);
   const p = profile.data;
   const work = useWorkforce<Work>(`staff/${userId}/work`, Boolean(p));
-  if (profile.error) return <StaffPageFrame title="Staff member"><Alert type="error" showIcon title="Could not load staff member" description={(profile.error as Error).message} /></StaffPageFrame>;
+  if (profile.error) return <StaffPageFrame title="Staff member"><Notice of={[{ tone: 'bad', title: 'Could not load staff member', why: (profile.error as Error).message }]} /></StaffPageFrame>;
   if (!p) return <StaffPageFrame title="Staff member"><Skeleton active avatar paragraph={{ rows: 8 }} /></StaffPageFrame>;
   const person = p.person;
   const w = work.data;
@@ -61,7 +62,7 @@ export function StaffPage() {
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
   const tab = params.get('tab') ?? 'work';
 
-  const workTab = work.error ? <Alert type="info" showIcon title="Only the staff member, their supervisor, and staff managers can view this work" /> : !w ? <Skeleton active /> : (
+  const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
     <div className="wf-stack">
       <section className="wf-figures" aria-label="Workload">
         <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>
@@ -121,7 +122,7 @@ export function StaffPage() {
             { title: 'Date of service', key: 'd', render: (_, r) => formatDate(r.service_date) },
             { title: 'Type', key: 't', render: (_, r) => pick('note_type', r.type) },
             { title: 'Member', dataIndex: 'member' },
-            { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'draft' ? 'gold' : undefined}>{pick('note_status', r.status)}</Tag> },
+            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'draft' ? 'warn' : 'none'}>{pick('note_status', r.status)}</Status> },
           ]} />
       </section>
     </div>
@@ -153,7 +154,7 @@ export function StaffPage() {
             { title: 'List', key: 'l', render: (_, r) => LISTS[r.list] ?? r.list },
             { title: 'Last checked', key: 'c', render: (_, r) => (r.last_checked ? formatDate(r.last_checked) : 'Never') },
             { title: 'Result', key: 'r', render: (_, r) => (r.result === 'clear' ? 'No match' : pick('wf_screening_result', r.result)) },
-            { title: 'Status', key: 's', render: (_, r) => (r.due ? <Tag color="orange" variant="filled">Due</Tag> : <Tag color="green" variant="filled">Current</Tag>) },
+            { title: 'Status', key: 's', render: (_, r) => (r.due ? <Status tone="warn">Due</Status> : <Status tone="good">Current</Status>) },
           ]} />
       </section>
     </div>
@@ -179,7 +180,7 @@ export function StaffPage() {
           <ul className="wf-org">{p.reports.map((r) => <li key={r.user_id}><Link to={`/workforce/staff/${r.user_id}`}>{r.name}</Link>{r.title ? ` · ${r.title}` : ''}</li>)}</ul>
         </section>
       )}
-      {p.restrictions.length > 0 && <Alert type="info" showIcon title="Trainee restrictions" description={<ul className="wf-org">{p.restrictions.map((r) => <li key={r}>{r}</li>)}</ul>} />}
+      <Notice of={[(p.restrictions.length > 0) && { tone: 'info', title: 'Trainee restrictions', why: <ul className="wf-org">{p.restrictions.map((r) => <li key={r}>{r}</li>)}</ul> }]} />
       <Link to={`/workforce/supervision?person=${userId}`}>Supervision hours</Link>
     </div>
   );
@@ -193,13 +194,13 @@ export function StaffPage() {
   );
 
   return (
-    <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <Tag variant="filled" className="wf-tag-gap">External</Tag>}</>}
-      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<EditOutlined />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
+    <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
+      actions={can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}>
       {(blocked.length > 0 || warned.length > 0 || (p.gates.training.enforced && !p.gates.training.allowed)) && (
         <div className="wf-alerts">
-          {blocked.map((g) => <Alert key={g.message} type="error" showIcon title={g.message} />)}
-          {!blocked.length && warned.map((g) => <Alert key={g.message} type="warning" showIcon title={g.message} />)}
-          {p.gates.training.enforced && !p.gates.training.allowed && <Alert type="error" showIcon title={p.gates.training.message} />}
+          {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
+          {!blocked.length && warned.map((g) => <Notice key={g.message} of={[{ tone: 'warn', title: g.message }]} />)}
+          {p.gates.training.enforced && !p.gates.training.allowed && <Notice of={[{ tone: 'bad', title: p.gates.training.message }]} />}
         </div>
       )}
       <div className="wf-profile">
@@ -259,7 +260,7 @@ interface Training {
 function StaffTraining({ userId }: { userId: string }) {
   const pick = usePick();
   const training = useWorkforce<Training>(`training/people/${userId}`);
-  if (training.error) return <Alert type="info" showIcon title="Only the staff member, their supervisor, and training managers can view this training" />;
+  if (training.error) return <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and training managers can view this training' }]} />;
   if (!training.data) return <Skeleton active />;
   const t = training.data;
   return (
@@ -270,7 +271,7 @@ function StaffTraining({ userId }: { userId: string }) {
           columns={[
             { title: 'Course', key: 'c', render: (_, r) => r.course.title },
             { title: 'Due date', key: 'd', render: (_, r) => formatDate(r.due_date) },
-            { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'overdue' ? 'red' : r.status === 'complete' ? 'green' : undefined}>{r.status_label}</Tag> },
+            { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'overdue' ? 'bad' : r.status === 'complete' ? 'good' : 'none'}>{r.status_label}</Status> },
             { title: 'Blocks access', key: 'b', render: (_, r) => (r.blocking ? 'Yes' : '') },
           ]} />
       </section>

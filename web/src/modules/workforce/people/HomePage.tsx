@@ -1,11 +1,12 @@
 // Staff › Overview. Follows the BambooHR home for HR managers and the Medallion dashboard: counts that need action,
 // each a link to the list behind it, then requests to decide and who is out.
-import { Alert, Skeleton, Typography } from 'antd';
+import { Skeleton, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { usePick } from './helpers';
 import { StaffPageFrame, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Notice } from '../../../ui/Page';
 
 interface Home {
   today: string; canManage: boolean; staff: { active: number; onboarding: number; leaving: number; no_supervisor: number };
@@ -24,7 +25,7 @@ export function StaffHomePage() {
   const pick = usePick();
   return (
     <StaffPageFrame title="Staff overview">
-      {home.error ? <Alert type="error" showIcon title="Could not load the overview" description={(home.error as Error).message} /> : !h ? <Skeleton active paragraph={{ rows: 6 }} /> : (
+      {home.error ? <Notice of={[{ tone: 'bad', title: 'Could not load the overview', why: (home.error as Error).message }]} /> : !h ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <div className="wf-stack">
           <section aria-label="Staff" className="wf-figures">
             <Figure value={h.staff.active} label="Active staff" to="/workforce/staff" />
@@ -49,7 +50,7 @@ export function StaffHomePage() {
             <Figure value={h.training.pending_verification ?? 0} label="Certificates to verify" to="/workforce/training" />
             <Figure value={h.timeOff.toDecide} label="Pending time off requests" to="/workforce/time-off" alert />
           </section>
-          {h.canManage && h.notConfirmed.length > 0 && <Alert type="warning" showIcon title="Settings not confirmed" description={<>{h.notConfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></>} />}
+          {h.canManage && h.notConfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{h.notConfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></> }]} />}
           <section aria-label="Upcoming time off">
             <Typography.Title level={5}>Upcoming time off</Typography.Title>
             <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming} locale={{ emptyText: 'No upcoming time off' }}

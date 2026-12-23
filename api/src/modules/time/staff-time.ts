@@ -1,5 +1,6 @@
 // Staff time: what the hours went to, by activity and funding source. A week is one grid, as in Harvest's timesheet: a row per
-// activity and funding source, a column per day. It is kept apart from the clock; the page shows the clocked hours under the grid.
+// activity and funding source, a column per day. The page shows the clocked hours under the grid. When a time card is approved, hours nobody
+// split go in as “Not assigned” under the agency's own funds, so that every approved hour has a funding source; reopening the card takes them out.
 import { query } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -65,3 +66,14 @@ export async function saveWeek(ctx: Ctx, day: string, rows: GridRow[]) {
   if (changed.size) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'staff_time', recordId: null, recordLabel: `Week of ${from}`, summary: 'Saved staff time' });
   return week(ctx, ctx.user.id, day);
 }
+
+// ----- Approved hours -----
+const splitByDay = async (agencyId: string, userId: string, days: string[]) => new Map((await query<{ day: string; n: number }>(`select date::text as day, sum(minutes)::int as n from o_staff_time where agency_id = $1 and user_id = $2 and date = any($3::date[]) and deleted_at is null group by 1`, [agencyId, userId, days])).map((r) => [r.day, r.n]));
+/** Minutes worked that nobody split by funding source yet. */
+export async function unsplit(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<number> { const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); return days.reduce((n, d) => n + Math.max(0, d.minutes - (have.get(d.day) ?? 0)), 0); }
+export async function putFromCard(ctx: Ctx, userId: string, days: Array<{ day: string; minutes: number }>): Promise<void> {
+  const have = await splitByDay(ctx.agency.id, userId, days.map((d) => d.day)); const left = days.map((d) => ({ date: d.day, minutes: d.minutes - (have.get(d.day) ?? 0) })).filter((d) => d.minutes > 0); if (!left.length) return;
+  const own = (await sources(ctx)).find((s) => s.type === 'agency_unfunded' && s.active); if (!own) throw badRequest('Turn on the agency’s own funds under Funding sources first. Hours nobody split go there.');
+  for (const d of left) await sysCreate(ctx, 'staff_time', { ...d, user_id: userId, activity: 'unassigned', funding_source_id: own.id, cost_code: own.cost_code, from_card: true });
+}
+export const dropFromCard = (ctx: Ctx, userId: string, period: { start: string; end: string }) => query(`update o_staff_time set deleted_at = $5 where agency_id = $1 and user_id = $2 and date between $3::date and $4::date and from_card and deleted_at is null`, [ctx.agency.id, userId, period.start, period.end, now()]);

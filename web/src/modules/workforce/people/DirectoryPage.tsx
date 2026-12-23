@@ -1,7 +1,7 @@
 // Staff › Directory. Follows the BambooHR employee directory: one row per person with photo, title and contact,
 // search and filters, and an org chart view built from who reports to whom.
-import { ApartmentOutlined, UnorderedListOutlined, UserAddOutlined } from '@ant-design/icons';
-import { Alert, Button, Input, Segmented, Select, Skeleton, Tag, Typography } from 'antd';
+import { ApartmentOutlined, UnorderedListOutlined } from '@ant-design/icons';
+import { Button, Input, Segmented, Select, Skeleton, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useMemo, useState } from 'react';
 import { formatDate, formatPhone, fromNow } from '../../../lib/format';
@@ -9,6 +9,8 @@ import { useMeta } from '../../../lib/meta';
 import { AddStaffDialog } from './AddStaffDialog';
 import { PersonCell, StaffPageFrame, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
 
 interface OrgNode { person: { userId: string; name: string; title: string | null; role: string; image: string | null }; reports: OrgNode[] }
 
@@ -33,7 +35,7 @@ export function DirectoryPage() {
     return !text || [p.name, p.preferred_name, p.job_title, p.department, p.email, p.team_name, p.npi, p.external_organization].some((v) => String(v ?? '').toLowerCase().includes(text));
   });
   const columns: ColumnsType<Person> = [
-    { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell own person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <Tag variant="filled" className="wf-tag-gap">External</Tag>}</> },
+    { title: 'Name', key: 'name', sorter: (a, b) => a.name.localeCompare(b.name), defaultSortOrder: 'ascend', render: (_, p) => <><PersonCell own person={p} sub={[p.job_title ?? p.role_name, p.is_external ? p.external_organization : null].filter(Boolean).join(' · ')} />{p.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</> },
     { title: 'Role', dataIndex: 'role_name', sorter: (a, b) => a.role_name.localeCompare(b.role_name), responsive: ['md'] },
     { title: 'Team', dataIndex: 'team_name', responsive: ['lg'], render: (v: string | null) => v ?? '' },
     { title: 'Supervisor', key: 'supervisor', responsive: ['lg'], render: (_, p) => p.supervisor_name ?? '' },
@@ -45,8 +47,8 @@ export function DirectoryPage() {
     ...(people.some((p) => p.last_sign_in !== undefined) ? [{ title: 'Last sign-in', key: 'seen', responsive: ['xxl' as const], sorter: (a: Person, b: Person) => String(a.last_sign_in ?? '').localeCompare(String(b.last_sign_in ?? '')), render: (_: unknown, p: Person) => (p.last_sign_in ? fromNow(p.last_sign_in) : 'Never') }] : []),
   ];
   return (
-    <StaffPageFrame title="Directory" actions={<><Segmented value={view} onChange={(v) => setView(v as 'list' | 'org')} options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'org', icon: <ApartmentOutlined />, label: 'Org chart' }]} />{can('setup.users') && <Button type="primary" icon={<UserAddOutlined />} onClick={() => setAdding(true)}>Add staff member</Button>}</>}>
-      {dir.error ? <Alert type="error" showIcon title="Could not load directory" description={(dir.error as Error).message} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : view === 'org' ? <OrgChart /> : (
+    <StaffPageFrame title="Directory" actions={<><Segmented value={view} onChange={(v) => setView(v as 'list' | 'org')} options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'org', icon: <ApartmentOutlined />, label: 'Org chart' }]} />{can('setup.users') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button>}</>}>
+      {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : view === 'org' ? <OrgChart /> : (
         <>
           <div className="wf-filters">
             <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />

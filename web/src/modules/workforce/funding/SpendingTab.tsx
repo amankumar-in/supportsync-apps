@@ -1,7 +1,6 @@
 // Spending tab. Follows the expenditure related list of a Salesforce Nonprofit Cloud award and the fund-use reporting of
 // Blackbaud Grantmaking: dated entries against budget lines, with a file import that checks every row before saving.
-import { DeleteOutlined, EditOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Input, Modal, Select, Space, Tag, Typography, Upload } from 'antd';
+import { App, Button, Input, Modal, Select, Space, Typography, Upload } from 'antd';
 import { useMemo, useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
@@ -9,6 +8,9 @@ import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh, type GrantSummary, type ImportResult } from './data';
 import { errorText, Loaded, Money, NothingHere, PickTag, readFileText, RecordModal } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { toneOf } from '../../../ui/tone';
+import { Status, Notice } from '../../../ui/Page';
 
 const FIELDS = ['budget_line_id', 'spent_on', 'amount', 'description', 'vendor', 'period', 'reference'];
 
@@ -35,12 +37,12 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
         <Typography.Title level={5}>Spending</Typography.Title>
         {canEdit && (
           <Space wrap>
-            <Button icon={<UploadOutlined />} onClick={() => setImporting(true)} disabled={!summary.budget.lines.length}>Import spending</Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)} disabled={!summary.budget.lines.length}>Add spending</Button>
+            <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)} disabled={!summary.budget.lines.length}>Import spending</Button>
+            <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)} disabled={!summary.budget.lines.length}>Add spending</Button>
           </Space>
         )}
       </div>
-      {canEdit && !summary.budget.lines.length && <Alert type="info" showIcon className="ss-gap-bottom" title="Add a budget line before recording spending." />}
+      <Notice of={[canEdit && !summary.budget.lines.length && { tone: 'info', title: 'Add a budget line before recording spending.' }]} />
       <div className="wf-fund-toolbar">
         <Input allowClear className="wf-fund-search" placeholder="Search spending" aria-label="Search spending" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select allowClear className="wf-fund-filter" placeholder="Budget line" aria-label="Budget line" value={line} onChange={setLine} showSearch={{ optionFilterProp: 'label' }} options={summary.budget.lines.map((l) => ({ value: l.id, label: `${l.code ? `${l.code} ` : ''}${l.name}` }))} />
@@ -67,8 +69,8 @@ export function SpendingTab({ grantId, summary, closed }: { grantId: string; sum
                   title: 'Actions', key: 'actions', align: 'right' as const,
                   render: (_: unknown, r: RecordRow) => (
                     <Space size={0}>
-                      <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${String(r.description)}`} onClick={() => setEditing(r)} />
-                      <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={`Delete ${String(r.description)}`} onClick={() => askDelete(r)} />
+                      <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${String(r.description)}`} onClick={() => setEditing(r)} />
+                      <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${String(r.description)}`} onClick={() => askDelete(r)} />
                     </Space>
                   ),
                 }] : []),
@@ -124,13 +126,13 @@ function ImportModal({ grantId, open, onClose }: { grantId: string; open: boolea
       )}
     >
       <Typography.Paragraph type="secondary">Columns: Budget line code, Date, Amount, Description (optional), Period (optional). Date format: MM/DD/YYYY.</Typography.Paragraph>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
+      <Notice of={[error && { tone: 'bad', title: error }]} />
       <Space orientation="vertical" className="ss-full">
         <Upload
           accept=".csv,text/csv" maxCount={1} showUploadList={false}
           beforeUpload={(file) => { void readFileText(file).then((text) => { setCsv(text); setFileName(file.name); setResult(null); setError(null); }).catch((e) => setError(errorText(e))); return false; }}
         >
-          <Button icon={<UploadOutlined />}>Select file</Button>
+          <Button icon={<Icon name="upload" />}>Select file</Button>
         </Upload>
         {fileName && <Typography.Text type="secondary">{fileName}</Typography.Text>}
         <Input.TextArea rows={5} aria-label="File contents" placeholder="Budget line code,Date,Amount,Description,Period" value={csv} onChange={(e) => { setCsv(e.target.value); setResult(null); }} />
@@ -138,8 +140,8 @@ function ImportModal({ grantId, open, onClose }: { grantId: string; open: boolea
       {result && (
         <div className="wf-fund-import-result">
           <Space wrap className="ss-gap-bottom">
-            <Tag color="green" variant="filled">{result.accepted} accepted</Tag>
-            <Tag color={result.rejected ? 'red' : undefined} variant="filled">{result.rejected} rejected</Tag>
+            <Status tone="good">{result.accepted} accepted</Status>
+            <Status tone={toneOf(result.rejected ? 'red' : undefined)}>{result.rejected} rejected</Status>
             <Typography.Text>Total accepted <Money value={result.total} strong /></Typography.Text>
           </Space>
           {bad.length > 0 && (

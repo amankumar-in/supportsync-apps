@@ -1,7 +1,6 @@
 // Attendance and staff time for any range of dates, and the payroll files.
-import { DownloadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Segmented, Select, Typography } from 'antd';
+import { Button, Segmented, Select, Typography } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
@@ -15,6 +14,8 @@ import { DataTable } from '../../platform/DataTable';
 import { Loading, useActions, usePick } from '../workforce/people/helpers';
 import { PeriodNav } from './shared';
 import { hm, type FileRow, type Hours, type Range } from './types';
+import { Icon } from '../../ui/Icon';
+import { Notice } from '../../ui/Page';
 
 interface Attendance { late_counted: boolean; rows: Array<Hours & { user_id: string; name: string; title: string | null; days: number; worked: number; off: number; scheduled: number | null; late: number | null; meal_findings: number; missing: number; changes: number }> }
 interface Line { activity: string; funding_source: string; program: string | null; cost_code: string | null; minutes: number }
@@ -33,7 +34,7 @@ export function Reports({ clock }: { clock: boolean }) {
           <Select allowClear showSearch optionFilterProp="label" placeholder="Staff member" aria-label="Staff member" className="tm-filter" value={user} onChange={setUser} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
           {(sites.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Site" aria-label="Site" className="tm-filter" value={site} onChange={setSite} options={sites.data!.records.map((s) => ({ value: s.id, label: String(s.name) }))} />}
         </div>
-        <Button icon={<DownloadOutlined />} onClick={() => void act.download(`${path}&format=csv`)}>Export</Button>
+        <Button icon={<Icon name="download" />} onClick={() => void act.download(`${path}&format=csv`)}>Export</Button>
       </div>
       {kind === 'attendance' ? <AttendanceTable path={path} range={range} /> : <StaffTimeTable path={path} clock={clock} />}
     </div>
@@ -73,11 +74,11 @@ export function PayrollFiles({ period, onPeriod }: { period: string | null; onPe
   return (
     <Loading query={q}>{(p) => (
       <div className="tm-stack">
-        <div className="cp-bar">{nav.data ? <PeriodNav period={p.period} previous={nav.data.previous} next={nav.data.next} today={nav.data.today} onChange={onPeriod} /> : <span />}<Button type="primary" icon={<DownloadOutlined />} disabled={!p.ready.length} loading={busy} onClick={() => void make()}>Make payroll file</Button></div>
-        {p.waiting.length > 0 && <Alert type="warning" showIcon title={p.waiting.length === 1 ? '1 time card is not approved and will be left out' : `${p.waiting.length} time cards are not approved and will be left out`} description={names(p.waiting)} />}
-        {p.no_id.length > 0 && <Alert type="warning" showIcon title="No payroll ID" description={`${names(p.no_id)}. Add it in Time card settings.`} />}
-        {p.again > 0 && <Alert type="info" showIcon title={p.again === 1 ? '1 of these cards was in an earlier file' : `${p.again} of these cards were in an earlier file`} />}
-        {p.changed.length > 0 && <Alert type="warning" showIcon title="Changed since the last file" description={p.changed.join(', ')} />}
+        <div className="cp-bar">{nav.data ? <PeriodNav period={p.period} previous={nav.data.previous} next={nav.data.next} today={nav.data.today} onChange={onPeriod} /> : <span />}<Button type="primary" icon={<Icon name="download" />} disabled={!p.ready.length} loading={busy} onClick={() => void make()}>Make payroll file</Button></div>
+        {p.waiting.length > 0 && <Notice of={[{ tone: 'warn', title: p.waiting.length === 1 ? '1 time card is not approved and will be left out' : `${p.waiting.length} time cards are not approved and will be left out`, why: names(p.waiting) }]} />}
+        {p.no_id.length > 0 && <Notice of={[{ tone: 'warn', title: 'No payroll ID', why: `${names(p.no_id)}. Add it in Time card settings.` }]} />}
+        {p.again > 0 && <Notice of={[{ tone: 'info', title: p.again === 1 ? '1 of these cards was in an earlier file' : `${p.again} of these cards were in an earlier file` }]} />}
+        {p.changed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Changed since the last file', why: p.changed.join(', ') }]} />}
         <DataTable<Payroll['ready'][number]> rowKey="user_id" size="middle" pagination={false} opens={null} dataSource={p.ready} locale={{ emptyText: 'No approved time cards' }} scroll={{ x: 'max-content' }} columns={[
           { title: 'Staff member', key: 'n', render: (_, x) => <strong>{x.name}</strong> }, ...(['regular', 'overtime', 'double', 'off'] as const).map((k) => ({ title: { regular: 'Regular', overtime: 'Overtime', double: 'Double time', off: 'Time off and holidays' }[k], key: k, align: 'right' as const, render: (_: unknown, x: Payroll['ready'][number]) => (x[k] ? hm(x[k]) : '') })), { title: 'Meal period premiums', key: 'p', align: 'right', render: (_, x) => x.premiums || '' }, { title: 'Last exported', key: 'e', render: (_, x) => (x.exported_at ? formatDateTime(x.exported_at) : '') },
         ]} />
@@ -90,7 +91,7 @@ export function Files({ files, title }: { files: FileRow[]; title: string }) {
   const act = useActions();
   return (
     <section><Typography.Title level={5}>{title}</Typography.Title>
-      <DataTable<FileRow> rowKey="id" size="middle" pagination={false} dataSource={files} opens={{ run: (f) => void act.download(`/api/time/files/${f.id}`) }} locale={{ emptyText: 'No files' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Dates', key: 'd', render: (_, f) => <strong>{formatDate(f.period_start)} – {formatDate(f.period_end)}</strong> }, { title: 'Staff', dataIndex: 'people', align: 'right' }, { title: 'Lines', dataIndex: 'rows', align: 'right' }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Made', key: 'a', render: (_, f) => formatDateTime(f.at) }, { title: '', key: 'x', align: 'right', render: () => <DownloadOutlined aria-label="Download" /> }]} />
+      <DataTable<FileRow> rowKey="id" size="middle" pagination={false} dataSource={files} opens={{ run: (f) => void act.download(`/api/time/files/${f.id}`) }} locale={{ emptyText: 'No files' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Dates', key: 'd', render: (_, f) => <strong>{formatDate(f.period_start)} to {formatDate(f.period_end)}</strong> }, { title: 'Staff', dataIndex: 'people', align: 'right' }, { title: 'Lines', dataIndex: 'rows', align: 'right' }, { title: 'Made by', dataIndex: 'by_name' }, { title: 'Made', key: 'a', render: (_, f) => formatDateTime(f.at) }, { title: '', key: 'x', align: 'right', render: () => <Icon name="download" label="Download" /> }]} />
     </section>
   );
 }

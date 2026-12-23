@@ -2,7 +2,7 @@
 // picker: each person with their caseload against capacity, time off and anything that stops the assignment, so the
 // person assigning sees it before choosing. The server refuses what the rules refuse.
 import { UserSwitchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Modal, Skeleton, Tag, Typography , type TableColumnType } from 'antd';
+import { App, Button, Modal, Skeleton, Typography, type TableColumnType } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
@@ -12,6 +12,7 @@ import { useInvalidateRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { caseloadText, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Assignable { user_id: string; name: string; title: string | null; role: string; languages: string[]; in_program: boolean | null; caseload: number; capacity: number | null; open_slots: number | null; over_capacity: boolean; away_until: string | null; blocked: string | null; warning: string | null }
 
@@ -46,15 +47,15 @@ function AssignModal({ episode, onClose }: { episode: RecordRow; onClose: () => 
   };
   return (
     <Modal open title="Assign care manager" footer={null} onCancel={onClose} width={860} destroyOnHidden>
-      {problem && <Alert className="ss-gap-bottom" type="error" showIcon title={problem} />}
-      {list.error ? <Alert type="error" showIcon title="Could not load staff" description={(list.error as Error).message} /> : !list.data ? <Skeleton active /> : (
+      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      {list.error ? <Notice of={[{ tone: 'bad', title: 'Could not load staff', why: (list.error as Error).message }]} /> : !list.data ? <Skeleton active /> : (
         <DataTable<Assignable> opens={null} size="small" rowKey="user_id" dataSource={list.data.people} pagination={list.data.people.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No staff' }} scroll={{ x: 'max-content' }}
           columns={([
-            { title: 'Staff member', key: 'n', render: (_, p) => <><Link to={`/workforce/staff/${p.user_id}`} target="_blank">{p.name}</Link>{p.user_id === episode.care_manager_id ? <Tag variant="filled" className="wf-tag-gap">Current</Tag> : null}<br /><Typography.Text type="secondary">{p.title ?? p.role}</Typography.Text></> },
+            { title: 'Staff member', key: 'n', render: (_, p) => <><Link to={`/workforce/staff/${p.user_id}`} target="_blank">{p.name}</Link>{p.user_id === episode.care_manager_id ? <span className="wf-tag-gap"><Status tone="none">Current</Status></span> : null}<br /><Typography.Text type="secondary">{p.title ?? p.role}</Typography.Text></> },
             { title: 'Caseload', key: 'c', align: 'right', sorter: (a, b) => a.caseload - b.caseload, render: (_, p) => <span className={p.over_capacity ? 'wf-late' : undefined}>{caseloadText(p.caseload, p.capacity)}</span> },
             { title: 'Open slots', key: 'o', align: 'right', sorter: (a, b) => (a.open_slots ?? -1) - (b.open_slots ?? -1), render: (_, p) => p.open_slots ?? '' },
             { title: 'Languages', key: 'l', responsive: ['md'], render: (_, p) => p.languages.join(', ') },
-            { title: 'Status', key: 's', render: (_, p) => (p.blocked ? <Tag color="red" variant="filled">Blocked</Tag> : p.away_until ? <Tag color="gold" variant="filled">Out until {formatDate(p.away_until)}</Tag> : p.over_capacity ? <Tag color="orange" variant="filled">At capacity</Tag> : p.warning ? <Tag color="orange" variant="filled">Credential expired</Tag> : p.in_program === false && programStaffed ? <Tag variant="filled">Not in program</Tag> : <Tag color="green" variant="filled">Available</Tag>) },
+            { title: 'Status', key: 's', render: (_, p) => (p.blocked ? <Status tone="bad">Blocked</Status> : p.away_until ? <Status tone="warn">Out until {formatDate(p.away_until)}</Status> : p.over_capacity ? <Status tone="warn">At capacity</Status> : p.warning ? <Status tone="warn">Credential expired</Status> : p.in_program === false && programStaffed ? <Status tone="none">Not in program</Status> : <Status tone="good">Available</Status>) },
             { title: 'Details', key: 'd', responsive: ['lg'], render: (_, p) => <Typography.Text type="secondary">{p.blocked ?? p.warning ?? ''}</Typography.Text> },
             { title: 'Actions', key: 'a', render: (_, p) => <Button size="small" type={p.blocked || p.over_capacity ? 'default' : 'primary'} disabled={Boolean(p.blocked) || p.user_id === episode.care_manager_id} loading={busy === p.user_id} onClick={() => void assign(p)}>Assign</Button> },
           ] as Array<TableColumnType<Assignable>>).filter((c) => !['o', 'l', 'd'].includes(String(c.key)) || list.data!.people.some((p) => (c.key === 'o' ? p.open_slots !== null : c.key === 'l' ? p.languages.length > 0 : Boolean(p.blocked ?? p.warning))))} />

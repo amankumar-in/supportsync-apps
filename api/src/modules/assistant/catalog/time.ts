@@ -2,7 +2,7 @@
 import { route, skip } from '../catalog.js';
 
 route('GET /api/time/clock', 'get_time_clock', 'Get my time clock', 'read', 'Returns whether I am clocked in and today\'s punches.');
-route('POST /api/time/clock', 'punch_time_clock', 'Clock in or out', 'change', 'Clocks me in or out or starts or ends a meal, at the current time.');
+route('POST /api/time/clock', 'punch_time_clock', 'Clock in or out', 'change', 'Clocks me in or out at the current time.');
 route('POST /api/time/clock/finish', 'finish_missed_shift', 'Finish a missed clock-out', 'change', 'Enters the end time of a shift left open, with a reason.');
 route('GET /api/time/card', 'get_time_card', 'Get a time card', 'read', 'Returns a time card for a pay period, mine by default.', { fields: { user: 'staff user id', period: 'a date in the pay period' } });
 route('GET /api/time/team', 'list_team_time_cards', 'List team time cards', 'read', 'Lists time cards of people I supervise for a pay period.');

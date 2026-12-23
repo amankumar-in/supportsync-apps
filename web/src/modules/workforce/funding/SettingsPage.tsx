@@ -1,7 +1,6 @@
 // Funding settings and funding sources. Follows the Setup pages of Salesforce Nonprofit Cloud (alert thresholds and the
 // funding source list that costs and charges are coded to). Defaults are research values until the agency confirms them.
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Card, Checkbox, Form, InputNumber, Select, Space, Tag } from 'antd';
+import { App, Button, Card, Checkbox, Form, InputNumber, Select, Space } from 'antd';
 import { useEffect, useState } from 'react';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import { useMeta } from '../../../lib/meta';
@@ -9,6 +8,8 @@ import type { RecordRow } from '../../../lib/types';
 import { fundingPut, useFunding, useFundingRefresh, type FundingSettings } from './data';
 import { errorText, FundingFrame, Loaded, NoAccess, NothingHere, PickTag, RecordModal } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Status, Notice } from '../../../ui/Page';
 
 const SOURCE_FIELDS = ['name', 'type', 'payer_id', 'cost_code', 'active', 'notes'];
 
@@ -50,10 +51,10 @@ function SettingsForm({ settings, canEdit }: { settings: FundingSettings; canEdi
   };
   return (
     <Card size="small" title="Alerts and reminders">
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      {!canEdit && <Alert type="info" showIcon className="ss-gap-bottom" title="You can view these settings but not change them." />}
-      {!settings.budgetAlertConfirmed && !settings.reminderDaysConfirmed && <Alert type="warning" showIcon className="ss-gap-bottom" title="Defaults not confirmed by the agency" />}
-      <Form form={form} layout="vertical" disabled={!canEdit} requiredMark="optional" className="wf-fund-settings-form">
+      <Notice of={[error && { tone: 'bad', title: error }]} />
+      <Notice of={[!canEdit && { tone: 'info', title: 'You can view these settings but not change them.' }]} />
+      <Notice of={[!settings.budgetAlertConfirmed && !settings.reminderDaysConfirmed && { tone: 'warn', title: 'Defaults not confirmed by the agency' }]} />
+      <Form form={form} layout="vertical" disabled={!canEdit} className="wf-fund-settings-form">
         <Form.Item name="budgetAlertPercent" label="Budget alert (% of budget)"><InputNumber min={1} max={200} suffix="%" className="ss-full" /></Form.Item>
         <Form.Item name="budgetAlertConfirmed" valuePropName="checked"><Checkbox>Budget alert confirmed</Checkbox></Form.Item>
         <Form.Item name="reminderDays" label="Deliverable reminder days"><Select mode="tags" tokenSeparators={[',']} open={false} placeholder="Enter days" /></Form.Item>
@@ -78,7 +79,7 @@ function SourcesCard({ canEdit }: { canEdit: boolean }) {
     onOk: async () => { try { await remove.mutateAsync(r.id); message.success('Funding source deleted'); refresh(); } catch (e) { message.error(errorText(e)); } },
   });
   return (
-    <Card size="small" title="Funding sources" extra={canEdit && can('funding_source.create') ? <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add funding source</Button> : undefined}>
+    <Card size="small" title="Funding sources" extra={canEdit && can('funding_source.create') ? <Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add funding source</Button> : undefined}>
       <Loaded query={query} rows={3}>
         {(data) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => canEdit }}
@@ -88,13 +89,13 @@ function SourcesCard({ canEdit }: { canEdit: boolean }) {
               { title: 'Type', dataIndex: 'type', render: (v: string) => <PickTag list="funding_source_type" value={v} /> },
               { title: 'Payer', key: 'payer', render: (_, r) => r._labels?.payer_id ?? '—' },
               { title: 'Cost code', dataIndex: 'cost_code', render: (v: string | null) => v ?? '—' },
-              { title: 'Active', dataIndex: 'active', render: (v: boolean | null) => (v === false ? <Tag variant="filled">Inactive</Tag> : <Tag color="green" variant="filled">Active</Tag>) },
+              { title: 'Active', dataIndex: 'active', render: (v: boolean | null) => (v === false ? <Status tone="none">Inactive</Status> : <Status tone="good">Active</Status>) },
               ...(canEdit ? [{
                 title: 'Actions', key: 'actions', align: 'right' as const,
                 render: (_: unknown, r: RecordRow) => (
                   <Space size={0}>
-                    <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
-                    {!r.system_created && <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />}
+                    <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
+                    {!r.system_created && <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />}
                   </Space>
                 ),
               }] : []),

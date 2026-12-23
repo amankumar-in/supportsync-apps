@@ -11,12 +11,9 @@
 .tm-muted { color: var(--ant-color-text-secondary); }
 .tm-field { display: grid; gap: 4px; }
 .tm-choices.ant-radio-group { display: grid; gap: 8px; }
+.tm-worked { margin-inline-start: var(--ss-8); font-variant-numeric: tabular-nums; }
+.tm-visits { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); color: var(--ant-color-text-secondary); }
 .tm-running.ant-btn { color: var(--ant-color-link); font-variant-numeric: tabular-nums; }
-.tm-clock { display: grid; gap: 12px; width: min(280px, calc(100vw - 48px)); }
-.tm-clock-now { display: grid; }
-.tm-clock-now strong { font-size: 24px; line-height: 32px; font-variant-numeric: tabular-nums; }
-.tm-clock-now span { color: var(--ant-color-text-secondary); }
-.tm-clock-actions { display: grid; gap: 8px; }
 .tm-totals { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
 .tm-totals dt { color: var(--ant-color-text-secondary); font-size: 12px; }
 .tm-totals dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }

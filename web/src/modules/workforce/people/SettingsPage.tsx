@@ -1,7 +1,7 @@
 // Staff › Staff settings. Follows the Workday and BambooHR company settings pages: one list of settings per topic, each
 // saved when changed. A value that came from research shows "Not confirmed" until a named person confirms it with the
 // source they checked, as the credentialing and training rules are the agency's own choice.
-import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Card, Form, Input, InputNumber, Modal, Select, Switch, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { formatDate } from '../../../lib/format';
@@ -9,6 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { Loading, errorText } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Status } from '../../../ui/Page';
 
 type Rule = 'warn' | 'block_schedule' | 'block_sign' | 'block_both';
 interface Settings {
@@ -48,9 +49,9 @@ function Body({ data }: { data: Data }) {
   const status = (key: string, set = true): ReactNode => {
     if (!(key in confirmable)) return null;
     const c = s.confirmations[key];
-    if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Tag color="green" variant="filled">Confirmed by {c.byName} · {formatDate(c.at)}</Tag></Tooltip>;
+    if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Status tone="good">Confirmed by {c.byName} · {formatDate(c.at)}</Status></Tooltip>;
     if (!set) return <Typography.Text type="secondary">Not set</Typography.Text>;
-    return <span className="wf-setting-status"><Tag color="orange" variant="filled">Not confirmed</Tag>{canEdit && <Button size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
+    return <span className="wf-setting-status"><Status tone="warn">Not confirmed</Status>{canEdit && <Button size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
   };
   const row = (label: string, control: ReactNode, confirmKey?: string, set = true) => (
     <div className="wf-setting"><span className="wf-setting-label">{label}</span><span className="wf-setting-control">{control}</span><span className="wf-setting-confirm">{confirmKey ? status(confirmKey, set) : null}</span></div>

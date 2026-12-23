@@ -1,11 +1,10 @@
 // Staff › Expenses. Follows BambooHR and Expensify: a person's own mileage and expenses with receipts, sent for approval one or many at
 // a time; the approver's list; and the file of approved ones. Mileage starts from the person's own appointments.
-import { DownloadOutlined, PaperClipOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Badge, Button, Descriptions, Drawer, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
@@ -18,6 +17,8 @@ import { Files } from './Reports';
 import { StateTag } from './shared';
 import { Reason } from './TimeCard';
 import type { Expense, ExpensesView, FileRow, Trip } from './types';
+import { Icon } from '../../ui/Icon';
+import { Notice, Count, Facts } from '../../ui/Page';
 
 const open = (e: Expense) => ['draft', 'returned'].includes(e.status);
 export function ExpensesPage() {
@@ -25,11 +26,11 @@ export function ExpensesPage() {
   const waiting = v?.team.filter((e) => e.status === 'submitted') ?? []; const all = [...(v?.mine ?? []), ...(v?.team ?? [])]; const shown = all.find((e) => e.id === show); const tab = params.get('tab') ?? 'mine'; const close = () => { setEdit(null); if (trip) setParams({}, { replace: true }); };
   const items = [
     { key: 'mine', label: 'My expenses', children: <Loading query={q}>{(d) => <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />}</Loading> },
-    ...(v?.is_approver ? [{ key: 'approve', label: <Badge count={waiting.length} size="small" offset={[8, -2]}>To approve</Badge>, children: <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> }, { key: 'team', label: 'Team', children: <List rows={v.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> }] : []),
+    ...(v?.is_approver ? [{ key: 'approve', label: <>To approve{waiting.length > 0 && <Count n={waiting.length} tone="fresh" />}</>, children: <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> }, { key: 'team', label: 'Team', children: <List rows={v.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> }] : []),
     ...(v?.can_export ? [{ key: 'export', label: 'Exports', children: <Exports /> }] : []),
   ];
   return (
-    <StaffPageFrame title="Expenses" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setEdit('new')}>New expense</Button>}>
+    <StaffPageFrame title="Expenses" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>New expense</Button>}>
       <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => setParams(key === 'mine' ? {} : { tab: key }, { replace: true })} items={items} />
       {edit && v && <ExpenseForm view={v} expense={edit === 'new' ? null : edit} trip={trip} onClose={close} />}
       {shown && v && !edit && <Detail view={v} expense={shown} onClose={() => setShow(null)} onEdit={() => { setShow(null); setEdit(shown); }} />}
@@ -41,7 +42,7 @@ function List({ rows, who, onOpen, empty, chosen, onChoose }: { rows: Expense[];
   return (
     <DataTable<Expense> rowKey="id" size="middle" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} opens={{ run: onOpen }} locale={{ emptyText: empty }} scroll={{ x: 'max-content' }} rowSelection={onChoose ? { selectedRowKeys: chosen, onChange: (k) => onChoose(k as string[]), getCheckboxProps: (e) => ({ disabled: !open(e), 'aria-label': `Select ${e.number}` }) } : undefined} columns={[
       ...(who ? [{ title: 'Staff member', key: 'p', sorter: (a: Expense, b: Expense) => a.person.localeCompare(b.person), render: (_: unknown, e: Expense) => <strong>{e.person}</strong> }] : []), { title: 'Purpose', key: 'd', render: (_, e) => (who ? e.description : <strong>{e.description}</strong>) }, { title: 'Date', key: 'w', sorter: (a, b) => a.date.localeCompare(b.date), render: (_, e) => formatDate(e.date) },
-      { title: 'Type', key: 't', render: (_, e) => (e.type === 'mileage' ? `${pick('staff_expense_type', e.type)} · ${e.miles} miles` : pick('staff_expense_type', e.type)) }, { title: 'Amount', key: 'a', align: 'right', sorter: (a, b) => a.amount - b.amount, render: (_, e) => formatMoney(e.amount) }, { title: 'Funding source', dataIndex: 'funding_source', responsive: ['lg'] }, { title: '', key: 'r', render: (_, e) => (e.receipt_name ? <PaperClipOutlined aria-label="Has a receipt" /> : null) }, { title: 'Status', key: 's', render: (_, e) => <StateTag list="staff_expense_status" value={e.status} /> },
+      { title: 'Type', key: 't', render: (_, e) => (e.type === 'mileage' ? `${pick('staff_expense_type', e.type)} · ${e.miles} miles` : pick('staff_expense_type', e.type)) }, { title: 'Amount', key: 'a', align: 'right', sorter: (a, b) => a.amount - b.amount, render: (_, e) => formatMoney(e.amount) }, { title: 'Funding source', dataIndex: 'funding_source', responsive: ['lg'] }, { title: '', key: 'r', render: (_, e) => (e.receipt_name ? <Icon name="file" label="Has a receipt" /> : null) }, { title: 'Status', key: 's', render: (_, e) => <StateTag list="staff_expense_status" value={e.status} /> },
     ]} />
   );
 }
@@ -59,20 +60,20 @@ function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; exp
   const run = (path: string, json: unknown, done: string) => void act.save(() => api(`/api/time/expenses/${path}`, { json }), done);
   const remove = () => modal.confirm({ title: `Delete ${e.number}?`, content: 'This cannot be undone.', okText: 'Delete', okButtonProps: { danger: true }, onOk: () => act.save(() => api(`/api/time/expenses/${e.id}`, { method: 'DELETE' }), 'Expense deleted').then((ok) => { if (ok) onClose(); }) });
   return (
-    <Drawer open size="large" onClose={onClose} title={<span className="tm-tags">{e.number}<StateTag list="staff_expense_status" value={e.status} /></span>} footer={(mine && e.status !== 'approved') || decide ? (
-      <div className="tm-foot">
+    <Drawer open size={640} onClose={onClose} title={<span className="tm-tags">{e.number}<StateTag list="staff_expense_status" value={e.status} /></span>} footer={(mine && e.status !== 'approved') || decide ? (
+      <div className="ss-drawer-footer">
         {mine && open(e) && <><Button danger onClick={remove}>Delete</Button><Button onClick={onEdit}>Edit</Button><Button type="primary" onClick={() => run('submit', { ids: [e.id] }, 'Submitted for approval')}>Submit</Button></>}
         {mine && e.status === 'submitted' && <Button onClick={() => run(`${e.id}/withdraw`, {}, 'Expense withdrawn')}>Withdraw</Button>}
         {decide && <><Button onClick={() => setDeny(true)}>Return</Button><Button type="primary" onClick={() => run(`${e.id}/decide`, { approve: true, budget_line_id: line }, 'Expense approved')}>Approve</Button></>}
       </div>
     ) : null}>
       <div className="tm-stack">
-        {e.status === 'returned' && e.decision_note && <Alert type="warning" showIcon title={`Returned by ${e.decided_by}`} description={e.decision_note} />}
-        <Descriptions column={1} size="small" bordered items={[
-          { key: 'p', label: 'Staff member', children: e.person }, { key: 'd', label: 'Purpose', children: e.description }, { key: 'w', label: 'Date', children: formatDate(e.date) }, { key: 't', label: 'Type', children: pick('staff_expense_type', e.type) },
-          ...(e.type === 'mileage' ? [{ key: 'r', label: 'Route', children: `${e.from_place} to ${e.to_place}` }, { key: 'm', label: 'Miles', children: `${e.miles} at $${e.rate} a mile` }] : []), { key: 'a', label: 'Amount', children: <strong>{formatMoney(e.amount)}</strong> }, { key: 'f', label: 'Funding source', children: [e.funding_source, e.program, e.cost_code].filter(Boolean).join(' · ') },
-          ...(e.receipt_name ? [{ key: 'c', label: 'Receipt', children: <Button type="link" size="small" icon={<PaperClipOutlined />} onClick={() => void act.download(`/api/time/expenses/${e.id}/receipt`)}>{e.receipt_name}</Button> }] : e.type === 'mileage' ? [] : [{ key: 'c', label: 'Receipt', children: 'None' }]),
-          ...(e.submitted_at ? [{ key: 's', label: 'Submitted', children: formatDateTime(e.submitted_at) }] : []), ...(e.status === 'approved' ? [{ key: 'o', label: 'Approved', children: `${e.decided_by}, ${formatDateTime(e.decided_at)}` }] : []), ...(e.grant_expense_id ? [{ key: 'g', label: 'Grant budget', children: 'Posted' }] : []), ...(e.exported_at ? [{ key: 'x', label: 'Exported', children: formatDateTime(e.exported_at) }] : []),
+        {e.status === 'returned' && e.decision_note && <Notice of={[{ tone: 'warn', title: `Returned by ${e.decided_by}`, why: e.decision_note }]} />}
+        <Facts items={[
+          ['Staff member', e.person] as [string, ReactNode], ['Purpose', e.description] as [string, ReactNode], ['Date', formatDate(e.date)] as [string, ReactNode], ['Type', pick('staff_expense_type', e.type)] as [string, ReactNode],
+          ...(e.type === 'mileage' ? [['Route', `${e.from_place} to ${e.to_place}`] as [string, ReactNode], ['Miles', `${e.miles} at $${e.rate} a mile`] as [string, ReactNode]] : []), ['Amount', <strong>{formatMoney(e.amount)}</strong>] as [string, ReactNode], ['Funding source', [e.funding_source, e.program, e.cost_code].filter(Boolean).join(' · ')] as [string, ReactNode],
+          ...(e.receipt_name ? [['Receipt', <Button type="link" size="small" icon={<Icon name="file" />} onClick={() => void act.download(`/api/time/expenses/${e.id}/receipt`)}>{e.receipt_name}</Button>] as [string, ReactNode]] : e.type === 'mileage' ? [] : [['Receipt', 'None'] as [string, ReactNode]]),
+          ...(e.submitted_at ? [['Submitted', formatDateTime(e.submitted_at)] as [string, ReactNode]] : []), ...(e.status === 'approved' ? [['Approved', `${e.decided_by}, ${formatDateTime(e.decided_at)}`] as [string, ReactNode]] : []), ...(e.grant_expense_id ? [['Grant budget', 'Posted'] as [string, ReactNode]] : []), ...(e.exported_at ? [['Exported', formatDateTime(e.exported_at)] as [string, ReactNode]] : []),
         ]} />
         {decide && lines.length > 0 && <label className="tm-field"><span>Post to grant budget line (optional)</span><Select allowClear value={line} onChange={setLine} options={lines.map((l) => ({ value: l.id, label: [l.code, l.name].filter(Boolean).join(' ') }))} /></label>}
       </div>
@@ -101,9 +102,9 @@ function ExpenseForm({ view, expense, trip, onClose }: { view: ExpensesView; exp
   };
   const leave = () => { if (form.isFieldsTouched() || file) modal.confirm({ title: 'Discard your changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   return (
-    <Drawer open size="large" className="ss-form-drawer" title={expense ? `Edit ${expense.number}` : 'New expense'} onClose={leave} footer={<div className="tm-foot"><Button onClick={leave}>Cancel</Button><Button loading={busy} onClick={() => void save(false)}>Save draft</Button><Button type="primary" loading={busy} onClick={() => void save(true)}>Submit</Button></div>}>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={expense ? { ...expense, program_id: expense.program_id ?? undefined } : { type: 'mileage', date: agencyToday(), funding_source_id: view.mine[0]?.funding_source_id, program_id: view.mine[0]?.program_id ?? undefined }}>
-        {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
+    <Drawer open size={640} className="ss-form-drawer" title={expense ? `Edit ${expense.number}` : 'New expense'} onClose={leave} footer={<div className="ss-drawer-footer"><Button onClick={leave}>Cancel</Button><Button loading={busy} onClick={() => void save(false)}>Save draft</Button><Button type="primary" loading={busy} onClick={() => void save(true)}>Submit</Button></div>}>
+      <Form form={form} layout="vertical" initialValues={expense ? { ...expense, program_id: expense.program_id ?? undefined } : { type: 'mileage', date: agencyToday(), funding_source_id: view.mine[0]?.funding_source_id, program_id: view.mine[0]?.program_id ?? undefined }}>
+        <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form.Item name="type" label="Type" rules={[{ required: true, message: 'Type is required.' }]}><PicklistInput picklist="staff_expense_type" /></Form.Item>
         {!expense && mileage && list.length > 0 && <Form.Item name="calendar_event_id" label="Appointment"><Select allowClear showSearch optionFilterProp="label" onChange={fill} options={list.map((t) => ({ value: t.id, label: words(t) }))} /></Form.Item>}
         {(expense || !mileage || !list.length) && <Form.Item name="calendar_event_id" hidden><Input /></Form.Item>}
@@ -115,7 +116,7 @@ function ExpenseForm({ view, expense, trip, onClose }: { view: ExpensesView; exp
         </> : <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber min={0.01} max={100000} precision={2} prefix="$" className="ss-full" /></Form.Item>}
         <Form.Item name="funding_source_id" label="Funding source" rules={[{ required: true, message: 'Funding source is required.' }]}><Select showSearch optionFilterProp="label" options={sources.map((s) => ({ value: s.id, label: s.name }))} /></Form.Item>
         <div className="cp-two"><Form.Item name="program_id" label="Program"><Select allowClear showSearch optionFilterProp="label" options={view.programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item><Form.Item name="cost_code" label="Cost code"><Input maxLength={40} /></Form.Item></div>
-        <Form.Item label="Receipt" required={!mileage}><Upload accept=".pdf,image/*" maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)} fileList={file ? [{ uid: '1', name: file.name }] : expense?.receipt_name ? [{ uid: '0', name: expense.receipt_name }] : []} showUploadList={{ showRemoveIcon: Boolean(file) }}><Button icon={<UploadOutlined />}>{expense?.receipt_name || file ? 'Replace file' : 'Choose file'}</Button></Upload></Form.Item>
+        <Form.Item label="Receipt" required={!mileage}><Upload accept=".pdf,image/*" maxCount={1} beforeUpload={(f) => { setFile(f); return false; }} onRemove={() => setFile(null)} fileList={file ? [{ uid: '1', name: file.name }] : expense?.receipt_name ? [{ uid: '0', name: expense.receipt_name }] : []} showUploadList={{ showRemoveIcon: Boolean(file) }}><Button icon={<Icon name="upload" />}>{expense?.receipt_name || file ? 'Replace file' : 'Choose file'}</Button></Upload></Form.Item>
       </Form>
     </Drawer>
   );
@@ -125,8 +126,8 @@ function Exports() {
   const make = async (v: { dates: [Dayjs, Dayjs] }) => { setProblem(null); try { const r = await api<{ id: string }>('/api/time/expenses/files', { json: { from: v.dates[0].format('YYYY-MM-DD'), to: v.dates[1].format('YYYY-MM-DD') } }); setAsk(false); await act.download(`/api/time/files/${r.id}`); } catch (e) { setProblem(errorText(e)); } };
   return (
     <div className="tm-stack">
-      <div className="cp-bar"><span /><Button icon={<DownloadOutlined />} onClick={() => setAsk(true)}>Export approved expenses</Button></div><Loading query={q}>{(d) => <Files files={d.files} title="Expense files" />}</Loading>
-      {ask && <Modal open title="Export approved expenses" okText="Export" onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v) => void make(v as never)}>{problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}<Form.Item name="dates" label="Expense dates" rules={[{ required: true, message: 'Expense dates is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="ss-full" /></Form.Item></Form></Modal>}
+      <div className="cp-bar"><span /><Button icon={<Icon name="download" />} onClick={() => setAsk(true)}>Export approved expenses</Button></div><Loading query={q}>{(d) => <Files files={d.files} title="Expense files" />}</Loading>
+      {ask && <Modal open title="Export approved expenses" okText="Export" onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v) => void make(v as never)}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="dates" label="Expense dates" rules={[{ required: true, message: 'Expense dates is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="ss-full" /></Form.Item></Form></Modal>}
     </div>
   );
 }

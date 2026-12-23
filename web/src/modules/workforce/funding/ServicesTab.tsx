@@ -1,8 +1,8 @@
 // Services tab. Follows the program-service links of a Salesforce Nonprofit Cloud award (services delivered under the award)
 // with a duplicate-funding check on every link: a service paid by a health plan and also counted or charged to a grant is
 // shown for a person to review. The check never changes a claim or a figure.
-import { CheckCircleOutlined, LinkOutlined, ReloadOutlined, WarningFilled } from '@ant-design/icons';
-import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Tag, Typography } from 'antd';
+import { ReloadOutlined } from '@ant-design/icons';
+import { Alert, App, Button, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { ApiError } from '../../../lib/api';
@@ -12,6 +12,8 @@ import { LookupInput, PicklistInput } from '../../../platform/FieldInput';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type GrantService, type GrantSummary } from './data';
 import { ActionModal, errorText, Loaded, Money, NothingHere, PickTag, type ActionRequest } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Linked { allocation: { id: string }; flag: { id: string; level?: string; message?: string; detail?: string } | null }
 
@@ -41,7 +43,7 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
     title: `Remove ${row.service_number ?? 'service'} from grant`, okText: 'Remove', danger: true,
     onSubmit: async (v) => { await fundingPost(`/services/${row.id}/remove`, { reason: v.reason }); message.success('Service removed from grant'); refresh(); },
   });
-  if (!allowed) return <Alert type="info" showIcon title="You can't view services linked to grants." />;
+  if (!allowed) return <Notice of={[{ tone: 'info', title: 'You can’t view services linked to grants.' }]} />;
   return (
     <div className="wf-fund-tab">
       <div className="wf-fund-tab-head">
@@ -49,13 +51,12 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
         <Space wrap>
           <Space size={6}><Switch size="small" checked={showRemoved} onChange={setShowRemoved} aria-label="Show removed" /><span>Show removed</span></Space>
           {summary.can.manage && <Button icon={<ReloadOutlined />} loading={checking} onClick={() => void runCheck()}>Run duplicate funding check</Button>}
-          {canManage && <Button type="primary" icon={<LinkOutlined />} disabled={query.data ? !query.data.can_link : false} onClick={() => setLinking(true)}>Link service</Button>}
+          {canManage && <Button type="primary" icon={<Icon name="link" />} disabled={query.data ? !query.data.can_link : false} onClick={() => setLinking(true)}>Link service</Button>}
         </Space>
       </div>
       {result && <Alert closable onClose={() => setResult(null)} type={result.type} showIcon className="ss-gap-bottom" title={result.text} />}
       {summary.flags.review + summary.flags.watch > 0 && (
-        <Alert type={summary.flags.review ? 'error' : 'warning'} showIcon icon={<WarningFilled />} className="ss-gap-bottom" title={summary.flags.message}
-          description={<span>{summary.flags.review} to review · {summary.flags.watch} to watch · <Link to={`${fundingPaths.flags}?grant=${grantId}`}>Open duplicate funding</Link></span>} />
+        <Notice of={[{ tone: summary.flags.review ? 'bad' : 'warn', title: summary.flags.message, why: <span>{summary.flags.review} to review · {summary.flags.watch} to watch · <Link to={`${fundingPaths.flags}?grant=${grantId}`}>Open duplicate funding</Link></span> }]} />
       )}
       <Loaded query={query} rows={4}>
         {(data) => {
@@ -77,10 +78,10 @@ export function ServicesTab({ grantId, summary, closed }: { grantId: string; sum
                 { title: 'Budget line', dataIndex: 'budget_line_name', render: (v: string | null) => v ?? '—' },
                 {
                   title: 'Duplicate funding check', key: 'check', sorter: (a, b) => (a.flag_level === 'review' ? 2 : a.flag_level ? 1 : 0) - (b.flag_level === 'review' ? 2 : b.flag_level ? 1 : 0),
-                  render: (_, s) => (s.removed_at ? <Tag variant="filled">Removed</Tag>
-                    : s.flag_level === 'review' ? <Link to={`${fundingPaths.flags}?grant=${grantId}`}><Tag color="red" variant="filled" icon={<WarningFilled />}>Review</Tag></Link>
-                    : s.flag_level === 'watch' ? <Link to={`${fundingPaths.flags}?grant=${grantId}`}><Tag color="gold" variant="filled" icon={<WarningFilled />}>Watch</Tag></Link>
-                    : <Tag color="green" variant="filled" icon={<CheckCircleOutlined />}>No flag</Tag>),
+                  render: (_, s) => (s.removed_at ? <Status tone="none">Removed</Status>
+                    : s.flag_level === 'review' ? <Link to={`${fundingPaths.flags}?grant=${grantId}`}><Status tone="bad">Review</Status></Link>
+                    : s.flag_level === 'watch' ? <Link to={`${fundingPaths.flags}?grant=${grantId}`}><Status tone="warn">Watch</Status></Link>
+                    : <Status tone="good">No flag</Status>),
                 },
                 { title: 'Note', key: 'note', render: (_, s) => (s.removed_at ? `Removed: ${s.removed_reason ?? ''}` : s.note ?? '—') },
                 { title: 'Linked by', dataIndex: 'allocated_by_name', render: (v: string | null) => v ?? '—' },
@@ -114,8 +115,8 @@ function LinkModal({ grantId, summary, open, onClose, onLinked }: { grantId: str
   };
   return (
     <Modal open={open} title="Link service" okText="Link service" onOk={() => void submit()} onCancel={close} confirmLoading={busy} destroyOnHidden>
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ kind: 'counts_toward' }}>
+      <Notice of={[error && { tone: 'bad', title: error }]} />
+      <Form form={form} layout="vertical" initialValues={{ kind: 'counts_toward' }}>
         <Form.Item name="service_line_id" label="Charge" rules={[{ required: true, message: 'Charge is required.' }]}><LookupInput object="service_line" /></Form.Item>
         <Form.Item name="kind" label="Relation" rules={[{ required: true, message: 'Relation is required.' }]}><PicklistInput picklist="grant_allocation_kind" /></Form.Item>
         {kind === 'charged_to' && <Form.Item name="amount" label="Amount charged" rules={[{ required: true, message: 'Amount charged is required.' }]}><InputNumber className="ss-full" prefix="$" min={0} precision={2} /></Form.Item>}

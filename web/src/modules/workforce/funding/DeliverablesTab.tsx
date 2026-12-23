@@ -1,8 +1,7 @@
 // Deliverables tab. Follows the requirements and reports-due lists of Blackbaud Grantmaking and the deliverables of a
 // Salesforce Nonprofit Cloud award: due dates, who owns each, complete with evidence, change the date with the funder's
 // approval, waive or reopen with a reason. Each open deliverable of a live grant has a task for its owner.
-import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Descriptions, Dropdown, Segmented, Space, Tag, Typography } from 'antd';
+import { App, Button, Descriptions, Dropdown, Segmented, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -12,6 +11,8 @@ import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh, type GrantSummary } from './data';
 import { ActionModal, DeadlineTag, errorText, Loaded, NothingHere, PickTag, RecordModal, type ActionRequest } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Status } from '../../../ui/Page';
 
 const FIELDS = ['title', 'type', 'due_date', 'assignee_id', 'recurrence', 'source_clause', 'details', 'target_value', 'current_value', 'measure_definition', 'value_as_of'];
 
@@ -63,7 +64,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
     <div className="wf-fund-tab">
       <div className="wf-fund-tab-head">
         <Typography.Title level={5}>Deliverables</Typography.Title>
-        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add deliverable</Button>}
+        {canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add deliverable</Button>}
       </div>
       <div className="wf-fund-toolbar">
         <Segmented value={show} onChange={(v) => setShow(v as typeof show)} options={[{ value: 'open', label: 'Open' }, { value: 'finished', label: 'Closed' }, { value: 'all', label: 'All' }]} />
@@ -94,7 +95,7 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
                   title: 'Due', dataIndex: 'due_date', sorter: (a, b) => String(a.due_date ?? '').localeCompare(String(b.due_date ?? '')), defaultSortOrder: 'ascend',
                   render: (v: string, r) => (r.status === 'open' ? <DeadlineTag date={v} /> : formatDate(v)),
                 },
-                { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Tag variant="filled">Unassigned</Tag>) },
+                { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Status tone="none">Unassigned</Status>) },
                 { title: 'Status', dataIndex: 'status', render: (v: string) => <PickTag list="grant_duty_status" value={v} /> },
                 { title: 'Task', dataIndex: 'task_id', render: (v: string | null, r) => (v && r.status === 'open' ? <Link to={`/o/task/${v}`}>Open task</Link> : <span className="ss-empty">—</span>) },
                 ...(canEdit ? [{
@@ -102,11 +103,11 @@ export function DeliverablesTab({ grantId, summary, closed }: { grantId: string;
                   render: (_: unknown, r: RecordRow) => (
                     <Space size={4} wrap>
                       {r.status === 'open'
-                        ? <Button size="small" icon={<CheckOutlined />} onClick={() => complete(r)}>Complete</Button>
+                        ? <Button size="small" icon={<Icon name="check" />} onClick={() => complete(r)}>Complete</Button>
                         : <Button size="small" onClick={() => reopen(r)}>Reopen</Button>}
                       <Dropdown trigger={['click']} menu={{ items: [
                         ...(r.status === 'open' ? [{ key: 'extend', label: 'Change due date', onClick: () => extend(r) }, { key: 'waive', label: 'Waive', onClick: () => waive(r) }] : []),
-                        ...(r.status === 'open' ? [{ key: 'edit', icon: <EditOutlined />, label: 'Edit', onClick: () => setEditing(r) }, { key: 'delete', icon: <DeleteOutlined />, danger: true, label: 'Delete', onClick: () => askDelete(r) }] : []),
+                        ...(r.status === 'open' ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditing(r) }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: () => askDelete(r) }] : []),
                       ] }} disabled={r.status !== 'open'}>
                         <Button size="small">More</Button>
                       </Dropdown>

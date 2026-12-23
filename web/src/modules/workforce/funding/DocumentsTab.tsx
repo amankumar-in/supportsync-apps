@@ -1,8 +1,7 @@
 // Documents tab. Follows the application document checklist of Fluxx and Blackbaud Grantmaking: each document a funder asks for,
 // whether it is required, who prepares it, its status and when it was sent. The starter list is names only; a person
 // edits it to match the funder's own list.
-import { CheckOutlined, DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { App, Button, Space, Tag, Typography } from 'antd';
+import { App, Button, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -12,6 +11,8 @@ import type { RecordRow } from '../../../lib/types';
 import { fundingPost, useFundingRefresh } from './data';
 import { DeadlineTag, errorText, Loaded, NothingHere, PickTag, RecordModal } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Status } from '../../../ui/Page';
 
 const FIELDS = ['name', 'required', 'status', 'due_date', 'assignee_id', 'document_id', 'funder_reference', 'notes'];
 
@@ -42,8 +43,8 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
         <Typography.Title level={5}>Application documents</Typography.Title>
         {canEdit && (
           <Space wrap>
-            {can('grant_document_item.create') && <Button icon={<CheckOutlined />} loading={starting} onClick={() => void start()}>Start checklist</Button>}
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add document</Button>
+            {can('grant_document_item.create') && <Button icon={<Icon name="check" />} loading={starting} onClick={() => void start()}>Start checklist</Button>}
+            <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add document</Button>
           </Space>
         )}
       </div>
@@ -57,15 +58,15 @@ export function DocumentsTab({ grantId, closed, canManage }: { grantId: string; 
               { title: 'Required', dataIndex: 'required', render: (v: boolean | null) => (v === false ? 'No' : 'Yes') },
               { title: 'Status', dataIndex: 'status', sorter: (a, b) => String(a.status).localeCompare(String(b.status)), render: (v: string) => <PickTag list="grant_document_status" value={v} /> },
               { title: 'Due', dataIndex: 'due_date', sorter: (a, b) => String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')), render: (v: string | null, r) => (!v ? '—' : ['submitted', 'ready', 'not_needed'].includes(String(r.status)) ? formatDate(v) : <DeadlineTag date={v} />) },
-              { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Tag variant="filled">Unassigned</Tag>) },
+              { title: 'Owner', dataIndex: 'assignee_id', render: (v: string | null) => (v ? personName(v) : <Status tone="none">Unassigned</Status>) },
               { title: 'Linked document', dataIndex: 'document_id', render: (v: string | null, r) => (v ? <Link to={`/o/document/${v}`}>{r._labels?.document_id ?? 'Open'}</Link> : '—') },
               { title: 'Funder reference', dataIndex: 'funder_reference', render: (v: string | null) => v ?? '—' },
               ...(canEdit ? [{
                 title: 'Actions', key: 'actions', align: 'right' as const,
                 render: (_: unknown, r: RecordRow) => (
                   <Space size={0}>
-                    <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
-                    <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />
+                    <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${String(r.name)}`} onClick={() => setEditing(r)} />
+                    <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${String(r.name)}`} onClick={() => askDelete(r)} />
                   </Space>
                 ),
               }] : []),

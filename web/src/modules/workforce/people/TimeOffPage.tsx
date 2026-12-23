@@ -1,7 +1,6 @@
 // Staff › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
 // waiting for a manager to decide, a calendar of who is out in the coming weeks, and every request for managers.
-import { PlusOutlined } from '@ant-design/icons';
-import { Badge, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { Badge, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Space, Tabs, Typography } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -15,12 +14,15 @@ import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shar
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { MyBalances, TeamBalances } from '../../time/Balances';
+import { Icon } from '../../../ui/Icon';
+import { toneOf } from '../../../ui/tone';
+import { Status } from '../../../ui/Page';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; type: string; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
 
 const STATUS_COLOR: Record<string, string | undefined> = { pending: 'gold', approved: 'green', declined: 'red', cancelled: undefined };
-const range = (r: Request) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} – ${formatDate(r.end_date)}`);
+const range = (r: Request) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} to ${formatDate(r.end_date)}`);
 
 export function TimeOffPage() {
   const [params, setParams] = useSearchParams();
@@ -39,7 +41,7 @@ export function TimeOffPage() {
     ...(manage ? [{ key: 'all', label: 'All requests', children: <Loading query={data}>{(o) => <AllRequests rows={o.all} />}</Loading> }] : []),
   ];
   return (
-    <StaffPageFrame title="Time off" actions={<Button type="primary" icon={<PlusOutlined />} onClick={() => setAsking(true)}>Request time off</Button>}>
+    <StaffPageFrame title="Time off" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>Request time off</Button>}>
       <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => { refresh(); setParams(key === 'mine' ? {} : { tab: key }, { replace: true }); }} items={items} />
       {asking && <RequestDialog manage={can('workforce.manage')} needsApproval={d?.needsApproval ?? true} onClose={() => setAsking(false)} onDone={refresh} />}
     </StaffPageFrame>
@@ -48,7 +50,7 @@ export function TimeOffPage() {
 
 function StatusTag({ status }: { status: string }) {
   const pick = usePick();
-  return <Tag color={STATUS_COLOR[status]} variant="filled">{pick('wf_time_off_status', status)}</Tag>;
+  return <Status tone={toneOf(STATUS_COLOR[status])}>{pick('wf_time_off_status', status)}</Status>;
 }
 
 function Mine({ overview }: { overview: Overview }) {
@@ -155,7 +157,7 @@ function TeamCalendar({ overview }: { overview: Overview }) {
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
               <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Tag key={p.id} variant="filled">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${count(Number(p.hours), 'hour')}` : ''}</Tag>)}</span>
+              <span className="wf-agenda-people">{d.people.map((p) => <Status key={p.id} tone="none">{p.person} · {pick('time_off_type', p.type)}{p.hours != null ? ` · ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
             </li>
           ))}
         </ul>

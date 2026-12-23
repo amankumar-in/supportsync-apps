@@ -1,8 +1,8 @@
 // Staff › Onboarding. Follows BambooHR onboarding and offboarding checklists: a checklist per person with progress,
 // each item with who does it and when it is due, templates for new hires and for people leaving, and a warning
 // about what depends on a person before their offboarding starts.
-import { MinusCircleOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Tag, Typography } from 'antd';
+import { MinusCircleOutlined } from '@ant-design/icons';
+import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Typography } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -18,6 +18,9 @@ import { Loading, useActions, usePick, useRefreshOnSave } from './helpers';
 import { StaffPageFrame, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
+import { Icon } from '../../../ui/Icon';
+import { Notice, Status } from '../../../ui/Page';
+import { toneOf } from '../../../ui/tone';
 
 interface Task { id: string; subject: string; status: string; due_date: string | null; assignee: string | null; access_removal: boolean }
 interface Run { id: string; number: string | null; user_id: string; name: string; kind: string; template: string | null; anchor_date: string; status: string; total: number; done: number; tasks: Task[] }
@@ -33,7 +36,7 @@ export function OnboardingPage() {
   const [starting, setStarting] = useState(false);
   const manage = can('workforce.manage');
   return (
-    <StaffPageFrame title="Onboarding" actions={manage ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
+    <StaffPageFrame title="Onboarding" actions={manage ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
       <Loading query={runs}>
         {(d) => (
           <Tabs onChange={() => refresh()} items={[
@@ -55,11 +58,11 @@ function RunsTable({ runs }: { runs: Run[] }) {
   const shown = runs.filter((r) => (!kind || r.kind === kind) && (status === 'all' || r.status === status) && (!q.trim() || r.name.toLowerCase().includes(q.trim().toLowerCase())));
   const columns: ColumnsType<Run> = [
     { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.name}</Link> },
-    { title: 'Type', key: 'k', render: (_, r) => <Tag variant="filled" color={r.kind === 'offboarding' ? 'orange' : 'blue'}>{pick('wf_checklist_kind', r.kind)}</Tag> },
+    { title: 'Type', key: 'k', render: (_, r) => <Status tone={r.kind === 'offboarding' ? 'warn' : 'info'}>{pick('wf_checklist_kind', r.kind)}</Status> },
     { title: 'Template', dataIndex: 'template', responsive: ['lg'] },
     { title: 'Start date', key: 'a', defaultSortOrder: 'descend', sorter: (a, b) => a.anchor_date.localeCompare(b.anchor_date), render: (_, r) => formatDate(r.anchor_date) },
     { title: 'Progress', key: 'p', sorter: (a, b) => (a.total ? a.done / a.total : 0) - (b.total ? b.done / b.total : 0), render: (_, r) => (r.total ? <span className="wf-progress"><Progress percent={Math.round((r.done / r.total) * 100)} size="small" showInfo={false} /> <Typography.Text type="secondary">{r.done} of {r.total}</Typography.Text></span> : <Typography.Text type="secondary">No items</Typography.Text>) },
-    { title: 'Status', key: 's', render: (_, r) => <Tag variant="filled" color={r.status === 'completed' ? 'green' : r.status === 'in_progress' ? 'blue' : undefined}>{pick('wf_checklist_status', r.status)}</Tag> },
+    { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'completed' ? 'good' : r.status === 'in_progress' ? 'info' : 'none'}>{pick('wf_checklist_status', r.status)}</Status> },
   ];
   return (
     <div className="wf-stack">
@@ -71,10 +74,10 @@ function RunsTable({ runs }: { runs: Run[] }) {
       <DataTable<Run> opens={null} rowKey="id" size="middle" columns={columns} dataSource={shown} pagination={shown.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: 'No checklists' }} scroll={{ x: 'max-content' }}
         expandable={{ rowExpandable: (r) => r.tasks.length > 0, expandedRowRender: (r) => (
           <DataTable<Task> opens={{ to: (t) => `/o/task/${t.id}` }} rowKey="id" size="small" pagination={false} dataSource={r.tasks} scroll={{ x: 'max-content' }} columns={[
-            { title: 'Item', key: 'i', render: (_, t) => <span><Link to={`/o/task/${t.id}`} className="ss-row-link">{t.subject}</Link>{t.access_removal ? <Tag color="red" variant="filled" className="wf-tag-gap">Access removal</Tag> : null}</span> },
+            { title: 'Item', key: 'i', render: (_, t) => <span><Link to={`/o/task/${t.id}`} className="ss-row-link">{t.subject}</Link>{t.access_removal ? <span className="wf-tag-gap"><Status tone="bad">Access removal</Status></span> : null}</span> },
             { title: 'Owner', dataIndex: 'assignee' },
             { title: 'Due date', key: 'd', sorter: (a, b) => String(a.due_date ?? '').localeCompare(String(b.due_date ?? '')), render: (_, t) => (t.due_date && t.due_date < agencyToday() && t.status !== 'done' && t.status !== 'cancelled' ? <span className="wf-late">{formatDate(t.due_date)}</span> : formatDate(t.due_date)) },
-            { title: 'Status', key: 's', render: (_, t) => <Tag variant="filled" color={TASK_STATUS[t.status]?.color}>{TASK_STATUS[t.status]?.label ?? t.status.replace(/_/g, ' ')}</Tag> },
+            { title: 'Status', key: 's', render: (_, t) => <Status tone={toneOf(TASK_STATUS[t.status]?.color)}>{TASK_STATUS[t.status]?.label ?? t.status.replace(/_/g, ' ')}</Status> },
           ]} />
         ) }} />
     </div>
@@ -111,9 +114,9 @@ function StartDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </Form.Item>
         {offboarding && userId && (
           <div className="wf-form-gap">
-            {warnings.isLoading ? <Typography.Text type="secondary">Checking what depends on this person</Typography.Text> : warnings.error ? <Alert type="error" showIcon title={(warnings.error as Error).message} /> : warnings.data?.warnings.length
-              ? <Alert type="warning" showIcon title="Before they leave" description={<ul className="wf-org">{warnings.data.warnings.map((w) => <li key={w}>{w}</li>)}</ul>} />
-              : <Alert type="success" showIcon title="No open dependencies" />}
+            {warnings.isLoading ? <Typography.Text type="secondary">Checking what depends on this person</Typography.Text> : warnings.error ? <Notice of={[{ tone: 'bad', title: (warnings.error as Error).message }]} /> : warnings.data?.warnings.length
+              ? <Notice of={[{ tone: 'warn', title: 'Before they leave', why: <ul className="wf-org">{warnings.data.warnings.map((w) => <li key={w}>{w}</li>)}</ul> }]} />
+              : <Notice of={[{ tone: 'info', title: 'No open dependencies' }]} />}
           </div>
         )}
         <Form.Item name="anchorDate" label={offboarding ? 'Last day' : 'Start date'} rules={[{ required: true, message: 'Date is required.' }]}><DatePicker format={DATE_FORMATS} /></Form.Item>
@@ -134,7 +137,7 @@ function Templates() {
   const [steps, setSteps] = useState<RecordRow | null>(null);
   useRefreshOnSave('staff_checklist_template');
   return (
-    <Card size="small" title="Checklist templates" extra={can('staff_checklist_template.create') && <Button size="small" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add template</Button>}>
+    <Card size="small" title="Checklist templates" extra={can('staff_checklist_template.create') && <Button size="small" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add template</Button>}>
       <Loading query={list} rows={3}>
         {(d) => (
           <DataTable<RecordRow> opens={{ run: (r) => setEditing(r), when: () => can('staff_checklist_template.edit') }} rowKey="id" size="small" dataSource={d.records} pagination={false} locale={{ emptyText: 'No templates' }} scroll={{ x: 'max-content' }} columns={[
@@ -180,7 +183,7 @@ function StepsDialog({ template, onClose, onDone }: { template: RecordRow; onClo
                   <Button type="text" aria-label="Remove item" icon={<MinusCircleOutlined />} onClick={() => remove(field.name)} />
                 </div>
               ))}
-              <Button icon={<PlusOutlined />} onClick={() => add({ owner: 'hr', due_days: 0 })}>Add item</Button>
+              <Button icon={<Icon name="plus" />} onClick={() => add({ owner: 'hr', due_days: 0 })}>Add item</Button>
             </div>
           )}
         </Form.List>

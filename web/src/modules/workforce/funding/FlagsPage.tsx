@@ -1,8 +1,7 @@
 // Possible duplicate funding worklist. Follows the exception queues of Salesforce Nonprofit Cloud and Blackbaud Grantmaking
 // (an item raised by a rule, reviewed by a person, closed with a recorded decision). The product raises a flag when a
 // service linked to a grant is also billed to a payer; it never changes a claim or a figure.
-import { SearchOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Descriptions, Form, Input, Modal, Segmented, Select, Space, Typography } from 'antd';
+import { App, Button, Descriptions, Form, Input, Modal, Segmented, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -10,6 +9,8 @@ import { useMeta } from '../../../lib/meta';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagRow } from './data';
 import { errorText, FundingFrame, Loaded, Money, NoAccess, NothingHere, PickTag, usePickLabel } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Notice } from '../../../ui/Page';
 
 type Status = 'open' | 'resolved' | 'cleared' | 'all';
 
@@ -35,7 +36,7 @@ export function FlagsPage() {
     <FundingFrame title="Duplicate funding">
       <div className="wf-fund-toolbar">
         <Segmented value={status} onChange={(v) => set({ status: v === 'open' ? undefined : String(v) })} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }, { value: 'cleared', label: 'Cleared' }, { value: 'all', label: 'All' }]} />
-        <Input allowClear className="wf-fund-search" prefix={<SearchOutlined />} placeholder="Search flags" aria-label="Search flags" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <Input allowClear className="wf-fund-search" prefix={<Icon name="search" />} placeholder="Search flags" aria-label="Search flags" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select allowClear className="wf-fund-filter" placeholder="Level" aria-label="Level" value={level} onChange={setLevel} options={(picklist('funding_flag_level')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         <Select
           allowClear className="wf-fund-filter" placeholder="Grant" aria-label="Grant" value={grant} onChange={(v) => set({ grant: v })} showSearch={{ optionFilterProp: 'label' }}
@@ -108,9 +109,9 @@ function ResolveModal({ flag, onClose }: { flag: FlagRow | null; onClose: () => 
   return (
     <Modal open={Boolean(flag)} title={flag ? `Resolve flag ${flag.number ?? ''}` : 'Resolve flag'} okText={resolution === 'escalate' ? 'Escalate' : 'Resolve'} onOk={() => void submit()} onCancel={close} confirmLoading={busy} destroyOnHidden>
       {flag && <Typography.Paragraph>{flag.message} {flag.service_number ? `Charge ${flag.service_number}` : ''}{flag.service_code ? ` · ${flag.service_code}` : ''}{flag.claim_number ? ` · Claim ${flag.claim_number}` : ''}</Typography.Paragraph>}
-      {flag?.allows_payer_overlap && <Alert type="info" showIcon className="ss-gap-bottom" title={`Payer overlap allowed: ${flag.overlap_clause ?? ''}`} />}
-      {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
-      <Form form={form} layout="vertical" requiredMark="optional">
+      <Notice of={[flag?.allows_payer_overlap && { tone: 'info', title: `Payer overlap allowed: ${flag.overlap_clause ?? ''}` }]} />
+      <Notice of={[error && { tone: 'bad', title: error }]} />
+      <Form form={form} layout="vertical">
         <Form.Item name="resolution" label="Resolution" rules={[{ required: true, message: 'Resolution is required.' }]}>
           <Select placeholder="Select" options={(picklist('funding_flag_resolution')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         </Form.Item>

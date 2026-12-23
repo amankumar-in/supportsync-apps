@@ -1,12 +1,13 @@
 // Budget tab. Follows the budget related list of a Salesforce Nonprofit Cloud award: lines with budgeted, spent and remaining.
-import { DeleteOutlined, EditOutlined, PlusOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Space, Tag, Typography } from 'antd';
+import { App, Button, Space, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { useDeleteRecord, useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { useFundingRefresh, type BudgetLine, type GrantSummary } from './data';
 import { errorText, Loaded, Money, NothingHere, pct, RecordModal } from './shared';
 import { DataTable } from '../../../platform/DataTable';
+import { Icon } from '../../../ui/Icon';
+import { Status, Notice } from '../../../ui/Page';
 
 const FIELDS = ['code', 'name', 'budgeted', 'source_clause', 'position', 'notes'];
 
@@ -29,9 +30,9 @@ export function BudgetTab({ grantId, summary, closed }: { grantId: string; summa
     <div className="wf-fund-tab">
       <div className="wf-fund-tab-head">
         <Typography.Title level={5}>Budget lines</Typography.Title>
-        {canEdit && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add budget line</Button>}
+        {canEdit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add budget line</Button>}
       </div>
-      {figures.alert && summary.settings.budgetAlertPercent !== null && <Alert type="warning" showIcon className="ss-gap-bottom" title={`The grant has used ${pct(figures.percent)} of its budget, at or over the ${summary.settings.budgetAlertPercent}% alert.`} />}
+      <Notice of={[figures.alert && summary.settings.budgetAlertPercent !== null && { tone: 'warn', title: `The grant has used ${pct(figures.percent)} of its budget, at or over the ${summary.settings.budgetAlertPercent}% alert.` }]} />
       <Loaded query={records} rows={4}>
         {() => (
           <DataTable<BudgetLine> opens={{ run: (l) => setEditing(byId.get(l.id) ?? null), when: (l) => canEdit && byId.has(l.id) }}
@@ -46,14 +47,14 @@ export function BudgetTab({ grantId, summary, closed }: { grantId: string; summa
               { title: 'Remaining', dataIndex: 'remaining', align: 'right', sorter: (a, b) => a.remaining - b.remaining, render: (v: number) => <Money value={v} strong /> },
               {
                 title: 'Used', dataIndex: 'percent', sorter: (a, b) => (a.percent ?? -1) - (b.percent ?? -1),
-                render: (v: number | null, l) => (l.over ? <Tag color="red" variant="filled">Over budget · {pct(v)}</Tag> : l.alert ? <Tag color="orange" variant="filled">{pct(v)}</Tag> : <span>{pct(v)}</span>),
+                render: (v: number | null, l) => (l.over ? <Status tone="bad">Over budget · {pct(v)}</Status> : l.alert ? <Status tone="warn">{pct(v)}</Status> : <span>{pct(v)}</span>),
               },
               ...(canEdit ? [{
                 title: 'Actions', key: 'actions', align: 'right' as const,
                 render: (_: unknown, l: BudgetLine) => (
                   <Space size={0}>
-                    <Button type="text" size="small" icon={<EditOutlined />} aria-label={`Edit ${l.name}`} disabled={!byId.has(l.id)} onClick={() => setEditing(byId.get(l.id) ?? null)} />
-                    <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={`Delete ${l.name}`} onClick={() => askDelete(l)} />
+                    <Button type="text" size="small" icon={<Icon name="edit" />} aria-label={`Edit ${l.name}`} disabled={!byId.has(l.id)} onClick={() => setEditing(byId.get(l.id) ?? null)} />
+                    <Button type="text" size="small" danger icon={<Icon name="trash" />} aria-label={`Delete ${l.name}`} onClick={() => askDelete(l)} />
                   </Space>
                 ),
               }] : []),
