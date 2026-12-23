@@ -15,7 +15,7 @@ import { getObject } from '../../platform/registry.js';
 import { adapterFor, channelStatus } from './adapters.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
-import { type MergeData,
+import { langOf, type MergeData,
   type AssignRule, businessDaysAfter, type Channel, classifyInbound, composeOutside, evaluateSend, firstResponseDue, helpReply, isAway, matchAssignRule, mentionIds, pickVariant, plainMentions,
   type Purpose, renderTemplate, type SendDecision, slaState, startConfirmation, stopConfirmation, type TemplateVariant,
 } from './rules.js';
@@ -502,7 +502,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   const purpose: Purpose = input.memberSafetyHoldSensitive && person?.safetyHold && person.kind === 'member' ? 'sensitive' : input.purpose;
   const use: SendUseRule | null = input.use ? SEND_USES[input.use] : null; const caseClosed = use && !use.afterClose && person?.memberId ? await caseIsClosed(agency.id, person.memberId, input.episodeId ?? null) : false;
   const outside = outsideChannel ? composeOutside(channel, purpose, input.body, {
-    agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature,
+    agencyName: settings.displayName, link: settings.secureLink, subject: input.subject, signature: input.signature, lang: langOf(person?.language),
     unsubscribeUrl: channel === 'email' && address ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(agency.id, address)}` : null,
   }) : null;
   const decision = evaluateSend({

@@ -2,14 +2,14 @@
 import { query } from '../../db/client.js';
 import type { Purpose } from './rules.js';
 
-export interface SendUseRule { label: string; purpose: Purpose; /** May still go out after the member's case closed. */ afterClose: boolean; /** False: goes to a number or address that nobody confirmed yet, as long as the member agreed. */ confirmed?: false }
+export interface SendUseRule { label: string; purpose: Purpose; /** May still go out after the member's case closed. */ afterClose: boolean; /** The product writes the words itself, and they say nothing about what it is. */ neutral?: true; /** False: goes to a number or address that nobody confirmed yet, as long as the member agreed. */ confirmed?: false }
 export const SEND_USES = {
   appointment: { label: 'Appointment', purpose: 'operational', afterClose: false, confirmed: false },
   visit_invite: { label: 'Video visit link', purpose: 'operational', afterClose: false },
   signature_request: { label: 'Document to sign', purpose: 'action_prompt', afterClose: false },
   signed_copy: { label: 'Signed copy', purpose: 'operational', afterClose: true },
   secure_notice: { label: 'New secure message', purpose: 'secure_prompt', afterClose: false },
-  todo: { label: 'To-do', purpose: 'action_prompt', afterClose: false },
+  member_notice: { label: 'Something to review', purpose: 'action_prompt', afterClose: false, neutral: true },
   workflow_notice: { label: 'Notice from a workflow', purpose: 'operational', afterClose: false },
   outreach: { label: 'Outreach', purpose: 'operational', afterClose: false },
   pay_link: { label: 'Payment link', purpose: 'operational', afterClose: true },

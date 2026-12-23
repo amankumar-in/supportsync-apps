@@ -200,29 +200,41 @@ export const detectDetails = (text: string): string[] => DETAIL_PATTERNS.filter(
 
 // ---------- Wording that leaves the secure inbox ----------
 
+/** The words the product writes by itself, in English and Spanish. The person's written language decides. */
+export type Lang = 'en' | 'es';
+export const langOf = (language: string | null | undefined): Lang => (/^(spanish|español|es)\b/i.test(language ?? '') ? 'es' : 'en');
 export const optOutLine = 'Reply STOP to opt out.';
-export const neutralSms = (agencyName: string, link?: string | null) => `${agencyName}: You have a new secure message${link ? ` ${link}` : ''}. ${optOutLine}`;
-export const sensitiveSms = (agencyName: string) => `${agencyName}: Please call us. ${optOutLine}`;
-export const neutralEmail = (agencyName: string, link?: string | null) => ({ subject: 'New notification', body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` });
+export const optOutIn = (lang: Lang) => (lang === 'es' ? 'Responda STOP para no recibir más mensajes.' : optOutLine);
+export const neutralSms = (agencyName: string, link?: string | null, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Tiene un nuevo mensaje seguro' : 'You have a new secure message'}${link ? ` ${link}` : ''}. ${optOutIn(lang)}`;
+export const sensitiveSms = (agencyName: string, lang: Lang = 'en') => `${agencyName}: ${lang === 'es' ? 'Por favor llámenos.' : 'Please call us.'} ${optOutIn(lang)}`;
+export const neutralEmail = (agencyName: string, link?: string | null, lang: Lang = 'en') => lang === 'es'
+  ? { subject: 'Notificación nueva', body: `Tiene un nuevo mensaje seguro de ${agencyName}.${link ? `\n\nInicie sesión para leerlo: ${link}` : ' Inicie sesión para leerlo.'}` }
+  : { subject: 'New notification', body: `You have a new secure message from ${agencyName}.${link ? `\n\nSign in to read it: ${link}` : ' Sign in to read it.'}` };
+/** Something waits on the member website. It never says what: a lock screen may be read by others. */
+export const itemWords = (link: string, lang: Lang, count = 1) => {
+  const sms = lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review ${link}`;
+  return { sms, subject: lang === 'es' ? 'Notificación nueva' : 'New notification', email: lang === 'es' ? `Tiene ${count} ${count === 1 ? 'cosa' : 'cosas'} por revisar.\n\nInicie sesión para ver: ${link}` : `You have ${count} ${count === 1 ? 'item' : 'items'} to review.\n\nSign in to see: ${link}` };
+};
 
 /** The exact words that will leave: agency name in front, opt-out wording at the end, nothing else added. */
-export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null }): { subject: string | null; body: string } {
-  const name = options.agencyName.trim();
+export function composeOutside(channel: 'sms' | 'email', purpose: Purpose, body: string, options: { agencyName: string; link?: string | null; subject?: string | null; unsubscribeUrl?: string | null; signature?: string | null; lang?: Lang }): { subject: string | null; body: string } {
+  const name = options.agencyName.trim(); const lang = options.lang ?? 'en';
   if (channel === 'sms') {
-    if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name) };
-    if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link) };
+    if (purpose === 'sensitive') return { subject: null, body: sensitiveSms(name, lang) };
+    if (purpose === 'secure_prompt') return { subject: null, body: neutralSms(name, options.link, lang) };
     let text = body.trim();
     if (!text.toLowerCase().includes(name.toLowerCase())) text = `${name}: ${text}`;
-    if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutLine}`;
+    if (!/\bSTOP\b/.test(text)) text = `${text}${/[.!?]$/.test(text) ? '' : '.'} ${optOutIn(lang)}`;
     return { subject: null, body: text };
   }
-  const footer = `\n\n--\n${name}\n${options.unsubscribeUrl ? `To stop getting email from us, open ${options.unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".'}`;
+  const stop = lang === 'es' ? options.unsubscribeUrl ? `Para no recibir más correos, abra ${options.unsubscribeUrl}` : 'Para no recibir más correos, responda con la palabra "unsubscribe".' : options.unsubscribeUrl ? `To stop getting email from us, open ${options.unsubscribeUrl}` : 'To stop getting email from us, reply with the word "unsubscribe".';
+  const footer = `\n\n--\n${name}\n${stop}`;
   if (purpose === 'sensitive' || purpose === 'secure_prompt') {
-    const neutral = neutralEmail(name, options.link);
+    const neutral = neutralEmail(name, options.link, lang);
     return { subject: neutral.subject, body: neutral.body + footer };
   }
   const text = `${body.trim()}${options.signature ? `\n\n${options.signature.trim()}` : ''}`;
-  return { subject: (options.subject ?? '').trim() || `A message from ${name}`, body: text + footer };
+  return { subject: (options.subject ?? '').trim() || (lang === 'es' ? `Un mensaje de ${name}` : `A message from ${name}`), body: text + footer };
 }
 
 // ---------- The decision ----------
@@ -339,7 +351,7 @@ export function evaluateSend(input: SendInput): SendDecision {
         if (!agency.name.trim()) fail('agency_name', 'Add your agency’s name in Setup. Every text must say who it is from.');
         else if (!text.toLowerCase().includes(agency.name.trim().toLowerCase())) fail('agency_name', 'The text does not say which agency it is from.');
         else if (!/\bSTOP\b/.test(text)) fail('agency_name', 'The text does not tell the person how to opt out.');
-      } else if (!/unsubscribe|stop getting email/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
+      } else if (!/unsubscribe|stop getting email|no recibir más correos/i.test(text)) fail('agency_name', 'The email does not tell the person how to stop getting email.');
       // 11. Length.
       if (!text.trim()) fail('length', 'The message is empty.');
       else if (channel === 'sms' && agency.maxSmsLength !== null && text.length > agency.maxSmsLength) fail('length', `The text is ${count(text.length, 'character')}. Your agency’s limit is ${agency.maxSmsLength}.`);
