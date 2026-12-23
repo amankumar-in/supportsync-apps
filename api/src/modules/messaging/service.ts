@@ -327,7 +327,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const [participants, messages, links, presence, queue] = await Promise.all([
     participantsOf(id),
     query<MessageRow>(`select * from msg_message where thread_id = $1 and deleted_at is null order by created_at asc limit 1000`, [id]),
-    query<{ object: string; record_id: string; name: string | null }>(`select object, record_id, name from msg_thread_link where thread_id = $1 order by created_at`, [id]),
+    query<{ object: string; record_id: string; name: string | null; keeps_sensitive: boolean }>(`select object, record_id, name, keeps_sensitive from msg_thread_link where thread_id = $1 order by created_at`, [id]),
     query<{ user_id: string; user_name: string | null; state: string; at: Date }>(`select user_id, user_name, state, at from msg_presence where thread_id = $1 and user_id <> $2 and at > $3`, [id, ctx.user.id, new Date(at.getTime() - 30_000)]),
     thread.queue_id ? query<{ id: string; name: string; first_response_minutes: number | null }>(`select id, name, first_response_minutes from o_message_queue where id = $1`, [thread.queue_id]) : Promise.resolve([]),
   ]);
@@ -336,7 +336,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const lastEmail = messages.findLast((m) => m.channel === 'email' && m.direction === 'in');
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
-  return { others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  return { sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
@@ -535,6 +535,7 @@ export async function createThread(ctx: Ctx, input: NewThread): Promise<ThreadRo
   if (input.person) await addParticipant(ctx.agency.id, record.id, input.person, { primary: true });
   await addParticipant(ctx.agency.id, record.id, { userId: ctx.user.id });
   if (linked) await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing`, [ctx.agency.id, record.id, linked.object, linked.id, linkedName, ctx.user.id, now()]);
+  if (linked && await restrictedEpisode(ctx, linked.object, linked.id)) await keepSensitive(ctx, record.id, linked.id, input.sensitive === true);
   return threadFor(ctx, record.id);
 }
 
@@ -896,6 +897,7 @@ export async function updateThread(ctx: Ctx, id: string, patch: ThreadPatch): Pr
   if (patch.priority && patch.priority !== thread.priority) { set('priority', patch.priority); await addEvent(ctx.agency.id, id, `${ctx.user.name} set the priority to ${patch.priority}.`, actor); }
   if (patch.subject !== undefined && patch.subject.trim() && patch.subject.trim() !== thread.subject) set('subject', patch.subject.trim().slice(0, 200));
   if (patch.category !== undefined) set('category', patch.category);
+  if (patch.sensitive === false && (await query(`select 1 from msg_thread_link where thread_id = $1 and keeps_sensitive`, [id]))[0]) throw badRequest(`This conversation stays sensitive. ${KEPT_SENSITIVE}`);
   if (patch.sensitive !== undefined && patch.sensitive !== Boolean(thread.sensitive)) { set('sensitive', patch.sensitive); await addEvent(ctx.agency.id, id, `${ctx.user.name} ${patch.sensitive ? 'marked this conversation as sensitive' : 'removed the sensitive mark'}.`, actor); }
   if (patch.repliesOff !== undefined) set('replies_off', patch.repliesOff);
   if (patch.tags || patch.addTags || patch.removeTags) {
@@ -934,10 +936,29 @@ export async function bulkUpdate(ctx: Ctx, ids: string[], patch: ThreadPatch & {
   return { changed, failed };
 }
 
+const KEPT_SENSITIVE = 'It is linked to a restricted episode (sensitive, substance use treatment or minor consent).';
+
+async function keepSensitive(ctx: Ctx, threadId: string, episodeId: string, already: boolean | null): Promise<void> {
+  await query(`update msg_thread_link set keeps_sensitive = true where thread_id = $1 and object = 'episode' and record_id = $2`, [threadId, episodeId]);
+  if (already) return;
+  await query(`update ${T} set sensitive = true where id = $1`, [threadId]);
+  await addEvent(ctx.agency.id, threadId, `This conversation is now sensitive. ${KEPT_SENSITIVE}`, null);
+}
+
+/** An episode tagged sensitive, or in a substance use treatment program, makes every conversation about it sensitive. */
+async function restrictedEpisode(ctx: Ctx, object: string, recordId: string): Promise<boolean> {
+  if (object !== 'episode') return false;
+  const episode = await getRecord(ctx, 'episode', recordId, { audit: false });
+  if (Array.isArray(episode.sensitive_tags) && episode.sensitive_tags.length) return true;
+  return Boolean((await query(`select 1 from o_program where id = $1 and agency_id = $2 and part2_program`, [episode.program_id ?? null, ctx.agency.id]))[0]);
+}
+
 export async function linkThread(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
   const thread = await threadFor(ctx, id, 'edit');
   const name = await linkName(ctx, object, recordId);
+  const restricted = await restrictedEpisode(ctx, object, recordId);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) on conflict (thread_id, object, record_id) do update set name = excluded.name`, [ctx.agency.id, id, object, recordId, name, ctx.user.id, now()]);
+  if (restricted) await keepSensitive(ctx, id, recordId, thread.sensitive);
   if (object === 'member' && !thread.member_id) await query(`update ${T} set member_id = $2 where id = $1`, [id, recordId]);
   if (!thread.linked_id) await query(`update ${T} set linked_object = $2, linked_id = $3, linked_name = $4 where id = $1`, [id, object, recordId, name]);
   // Linking an unmatched number or address to a person makes them the person the conversation is with.

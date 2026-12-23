@@ -47,6 +47,8 @@ registerDdl(
      agency_id uuid not null, thread_id uuid not null, object text not null, record_id uuid not null, name text, created_by text, created_at timestamptz not null,
      primary key (thread_id, object, record_id))`,
   `create index if not exists msg_thread_link_record_idx on msg_thread_link (agency_id, object, record_id)`,
+  // The linked record is a restricted episode: the conversation stays sensitive while the link stands (COMM-111).
+  `alter table msg_thread_link add column if not exists keeps_sensitive boolean not null default false`,
   `create table if not exists msg_presence (
      agency_id uuid not null, thread_id uuid not null, user_id text not null, user_name text, state text not null, at timestamptz not null, primary key (thread_id, user_id))`,
 

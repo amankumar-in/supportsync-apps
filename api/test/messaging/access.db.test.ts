@@ -51,4 +51,17 @@ describe.skipIf(!url)('conversations and who may open them', () => {
     const events = await db.query<{ body: string }>(`select body from msg_message where thread_id = $1 and channel = 'event' order by created_at`, [threadId]);
     expect(events.map((e) => e.body).join(' | ')).toContain('from ZZTEST intake_coordinator to themself');
   });
+
+  it('keeps a conversation about a substance use treatment episode sensitive while it is linked', async () => {
+    const engine = await import('../../src/platform/engine.js'); const svc = await import('../../src/modules/messaging/service.js'); const admin = await ctxOf('agency_admin');
+    const thread = await svc.threadFor(admin, threadId);
+    const program = await engine.createRecord(admin, 'program', { name: 'ZZTEST Treatment', type: 'ecm', status: 'active', part2_program: true }, { incomplete: true } as never);
+    const episode = await engine.createRecord(admin, 'episode', { member_id: thread.member_id, program_id: program.id }, { incomplete: true } as never);
+    await svc.linkThread(admin, threadId, 'episode', episode.id);
+    expect((await svc.threadFor(admin, threadId)).sensitive).toBe(true);
+    await expect(svc.updateThread(admin, threadId, { sensitive: false })).rejects.toThrow(/stays sensitive/);
+    expect((await svc.threadDetail(admin, threadId)).sensitive_because).toContain('restricted episode');
+    await svc.unlinkThread(admin, threadId, 'episode', episode.id);
+    await expect(svc.updateThread(admin, threadId, { sensitive: false })).resolves.toBeUndefined();
+  });
 });

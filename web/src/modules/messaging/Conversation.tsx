@@ -205,7 +205,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },
       { key: 'tags', label: 'Tags' }, { key: 'unread', label: 'Mark as unread' }, { type: 'divider' as const },
       { key: 'link', label: 'Link record', icon: <LinkOutlined /> }, { key: 'merge', label: 'Merge conversations' }, { key: 'task', label: 'Create task' },
-      { key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }, ...sensitive.items,
+      ...(detail.sensitive_because ? [] : [{ key: 'sensitive', label: t.sensitive ? 'Clear sensitive mark' : 'Mark as sensitive' }]), ...sensitive.items,
       ...(ofMember ? [] : [{ type: 'divider' as const }, t.spam_at ? { key: 'notspam', label: 'Not spam' } : { key: 'spam', label: 'Mark as spam', icon: <Icon name="warning" /> }, t.trashed_at ? { key: 'restore', label: 'Take out of the trash' } : { key: 'trash', label: 'Move to trash', icon: <Icon name="trash" /> }]),
       ...(boot.devTools ? [{ type: 'divider' as const }, { key: 'simulate', label: 'Simulate reply' }] : []),
     ] : []),
@@ -238,6 +238,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}
             {t.sensitive ? <Tag color="red" variant="filled">Sensitive</Tag> : null}
+            {detail.sensitive_because ? <Typography.Text type="secondary">{detail.sensitive_because}</Typography.Text> : null}
             {t.snoozed && t.snoozed_until ? <Tag icon={<ClockCircleOutlined />} variant="filled">Snoozed until {zoned(t.snoozed_until).format('ddd h:mm A')}</Tag> : null}
             <SlaTag sla={t.sla} />
             {(t.tags ?? []).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
