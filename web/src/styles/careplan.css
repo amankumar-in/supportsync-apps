@@ -14,7 +14,8 @@
 .dc-part { position: relative; border-radius: 4px; }
 .dc-part > * + * { margin-top: var(--ss-12); }
 .dc-part p { margin: 0; }
-[contenteditable='true'] > .dc-part:hover { box-shadow: 0 0 0 4px var(--ss-surface-sunken); background: var(--ss-surface-sunken); }
+/* Only for a pointer that hovers: on an iPhone the first tap would show this and not reach the words. */
+@media (hover: hover) { [contenteditable='true'] > .dc-part:hover { box-shadow: 0 0 0 4px var(--ss-surface-sunken); background: var(--ss-surface-sunken); } }
 .dc-part > .is-empty::before { content: attr(data-hint); float: inline-start; height: 0; color: var(--ant-color-text-tertiary); pointer-events: none; }
 .dc-part.is-own { color: var(--ss-ink); font-size: var(--ss-text-lead); line-height: 1.5; }
 .dc.is-parts .dc-words > .is-title { margin-top: var(--ss-32); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 1.35; }
@@ -27,7 +28,7 @@
 .dc.is-parts .dc-words > .dc-part.is-row { grid-column: 1; }
 .dc.is-parts .dc-words > .dc-part.is-row { align-self: stretch; padding: var(--ss-8) 0; font-size: var(--ss-text-body); line-height: 24px; }
 .dc.is-parts .dc-words > .dc-slot:is(.is-row, .is-fresh) { grid-column: 2; align-self: stretch; margin-inline-start: calc(-1 * var(--ss-12)); padding-inline-start: var(--ss-12); }
-.dc-slot { font-size: var(--ss-text-body); line-height: 1.5; overflow-wrap: break-word; cursor: default; user-select: none; }
+.dc-slot { font-size: var(--ss-text-body); line-height: 1.5; overflow-wrap: break-word; cursor: default; }
 .dc-slot h2, .pl-foot h2, .pl-ai-goal h2 { margin: var(--ss-32) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 1.35; }
 .dc-words > .dc-slot:first-child h2 { margin-top: 0; }
 .dc-slot p { margin: 0; }
@@ -124,8 +125,8 @@
 .pl-ask + .pl-ask { margin-top: var(--ss-16); }
 .pl-ask b { color: var(--ss-ink); font-weight: 600; }
 .pl-ask .dc-quote { font-size: var(--ss-text-small); }
-.pl-fix { padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; text-align: start; cursor: pointer; }
-.pl-fix:hover { text-decoration: underline; }
+.pl-fix { vertical-align: top; padding: 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; text-align: start; cursor: pointer; }
+@media (hover: hover) { .pl-fix:hover { text-decoration: underline; } }
 .pl-todo { display: grid; gap: var(--ss-4); padding-inline-start: var(--ss-16); list-style: disc; }
 .pl-progress :is(button, div:not([class])) { display: grid; grid-template-columns: 1fr auto; width: 100%; padding: var(--ss-4) 0; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; text-align: start; cursor: inherit; }
 .pl-progress button { cursor: pointer; }
@@ -147,11 +148,14 @@
   .dc.is-parts .dc-words > .dc-part.is-row { padding: var(--ss-12) 0 0; border-bottom: 0; font-weight: 500; }
   .dc.is-parts .dc-words > .is-head { display: none; }
   .pl-cells { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-16); padding: var(--ss-4) 0 var(--ss-12); color: var(--ant-color-text-secondary); }
-  .pl-cell { flex: none; max-width: 100%; }
+  .pl-cell { flex: none; max-width: 100%; white-space: nowrap; }
   .pl-cells > .pl-more { margin-inline-start: auto; }
   .pl-chip { min-height: 32px; }
   .pl-goal { column-gap: var(--ss-8); }
   .pl-goal > .pl-pair { margin-inline-end: auto; }
+  /* The menu stands at the end of the first line, wherever the values wrap. */
+  .pl-goal { position: relative; padding-inline-end: 36px; }
+  .pl-goal > .pl-more { position: absolute; inset: 0 0 auto auto; }
   .pl-ai-row { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); }
   .pl-ai-row > span { flex: 1 0 100%; }
   .pl-letter dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -165,3 +169,11 @@
   .pl-bar { flex-wrap: wrap; }
 }
 @media print { .pl-lock, .pl-more, .pl-add, .pl-do { display: none; } }
+
+/* Starting a plan, and the templates */
+.pl-form { max-width: 60rem; }
+.pl-form .ant-form-item:last-child { margin-bottom: 0; }
+.pl-choose .ai-changes > li:first-child { border-top: 1px solid var(--ss-line); }
+.pl-about { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: var(--ss-16) var(--ss-32); margin: 0 0 var(--ss-24); }
+.pl-about dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pl-about dd { margin: 0; color: var(--ss-ink); }

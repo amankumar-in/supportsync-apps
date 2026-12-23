@@ -15,7 +15,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
         <Form.Item name="title" label="Title" rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={200} /></Form.Item>
         <Form.Item name="domain" label="Care domain"><PicklistInput picklist="care_domain" /></Form.Item>
         {kind === 'goal' && <Form.Item name="problem" label="Problem"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>}
-        <Form.Item name="text" label={kind === 'goal' ? 'Goal text' : 'Intervention text'} rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+        <Form.Item name="text" label={kind === 'goal' ? 'Goal text' : 'Action text'} rules={[{ required: true, whitespace: true, message: 'Text is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
         {kind === 'goal' ? (
           <>
             <div className="clp-form-grid">
@@ -38,21 +38,21 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                 </div>
               )}
             </Form.List>
-            <Typography.Title level={5} className="clp-form-title">Interventions</Typography.Title>
+            <Typography.Title level={5} className="clp-form-title">Actions</Typography.Title>
             <Form.List name="interventions">
               {(fields, { add, remove }) => (
                 <div className="clp-list-edit">
                   {fields.map((field, index) => (
                     <div key={field.key} className="clp-list-card">
-                      <div className="clp-list-card-head"><Typography.Text strong>Intervention {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
-                      <Form.Item name={[field.name, 'description']} label="Intervention" rules={[{ required: true, whitespace: true, message: 'Intervention is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
+                      <div className="clp-list-card-head"><Typography.Text strong>Action {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<DeleteOutlined />} onClick={() => remove(field.name)}>Remove</Button></div>
+                      <Form.Item name={[field.name, 'description']} label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea autoSize={{ minRows: 1, maxRows: 4 }} /></Form.Item>
                       <div className="clp-form-grid">
                         <Form.Item name={[field.name, 'responsible_type']} label="Responsible party" initialValue="staff"><PicklistInput picklist="responsible_type" /></Form.Item>
                         <Form.Item name={[field.name, 'frequency']} label="Frequency"><AutoComplete options={FREQUENCIES.map((value) => ({ value }))} /></Form.Item>
                       </div>
                     </div>
                   ))}
-                  <Button icon={<PlusOutlined />} onClick={() => add({ responsible_type: 'staff' })}>Add intervention</Button>
+                  <Button icon={<PlusOutlined />} onClick={() => add({ responsible_type: 'staff' })}>Add action</Button>
                 </div>
               )}
             </Form.List>

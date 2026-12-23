@@ -141,16 +141,16 @@ export function ActionDrawer({ open, onClose, onSaved, plan, goals, team, action
     const values = await form.validateFields();
     const body = progressOnly ? { status: values.status, completed_on: values.completed_on ?? null, notes: values.notes ?? null } : { ...values, ...(values.responsible_type === 'staff' ? { responsible_name: null } : { responsible_user_id: null }) };
     await saveRow('care_plan_intervention', action?.id, { ...body, ...(action ? {} : { care_plan_id: plan.id, member_id: plan.member_id }) });
-  }, action ? 'Intervention saved' : 'Intervention added');
+  }, action ? 'Action saved' : 'Action added');
   const outside = team.filter((t) => t.active !== false);
   return (
-    <EditDrawer open={open} onClose={onClose} title={progressOnly ? 'Update intervention' : action ? 'Edit intervention' : 'Add intervention'} saving={saving} onSave={() => void save()} saveText={action ? 'Save intervention' : 'Add intervention'}>
+    <EditDrawer open={open} onClose={onClose} title={progressOnly ? 'Update action' : action ? 'Edit action' : 'Add action'} saving={saving} onSave={() => void save()} saveText={action ? 'Save action' : 'Add action'}>
       <Form form={form} layout="vertical" requiredMark="optional">
         {progressOnly && <Alert className="ss-gap-bottom" type="info" showIcon title="Plan approved: only status, completion date, and notes can change." />}
         <Form.Item name="goal_id" label="Goal" rules={[{ required: true, message: 'Goal is required.' }]}>
           <Select disabled={progressOnly || Boolean(action)} options={goals.map((g) => ({ value: g.id, label: g.goal }))} />
         </Form.Item>
-        <Form.Item name="description" label="Intervention" rules={[{ required: true, whitespace: true, message: 'Intervention is required.' }]}><Input.TextArea disabled={progressOnly} autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
+        <Form.Item name="description" label="Action" rules={[{ required: true, whitespace: true, message: 'Action is required.' }]}><Input.TextArea disabled={progressOnly} autoSize={{ minRows: 2, maxRows: 8 }} /></Form.Item>
         <Form.Item name="responsible_type" label="Responsible party" rules={[{ required: true }]}><PicklistInput picklist="responsible_type" disabled={progressOnly} /></Form.Item>
         {type === 'staff'
           ? <Form.Item name="responsible_user_id" label="Staff member"><UserInput disabled={progressOnly} /></Form.Item>

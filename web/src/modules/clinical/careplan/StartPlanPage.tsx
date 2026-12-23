@@ -1,7 +1,7 @@
 // Start a care plan (/care-plans/start?episode=…): choose the signed assessment, a template or an AI draft, then keep, change or remove each
 // proposed goal. Precedent: Salesforce Health Cloud's care plan templates, where a person picks the problems and goals before the plan is made.
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Checkbox, Drawer, Form, InputNumber, Radio, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Drawer, Form, InputNumber, Radio, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
@@ -13,11 +13,13 @@ import { useAiButtons, useAiSettings } from '../../ai/WriteWithAi';
 import { act } from '../../cards/data';
 import { getAssessmentSource } from '../../planforms/api';
 import { errorText, useClinicalSettings, useRefreshClinical } from '../api';
-import { LoadError, usePickLabel } from '../shared';
+import { MemberFacts } from '../../members/Head';
+import { LoadError, MemberLink, usePickLabel } from '../shared';
 import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
 import { queryRows } from './data';
 import '../../../styles/ai.css';
-import { Back } from '../../../ui/Page';
+import '../../../styles/careplan.css';
+import { Head, Nothing, Page } from '../../../ui/Page';
 
 type From = 'assessment' | 'template' | 'ai' | 'blank';
 interface Source { kind: string; label: string; quote?: string | null; path?: string | null }
@@ -52,38 +54,37 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
   const covered = new Set([...goals.filter((g) => keep.includes(g.key)).map((g) => g.domain), ...(proposal?.no_need ?? []).map((n) => n.domain)]); const areas = proposal ? [...proposal.ask, ...proposal.goals.map((g) => ({ domain: g.domain, label: label('care_domain', g.domain) }))].filter((a, i, all) => all.findIndex((x) => x.domain === a.domain) === i && !covered.has(a.domain)) : [];
   const name = String((episode._labels as Record<string, string> | undefined)?.member_id ?? 'Member');
   return (
-    <div className="ss-page">
-      <header className="ss-page-head">
-        <div className="cl-row"><Back label="Back" onBack={() => (proposal ? setProposal(null) : navigate(-1))} /><div><Typography.Title level={3} className="ss-page-title">{planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'}</Typography.Title><Link to={`/o/member/${memberId}`}>{name}</Link>{proposal && <Typography.Text type="secondary"> · From {proposal.made_from}</Typography.Text>}</div></div>
-        {proposal && (keep.length > 0 || !planId) && <Button type="primary" loading={busy} onClick={() => void finish()}>{keep.length ? `${planId ? 'Add' : 'Create draft with'} ${keep.length} ${keep.length === 1 ? 'goal' : 'goals'}` : 'Create blank plan'}</Button>}
-      </header>
+    <Page className="pl-start">
+      <Head title={planId ? 'Add goals from a template' : proposal ? 'Choose the goals' : 'Create care plan'} back={{ label: proposal ? 'Start again' : 'Back', onBack: () => (proposal ? setProposal(null) : navigate(-1)) }}
+        about={<span className="pg-who"><MemberLink id={memberId} name={name} /><MemberFacts id={memberId} />{proposal && <span>From {proposal.made_from}</span>}</span>}
+        actions={proposal && (keep.length > 0 || !planId) ? <Button type="primary" loading={busy} onClick={() => void finish()}>{keep.length ? `${planId ? 'Add' : 'Create draft with'} ${keep.length} ${keep.length === 1 ? 'goal' : 'goals'}` : 'Create blank plan'}</Button> : undefined} />
       {error && <Alert className="ss-gap-bottom" type="error" showIcon title={error} />}
-      <Card className="cl-card" hidden={Boolean(proposal)}>
+      <div className="pl-form" hidden={Boolean(proposal)}>
         {!ready ? <Skeleton active /> : <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ review_cycle_months: settings.data?.settings.carePlanReviewMonths ?? 6, assessment_id: usable[0]?.id, template_id: sets.data?.find(fits)?.id }}>
-          {missing && (ownForm ? <Alert className="ss-gap-bottom" type="warning" showIcon title={`Final ${planForm.data?.planName ?? 'plan'} assessment form required before approval`} action={<Link to={`/plan-forms/for?episode=${episode.id}&kind=assessment`}><Button size="small" type="primary">Open form</Button></Link>} /> : <Alert className="ss-gap-bottom" type="warning" showIcon title="Signed assessment required before approval" action={<Link to={`/forms?member=${memberId}`}><Button size="small" type="primary">Start assessment</Button></Link>} />)}
+          {missing && (ownForm ? <Alert className="ss-gap-bottom" type="warning" showIcon title={`Final ${planForm.data?.planName ?? 'plan'} assessment form required before approval`} action={<Link to={`/plan-forms/for?episode=${episode.id}&kind=assessment`}><Button size="small">Open form</Button></Link>} /> : <Alert className="ss-gap-bottom" type="warning" showIcon title="Signed assessment required before approval" action={<Link to={`/forms?member=${memberId}`}><Button size="small">Start assessment</Button></Link>} />)}
           {!planId && <Form.Item label="Start from" required><Radio.Group className="cl-stack-radio" value={from} onChange={(e) => setFrom(e.target.value as From)} options={[{ value: 'assessment', label: 'Signed assessment', disabled: !signed }, { value: 'template', label: 'Template' }, ...(ai && aiOn ? [{ value: 'ai', label: 'AI draft from notes and transcripts' }] : []), { value: 'blank', label: 'Blank plan' }]} /></Form.Item>}
-          {!planId && !ownForm && <Form.Item name="assessment_id" label="Assessment" rules={from === 'assessment' ? [{ required: true, message: 'Assessment is required.' }] : []}><Select allowClear placeholder={usable.length ? 'Select' : 'No signed assessments'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')} · signed ${formatDate(a.signed_at)}` }))} /></Form.Item>}
+          {!planId && !ownForm && <Form.Item name="assessment_id" label="Assessment" rules={from === 'assessment' ? [{ required: true, message: 'Assessment is required.' }] : []}><Select allowClear placeholder={usable.length ? 'Select' : 'No signed assessments'} options={usable.map((a) => ({ value: a.id, label: `${String(a._name ?? 'Assessment')}, signed ${formatDate(a.signed_at)}` }))} /></Form.Item>}
           {!planId && ownForm && <Form.Item label="Assessment" required><Typography.Text>{planForm.data?.done ? <>{planForm.data.planName ?? 'Plan'} assessment form <Link to={`/plan-forms/${planForm.data.done.id}`}>{planForm.data.done.number}</Link></> : 'Not final'}</Typography.Text></Form.Item>}
-          {from === 'template' && <Form.Item name="template_id" label="Template" rules={[{ required: true, message: 'Template is required.' }]}><Select showSearch={{ optionFilterProp: 'search' }} loading={sets.isLoading} placeholder="Select" options={[...(sets.data ?? [])].sort((a, b) => Number(fits(b)) - Number(fits(a))).map((t) => ({ value: t.id, search: `${t.name} ${t.condition ?? ''} ${label('program_type', t.program_type)}`, label: `${t.name} · ${label('program_type', t.program_type)}${t.reviewed_on ? '' : ' · Not reviewed by a clinician'}` }))} /></Form.Item>}
+          {from === 'template' && <Form.Item name="template_id" label="Template" rules={[{ required: true, message: 'Template is required.' }]}><Select showSearch={{ optionFilterProp: 'search' }} loading={sets.isLoading} placeholder="Select" options={[...(sets.data ?? [])].sort((a, b) => Number(fits(b)) - Number(fits(a))).map((t) => ({ value: t.id, search: `${t.name} ${t.condition ?? ''} ${label('program_type', t.program_type)}`, label: `${t.name}, ${label('program_type', t.program_type)}${t.reviewed_on ? '' : ' (not reviewed by a clinician)'}` }))} /></Form.Item>}
           {!planId && <div className="clp-form-grid"><Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item><Form.Item name="review_cycle_months" label="Review cycle (months)"><InputNumber min={1} max={36} className="ss-full" /></Form.Item></div>}
           <Button type="primary" loading={busy} disabled={from === 'assessment' && !signed} onClick={() => void next()}>{from === 'blank' ? 'Create draft' : busy && from === 'ai' ? 'Reading the notes' : 'Next'}</Button>
         </Form>}
-      </Card>
-      {proposal && <Card className="cl-card">
-        {!goals.length && <Typography.Text type="secondary">No goals found</Typography.Text>}
+      </div>
+      {proposal && <div className="pl-choose">
+        {!goals.length && <Nothing title="No goals found">Create a blank plan and write the goals yourself, or start again from a template.</Nothing>}
         <ul className="ai-changes">{goals.map((g) => (
           <li key={g.key}>
             <span className="ai-tick"><Checkbox aria-label={`Keep: ${g.text}`} checked={keep.includes(g.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, g.key] : keep.filter((k) => k !== g.key))} /></span>
-            <div className="ai-change"><div><Tag className="ai-tag" variant="filled">{label('care_domain', g.domain)}</Tag><strong>{g.text}</strong></div>
+            <div className="ai-change"><div><strong>{g.text}</strong> <span className="pl-none">{label('care_domain', g.domain)}</span></div>
               {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
-              <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'intervention' : 'interventions'}` : ''].filter(Boolean).join(', ')}</p>
+              <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'action' : 'actions'}` : ''].filter(Boolean).join(', ')}</p>
               {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}</p>)}</div>
             <Button size="small" onClick={() => open(g)}>Edit</Button>
           </li>))}</ul>
         {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}
         {areas.length > 0 && <><Typography.Title level={5} className="clp-form-title">Still to ask about</Typography.Title><Typography.Paragraph>{areas.map((a) => a.label).join(', ')}</Typography.Paragraph></>}
-      </Card>}
+      </div>}
       <Drawer open={Boolean(editing)} onClose={() => setEditing(null)} size={640} title="Edit goal" footer={<div className="clp-drawer-foot"><Button onClick={() => setEditing(null)}>Cancel</Button><Button type="primary" onClick={() => void saveEdit()}>Done</Button></div>}><Form form={edit} layout="vertical" requiredMark="optional"><GoalFields kind="goal" /></Form></Drawer>
-    </div>
+    </Page>
   );
 }

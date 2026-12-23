@@ -9,10 +9,11 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. Ant's own Table is not to be imported anywhere else (eslint.config.js).
-import { Button, Table, type TableProps } from 'antd';
+import { Dropdown, Button, Table, type TableProps } from 'antd';
 import { isValidElement, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
+import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 
 export interface RowOpens<T> {
@@ -23,7 +24,7 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null };
+export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[] };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -90,6 +91,12 @@ function fitted<T>(columns: Columns<T>): Columns<T> {
   });
 }
 
+/** For a phone: every cell carries the name of its column (styles/app.css, `.ss-stack`). */
+const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
+  const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
+  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act' }) } as Columns<T>[number];
+}); };
+
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
 const STAYS = /status|stage|name|member$|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
@@ -101,13 +108,15 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
-export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTableProps<T>) {
+export function DataTable<T = any>({ opens, onRow, scroll, cards, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone';
   // Except on a phone, a table takes the width of its page: long texts wrap, then the least needed columns at the end are put away
   // and named under the table with a way to bring them back. Only then does a table scroll, its first column in view.
   const sideways = Boolean(scroll?.x); const fits = sideways && !phone;
+  // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
+  const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
   const table = useRef<TableRef>(null); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
-  const drawn = fits && props.columns ? fitted(props.columns) : props.columns;
+  const drawn = fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns;
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
@@ -127,12 +136,21 @@ export function DataTable<T = any>({ opens, onRow, scroll, ...props }: DataTable
     setAway([...away, ...go]);
   });
   const [first, ...rest] = columns ?? []; const pin = fits && first && rest.length > 3 && !columns!.some((c) => c.fixed);
+  // A total stands under its column. On a phone it says which one, counted from the cells before it.
+  useLayoutEffect(() => {
+    if (!stack || !props.summary) return; const names = [...(props.rowSelection ? [''] : []), ...(props.expandable && props.expandable.showExpandColumn !== false ? [''] : []), ...(props.columns ?? []).map((c) => (typeof c.title === 'string' ? c.title : ''))];
+    for (const row of table.current?.nativeElement.querySelectorAll('tfoot tr') ?? []) { let at = 0; for (const cell of row.querySelectorAll<HTMLTableCellElement>('td')) { const name = names[at] ?? ''; if (at > 0 && name) cell.dataset.label = name; at += cell.colSpan || 1; } }
+  });
+  // The heads are not on a phone, so sorting has its own button. It presses the head, and the table does the rest.
+  const [sorted, setSorted] = useState<string | null>(null); const sorts = stack ? (props.columns ?? []).flatMap((c) => ('sorter' in c && c.sorter && typeof c.title === 'string' ? [c.title] : [])) : [];
+  const sortBy = (title: string) => { const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
+      {sorts.length > 0 && <div className="ss-sort"><Dropdown trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
-        {...props} ref={table}
-        scroll={fits ? { ...scroll, x: true } : scroll}
+        {...props} ref={table} className={[props.className, stack && 'ss-stack'].filter(Boolean).join(' ') || undefined}
+        scroll={fits ? { ...scroll, x: true } : stack ? undefined : scroll}
         columns={pin ? [{ ...first, fixed: 'left' }, ...rest] : columns}
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};

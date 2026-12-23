@@ -77,7 +77,7 @@ function PlanPreview({ id }: { id: string }) {
             { label: 'Plan start', value: formatDate(plan.start_date) },
             { label: 'Author', value: plan._labels?.author_id },
             { label: 'Goals', value: goals.length },
-            { label: 'Interventions', value: goals.reduce((n, g) => n + (g.interventions?.length ?? 0), 0) },
+            { label: 'Actions', value: goals.reduce((n, g) => n + (g.interventions?.length ?? 0), 0) },
             { label: 'Care team', value: team.length },
             { label: 'Member participated', value: plan.member_participated === true ? 'Yes' : plan.member_participated === false ? 'No' : null },
             { label: 'Member signature', value: plan.member_signed_at ? `Signed ${formatDate(plan.member_signed_at)}` : plan.member_declined_signature ? 'Member declined to sign' : 'Not signed' },

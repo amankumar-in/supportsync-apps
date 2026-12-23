@@ -1,5 +1,5 @@
 /* The document editor (ui/document/Editor.tsx) and every place that shows a document. */
-.dc-bar { position: sticky; top: var(--ss-top); z-index: 20; display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
+.dc-bar { position: sticky; top: max(var(--ss-top), var(--dc-pan, 0px)); z-index: 20; display: flex; align-items: center; gap: 2px; min-height: 44px; margin-bottom: var(--ss-16); border-block: 1px solid var(--ss-line); background: var(--ss-surface); overflow-x: auto; scrollbar-width: none; }
 .dc-tool { display: inline-flex; align-items: center; justify-content: center; gap: var(--ss-8); flex: none; min-width: 32px; height: 32px; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
 .dc-tool:hover { background: var(--ss-surface-sunken); }
 .dc-tool:disabled { color: var(--ant-color-text-disabled); cursor: default; background: none; }
@@ -60,5 +60,6 @@
 .dc-shut { float: inline-end; padding: var(--ss-4); border: 0; background: none; color: inherit; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .dc-margin > article { transition: none; } }
 @media (max-width: 1220px) { .dc-paper { padding: 40px; } }
+@media (min-width: 601px) { .is-narrow .dc-paper { padding: 32px; } }
 @media (max-width: 600px) { .dc-paper { padding: 0; border: 0; box-shadow: none; background: none; } .dc-tool { min-width: 44px; height: 44px; } .dc-words table { display: block; overflow-x: auto; } }
 @media print { .dc-bar, .dc-count, .dc-margin, .dc-sheet { display: none; } }

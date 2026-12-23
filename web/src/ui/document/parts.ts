@@ -9,6 +9,7 @@ import { suggestChangesKey } from '@handlewithcare/prosemirror-suggest-changes';
 import { documentExtensions } from './schema';
 
 export type Look = 'own' | 'text' | 'title' | 'objective' | 'row';
+const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
 /** Changes to the parts themselves say so; every other change that would touch them is refused. */
 const PARTS = 'parts';
 export const PartNode = Node.create({
@@ -40,6 +41,12 @@ export const Parts = Extension.create<{ onLineEnd: (key: string) => boolean }>({
     const enter = (key: string) => this.options.onLineEnd(key);
     return [new Plugin({
       key: new PluginKey('parts'),
+      // Under a finger a selection stays in the part it started in: the page moves up when the keyboard opens, and the finger would drag the selection
+      // over the parts below. With a mouse it may span them.
+      appendTransaction: (trs, _old, state) => {
+        if (!coarse || !trs.some((t) => t.selectionSet) || state.selection.empty) return null; const { $anchor, $head } = state.selection; if ($anchor.depth < 1 || $anchor.node(1).type.name !== 'part' || $anchor.index(0) === $head.index(0)) return null;
+        const edge = $head.pos > $anchor.pos ? $anchor.end(1) : $anchor.start(1); return state.tr.setSelection(TextSelection.between($anchor, state.doc.resolve(edge), $head.pos > $anchor.pos ? -1 : 1));
+      },
       filterTransaction: (tr, state) => !tr.docChanged || Boolean(tr.getMeta(PARTS)) || (partsOf(tr.doc) === partsOf(state.doc) && wellFormed(tr.doc)),
       props: {
         // The hint of an empty part, and the parts that only a person of another role may write.

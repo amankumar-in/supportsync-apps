@@ -46,6 +46,8 @@ function whatItDoes(editor: Core, id: SuggestionId): string {
   return a && g ? `Replaces “${g}” with “${a}”` : a ? `Adds “${a}”` : g ? `Removes “${g}”` : 'Changes the format';
 }
 
+/** A tap on a button leaves the cursor in the field: on a phone the keyboard would close and the button move away before the tap lands. */
+const stay = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('button')) e.preventDefault(); };
 function Tool({ icon, label, on, off, run }: { icon?: IconName; label: string; on?: boolean; off?: boolean; run: () => void }) {
   return <Tooltip title={label}><button type="button" className="dc-tool" aria-label={label} aria-pressed={on} disabled={off} onMouseDown={(e) => e.preventDefault()} onClick={run}>{icon ? <Icon name={icon} /> : <b className={`dc-letter is-${label.toLowerCase()}`}>{label[0]}</b>}</button></Tooltip>;
 }
@@ -105,7 +107,9 @@ function CommentCard({ info, onReply, onResolve }: { info: CommentInfo; onReply?
 const extensionsFor = (slot: Extensions | undefined, on: { onLineEnd: (key: string) => boolean; newId: () => string; onRefused: () => void }) => (slot ? partExtensions(slot) : documentExtensions()).map((e) => (e.name === 'parts' ? e.configure({ onLineEnd: on.onLineEnd }) : e.name === 'suggesting' ? e.configure({ newId: on.newId, onRefused: on.onRefused }) : e));
 const NONE: NoteCard[] = [];
 export function DocumentEditor({ value, label, editable, suggesting = false, lang, onChange, onSettled, suggestions = [], comments = [], onComment, onReply, onResolve, state, tools, head, foot, me, onSuggested, onReason, parts, notes = NONE, about, rest, bar }: DocumentEditorProps) {
-  const size = useSize(); const margin = size === 'web' || size === 'tablet';
+  // The margin needs room beside the page: by the window, and by the place the document stands in (a tab of a record is narrower).
+  const size = useSize(); const root = useRef<HTMLDivElement>(null); const [narrow, setNarrow] = useState(false); const margin = (size === 'web' || size === 'tablet') && !narrow;
+  useLayoutEffect(() => { const el = root.current; if (!el) return undefined; const see = new ResizeObserver(() => setNarrow(el.clientWidth < 860)); setNarrow(el.clientWidth < 860); see.observe(el); return () => see.disconnect(); }, []);
   const said = useRef(onChange); useEffect(() => { said.current = onChange; });
   const [notice, setNotice] = useState<string | null>(null); const [active, setActive] = useState<string | null>(null); const [at, setAt] = useState<string | null>(null); const [ids, setIds] = useState<SuggestionId[]>([]); const [draft, setDraft] = useState<{ from: number; to: number; quote: string; words: string; busy: boolean } | null>(null);
   // What this person suggests now is theirs from the first letter, and is handed over to be kept.
@@ -150,7 +154,7 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
     ...ids.map((id): Card => ({ key: `s:${String(id)}`, kind: 'suggestion', id, info: known.find((s) => String(s.id) === String(id)) ?? null })),
     ...comments.map((c): Card => ({ key: `c:${c.id}`, kind: 'comment', info: c })), ...notes.map((n): Card => ({ key: `n:${n.key}`, kind: 'note', info: n })),
   ], [ids, known, comments, notes]);
-  const root = useRef<HTMLDivElement>(null); const paper = useRef<HTMLDivElement>(null); const column = useRef<HTMLDivElement>(null); const over = useRef<HTMLDivElement>(null); const [tops, setTops] = useState<Record<string, number>>({}); const [tall, setTall] = useState(0);
+  const paper = useRef<HTMLDivElement>(null); const column = useRef<HTMLDivElement>(null); const over = useRef<HTMLDivElement>(null); const [tops, setTops] = useState<Record<string, number>>({}); const [tall, setTall] = useState(0);
   const wordsOf = useCallback((key: string) => {
     const id = key.slice(2); if (key.startsWith('n:')) return [...(paper.current?.querySelectorAll<HTMLElement>(`[data-note="${CSS.escape(id)}"]`) ?? [])]; const all = [...(paper.current?.querySelectorAll<HTMLElement>(key.startsWith('c:') ? '[data-comment]' : '[data-suggestion]') ?? [])];
     return all.filter((el) => (key.startsWith('c:') ? el.dataset.comment === id : (() => { try { return String((JSON.parse(el.dataset.suggestion!) as { id: unknown }).id) === id; } catch { return false; } })()));
@@ -200,10 +204,10 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
     } catch { put(false); setDraft({ ...draft, busy: false }); }
   };
   const draw = (c: Card) => (c.kind === 'note' ? c.info.node : c.kind === 'suggestion' ? <SuggestionCard info={c.info} does={whatItDoes(editor, c.id)} editable={editable} mine={c.info?.by === me && !c.info.ai} onSettle={(t) => settleOne(c.id, t)} onReason={onReason && (async (why) => { await onReason(c.id, why); setOwn((was) => was.map((o) => (o.id === c.id ? { ...o, why } : o))); })} /> : <CommentCard info={c.info} onReply={onReply && ((w) => onReply(c.info.id, w))} onResolve={onResolve && (() => onResolve(c.info.id))} />);
-  // On a phone the card stands over the on-screen keyboard, not behind it.
+  // On a phone the card stands over the on-screen keyboard, not behind it, and the toolbar at the top of what is still seen.
   useEffect(() => {
     const seen = window.visualViewport; if (margin || !seen) return undefined;
-    const lift = () => root.current?.style.setProperty('--dc-lift', `${Math.max(0, Math.round(window.innerHeight - seen.height - seen.offsetTop))}px`);
+    const lift = () => { root.current?.style.setProperty('--dc-lift', `${Math.max(0, Math.round(window.innerHeight - seen.height - seen.offsetTop))}px`); root.current?.style.setProperty('--dc-pan', `${Math.max(0, Math.round(seen.offsetTop))}px`); };
     lift(); seen.addEventListener('resize', lift); seen.addEventListener('scroll', lift); return () => { seen.removeEventListener('resize', lift); seen.removeEventListener('scroll', lift); };
   }, [margin]);
   const near = cards.find((c) => c.key === at);
@@ -215,12 +219,12 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
   };
   const open = cards.find((c) => c.key === active);
   return (
-    <div ref={root} className={`dc${margin && (cards.length || about) ? ' has-margin' : ''}${parts ? ' is-parts' : ''}`} onKeyDown={keys}>
+    <div ref={root} className={`dc${narrow ? ' is-narrow' : ''}${margin && (cards.length || about) ? ' has-margin' : ''}${parts ? ' is-parts' : ''}`} onKeyDown={keys}>
       <span className="ss-sr-only" role="status">{aloud}</span>
       {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} parts={parts} />}
       {notice && <p className="dc-notice" role="alert"><Icon name="warning" />{notice}</p>}
       {draft && (
-        <div className={margin ? 'dc-draft' : 'dc-draft dc-sheet'}><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
+        <div className={margin ? 'dc-draft' : 'dc-draft dc-sheet'} onMouseDown={stay}><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
           <div className="dc-do"><Button type="primary" size="small" loading={draft.busy} disabled={!draft.words.trim()} onClick={() => void saveComment()}>Comment</Button><Button type="text" size="small" onClick={() => setDraft(null)}>Cancel</Button></div></div>
       )}
       {bar}
@@ -239,7 +243,7 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
         )}
       </div>
       {rest && (!margin || cards.length > 0) && <div className="dc-under pg-side">{rest}</div>}
-      {!margin && open && !draft && <div className="dc-sheet" role="dialog" tabIndex={-1} data-card={open.key} aria-label={open.kind === 'comment' ? 'Comment' : open.kind === 'note' ? open.info.part ?? 'Suggestion' : 'Suggestion'}><button type="button" className="dc-shut" aria-label="Close" onClick={() => setActive(null)}><Icon name="close" /></button>{draw(open)}</div>}
+      {!margin && open && !draft && <div className="dc-sheet" onMouseDown={stay} role="dialog" tabIndex={-1} data-card={open.key} aria-label={open.kind === 'comment' ? 'Comment' : open.kind === 'note' ? open.info.part ?? 'Suggestion' : 'Suggestion'}><button type="button" className="dc-shut" aria-label="Close" onClick={() => setActive(null)}><Icon name="close" /></button>{draw(open)}</div>}
     </div>
   );
 }

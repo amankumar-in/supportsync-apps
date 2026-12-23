@@ -1,12 +1,14 @@
 // Side-by-side comparison of two versions of a care plan, and the picker for goal and action templates.
 import { SearchOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Drawer, Empty, Input, Segmented, Select, Skeleton, Tag, Typography } from 'antd';
+import { Alert, App, Button, Drawer, Empty, Input, Segmented, Select, Skeleton, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { cPost, errorText, useClinical } from '../api';
+import '../../../styles/document.css';
+import { Status } from '../../../ui/Page';
 import { LoadError, PickTag } from '../shared';
 import { queryRows, type DiffChange, type DiffGroup, type DiffItem, type GoalRow, type PlanCompare, type PlanVersion, type TemplateRow } from './data';
 
@@ -34,6 +36,13 @@ function useShow() {
   };
 }
 
+/** What changed, word by word, with the same marks as a suggestion in the plan. */
+function Changed({ from, to }: { from: string; to: string }) {
+  const a = from === 'Empty' ? [] : from.split(/(\s+)/); const b = to === 'Empty' ? [] : to.split(/(\s+)/); let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i += 1; let j = 0; while (j < a.length - i && j < b.length - i && a[a.length - 1 - j] === b[b.length - 1 - j]) j += 1;
+  const gone = a.slice(i, a.length - j).join(''); const fresh = b.slice(i, b.length - j).join('');
+  return <>{a.slice(0, i).join('')}{gone && <del className="dc-deletion">{gone}</del>}{gone && fresh && ' '}{fresh && <ins className="dc-insertion">{fresh}</ins>}{a.slice(a.length - j).join('')}</>;
+}
+
 function Changes({ object, changes }: { object: string; changes: DiffChange[] }) {
   const show = useShow();
   return (
@@ -41,8 +50,7 @@ function Changes({ object, changes }: { object: string; changes: DiffChange[] })
       {changes.map((change) => (
         <div key={change.field} className="clp-diff-row">
           <div className="clp-diff-field">{show.label(object, change.field)}</div>
-          <div className="clp-diff-before"><span className="clp-diff-cap">Before</span><span className="cl-pre">{show.value(object, change.field, change.from)}</span></div>
-          <div className="clp-diff-after"><span className="clp-diff-cap">After</span><span className="cl-pre">{show.value(object, change.field, change.to)}</span></div>
+          <div className="cl-pre"><Changed from={show.value(object, change.field, change.from)} to={show.value(object, change.field, change.to)} /></div>
         </div>
       ))}
     </div>
@@ -55,11 +63,11 @@ function Group({ title, object, titleField, group }: { title: string; object: st
   return (
     <section className="clp-diff-group">
       <Typography.Title level={5}>{title} <Typography.Text type="secondary" className="clp-diff-count">{total ? `${total} ${total === 1 ? 'change' : 'changes'}` : 'no changes'}</Typography.Text></Typography.Title>
-      {group.added.map((row) => <div key={`a-${row.lineage_id}`} className="clp-diff-item clp-diff-added"><Tag color="green" variant="outlined">Added</Tag><span className="cl-pre">{item(row)}</span></div>)}
-      {group.removed.map((row) => <div key={`r-${row.lineage_id}`} className="clp-diff-item clp-diff-removed"><Tag color="red" variant="outlined">Removed</Tag><span className="cl-pre">{item(row)}</span></div>)}
+      {group.added.map((row) => <div key={`a-${row.lineage_id}`} className="clp-diff-item clp-diff-added"><Status tone="good">Added</Status><span className="cl-pre">{item(row)}</span></div>)}
+      {group.removed.map((row) => <div key={`r-${row.lineage_id}`} className="clp-diff-item clp-diff-removed"><Status tone="none">Removed</Status><span className="cl-pre">{item(row)}</span></div>)}
       {group.changed.map((row) => (
         <div key={`c-${row.lineage_id}`} className="clp-diff-item clp-diff-changed">
-          <div><Tag color="gold" variant="outlined">Changed</Tag><Typography.Text strong>{row.title || 'Untitled'}</Typography.Text></div>
+          <div><Status tone="info">Changed</Status> <Typography.Text strong>{row.title || 'Untitled'}</Typography.Text></div>
           <Changes object={object} changes={row.changes} />
         </div>
       ))}
@@ -84,11 +92,11 @@ export function CompareDrawer({ open, onClose, planId, versions }: { open: boole
           </div>
           {compare.isLoading ? <Skeleton active /> : compare.error ? <LoadError error={compare.error} onRetry={() => void compare.refetch()} /> : !compare.data?.diff ? <Alert type="info" showIcon title={compare.data?.message ?? 'Nothing to compare.'} /> : (
             <>
-              <Typography.Text type="secondary">Before: v{compare.data.from?.version} · After: v{compare.data.to.version}</Typography.Text>
+              <Typography.Text type="secondary">What version {compare.data.to.version} changed in version {compare.data.from?.version}</Typography.Text>
               {compare.data.diff.unchanged && <Alert type="success" showIcon title="No differences between versions." />}
               {compare.data.diff.plan.length > 0 && <section className="clp-diff-group"><Typography.Title level={5}>Plan summary</Typography.Title><Changes object="care_plan" changes={compare.data.diff.plan} /></section>}
               <Group title="Goals" object="care_plan_goal" titleField="goal" group={compare.data.diff.goals} />
-              <Group title="Interventions" object="care_plan_intervention" titleField="description" group={compare.data.diff.interventions} />
+              <Group title="Actions" object="care_plan_intervention" titleField="description" group={compare.data.diff.interventions} />
             </>
           )}
         </div>
@@ -112,7 +120,7 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
     setBusy(template.id);
     try {
       await cPost(`/care-plans/${planId}/apply-template`, { templateId: template.id, ...(template.kind === 'intervention' ? { goalId: targetGoal } : {}) });
-      message.success(template.kind === 'goal' ? 'Goal added' : 'Intervention added');
+      message.success(template.kind === 'goal' ? 'Goal added' : 'Action added');
       onApplied();
     } catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
   };
@@ -122,9 +130,9 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
     catch (e) { message.error(errorText(e)); } finally { setBusy(null); }
   };
   return (
-    <Drawer open={open} onClose={onClose} title="Goal and intervention library" size={640} destroyOnHidden extra={<Link to="/care-plans/library">Manage library</Link>}>
+    <Drawer open={open} onClose={onClose} title="Goal and action library" size={640} destroyOnHidden extra={<Link to="/care-plans/library">Manage library</Link>}>
       <div className="cl-stack">
-        <Segmented block value={kind} onChange={(v) => setKind(v as 'goal' | 'intervention')} options={[{ value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Interventions' }]} />
+        <Segmented block value={kind} onChange={(v) => setKind(v as 'goal' | 'intervention')} options={[{ value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Actions' }]} />
         <div className="cl-row">
           <Input className="cl-grow" allowClear prefix={<SearchOutlined />} placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
           <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
@@ -144,7 +152,7 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
                   <div className="cl-row"><Typography.Text strong>{t.title}</Typography.Text><PickTag list="care_domain" value={t.domain} /></div>
                   <div className="cl-pre">{t.text}</div>
                   {t.measurable && <div className="cl-muted cl-small">Measure: {t.measurable}</div>}
-                  {(t.interventions ?? []).length > 0 && <div className="cl-muted cl-small">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'intervention' : 'interventions'}: {(t.interventions ?? []).map((a) => a.description).join(' · ')}</div>}
+                  {(t.interventions ?? []).length > 0 && <div className="cl-muted cl-small">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'action' : 'actions'}: {(t.interventions ?? []).map((a) => a.description).join(', ')}</div>}
                   {t.frequency && <div className="cl-muted cl-small">Frequency: {t.frequency}</div>}
                 </div>
                 <Button type="primary" ghost loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button>
